@@ -334,6 +334,57 @@ async fn settings_update_download_clients() {
 }
 
 #[actix_rt::test]
+async fn settings_save_keeps_saved_secrets_when_form_sends_empty() {
+    let config = full_mock_config("http://plex.local:32400", "http://sonarr.local", "http://radarr.local");
+    config.write().unwrap().download_clients = vec![DownloadClientConfig {
+        name: "SAB".into(),
+        client_type: DownloadClientType::Sabnzbd,
+        url: "http://sab.local".into(),
+        api_key: "sab-key".into(),
+        username: "user".into(),
+        password: "pass".into(),
+        enabled: true,
+    }];
+    let app = test_app!(config.clone());
+
+    // The forms send "" for secrets they can't display.
+    for (uri, body) in [
+        ("/api/settings/sonarr", json!({"url": "http://sonarr2.local", "api_key": ""})),
+        ("/api/settings/radarr", json!({"url": "http://radarr2.local", "api_key": ""})),
+        ("/api/settings/plex", json!({"url": "http://plex2.local:32400", "token": ""})),
+        ("/api/settings/download-clients", json!([{
+            "name": "SAB", "type": "sabnzbd", "url": "http://sab2.local",
+            "api_key": "", "username": "", "password": "", "enabled": true
+        }])),
+    ] {
+        let req = test::TestRequest::put().cookie(admin_cookie()).uri(uri).set_json(body).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 200, "{uri}");
+    }
+
+    let cfg = config.read().unwrap();
+    assert_eq!(cfg.sonarr.url, "http://sonarr2.local");
+    assert_eq!(cfg.sonarr.api_key, "sonarr-key");
+    assert_eq!(cfg.radarr.api_key, "radarr-key");
+    assert_eq!(cfg.plex.url, "http://plex2.local:32400");
+    assert_eq!(cfg.plex.token, "test-token-abc123");
+    let sab = &cfg.download_clients[0];
+    assert_eq!(sab.url, "http://sab2.local");
+    assert_eq!((sab.api_key.as_str(), sab.username.as_str(), sab.password.as_str()), ("sab-key", "user", "pass"));
+}
+
+#[actix_rt::test]
+async fn settings_save_replaces_secrets_when_provided() {
+    let config = full_mock_config("http://plex.local:32400", "http://sonarr.local", "http://radarr.local");
+    let app = test_app!(config.clone());
+
+    let req = test::TestRequest::put().cookie(admin_cookie()).uri("/api/settings/sonarr")
+        .set_json(json!({"url": "http://sonarr.local", "api_key": "new-key"})).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 200);
+    assert_eq!(config.read().unwrap().sonarr.api_key, "new-key");
+}
+
+#[actix_rt::test]
 async fn settings_test_unknown_service_returns_400() {
     let app = test_app!(mock_config("", ""));
 

@@ -17,6 +17,34 @@ fn require_admin(req: &HttpRequest, config: &SharedConfig) -> Result<()> {
     Ok(())
 }
 
+/// The settings forms never receive saved secrets (the API redacts them), so
+/// they send an empty string for "unchanged". Keep the saved value then.
+fn keep_if_empty(incoming: &mut String, saved: &str) {
+    if incoming.is_empty() {
+        *incoming = saved.to_string();
+    }
+}
+
+/// Fill empty secrets in submitted download clients from the saved client
+/// they correspond to: same name and type, or else same position and type.
+fn merge_download_client_secrets(
+    mut incoming: Vec<DownloadClientConfig>,
+    saved: &[DownloadClientConfig],
+) -> Vec<DownloadClientConfig> {
+    for (index, client) in incoming.iter_mut().enumerate() {
+        let previous = saved
+            .iter()
+            .find(|s| s.name == client.name && s.client_type == client.client_type)
+            .or_else(|| saved.get(index).filter(|s| s.client_type == client.client_type));
+        if let Some(previous) = previous {
+            keep_if_empty(&mut client.api_key, &previous.api_key);
+            keep_if_empty(&mut client.username, &previous.username);
+            keep_if_empty(&mut client.password, &previous.password);
+        }
+    }
+    incoming
+}
+
 #[get("")]
 async fn get_settings(
     req: HttpRequest,
@@ -39,7 +67,8 @@ async fn update_plex(
     if let Some(url) = updates["url"].as_str() {
         cfg.plex.url = url.to_string();
     }
-    if let Some(token) = updates["token"].as_str() {
+    // An empty token means "unchanged" (the form never shows the saved one).
+    if let Some(token) = updates["token"].as_str().filter(|t| !t.is_empty()) {
         cfg.plex.token = token.to_string();
     }
     save_config(&cfg)?;
@@ -54,7 +83,9 @@ async fn update_sonarr(
 ) -> Result<impl Responder> {
     require_admin(&req, &config)?;
     let mut cfg = config.write().map_err(|e| color_eyre::eyre::eyre!("Lock error: {}", e))?;
-    cfg.sonarr = body.into_inner();
+    let mut sonarr = body.into_inner();
+    keep_if_empty(&mut sonarr.api_key, &cfg.sonarr.api_key);
+    cfg.sonarr = sonarr;
     save_config(&cfg)?;
     Ok(HttpResponse::Ok().json(cfg.redacted()))
 }
@@ -67,7 +98,9 @@ async fn update_radarr(
 ) -> Result<impl Responder> {
     require_admin(&req, &config)?;
     let mut cfg = config.write().map_err(|e| color_eyre::eyre::eyre!("Lock error: {}", e))?;
-    cfg.radarr = body.into_inner();
+    let mut radarr = body.into_inner();
+    keep_if_empty(&mut radarr.api_key, &cfg.radarr.api_key);
+    cfg.radarr = radarr;
     save_config(&cfg)?;
     Ok(HttpResponse::Ok().json(cfg.redacted()))
 }
@@ -80,7 +113,7 @@ async fn update_download_clients(
 ) -> Result<impl Responder> {
     require_admin(&req, &config)?;
     let mut cfg = config.write().map_err(|e| color_eyre::eyre::eyre!("Lock error: {}", e))?;
-    cfg.download_clients = body.into_inner();
+    cfg.download_clients = merge_download_client_secrets(body.into_inner(), &cfg.download_clients);
     save_config(&cfg)?;
     Ok(HttpResponse::Ok().json(cfg.redacted()))
 }
