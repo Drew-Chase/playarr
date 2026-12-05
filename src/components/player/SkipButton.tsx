@@ -1,57 +1,63 @@
 import {useEffect, useRef, useState} from "react";
 import {Button} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
-import type {PlexMarker} from "../../lib/types.ts";
+import type {SkipKind, SkipSegment} from "../../lib/skipSegments.ts";
+import {useAutoSkip} from "../../hooks/usePlaybackPrefs.ts";
 
 interface SkipButtonProps {
-    markers: PlexMarker[] | undefined;
+    segments: SkipSegment[];
     currentTime: number;
     onSkip: (time: number) => void;
 }
 
 const AUTO_SKIP_DURATION = 5; // seconds
-const AUTO_SKIP_KEY = "playarr-auto-skip-intro";
 
-export default function SkipButton({markers, currentTime, onSkip}: SkipButtonProps) {
-    const [autoSkipEnabled, setAutoSkipEnabled] = useState(() => localStorage.getItem(AUTO_SKIP_KEY) === "true");
+const LABELS: Record<SkipKind, string> = {
+    intro: "Skip Intro",
+    recap: "Skip Recap",
+};
+
+export default function SkipButton({segments, currentTime, onSkip}: SkipButtonProps) {
+    const [autoSkipIntro, setAutoSkipIntro] = useAutoSkip("intro");
+    const [autoSkipRecap, setAutoSkipRecap] = useAutoSkip("recap");
     const [counting, setCounting] = useState(false);
     const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const onSkipRef = useRef(onSkip);
     onSkipRef.current = onSkip;
 
-    const activeMarker = markers?.find(
-        (m) => m.type === "intro"
-            && currentTime >= m.startTimeOffset / 1000
-            && currentTime < m.endTimeOffset / 1000
+    const activeSegment = segments.find(
+        (s) => currentTime >= s.start && currentTime < s.end
     );
 
-    const markerEndRef = useRef(0);
-    if (activeMarker) {
-        markerEndRef.current = activeMarker.endTimeOffset / 1000;
+    const autoSkipEnabled = activeSegment?.kind === "recap" ? autoSkipRecap : autoSkipIntro;
+    const setAutoSkipEnabled = activeSegment?.kind === "recap" ? setAutoSkipRecap : setAutoSkipIntro;
+
+    const segmentEndRef = useRef(0);
+    if (activeSegment) {
+        segmentEndRef.current = activeSegment.end;
     }
 
-    const markerKey = activeMarker
-        ? `${activeMarker.startTimeOffset}-${activeMarker.endTimeOffset}`
+    const segmentKey = activeSegment
+        ? `${activeSegment.kind}-${activeSegment.start}-${activeSegment.end}`
         : null;
 
     const toggleAutoSkip = () => {
         const next = !autoSkipEnabled;
         setAutoSkipEnabled(next);
-        localStorage.setItem(AUTO_SKIP_KEY, String(next));
         if (!next) {
             setCounting(false);
         }
     };
 
-    // Start/stop countdown based on marker presence and auto-skip setting
+    // Start/stop countdown based on segment presence and auto-skip setting
     useEffect(() => {
-        if (markerKey && autoSkipEnabled) {
+        if (segmentKey && autoSkipEnabled) {
             setCounting(true);
         }
-        if (!markerKey) {
+        if (!segmentKey || !autoSkipEnabled) {
             setCounting(false);
         }
-    }, [markerKey, autoSkipEnabled]);
+    }, [segmentKey, autoSkipEnabled]);
 
     // Fire skip after the duration — the progress bar is pure CSS
     useEffect(() => {
@@ -65,7 +71,7 @@ export default function SkipButton({markers, currentTime, onSkip}: SkipButtonPro
 
         timerRef.current = setTimeout(() => {
             setCounting(false);
-            onSkipRef.current(markerEndRef.current);
+            onSkipRef.current(segmentEndRef.current);
         }, AUTO_SKIP_DURATION * 1000);
 
         return () => {
@@ -74,9 +80,10 @@ export default function SkipButton({markers, currentTime, onSkip}: SkipButtonPro
                 timerRef.current = null;
             }
         };
-    }, [counting]);
+        // segmentKey: restart the countdown when one segment runs straight into another (recap → intro)
+    }, [counting, segmentKey]);
 
-    if (!activeMarker) return null;
+    if (!activeSegment) return null;
 
     return (
         <div className="absolute bottom-24 right-6 z-20 flex flex-col items-end gap-1.5">
@@ -98,13 +105,13 @@ export default function SkipButton({markers, currentTime, onSkip}: SkipButtonPro
                     variant="bordered"
                     className="bg-black/70 text-white border-white/50 hover:bg-white/20 backdrop-blur-sm font-medium"
                     endContent={<Icon icon="mdi:skip-next" width="20"/>}
-                    onPress={() => onSkip(activeMarker.endTimeOffset / 1000)}
+                    onPress={() => onSkip(activeSegment.end)}
                 >
-                    Skip Intro
+                    {LABELS[activeSegment.kind]}
                 </Button>
             </div>
             {counting && (
-                <div className="w-full max-w-[200px] h-1.5 rounded-full bg-white/20 overflow-hidden">
+                <div key={segmentKey} className="w-full max-w-[200px] h-1.5 rounded-full bg-white/20 overflow-hidden">
                     <div
                         className="h-full bg-primary rounded-full"
                         style={{

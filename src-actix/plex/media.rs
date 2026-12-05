@@ -15,7 +15,7 @@ async fn get_metadata(
     let body = plex.get_json_as_user(
         &format!("/library/metadata/{}", id),
         &user_token,
-        &[("includeMarkers", "1"), ("includeExtras", "1"), ("includeExternalMedia", "1")],
+        &[("includeMarkers", "1"), ("includeChapters", "1"), ("includeExtras", "1"), ("includeExternalMedia", "1")],
     ).await?;
 
     let metadata = &body["MediaContainer"]["Metadata"];

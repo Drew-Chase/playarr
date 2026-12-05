@@ -101,6 +101,15 @@ export interface PlexMarker {
     endTimeOffset: number;    // milliseconds
 }
 
+export interface PlexChapter {
+    id: number;
+    index?: number;
+    tag?: string;             // chapter title, e.g. "Previously On"
+    thumb?: string;
+    startTimeOffset: number;  // milliseconds
+    endTimeOffset: number;    // milliseconds
+}
+
 export interface PlexExtra {
     ratingKey: string;
     key: string;
@@ -149,6 +158,7 @@ export interface PlexMediaItem {
     Genre?: PlexTag[];
     Review?: PlexReview[];
     Marker?: PlexMarker[];
+    Chapter?: PlexChapter[];
     Extras?: { Video?: PlexExtra[] };
 }
 

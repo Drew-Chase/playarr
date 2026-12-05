@@ -16,6 +16,7 @@ import PlayerOverlay from "./PlayerOverlay.tsx";
 import WatchQueuePanel from "./WatchQueuePanel.tsx";
 import EpisodeQueuePanel from "./EpisodeQueuePanel.tsx";
 import SkipButton from "./SkipButton.tsx";
+import {getSkipSegments} from "../../lib/skipSegments.ts";
 import CreditsOverlay from "./CreditsOverlay.tsx";
 
 import {plexImage} from "../../lib/utils.ts";
@@ -1110,6 +1111,8 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
         return () => document.removeEventListener("keydown", handleKeyDown);
     }, [volume, isPlaying, isFullscreen, isDrawerOpen, handleSeek, togglePlay, toggleFullscreen, handleMuteToggle, handleVolumeChange]);
 
+    const skipSegments = useMemo(() => getSkipSegments(item), [item]);
+
     const handleTimeUpdate = () => {
         const video = videoRef.current;
         if (!video) return;
@@ -1306,7 +1309,7 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
             )}
 
             <SkipButton
-                markers={item.Marker}
+                segments={skipSegments}
                 currentTime={currentTime}
                 onSkip={handleSeek}
             />

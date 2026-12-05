@@ -6,6 +6,7 @@ import PlexSettings from "./PlexSettings.tsx";
 import SonarrSettings from "./SonarrSettings.tsx";
 import RadarrSettings from "./RadarrSettings.tsx";
 import DownloadClientSettings from "./DownloadClientSettings.tsx";
+import PlaybackSettings from "./PlaybackSettings.tsx";
 
 
 interface SettingsModalProps {
@@ -25,6 +26,7 @@ export default function SettingsModal({isOpen, onClose}: SettingsModalProps) {
             <ModalContent>
                 <ModalHeader>Settings</ModalHeader>
                 <ModalBody className="pb-6">
+                    <PlaybackSettings/>
                     {isLoading ? (
                         <div className="flex justify-center items-center h-64">
                             <Spinner size="lg"/>
