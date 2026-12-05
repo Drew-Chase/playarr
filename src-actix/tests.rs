@@ -428,6 +428,24 @@ async fn public_routes_work_without_a_session() {
     assert_eq!(resp.status(), 200);
 }
 
+#[actix_rt::test]
+async fn media_proxies_reject_path_traversal() {
+    // No mock server: a rejected path must never reach Plex.
+    let app = test_app!(mock_config("http://127.0.0.1:9", "admin-token"));
+
+    for uri in [
+        "/api/media/transcode/session/%2e%2e/%2e%2e/%2e%2e/library/sections",
+        "/api/media/transcode/library/sections",
+        "/api/media/stream-proxy/library/parts/%2e%2e/%2e%2e/status/sessions",
+        "/api/media/stream-proxy/library/sections",
+        "/api/media/image?path=http%3A%2F%2F192.168.1.1%2Fadmin",
+    ] {
+        let req = test::TestRequest::get().cookie(admin_cookie()).uri(uri).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 400, "{uri} should be rejected");
+    }
+}
+
 // ─── Plex Libraries ─────────────────────────────────────────────────────────
 
 #[actix_rt::test]

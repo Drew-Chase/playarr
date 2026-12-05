@@ -420,11 +420,41 @@ struct ImageQuery {
     height: Option<u32>,
 }
 
+/// True if a proxied path has no dot segments, backslashes or encoded
+/// separators, so it cannot escape the prefix it is checked against. Paths
+/// carrying the admin token must never reach arbitrary Plex endpoints.
+fn is_safe_proxy_path(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    if lower.contains('\\') || lower.contains("%2f") || lower.contains("%5c") {
+        return false;
+    }
+    // URL parsers treat "%2e" as "." when resolving dot segments.
+    !lower.split('/').any(|seg| {
+        let seg = seg.replace("%2e", ".");
+        seg == "." || seg == ".."
+    })
+}
+
+/// Sources the Plex photo transcoder may fetch: paths on this Plex server,
+/// or HTTPS images from Plex's own metadata hosts (cast photos). Anything else
+/// would let a client make the Plex server fetch arbitrary URLs.
+fn is_allowed_image_source(path: &str) -> bool {
+    if path.starts_with('/') {
+        return !path.starts_with("//") && is_safe_proxy_path(path);
+    }
+    let Ok(url) = reqwest::Url::parse(path) else { return false };
+    let host = url.host_str().unwrap_or_default();
+    url.scheme() == "https" && (host == "plex.tv" || host.ends_with(".plex.tv"))
+}
+
 #[get("/image")]
 async fn get_image(
     plex: web::Data<PlexClient>,
     query: web::Query<ImageQuery>,
 ) -> Result<impl Responder> {
+    if !is_allowed_image_source(&query.path) {
+        return Err(crate::http_error::Error::BadRequest("Invalid image path".to_string()));
+    }
     let encoded_url = query.path.replace('%', "%25").replace('&', "%26").replace('?', "%3F").replace('=', "%3D").replace(' ', "%20").replace('#', "%23");
     let mut plex_path = format!("/photo/:/transcode?url={}", encoded_url);
     if let Some(w) = query.width {
@@ -472,9 +502,10 @@ async fn stream_proxy(
 ) -> Result<HttpResponse> {
     let plex_path = format!("/{}", path.into_inner());
 
-    // Only allow proxying library paths
-    if !plex_path.starts_with("/library/") {
-        return Err(color_eyre::eyre::eyre!("Invalid proxy path").into());
+    // Only media part files (what get_stream_url hands out), with no way to
+    // climb out of that prefix to other admin-token endpoints.
+    if !plex_path.starts_with("/library/parts/") || !is_safe_proxy_path(&plex_path) {
+        return Err(crate::http_error::Error::BadRequest("Invalid proxy path".to_string()));
     }
 
     let mut plex_req = plex.get_image(&plex_path)?;
@@ -549,6 +580,14 @@ async fn transcode_proxy(
     path: web::Path<String>,
 ) -> Result<HttpResponse> {
     let plex_path = path.into_inner();
+
+    // Only transcode session playlists/segments (what get_stream_url hands
+    // out). Without this, "../../library/..." reaches any Plex endpoint with
+    // the admin token.
+    if !plex_path.starts_with("session/") || !is_safe_proxy_path(&plex_path) {
+        return Err(crate::http_error::Error::BadRequest("Invalid transcode path".to_string()));
+    }
+
     let (base_url, token, client_id) = {
         let cfg = plex.config.read().map_err(|e| color_eyre::eyre::eyre!("Lock error: {}", e))?;
         (cfg.plex.url.trim_end_matches('/').to_string(), cfg.plex.token.clone(), cfg.plex.client_id.clone())
@@ -663,4 +702,43 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
             .service(set_part_streams)
             .service(get_metadata),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn proxy_paths_cannot_escape_their_prefix() {
+        assert!(is_safe_proxy_path("/library/parts/12/345/Movie..Title (2020).mkv"));
+        assert!(is_safe_proxy_path("session/abc-123/base/index.m3u8"));
+        for bad in [
+            "/library/parts/../../status/sessions",
+            "session/../../library/sections",
+            "session/%2e%2e/%2E%2E/library",
+            "session/.%2e/x",
+            "session/./x",
+            "session\\..\\x",
+            "session%2f..%2fx",
+        ] {
+            assert!(!is_safe_proxy_path(bad), "{bad} should be rejected");
+        }
+    }
+
+    #[test]
+    fn image_sources_are_limited_to_plex() {
+        assert!(is_allowed_image_source("/library/metadata/123/thumb/1699999999"));
+        assert!(is_allowed_image_source("https://metadata-static.plex.tv/people/abc.jpg"));
+        for bad in [
+            "http://192.168.1.1/admin",
+            "https://evil.example/x.jpg",
+            "https://plex.tv.evil.example/x.jpg",
+            "http://metadata-static.plex.tv/x.jpg",
+            "//evil.example/x.jpg",
+            "/library/../status/sessions",
+            "file:///etc/passwd",
+        ] {
+            assert!(!is_allowed_image_source(bad), "{bad} should be rejected");
+        }
+    }
 }
