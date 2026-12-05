@@ -205,7 +205,7 @@ async fn get_stream_url(
             .query(&ds_params)
             .send()
             .await
-            .map_err(|e| color_eyre::eyre::eyre!("DirectStream request failed: {}", e))?;
+            .map_err(|e| color_eyre::eyre::eyre!("DirectStream request failed: {}", e.without_url()))?;
 
         if !resp.status().is_success() {
             let status = resp.status();
@@ -218,7 +218,7 @@ async fn get_stream_url(
         }
 
         let m3u8_body = resp.text().await
-            .map_err(|e| color_eyre::eyre::eyre!("Failed to read m3u8: {}", e))?;
+            .map_err(|e| color_eyre::eyre::eyre!("Failed to read m3u8: {}", e.without_url()))?;
 
         let session_path = m3u8_body.lines()
             .find(|line| !line.starts_with('#') && !line.is_empty())
@@ -323,7 +323,7 @@ async fn get_stream_url(
             .query(&transcode_params)
             .send()
             .await
-            .map_err(|e| color_eyre::eyre::eyre!("Transcode request failed: {}", e))?;
+            .map_err(|e| color_eyre::eyre::eyre!("Transcode request failed: {}", e.without_url()))?;
 
         if !resp.status().is_success() {
             let status = resp.status();
@@ -336,7 +336,7 @@ async fn get_stream_url(
         }
 
         let m3u8_body = resp.text().await
-            .map_err(|e| color_eyre::eyre::eyre!("Failed to read m3u8: {}", e))?;
+            .map_err(|e| color_eyre::eyre::eyre!("Failed to read m3u8: {}", e.without_url()))?;
 
         // Extract session URL from master m3u8 (first non-comment, non-empty line)
         let session_path = m3u8_body.lines()
@@ -624,7 +624,7 @@ async fn transcode_proxy(
     if content_type.contains("mpegurl") || plex_path.ends_with(".m3u8") {
         // For m3u8 playlists, rewrite any absolute Plex URLs to use our proxy
         let body = resp.text().await
-            .map_err(|e| color_eyre::eyre::eyre!("Failed to read m3u8: {}", e))?;
+            .map_err(|e| color_eyre::eyre::eyre!("Failed to read m3u8: {}", e.without_url()))?;
 
         let rewritten = body.replace(
             &format!("{}/video/:/transcode/universal/", base_url),

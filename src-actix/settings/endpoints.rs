@@ -189,7 +189,7 @@ pub async fn test_download_client_connection(
         Err(e) => {
             Ok(HttpResponse::Ok().json(serde_json::json!({
                 "success": false,
-                "message": format!("Connection failed: {}", e)
+                "message": format!("Connection failed: {}", e.without_url())
             })))
         }
     }
@@ -307,7 +307,7 @@ async fn test_connection(
         Err(e) => {
             Ok(HttpResponse::Ok().json(serde_json::json!({
                 "success": false,
-                "message": format!("Connection failed: {}", e)
+                "message": format!("Connection failed: {}", e.without_url())
             })))
         }
     }

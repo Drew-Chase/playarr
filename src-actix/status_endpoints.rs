@@ -139,7 +139,7 @@ async fn check_plex(
     let resp = client
         .http
         .get(base_url)
-        .query(&[("X-Plex-Token", cfg.token.as_str())])
+        .header("X-Plex-Token", cfg.token.as_str())
         .header("Accept", "application/json")
         .timeout(std::time::Duration::from_secs(5))
         .send()
@@ -173,7 +173,7 @@ async fn check_plex(
             }
         }
         Err(e) => {
-            warn!("Plex health check failed: {}", e);
+            warn!("Plex health check failed: {}", e.without_url());
             ServiceHealth {
                 configured: true,
                 reachable: Some(false),
@@ -230,7 +230,7 @@ async fn check_arr<C: HasHttp>(client: &C, url: &str, api_key: &str, now: u64) -
             }
         }
         Err(e) => {
-            warn!("Arr health check failed: {}", e);
+            warn!("Arr health check failed: {}", e.without_url());
             ServiceHealth {
                 configured: true,
                 reachable: Some(false),

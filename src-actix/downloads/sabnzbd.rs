@@ -5,7 +5,7 @@ pub async fn pause_queue(url: &str, api_key: &str) -> color_eyre::eyre::Result<(
         .timeout(std::time::Duration::from_secs(10))
         .build()?;
     let api_url = format!("{}/api?mode=pause&apikey={}", url.trim_end_matches('/'), api_key);
-    client.get(&api_url).send().await?;
+    client.get(&api_url).send().await.map_err(reqwest::Error::without_url)?;
     Ok(())
 }
 
@@ -14,7 +14,7 @@ pub async fn resume_queue(url: &str, api_key: &str) -> color_eyre::eyre::Result<
         .timeout(std::time::Duration::from_secs(10))
         .build()?;
     let api_url = format!("{}/api?mode=resume&apikey={}", url.trim_end_matches('/'), api_key);
-    client.get(&api_url).send().await?;
+    client.get(&api_url).send().await.map_err(reqwest::Error::without_url)?;
     Ok(())
 }
 

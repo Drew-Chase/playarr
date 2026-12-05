@@ -102,7 +102,7 @@ async fn get_downloads(
                 all_history.extend(downloads.history);
             }
             Err(e) => {
-                log::warn!("Failed to fetch from {}: {}", client_cfg.name, e);
+                log::warn!("Failed to fetch from {}: {}", client_cfg.name, crate::http_error::scrub_secrets(&e.to_string()));
             }
         }
     }
@@ -164,7 +164,7 @@ async fn pause_resume_downloads(
         };
 
         if let Err(e) = result {
-            log::warn!("Failed to {} on {}: {}", body.action, client_cfg.name, e);
+            log::warn!("Failed to {} on {}: {}", body.action, client_cfg.name, crate::http_error::scrub_secrets(&e.to_string()));
         }
     }
 

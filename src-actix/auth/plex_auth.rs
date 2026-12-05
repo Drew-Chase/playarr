@@ -470,7 +470,7 @@ async fn setup_test_connection(
         Err(e) => {
             Ok(HttpResponse::Ok().json(serde_json::json!({
                 "success": false,
-                "message": format!("Connection failed: {}", e)
+                "message": format!("Connection failed: {}", e.without_url())
             })))
         }
     }
