@@ -108,3 +108,15 @@ video::-webkit-media-controls {
 .watch-party-border {
   animation: watch-party-pulse 3s ease-in-out infinite;
 }
+
+/* Watch party activity notification countdown */
+@keyframes party-activity-progress {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+.party-activity-progress {
+  transform-origin: left;
+  animation-name: party-activity-progress;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
