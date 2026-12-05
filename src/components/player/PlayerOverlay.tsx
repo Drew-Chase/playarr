@@ -9,13 +9,12 @@ interface PlayerOverlayProps {
     onBack: () => void;
     isInParty?: boolean;
     participantCount?: number;
-    bufferingUsernames?: string[];
     isSeeking?: boolean;
     onMouseEnter?: () => void;
     onMouseLeave?: () => void;
 }
 
-export default function PlayerOverlay({item, visible, onBack, isInParty, participantCount, bufferingUsernames, isSeeking, onMouseEnter, onMouseLeave}: PlayerOverlayProps) {
+export default function PlayerOverlay({item, visible, onBack, isInParty, participantCount, isSeeking, onMouseEnter, onMouseLeave}: PlayerOverlayProps) {
     return (
         <>
             <div
@@ -76,15 +75,7 @@ export default function PlayerOverlay({item, visible, onBack, isInParty, partici
                     )}
                 </div>
             </div>
-            {bufferingUsernames && bufferingUsernames.length > 0 && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/60 z-20">
-                    <Spinner size="lg" color="white"/>
-                    <span className="text-white mt-4 text-sm">
-                        {bufferingUsernames.join(", ")} {bufferingUsernames.length === 1 ? "is" : "are"} buffering...
-                    </span>
-                </div>
-            )}
-            {isSeeking && !(bufferingUsernames && bufferingUsernames.length > 0) && (
+            {isSeeking && (
                 <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-15">
                     <Spinner size="lg" color="white"/>
                 </div>

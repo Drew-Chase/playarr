@@ -6,10 +6,10 @@ import {useWatchPartyContext} from "../../providers/WatchPartyProvider.tsx";
 
 export default function WatchPartyOverlay() {
     const watchParty = useWatchPartyContext();
+    const navigate = useNavigate();
     if (!watchParty?.isInParty || !watchParty.activeRoom) return null;
 
     const {activeRoom, leaveParty} = watchParty;
-    const navigate = useNavigate();
 
     const hasMedia = activeRoom.media_id && activeRoom.media_id !== "";
 

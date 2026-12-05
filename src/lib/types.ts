@@ -287,7 +287,7 @@ export interface DownloadStatus {
 
 // Watch Party types
 export type WatchPartyAccessMode = "everyone" | "invite_only" | "by_user";
-export type WatchPartyStatus = "idle" | "watching" | "paused" | "buffering";
+export type WatchPartyStatus = "idle" | "loading" | "watching" | "paused" | "buffering";
 
 export interface WatchPartyParticipant {
     user_id: number;
@@ -335,29 +335,61 @@ export interface WsParticipantInfo {
     is_host: boolean;
 }
 
+/** Why a playback transition happened (used for party notifications). */
+export type PlaybackCause = "user" | "disconnect" | "start" | "buffering_resolved";
+
+/** Fields the server adds to play/pause/seek broadcasts. */
+interface PlaybackBroadcast {
+    position_ms: number;
+    user_id?: number;
+    username?: string;
+    seq?: number;
+    cause?: PlaybackCause;
+}
+
+/**
+ * Watch party WebSocket messages. Mirrors `WsMessage` in
+ * `src-actix/watch_party/websocket.rs`; keep both in sync.
+ */
 export type WsMessage =
-    | { type: "play"; position_ms: number; user_id?: number }
-    | { type: "pause"; position_ms: number; user_id?: number }
-    | { type: "seek"; position_ms: number; user_id?: number }
+    // Playback: client → server request, server → all clients result
+    | ({ type: "play" } & PlaybackBroadcast)
+    | ({ type: "pause" } & PlaybackBroadcast)
+    | ({ type: "seek" } & PlaybackBroadcast)
+    | {
+        type: "media_change"; media_id: string; title?: string | null; duration_ms?: number;
+        /** Start offset (resume point) for the new media. */
+        position_ms?: number; user_id?: number; username?: string; seq?: number
+    }
+    // State sync: server → client
+    | {
+        type: "heartbeat"; position_ms: number; is_paused: boolean; status: WatchPartyStatus;
+        media_id: string; seq: number; buffering_user_ids: number[]; timestamp: number
+    }
+    | {
+        type: "room_state"; media_id: string; media_title?: string | null; position_ms: number;
+        is_paused: boolean; status: WatchPartyStatus; seq: number; buffering_user_ids: number[];
+        participants: WsParticipantInfo[]; episode_queue: string[]
+    }
+    | { type: "buffering_state"; user_ids: number[]; seq: number }
+    // Client → server
     | { type: "sync_request" }
-    | { type: "sync_response"; position_ms: number; is_paused: boolean; media_id: string }
+    | { type: "sync_ack" }
+    | { type: "buffering" }
+    | { type: "buffering_end" }
+    | { type: "ready"; media_id: string }
+    | { type: "ping"; media_id?: string; buffering?: boolean; loaded?: boolean }
+    | { type: "pong" }
     | { type: "next_episode" }
     | { type: "queue_add"; media_id: string }
     | { type: "queue_remove"; index: number }
+    // Membership and misc
     | { type: "chat"; from: string; user_id: number; message: string }
     | { type: "join"; user_id: number; username: string; thumb: string }
     | { type: "leave"; user_id: number; username: string }
-    | { type: "media_change"; media_id: string; title?: string; duration_ms?: number }
     | { type: "navigate"; media_id: string; route: string }
     | { type: "kicked"; reason?: string }
     | { type: "room_closed" }
-    | { type: "room_state"; media_id: string; media_title?: string; position_ms: number; is_paused: boolean; participants: WsParticipantInfo[]; episode_queue: string[] }
-    | { type: "buffering"; user_id: number }
-    | { type: "ready"; user_id: number }
-    | { type: "all_ready" }
-    | { type: "sync_ack" }
-    | { type: "ping" }
-    | { type: "heartbeat"; server_time: number; timestamp: number; media_id: string }
     | { type: "error"; message: string };
 
 export interface TmdbVideo {

@@ -1,5 +1,6 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import Hls from "hls.js";
+import {Icon} from "@iconify-icon/react";
 import {useNavigate, useSearchParams} from "react-router-dom";
 import {plexApi} from "../../lib/plex.ts";
 import {checkDirectPlayability, type PlayRecommendation} from "../../lib/codec-support.ts";
@@ -8,7 +9,8 @@ import {parseBif} from "../../lib/bif-parser.ts";
 import type {PlexMediaItem, StreamInfo, PlexStream, BifData, WsMessage} from "../../lib/types.ts";
 import {useAuth} from "../../providers/AuthProvider.tsx";
 import {usePlayer} from "../../providers/PlayerProvider.tsx";
-import {useWatchPartyContext} from "../../providers/WatchPartyProvider.tsx";
+import {expectedPartyPosition, useWatchPartyContext} from "../../providers/WatchPartyProvider.tsx";
+import BufferingCard from "../watch-party/BufferingCard.tsx";
 import PlayerControls from "./PlayerControls.tsx";
 import PlayerOverlay from "./PlayerOverlay.tsx";
 import WatchQueuePanel from "./WatchQueuePanel.tsx";
@@ -38,7 +40,7 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
     const startTimeParam = searchParams.get("t");
     const fromParam = searchParams.get("from");
     const backPath = fromParam || "/";
-    const {isGuest} = useAuth();
+    const {isGuest, user} = useAuth();
     const {isDrawerOpen, isQueueActive, isShuffled, toggleShuffle} = usePlayer();
     const watchParty = useWatchPartyContext();
     const videoRef = useRef<HTMLVideoElement>(null);
@@ -47,21 +49,25 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
     const lastReportTimeRef = useRef<number>(0);
     const scrobbledRef = useRef(false);
     const isTransitioningRef = useRef(false);
-    const syncFromPartyRef = useRef(false);
+    // True while a seek issued by applySync (to follow the room) is in flight,
+    // so the resulting "waiting" isn't reported as this user buffering.
+    const syncSeekRef = useRef(false);
     const remoteRef = useRef({ t: 0, playing: false, m: performance.now() });
     const lastRateChangeRef = useRef(0);
     const audioContextRef = useRef<AudioContext | null>(null);
     const gainNodeRef = useRef<GainNode | null>(null);
     const sourceNodeRef = useRef<MediaElementAudioSourceNode | null>(null);
 
-    const prevRatingKeyRef = useRef<string>("");
     const currentRatingKeyRef = useRef<string>(item.ratingKey);
-    const bufferingUsersRef = useRef<Set<number>>(new Set());
     const bufferingTimerRef = useRef<number | null>(null);
+    // True while this client has told the room it is buffering.
     const localBufferingRef = useRef(false);
-    // True once the video has played at least one frame (onTimeUpdate fired).
-    // Prevents sending buffering/play messages during initial load.
-    const hasPlayedRef = useRef(false);
+    // Watch party: true once the current stream has loaded (first canplay) and
+    // "ready" was sent. Until then the player never starts playback itself and
+    // never reports buffering.
+    const partyLoadedRef = useRef(false);
+    const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+    const autoplayBlockedRef = useRef(false);
 
     const durationRef = useRef<number>(0);
 
@@ -84,7 +90,6 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
     const [bifData, setBifData] = useState<BifData | null>(null);
     const [showQueue, setShowQueue] = useState(false);
     const [isSeeking, setIsSeeking] = useState(false);
-    const [bufferingUsers, setBufferingUsers] = useState<Set<number>>(new Set());
     const [syncStatus, setSyncStatus] = useState<"in_sync" | "syncing" | "disconnected">("in_sync");
     const [displayRate, setDisplayRate] = useState(1);
     const [creditsActive, setCreditsActive] = useState(false);
@@ -115,6 +120,31 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
     onNextRef.current = onNext;
     const onPreviousRef = useRef(onPrevious);
     onPreviousRef.current = onPrevious;
+
+    // Users the room is waiting on (server-authoritative). Updated on render
+    // and directly from party messages so applySync never sees a stale set.
+    const bufferingUserIds = useMemo(() => watchParty?.bufferingUserIds ?? [], [watchParty?.bufferingUserIds]);
+    const bufferingIdsRef = useRef<number[]>(bufferingUserIds);
+    bufferingIdsRef.current = bufferingUserIds;
+    const selfUserId = user?.id;
+    const selfUserIdRef = useRef(selfUserId);
+    selfUserIdRef.current = selfUserId;
+    const participants = watchParty?.activeRoom?.participants;
+    const bufferingUserSet = useMemo(() => new Set(bufferingUserIds), [bufferingUserIds]);
+    // Others the room is waiting on, for the buffering card (we know when we're buffering).
+    const bufferingParticipants = useMemo(
+        () => bufferingUserIds
+            .filter(id => id !== selfUserId)
+            .map(id => participants?.find(p => p.user_id === id)
+                ?? {user_id: id, username: "Someone", thumb: "", joined_at: ""}),
+        [bufferingUserIds, participants, selfUserId],
+    );
+
+    // Where playback starts outside a party, or when this user starts new media for the room.
+    const localStartPosition = () =>
+        startTimeParam !== null
+            ? Number(startTimeParam)
+            : (item.viewOffset ? item.viewOffset / 1000 : 0);
 
     // Derive next episode for credits overlay
     const nextEpisode = useMemo(() => {
@@ -294,15 +324,15 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
     useEffect(() => {
         savedPositionRef.current = 0;
         scrobbledRef.current = false;
-        hasPlayedRef.current = false;
         networkRetryCountRef.current = 0;
         lastNetworkErrorRef.current = 0;
         setCurrentTime(0);
         setDuration(0);
         remoteRef.current = { t: 0, playing: false, m: performance.now() };
-        bufferingUsersRef.current = new Set();
-        setBufferingUsers(new Set());
+        // The server clears the buffering set on media change.
         localBufferingRef.current = false;
+        autoplayBlockedRef.current = false;
+        setAutoplayBlocked(false);
         if (bufferingTimerRef.current) {
             clearTimeout(bufferingTimerRef.current);
             bufferingTimerRef.current = null;
@@ -313,10 +343,8 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
 
     // Load stream
     useEffect(() => {
-        const isQualityChange = prevRatingKeyRef.current === item.ratingKey && prevRatingKeyRef.current !== "";
-        prevRatingKeyRef.current = item.ratingKey;
         const abortController = new AbortController();
-        loadStream(abortController.signal, isQualityChange);
+        loadStream(abortController.signal);
         return () => {
             isTransitioningRef.current = true;
             abortController.abort();
@@ -324,22 +352,24 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
         };
     }, [item.ratingKey, quality, streamReloadKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    const loadStream = async (signal?: AbortSignal, isQualityChange = false) => {
+    const loadStream = async (signal?: AbortSignal) => {
         const video = videoRef.current;
 
-        // Use saved position for quality changes; for party members joining mid-stream,
-        // start at the room's current position so we don't reset everyone.
-        // Only use activeRoom.position_ms if the room is playing the SAME media
-        // (joining mid-stream). Otherwise fall back to Plex's viewOffset (resume point).
+        // Read party state through refs: this function runs long after the
+        // render that created it, and the room may have changed meanwhile.
+        const inParty = isInPartyRef.current;
+        const partyPlayback = watchPartyRef.current?.playbackRef.current;
+
+        // Saved position (quality/track change) wins. In a party, start at the
+        // room's position when it is on this media (joining mid-stream, or the
+        // start offset another user chose). Otherwise use the local resume point;
+        // if this user is starting the media, that is the offset sent to the room.
         const resumePosition = savedPositionRef.current > 0
             ? savedPositionRef.current
-            : (isInParty
-                ? (watchParty?.activeRoom?.media_id === item.ratingKey
-                    ? (watchParty?.activeRoom?.position_ms ?? 0) / 1000
-                    : (item.viewOffset ? item.viewOffset / 1000 : 0))
-                : (startTimeParam !== null
-                    ? Number(startTimeParam)
-                    : (item.viewOffset ? item.viewOffset / 1000 : 0)));
+            : (inParty && partyPlayback?.media_id === item.ratingKey
+                ? expectedPartyPosition(partyPlayback)
+                : localStartPosition());
+        partyLoadedRef.current = false;
 
         let info: StreamInfo;
 
@@ -374,41 +404,11 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
         video.load();
         cleanup();
 
-        // Decide whether to auto-play after loading:
-        // - Not in a party: always auto-play
-        // - Quality change in a party: respect current remote play/pause state
-        // - Joining mid-stream (watching): auto-play, heartbeat will sync position
-        // - Room paused/buffering: don't auto-play, wait for explicit play
-        // - Room idle (new episode): auto-play to kick off playback
-        const shouldAutoPlay = () => {
-            if (!isInParty) return true;
-            if (isQualityChange) return remoteRef.current.playing;
-            const roomStatus = watchParty?.activeRoom?.status;
-            return roomStatus === "watching" || roomStatus === "idle";
-        };
-
-        // After auto-playing a new episode in a party, notify the server
-        // so the room transitions from Idle to Watching and heartbeat starts.
-        // Only send when room is idle (fresh episode start). For any other
-        // status, the joiner just syncs via heartbeat — sending Play here
-        // would reset everyone because video.currentTime is still 0 at
-        // MANIFEST_PARSED time (HLS hasn't loaded segments yet).
-        const notifyPartyPlay = () => {
-            if (isInParty && watchParty && isHost && !isQualityChange) {
-                const roomStatus = watchParty?.activeRoom?.status;
-                if (roomStatus !== "idle") return;
-                // Use resumePosition instead of video.currentTime — at
-                // MANIFEST_PARSED time, HLS hasn't seeked yet so
-                // currentTime is still 0.
-                const posMs = Math.floor(resumePosition * 1000);
-                // Update remoteRef immediately so applySync doesn't pause us
-                // before the server broadcasts the play event back
-                remoteRef.current.t = resumePosition;
-                remoteRef.current.playing = true;
-                remoteRef.current.m = performance.now();
-                watchParty.sendPlay(posMs);
-            }
-        };
+        // Outside a party, play as soon as the stream is ready. In a party the
+        // server decides: the player loads paused, reports "ready" on its first
+        // canplay, and starts when the server says everyone is ready (or
+        // immediately via applySync if the room is already playing).
+        const shouldAutoPlay = !inParty;
 
         if ((info.type === "hls" || info.type === "directstream") && Hls.isSupported()) {
             const hls = new Hls({
@@ -419,14 +419,8 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
             hls.attachMedia(video);
             hls.on(Hls.Events.MANIFEST_PARSED, () => {
                 isTransitioningRef.current = false;
-                if (shouldAutoPlay()) {
-                    video.play().then(notifyPartyPlay).catch(() => {});
-                }
-                // Request authoritative position when joining mid-stream.
-                // Skip for new episodes (resumePosition 0) — the room is Idle
-                // and the sync response would incorrectly pause the video.
-                if (isInParty && watchParty && !isQualityChange && resumePosition > 0) {
-                    watchParty.sendSyncRequest();
+                if (shouldAutoPlay) {
+                    video.play().catch(() => {});
                 }
             });
             hls.on(Hls.Events.ERROR, (_event, data) => {
@@ -470,12 +464,8 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
             video.src = info.url;
             video.currentTime = resumePosition;
             isTransitioningRef.current = false;
-            if (shouldAutoPlay()) {
-                video.play().then(notifyPartyPlay).catch(() => {});
-            }
-            // Request authoritative position from server after load (only when joining mid-stream)
-            if (isInParty && watchParty && !isQualityChange && resumePosition > 0) {
-                watchParty.sendSyncRequest();
+            if (shouldAutoPlay) {
+                video.play().catch(() => {});
             }
         }
     };
@@ -545,13 +535,20 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
         };
     }, [item.ratingKey, item.key, isGuest]);
 
-    // Pause watch party on true component unmount only (not on episode transitions).
-    // Guard: only send if we have a real position (> 0) to avoid resetting the room.
+    // Pause the watch party when this user leaves the player (VideoPlayer stays
+    // mounted across episode changes, so this is a real exit). Only when the
+    // room is still on this media, so a stale position can't land on new media.
     useEffect(() => {
         return () => {
-            if (isInPartyRef.current && watchPartyRef.current && savedPositionRef.current > 0) {
-                watchPartyRef.current.sendPause(Math.floor(savedPositionRef.current * 1000));
+            const wp = watchPartyRef.current;
+            if (
+                isInPartyRef.current && wp && savedPositionRef.current > 0
+                && wp.playbackRef.current?.media_id === currentRatingKeyRef.current
+                && wp.playbackRef.current?.status === "watching"
+            ) {
+                wp.sendPause(Math.floor(savedPositionRef.current * 1000));
             }
+            if (wp) wp.playerStatusRef.current = null;
         };
     }, []);
 
@@ -673,13 +670,31 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
         return r.playing ? r.t + (performance.now() - r.m) / 1000 : r.t;
     }, []);
 
+    // Try to play; if the browser blocks autoplay, tell the room we're not ready
+    // (it waits for everyone) and show a "click to join" prompt.
+    const partyPlay = useCallback((video: HTMLVideoElement) => {
+        video.play().catch((err: unknown) => {
+            if (!(err instanceof DOMException) || err.name !== "NotAllowedError") return;
+            if (!autoplayBlockedRef.current) {
+                autoplayBlockedRef.current = true;
+                setAutoplayBlocked(true);
+            }
+            if (!localBufferingRef.current) {
+                localBufferingRef.current = true;
+                watchPartyRef.current?.sendBuffering();
+            }
+        });
+    }, []);
+
     // Apply sync: proportional rate correction or hard seek
     const applySync = useCallback(() => {
         const video = videoRef.current;
         if (!video) return;
 
-        // If anyone is buffering, keep video paused and don't sync
-        if (bufferingUsersRef.current.size > 0) {
+        // If anyone else is buffering, keep video paused and don't sync.
+        // (Our own buffering already stalls the video by itself.)
+        const othersBuffering = bufferingIdsRef.current.some(id => id !== selfUserIdRef.current);
+        if (othersBuffering) {
             if (!video.paused) video.pause();
             setSyncStatus("syncing");
             return;
@@ -687,6 +702,12 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
 
         const target = rTarget();
         const diff = target - video.currentTime;
+
+        // At the end of the media, wait for the room to move on. Calling play()
+        // on an ended video would restart it from 0:00.
+        if (video.ended || (video.duration && target >= video.duration - 0.25)) {
+            return;
+        }
 
         video.preservesPitch = true;
 
@@ -705,6 +726,7 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
         if (Math.abs(diff) > 0.5) {
             // Hard seek for large drift
             if (video.readyState >= 1) {
+                syncSeekRef.current = true;
                 video.currentTime = target;
                 setCurrentTime(target);
             }
@@ -720,10 +742,11 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
             }
         }
 
-        // Match play/pause state
+        // Match play/pause state. Never start before the stream has loaded:
+        // the server only plays once everyone reported ready.
         if (remoteRef.current.playing !== !video.paused) {
             if (remoteRef.current.playing) {
-                video.play().catch(() => {});
+                if (partyLoadedRef.current && !autoplayBlockedRef.current) partyPlay(video);
             } else {
                 video.pause();
             }
@@ -731,126 +754,114 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
 
         setSyncStatus(Math.abs(diff) <= 0.2 ? "in_sync" : "syncing");
         setDisplayRate(video.playbackRate);
-    }, [rTarget]);
+    }, [rTarget, partyPlay]);
 
-    // Watch party: subscribe to player events from provider
+    // Watch party: subscribe to player events from the provider. Reads the
+    // context through watchPartyRef so this subscribes once per party session
+    // instead of tearing down and re-seeding on every provider render.
     useEffect(() => {
-        if (!watchParty || !isInParty) return;
+        const wp = watchPartyRef.current;
+        if (!wp || !isInParty) return;
 
-        // Seed remoteRef from current room state so applySync has a valid target
-        // even before the first heartbeat/room_state arrives
-        const room = watchParty.activeRoom;
-        if (room) {
-            remoteRef.current.t = (room.position_ms ?? 0) / 1000;
-            remoteRef.current.playing = room.status === "watching";
-            remoteRef.current.m = performance.now();
+        const setRemote = (positionMs: number, playing: boolean, at = performance.now()) => {
+            remoteRef.current = {t: positionMs / 1000, playing, m: at};
+        };
+
+        // Seed from the latest authoritative state so applySync has a valid
+        // target before the next heartbeat arrives.
+        const seed = wp.playbackRef.current;
+        if (seed && seed.media_id === currentRatingKeyRef.current) {
+            setRemote(seed.position_ms, seed.status === "watching", seed.receivedAt);
         }
+
+        const goToMedia = (mediaId: string) => {
+            navigate(`/player/${mediaId}${fromParam ? `?from=${encodeURIComponent(fromParam)}` : ""}`, {replace: true});
+        };
+
+        // True while this user asked the room to switch to the current item
+        // and the server hasn't confirmed yet; older room state must not
+        // drag us back to the previous media.
+        const awaitingOwnMediaChange = () => {
+            const pending = watchPartyRef.current?.pendingMediaRef.current;
+            return !!pending && pending.mediaId === currentRatingKeyRef.current && Date.now() - pending.at < 5000;
+        };
+
+        // Playback messages (play/pause/seek) describe the room's media; ignore
+        // them if the room is on something else (we're about to navigate).
+        const roomOnThisMedia = () => watchPartyRef.current?.playbackRef.current?.media_id === currentRatingKeyRef.current;
 
         const handlePartyEvent = (msg: WsMessage) => {
             const video = videoRef.current;
             if (!video) return;
 
-            syncFromPartyRef.current = true;
             switch (msg.type) {
                 case "heartbeat":
-                    // Check media_id: if we're on the wrong episode, navigate
+                case "room_state":
+                    bufferingIdsRef.current = msg.buffering_user_ids;
                     if (msg.media_id && msg.media_id !== currentRatingKeyRef.current) {
-                        navigate(`/player/${msg.media_id}${fromParam ? `?from=${encodeURIComponent(fromParam)}` : ""}`, {replace: true});
+                        if (!awaitingOwnMediaChange()) goToMedia(msg.media_id);
                         break;
                     }
-                    remoteRef.current.t = msg.server_time;
-                    remoteRef.current.m = performance.now();
-                    remoteRef.current.playing = true;
+                    setRemote(msg.position_ms, !msg.is_paused);
                     applySync();
                     break;
-                case "play": {
-                    // Clear this user from buffering set if they were buffering
-                    const uid = msg.user_id;
-                    if (uid && bufferingUsersRef.current.has(uid)) {
-                        bufferingUsersRef.current.delete(uid);
-                        setBufferingUsers(new Set(bufferingUsersRef.current));
-                    }
-                    remoteRef.current.t = msg.position_ms / 1000;
-                    remoteRef.current.playing = true;
-                    remoteRef.current.m = performance.now();
-                    applySync();
-                    break;
-                }
+                case "play":
                 case "pause":
-                    remoteRef.current.t = msg.position_ms / 1000;
-                    remoteRef.current.playing = false;
-                    remoteRef.current.m = performance.now();
-                    applySync();
-                    break;
                 case "seek":
-                    remoteRef.current.t = msg.position_ms / 1000;
-                    remoteRef.current.m = performance.now();
+                    if (awaitingOwnMediaChange() || !roomOnThisMedia()) break;
+                    setRemote(
+                        msg.position_ms,
+                        msg.type === "play" ? true : msg.type === "pause" ? false : remoteRef.current.playing,
+                    );
                     applySync();
                     break;
-                case "room_state":
-                    remoteRef.current.t = msg.position_ms / 1000;
-                    remoteRef.current.playing = !msg.is_paused;
-                    remoteRef.current.m = performance.now();
-                    applySync();
-                    // Tell the server we've synced — unblocks state-changing messages
-                    watchParty?.sendSyncAck();
-                    break;
-                case "sync_response":
-                    remoteRef.current.t = msg.position_ms / 1000;
-                    remoteRef.current.playing = !msg.is_paused;
-                    remoteRef.current.m = performance.now();
-                    applySync();
-                    // Tell the server we've synced — unblocks state-changing messages
-                    watchParty?.sendSyncAck();
-                    break;
-                case "buffering": {
-                    // Another user is buffering: pause our video, show who's buffering
-                    const buid = msg.user_id;
-                    if (buid) {
-                        bufferingUsersRef.current.add(buid);
-                        setBufferingUsers(new Set(bufferingUsersRef.current));
-                    }
-                    if (!video.paused) video.pause();
-                    break;
-                }
-                case "leave": {
-                    // Clear this user from buffering set when they disconnect
-                    const luid = msg.user_id;
-                    if (luid && bufferingUsersRef.current.has(luid)) {
-                        bufferingUsersRef.current.delete(luid);
-                        setBufferingUsers(new Set(bufferingUsersRef.current));
+                case "media_change":
+                    bufferingIdsRef.current = [];
+                    if (msg.media_id === currentRatingKeyRef.current) {
+                        // Our own media change echoed back: hold at the start offset until the room starts.
+                        setRemote(msg.position_ms ?? 0, false);
+                        applySync();
+                        // If we finished loading before the server switched media, our
+                        // first "ready" was ignored; send it again now.
+                        if (partyLoadedRef.current) watchPartyRef.current?.sendReady(msg.media_id);
                     }
                     break;
-                }
-                case "all_ready":
-                    // Legacy: still handle in case server sends it
-                    video.currentTime = 0;
-                    video.play().catch(() => {});
+                case "buffering_state":
+                    bufferingIdsRef.current = msg.user_ids;
+                    applySync();
                     break;
             }
-            setTimeout(() => { syncFromPartyRef.current = false; }, 100);
         };
 
-        watchParty.onPlayerEvent.current = handlePartyEvent;
+        wp.onPlayerEvent.current = handlePartyEvent;
+        // Report this player's state in keepalive pings so the server can
+        // recover a lost ready/buffering/buffering_end message.
+        wp.playerStatusRef.current = () => ({
+            media_id: currentRatingKeyRef.current,
+            buffering: localBufferingRef.current,
+            loaded: partyLoadedRef.current,
+        });
         return () => {
-            watchParty.onPlayerEvent.current = null;
+            if (wp.onPlayerEvent.current === handlePartyEvent) wp.onPlayerEvent.current = null;
         };
-    }, [watchParty, isInParty, applySync, navigate]);
+    }, [isInParty, applySync, navigate, fromParam]);
 
-    // Watch party: notify room of current media change.
-    // Any synced user can change the video — the sync flag system prevents
-    // newly joining clients from accidentally resetting room state.
+    // Watch party: when this user starts different media, switch the room to
+    // it, starting at this user's resume point. Members who arrived here
+    // because the room switched (room already on this media) send nothing.
     useEffect(() => {
-        if (isInParty && watchParty) {
-            watchParty.sendMediaChange(item.ratingKey, item.title, item.duration);
-        }
-    }, [item.ratingKey]);
+        const wp = watchPartyRef.current;
+        if (!isInPartyRef.current || !wp) return;
+        const roomMedia = wp.playbackRef.current?.media_id ?? wp.activeRoom?.media_id;
+        if (roomMedia === item.ratingKey) return;
+        wp.sendMediaChange(item.ratingKey, item.title, item.duration, Math.floor(localStartPosition() * 1000));
+    }, [item.ratingKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // Watch party: detect connection loss (no heartbeat for 2.5s)
+    // Watch party: detect connection loss (heartbeats arrive at least every 2s)
     useEffect(() => {
         if (!isInParty) return;
         const interval = window.setInterval(() => {
-            if (performance.now() - remoteRef.current.m > 2500) {
+            if (performance.now() - remoteRef.current.m > 4500) {
                 setSyncStatus("disconnected");
             }
         }, 1000);
@@ -861,14 +872,34 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
         };
     }, [isInParty]);
 
+    // The user interacted, so playback is allowed now: stop holding the room.
+    const clearAutoplayBlock = useCallback(() => {
+        if (!autoplayBlockedRef.current) return;
+        autoplayBlockedRef.current = false;
+        setAutoplayBlocked(false);
+        if (localBufferingRef.current) {
+            localBufferingRef.current = false;
+            watchPartyRef.current?.sendBufferingEnd();
+        }
+    }, []);
+
+    const handleJoinPlayback = useCallback(() => {
+        const video = videoRef.current;
+        if (!video) return;
+        audioContextRef.current?.resume().catch(() => {});
+        video.play().then(clearAutoplayBlock).catch(() => {});
+    }, [clearAutoplayBlock]);
+
     const togglePlay = useCallback(() => {
         const video = videoRef.current;
         if (!video) return;
 
         if (video.paused) {
-            video.play();
             if (isInParty && watchParty) {
+                video.play().then(clearAutoplayBlock).catch(() => {});
                 watchParty.sendPlay(Math.floor(video.currentTime * 1000));
+            } else {
+                video.play().catch(() => {});
             }
         } else {
             video.pause();
@@ -876,7 +907,7 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
                 watchParty.sendPause(Math.floor(video.currentTime * 1000));
             }
         }
-    }, [isInParty, watchParty]);
+    }, [isInParty, watchParty, clearAutoplayBlock]);
 
     const handleSeek = useCallback((time: number) => {
         const video = videoRef.current;
@@ -1082,7 +1113,6 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
     const handleTimeUpdate = () => {
         const video = videoRef.current;
         if (!video) return;
-        if (!hasPlayedRef.current) hasPlayedRef.current = true;
         setCurrentTime(video.currentTime);
         savedPositionRef.current = video.currentTime;
 
@@ -1157,40 +1187,50 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
                 }}
                 onError={handleVideoError}
                 onSeeking={() => setIsSeeking(true)}
-                onSeeked={() => setIsSeeking(false)}
+                onSeeked={() => {
+                    setIsSeeking(false);
+                    syncSeekRef.current = false;
+                }}
                 onCanPlay={() => {
                     setIsSeeking(false);
+                    syncSeekRef.current = false;
                     // Cancel pending buffering send
                     if (bufferingTimerRef.current) {
                         clearTimeout(bufferingTimerRef.current);
                         bufferingTimerRef.current = null;
                     }
-                    // If we sent a buffering message, notify recovery.
-                    // Skip during initial load (hasPlayedRef false) to avoid sending Play with wrong position.
-                    // Also skip if the buffering was caused by a party-initiated sync seek.
-                    if (isInParty && watchParty && localBufferingRef.current && hasPlayedRef.current && !syncFromPartyRef.current) {
+                    const wp = watchPartyRef.current;
+                    if (!isInPartyRef.current || !wp) return;
+
+                    // First canplay of this stream: tell the room we're ready, then
+                    // follow its current state (playing rooms start us right away).
+                    if (!partyLoadedRef.current) {
+                        partyLoadedRef.current = true;
+                        wp.sendReady(currentRatingKeyRef.current);
+                        applySync();
+                    }
+                    // Recovered from buffering: clear our entry. The server resumes the
+                    // room only if it was playing; never send Play from here.
+                    if (localBufferingRef.current && !autoplayBlockedRef.current) {
                         localBufferingRef.current = false;
-                        const video = videoRef.current;
-                        if (video) {
-                            watchParty.sendPlay(Math.floor(video.currentTime * 1000));
-                        }
-                    } else if (localBufferingRef.current) {
-                        localBufferingRef.current = false;
+                        wp.sendBufferingEnd();
                     }
                 }}
                 onWaiting={() => {
                     setIsSeeking(true);
-                    // Only send buffering after 1s of continuous waiting (avoid spam from seeks).
-                    // Skip during initial load (hasPlayedRef false) to avoid pausing others while loading.
-                    // Skip if the waiting was caused by a party-initiated sync seek (syncFromPartyRef).
-                    if (isInParty && watchParty && !isTransitioningRef.current && !localBufferingRef.current && hasPlayedRef.current && !syncFromPartyRef.current) {
-                        if (!bufferingTimerRef.current) {
-                            bufferingTimerRef.current = window.setTimeout(() => {
-                                watchParty.sendBuffering();
-                                localBufferingRef.current = true;
-                                bufferingTimerRef.current = null;
-                            }, 1000);
-                        }
+                    // Report buffering after 1s of continuous waiting (avoids spam from
+                    // short seeks). Skip while loading a stream and for seeks issued to
+                    // follow the room.
+                    if (
+                        isInPartyRef.current && partyLoadedRef.current && !isTransitioningRef.current
+                        && !localBufferingRef.current && !syncSeekRef.current && !bufferingTimerRef.current
+                    ) {
+                        bufferingTimerRef.current = window.setTimeout(() => {
+                            bufferingTimerRef.current = null;
+                            if (localBufferingRef.current) return;
+                            localBufferingRef.current = true;
+                            watchPartyRef.current?.sendBuffering();
+                        }, 1000);
                     }
                 }}
                 onEnded={() => {
@@ -1240,16 +1280,30 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
                 onBack={() => navigate(backPath)}
                 isInParty={isInParty}
                 participantCount={watchParty?.activeRoom?.participants.length ?? 0}
-                bufferingUsernames={isInParty
-                    ? [...bufferingUsers].map(uid =>
-                        watchParty?.activeRoom?.participants.find(p => p.user_id === uid)?.username ?? "Someone"
-                    )
-                    : []
-                }
                 isSeeking={isSeeking}
                 onMouseEnter={() => { isOverControlsRef.current = true; }}
                 onMouseLeave={() => { isOverControlsRef.current = false; }}
             />
+
+            {isInParty && (
+                <BufferingCard
+                    buffering={bufferingParticipants}
+                    loading={watchParty?.activeRoom?.status === "loading"}
+                />
+            )}
+
+            {isInParty && autoplayBlocked && (
+                <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
+                    <button
+                        type="button"
+                        onClick={handleJoinPlayback}
+                        className="pointer-events-auto flex items-center gap-2 rounded-xl bg-primary px-5 py-3 font-medium text-white shadow-xl transition-transform hover:scale-105"
+                    >
+                        <Icon icon="mdi:play-circle" width="24"/>
+                        Click to join playback
+                    </button>
+                </div>
+            )}
 
             <SkipButton
                 markers={item.Marker}
@@ -1286,7 +1340,7 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
                 isInParty={isInParty}
                 participants={watchParty?.activeRoom?.participants}
                 hostUserId={watchParty?.activeRoom?.host_user_id}
-                bufferingUsers={isInParty ? bufferingUsers : undefined}
+                bufferingUsers={isInParty ? bufferingUserSet : undefined}
                 onToggleQueue={(episodes?.length || isInParty || isQueueActive) ? () => setShowQueue(q => !q) : undefined}
                 isShuffled={isShuffled}
                 onToggleShuffle={isQueueActive ? toggleShuffle : undefined}
