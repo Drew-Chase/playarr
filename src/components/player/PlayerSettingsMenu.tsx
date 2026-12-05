@@ -1,8 +1,11 @@
-import {Button, Chip} from "@heroui/react";
+import {Button, Chip, Switch} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {AnimatePresence, motion} from "framer-motion";
 import {useEffect, useRef, useState} from "react";
-import type {PlexStream} from "../../lib/types.ts";
+import type {PlexChapter, PlexStream} from "../../lib/types.ts";
+import {useAutoSkip} from "../../hooks/usePlaybackPrefs.ts";
+import {isRecapChapterTitle} from "../../lib/skipSegments.ts";
+import {formatTimestamp, plexImage} from "../../lib/utils.ts";
 
 // ── Quality data ────────────────────────────────────────────────
 
@@ -63,7 +66,7 @@ function qualityLabel(quality: string, groups: QualityGroup[]): string {
 
 // ── Animation variants ──────────────────────────────────────────
 
-type PanelId = "main" | "subtitles" | "audio" | "quality";
+type PanelId = "main" | "subtitles" | "audio" | "quality" | "chapters";
 
 const SLIDE_DISTANCE = 320;
 
@@ -83,6 +86,13 @@ interface PlayerSettingsMenuProps {
     onQualityChange: (q: string) => void;
     onSubtitleSelect?: (streamId: number | null) => void;
     onAudioSelect?: (streamId: number) => void;
+    chapters?: PlexChapter[];
+    currentTime?: number;
+    onChapterSelect?: (time: number) => void;
+}
+
+function chapterTitle(chapter: PlexChapter, position: number): string {
+    return chapter.tag?.trim() || `Chapter ${chapter.index ?? position + 1}`;
 }
 
 export default function PlayerSettingsMenu({
@@ -93,6 +103,9 @@ export default function PlayerSettingsMenu({
     onQualityChange,
     onSubtitleSelect,
     onAudioSelect,
+    chapters = [],
+    currentTime = 0,
+    onChapterSelect,
 }: PlayerSettingsMenuProps) {
     const [isOpen, setIsOpen] = useState(false);
     const [activePanel, setActivePanel] = useState<PanelId>("main");
@@ -123,6 +136,16 @@ export default function PlayerSettingsMenu({
         setIsOpen(false);
         setActivePanel("main");
     };
+
+    const selectChapter = (chapter: PlexChapter) => {
+        onChapterSelect?.(chapter.startTimeOffset / 1000);
+        setIsOpen(false);
+        setActivePanel("main");
+    };
+
+    const currentChapterIndex = chapters.findIndex(
+        c => currentTime >= c.startTimeOffset / 1000 && currentTime < c.endTimeOffset / 1000
+    );
 
     // Close on click outside
     useEffect(() => {
@@ -164,7 +187,7 @@ export default function PlayerSettingsMenu({
             {isOpen && (
                 <div
                     className={`absolute bottom-[calc(100%+8px)] right-0 z-[100000] rounded-large bg-content1 shadow-medium overflow-hidden transition-[width] duration-200 max-h-[min(400px,60vh)] ${
-                        activePanel === "quality" ? "w-[320px]" : "w-[240px]"
+                        activePanel === "quality" || activePanel === "chapters" ? "w-[320px]" : "w-[260px]"
                     }`}
                 >
                     <AnimatePresence mode="popLayout" custom={dirRef.current}>
@@ -185,6 +208,8 @@ export default function PlayerSettingsMenu({
                                     currentSubtitle={currentSubtitle}
                                     currentAudio={currentAudio}
                                     currentQuality={qualityLabel(quality, groups)}
+                                    currentChapter={currentChapterIndex >= 0 ? chapterTitle(chapters[currentChapterIndex], currentChapterIndex) : undefined}
+                                    hasChapters={chapters.length > 0 && !!onChapterSelect}
                                     onGoTo={goTo}
                                 />
                             </motion.div>
@@ -251,6 +276,27 @@ export default function PlayerSettingsMenu({
                                 </SubPanel>
                             </motion.div>
                         )}
+
+                        {activePanel === "chapters" && (
+                            <motion.div
+                                key="chapters"
+                                custom={dirRef.current}
+                                variants={panelVariants}
+                                initial="enter"
+                                animate="center"
+                                exit="exit"
+                                transition={{duration: 0.2, ease: "easeInOut"}}
+                                className="p-1.5"
+                            >
+                                <SubPanel title="Chapters" onBack={goBack}>
+                                    <ChapterList
+                                        chapters={chapters}
+                                        currentIndex={currentChapterIndex}
+                                        onSelect={selectChapter}
+                                    />
+                                </SubPanel>
+                            </motion.div>
+                        )}
                     </AnimatePresence>
                 </div>
             )}
@@ -266,6 +312,8 @@ function MainPanel({
     currentSubtitle,
     currentAudio,
     currentQuality,
+    currentChapter,
+    hasChapters,
     onGoTo,
 }: {
     subtitleStreams: PlexStream[];
@@ -273,8 +321,13 @@ function MainPanel({
     currentSubtitle: string;
     currentAudio: string;
     currentQuality: string;
+    currentChapter?: string;
+    hasChapters: boolean;
     onGoTo: (panel: PanelId) => void;
 }) {
+    const [autoSkipIntro, setAutoSkipIntro] = useAutoSkip("intro");
+    const [autoSkipRecap, setAutoSkipRecap] = useAutoSkip("recap");
+
     return (
         <div className="flex flex-col">
             {subtitleStreams.length > 0 && (
@@ -299,6 +352,90 @@ function MainPanel({
                 value={currentQuality}
                 onClick={() => onGoTo("quality")}
             />
+            {hasChapters && (
+                <MenuRow
+                    icon="mdi:format-list-numbered"
+                    label="Chapters"
+                    value={currentChapter}
+                    onClick={() => onGoTo("chapters")}
+                />
+            )}
+            <div className="border-t border-default-200 my-1"/>
+            <ToggleRow
+                icon="mdi:skip-next-circle-outline"
+                label="Auto-skip intro"
+                selected={autoSkipIntro}
+                onChange={setAutoSkipIntro}
+            />
+            <ToggleRow
+                icon="mdi:history"
+                label="Auto-skip recap"
+                selected={autoSkipRecap}
+                onChange={setAutoSkipRecap}
+            />
+        </div>
+    );
+}
+
+function ToggleRow({icon, label, selected, onChange}: {
+    icon: string;
+    label: string;
+    selected: boolean;
+    onChange: (selected: boolean) => void;
+}) {
+    return (
+        <div className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-sm w-full">
+            <Icon icon={icon} width="18" className="text-default-500 shrink-0"/>
+            <span className="font-medium flex-1">{label}</span>
+            <Switch size="sm" aria-label={label} isSelected={selected} onValueChange={onChange}/>
+        </div>
+    );
+}
+
+function ChapterList({chapters, currentIndex, onSelect}: {
+    chapters: PlexChapter[];
+    currentIndex: number;
+    onSelect: (chapter: PlexChapter) => void;
+}) {
+    const activeRef = useRef<HTMLButtonElement>(null);
+
+    // Bring the playing chapter into view when the panel opens
+    useEffect(() => {
+        activeRef.current?.scrollIntoView({block: "nearest"});
+    }, []);
+
+    return (
+        <div className="flex flex-col max-h-[min(300px,50vh)] overflow-y-auto">
+            {chapters.map((chapter, i) => {
+                const active = i === currentIndex;
+                return (
+                    <button
+                        key={chapter.id ?? i}
+                        ref={active ? activeRef : undefined}
+                        className={`flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-sm w-full text-left transition-colors
+                            ${active ? "bg-primary/20 text-primary" : "hover:bg-default-100"}`}
+                        onClick={() => onSelect(chapter)}
+                    >
+                        {chapter.thumb ? (
+                            <img
+                                src={plexImage(chapter.thumb, 160, 90)}
+                                alt=""
+                                loading="lazy"
+                                className="w-16 aspect-video rounded object-cover bg-default-200 shrink-0"
+                            />
+                        ) : (
+                            <span className="w-6 text-center text-xs text-default-400 shrink-0">{i + 1}</span>
+                        )}
+                        <div className="flex flex-col min-w-0 flex-1">
+                            <span className="truncate font-medium">{chapterTitle(chapter, i)}</span>
+                            <span className="text-xs text-default-400">
+                                {formatTimestamp(chapter.startTimeOffset)}
+                                {isRecapChapterTitle(chapter.tag) && " · Recap"}
+                            </span>
+                        </div>
+                    </button>
+                );
+            })}
         </div>
     );
 }

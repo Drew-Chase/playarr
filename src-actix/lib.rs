@@ -14,6 +14,7 @@ pub mod config;
 mod discover;
 mod downloads;
 mod http_error;
+mod introdb;
 mod plex;
 mod radarr;
 mod settings;
@@ -51,6 +52,7 @@ pub async fn run() -> Result<()> {
     let sonarr_client = web::Data::new(sonarr::client::SonarrClient::new(shared_config.clone()));
     let radarr_client = web::Data::new(radarr::client::RadarrClient::new(shared_config.clone()));
     let room_manager = web::Data::new(watch_party::room::RoomManager::new());
+    let introdb_client = web::Data::new(introdb::client::IntroDbClient::new());
     let config_data = web::Data::new(shared_config.clone());
     let session_key = {
         let cfg = shared_config.read().expect("config lock poisoned");
@@ -116,6 +118,7 @@ pub async fn run() -> Result<()> {
             .app_data(sonarr_client.clone())
             .app_data(radarr_client.clone())
             .app_data(room_manager.clone())
+            .app_data(introdb_client.clone())
             .app_data(health_state.clone())
             .app_data(session_key.clone())
             .service(
@@ -155,6 +158,7 @@ pub async fn run() -> Result<()> {
                         );
                     })
                     .configure(discover::tmdb::configure)
+                    .configure(introdb::configure)
                     .configure(downloads::configure)
 
                     .configure(watch_party::configure)

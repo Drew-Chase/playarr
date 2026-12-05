@@ -15,12 +15,15 @@ interface CreditsOverlayProps {
     onPlayNext: () => void;
     onCancel: () => void;
     relatedId: string;
+    /** False for watch party members: only the host advances, so their countdown stays paused. */
+    canAutoplay?: boolean;
 }
 
-export default function CreditsOverlay({nextEpisode, artUrl, onPlayNext, onCancel, relatedId}: CreditsOverlayProps) {
+export default function CreditsOverlay({nextEpisode, artUrl, onPlayNext, onCancel, relatedId, canAutoplay = true}: CreditsOverlayProps) {
     const navigate = useNavigate();
     const [countdown, setCountdown] = useState(10);
-    const [timerPaused, setTimerPaused] = useState(false);
+    const [userPaused, setUserPaused] = useState(false);
+    const timerPaused = userPaused || !canAutoplay;
 
     const stablePlayNext = useCallback(onPlayNext, []);
 
@@ -182,10 +185,10 @@ export default function CreditsOverlay({nextEpisode, artUrl, onPlayNext, onCance
             <div className="absolute bottom-10 right-10 w-[680px] max-w-[40vw]">
                 <p className="text-white/70 text-sm font-medium mb-3">Up Next</p>
                 <div
-                    className="bg-content1/90 backdrop-blur-md rounded-xl overflow-hidden
-                               shadow-2xl border border-white/10 cursor-pointer
-                               hover:border-white/30 transition-colors"
-                    onClick={onPlayNext}
+                    className={`bg-content1/90 backdrop-blur-md rounded-xl overflow-hidden
+                               shadow-2xl border border-white/10 transition-colors
+                               ${canAutoplay ? "cursor-pointer hover:border-white/30" : "cursor-default"}`}
+                    onClick={canAutoplay ? onPlayNext : undefined}
                 >
                     <div className="flex gap-5 p-5">
                         {/* Thumbnail */}
@@ -228,16 +231,19 @@ export default function CreditsOverlay({nextEpisode, artUrl, onPlayNext, onCance
                     {/* Countdown bar */}
                     <div className="px-5 pb-4 flex items-center gap-3">
                         <button
-                            onClick={(e) => { e.stopPropagation(); setTimerPaused(p => !p); }}
-                            className="text-primary shrink-0 hover:text-white transition-colors"
-                            aria-label={timerPaused ? "Resume countdown" : "Pause countdown"}
+                            onClick={(e) => { e.stopPropagation(); if (canAutoplay) setUserPaused(p => !p); }}
+                            disabled={!canAutoplay}
+                            className={`text-primary shrink-0 transition-colors ${canAutoplay ? "hover:text-white" : "opacity-60 cursor-not-allowed"}`}
+                            aria-label={!canAutoplay ? "Waiting for host" : timerPaused ? "Resume countdown" : "Pause countdown"}
                         >
-                            <Icon icon={timerPaused ? "mdi:play" : "mdi:pause"} width="20"/>
+                            <Icon icon={!canAutoplay ? "mdi:account-clock" : timerPaused ? "mdi:play" : "mdi:pause"} width="20"/>
                         </button>
                         <span className="text-base font-medium text-white whitespace-nowrap">
-                            {timerPaused
-                                ? "Autoplay paused"
-                                : `Playing in ${countdown} second${countdown !== 1 ? "s" : ""}`
+                            {!canAutoplay
+                                ? "Waiting for host"
+                                : timerPaused
+                                    ? "Autoplay paused"
+                                    : `Playing in ${countdown} second${countdown !== 1 ? "s" : ""}`
                             }
                         </span>
                         <div className="flex-1 h-1.5 bg-white/10 rounded-full overflow-hidden ml-2">

@@ -34,6 +34,17 @@ export function useMetadata(id: string) {
     });
 }
 
+/** TheIntroDB skip timestamps for an episode (fallback for missing Plex markers). */
+export function useIntroDb(id: string, enabled: boolean) {
+    return useQuery({
+        queryKey: ["introdb", id],
+        queryFn: () => plexApi.getIntroDb(id),
+        enabled: !!id && enabled,
+        staleTime: 60 * 60 * 1000,
+        retry: false,
+    });
+}
+
 export function useChildren(id: string) {
     return useQuery({
         queryKey: ["plex", "children", id],

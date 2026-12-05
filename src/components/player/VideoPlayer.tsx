@@ -16,7 +16,8 @@ import PlayerOverlay from "./PlayerOverlay.tsx";
 import WatchQueuePanel from "./WatchQueuePanel.tsx";
 import EpisodeQueuePanel from "./EpisodeQueuePanel.tsx";
 import SkipButton from "./SkipButton.tsx";
-import {getSkipSegments} from "../../lib/skipSegments.ts";
+import {getCreditsStart, getSkipSegments} from "../../lib/skipSegments.ts";
+import {useIntroDb} from "../../hooks/usePlex.ts";
 import CreditsOverlay from "./CreditsOverlay.tsx";
 
 import {plexImage} from "../../lib/utils.ts";
@@ -1111,7 +1112,10 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
         return () => document.removeEventListener("keydown", handleKeyDown);
     }, [volume, isPlaying, isFullscreen, isDrawerOpen, handleSeek, togglePlay, toggleFullscreen, handleMuteToggle, handleVolumeChange]);
 
-    const skipSegments = useMemo(() => getSkipSegments(item), [item]);
+    // TheIntroDB fills in intro/recap/credits that Plex markers and chapters don't cover
+    const {data: introDb} = useIntroDb(item.ratingKey, item.type === "episode");
+    const skipSegments = useMemo(() => getSkipSegments(item, introDb), [item, introDb]);
+    const creditsStart = useMemo(() => getCreditsStart(item, introDb), [item, introDb]);
 
     const handleTimeUpdate = () => {
         const video = videoRef.current;
@@ -1125,25 +1129,17 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
             plexApi.scrobble(item.ratingKey).catch(() => {});
         }
 
-        // Credits overlay: activate when entering credits marker region
-        if (!creditsActive && !creditsDismissedRef.current && nextEpisode && (!isInParty || isHost)) {
-            const creditsMarker = item.Marker?.find(
-                (m) => m.type === "credits"
-                    && video.currentTime >= m.startTimeOffset / 1000
-                    && video.currentTime < m.endTimeOffset / 1000
-            );
-            if (creditsMarker) {
-                setCreditsActive(true);
-                setShowQueue(false);
-            }
+        // Credits overlay: activate once the end credits start. Party members
+        // see it too, but only the host's card counts down (see CreditsOverlay).
+        if (!creditsActive && !creditsDismissedRef.current && nextEpisode && creditsStart !== null
+            && video.currentTime >= creditsStart) {
+            setCreditsActive(true);
+            setShowQueue(false);
         }
 
         // Credits overlay: deactivate if user seeks back before credits start
-        if (creditsActive) {
-            const creditsMarker = item.Marker?.find(m => m.type === "credits");
-            if (creditsMarker && video.currentTime < creditsMarker.startTimeOffset / 1000) {
-                setCreditsActive(false);
-            }
+        if (creditsActive && creditsStart !== null && video.currentTime < creditsStart) {
+            setCreditsActive(false);
         }
     };
 
@@ -1335,6 +1331,7 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
                 onToggleFullscreen={toggleFullscreen}
                 onSubtitleSelect={handleSubtitleSelect}
                 onAudioSelect={handleAudioSelect}
+                chapters={item.Chapter}
                 onQualityChange={(q) => {
                     savedPositionRef.current = videoRef.current?.currentTime ?? 0;
                     setQuality(q);
@@ -1364,6 +1361,7 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
                     nextEpisode={nextEpisode}
                     artUrl={plexImage(item.art, 1920, 1080)}
                     onPlayNext={handleCreditsAdvance}
+                    canAutoplay={!isInParty || isHost}
                     onCancel={() => { setCreditsActive(false); creditsDismissedRef.current = true; }}
                     relatedId={item.grandparentRatingKey || item.ratingKey}
                 />

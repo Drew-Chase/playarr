@@ -1,7 +1,7 @@
 import {Button, Tooltip} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {formatTimestamp} from "../../lib/utils.ts";
-import type {BifData, PlexStream, WatchPartyParticipant} from "../../lib/types.ts";
+import type {BifData, PlexChapter, PlexStream, WatchPartyParticipant} from "../../lib/types.ts";
 import PlayerSettingsMenu, {type QualityGroup} from "./PlayerSettingsMenu.tsx";
 import SeekBar from "./SeekBar.tsx";
 import ParticipantsPopover from "./ParticipantsPopover.tsx";
@@ -37,6 +37,7 @@ interface PlayerControlsProps
     onQualityChange: (q: string) => void;
     onSubtitleSelect?: (streamId: number | null) => void;
     onAudioSelect?: (streamId: number) => void;
+    chapters?: PlexChapter[];
     isInParty?: boolean;
     participants?: WatchPartyParticipant[];
     hostUserId?: number;
@@ -77,6 +78,7 @@ export default function PlayerControls({
                                            onQualityChange,
                                            onSubtitleSelect,
                                            onAudioSelect,
+                                           chapters,
                                            isInParty,
                                            participants,
                                            hostUserId,
@@ -196,6 +198,9 @@ export default function PlayerControls({
                         onQualityChange={onQualityChange}
                         onSubtitleSelect={onSubtitleSelect}
                         onAudioSelect={onAudioSelect}
+                        chapters={chapters}
+                        currentTime={currentTime}
+                        onChapterSelect={onSeek}
                     />
                     {isInParty && participants && hostUserId !== undefined && (
                         <ParticipantsPopover participants={participants} hostUserId={hostUserId} bufferingUsers={bufferingUsers}/>

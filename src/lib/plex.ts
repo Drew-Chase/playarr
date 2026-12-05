@@ -5,6 +5,7 @@ import type {
     PlexUser,
     PlexLibrary,
     PlexMediaItem,
+    IntroDbData,
     LibraryItems,
     StreamInfo,
     SearchHub,
@@ -65,6 +66,8 @@ export const plexApi = {
 
     // Media
     getMetadata: (id: string) => api.get<PlexMediaItem>(`/media/${id}`),
+
+    getIntroDb: (id: string) => api.get<IntroDbData>(`/introdb/${id}`),
 
     getChildren: (id: string) => api.get<PlexMediaItem[]>(`/media/${id}/children`),
 

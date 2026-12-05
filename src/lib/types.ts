@@ -110,6 +110,18 @@ export interface PlexChapter {
     endTimeOffset: number;    // milliseconds
 }
 
+/** Skip timestamps from TheIntroDB, in milliseconds. */
+export interface IntroDbSegment {
+    start_ms: number;
+    end_ms: number;
+}
+
+export interface IntroDbData {
+    intro: IntroDbSegment[];
+    recap: IntroDbSegment[];
+    credits: IntroDbSegment[];
+}
+
 export interface PlexExtra {
     ratingKey: string;
     key: string;
