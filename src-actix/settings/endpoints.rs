@@ -162,17 +162,13 @@ pub async fn test_download_client_connection(
             client.get(&api_url).send().await
         }
         "nzbget" => {
-            let api_url = if !username.is_empty() {
-                let authed = base.replacen("://", &format!("://{}:{}@", username, password), 1);
-                format!("{}/jsonrpc", authed)
-            } else {
-                format!("{}/jsonrpc", base)
-            };
-            client
-                .post(&api_url)
-                .json(&serde_json::json!({"method": "version", "params": []}))
-                .send()
-                .await
+            let mut req = client
+                .post(format!("{}/jsonrpc", base))
+                .json(&serde_json::json!({"method": "version", "params": []}));
+            if !username.is_empty() {
+                req = req.basic_auth(username, Some(password));
+            }
+            req.send().await
         }
         "qbittorrent" => {
             let api_url = format!("{}/api/v2/app/version", base);

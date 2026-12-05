@@ -1,11 +1,22 @@
 use super::{ClientDownloads, DownloadHistoryItem, DownloadItem};
 
-fn build_api_url(url: &str, username: &str, password: &str) -> String {
-    let base = url.trim_end_matches('/');
-    if !username.is_empty() {
-        format!("{}:{}/jsonrpc", base.replacen("://", &format!("://{}:{}@", username, password), 1), "")
+/// Build a JSON-RPC request, sending credentials as HTTP basic auth. (They
+/// used to be spliced into the URL, which produced an invalid port and leaked
+/// the password into error messages.)
+fn rpc(
+    client: &reqwest::Client,
+    url: &str,
+    username: &str,
+    password: &str,
+    body: serde_json::Value,
+) -> reqwest::RequestBuilder {
+    let req = client
+        .post(format!("{}/jsonrpc", url.trim_end_matches('/')))
+        .json(&body);
+    if username.is_empty() {
+        req
     } else {
-        format!("{}/jsonrpc", base)
+        req.basic_auth(username, Some(password))
     }
 }
 
@@ -13,9 +24,7 @@ pub async fn pause_queue(url: &str, username: &str, password: &str) -> color_eyr
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(10))
         .build()?;
-    let api_url = build_api_url(url, username, password);
-    client.post(&api_url)
-        .json(&serde_json::json!({"method": "pausedownload", "params": []}))
+    rpc(&client, url, username, password, serde_json::json!({"method": "pausedownload", "params": []}))
         .send().await?;
     Ok(())
 }
@@ -24,9 +33,7 @@ pub async fn resume_queue(url: &str, username: &str, password: &str) -> color_ey
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(10))
         .build()?;
-    let api_url = build_api_url(url, username, password);
-    client.post(&api_url)
-        .json(&serde_json::json!({"method": "resumedownload", "params": []}))
+    rpc(&client, url, username, password, serde_json::json!({"method": "resumedownload", "params": []}))
         .send().await?;
     Ok(())
 }
@@ -36,20 +43,12 @@ pub async fn fetch_downloads(url: &str, username: &str, password: &str) -> color
         .timeout(std::time::Duration::from_secs(10))
         .build()?;
 
-    let api_url = build_api_url(url, username, password);
-
     // Fetch queue, history, and status in parallel
-    let queue_req = client
-        .post(&api_url)
-        .json(&serde_json::json!({"method": "listgroups", "params": []}))
+    let queue_req = rpc(&client, url, username, password, serde_json::json!({"method": "listgroups", "params": []}))
         .send();
-    let history_req = client
-        .post(&api_url)
-        .json(&serde_json::json!({"method": "history", "params": [false]}))
+    let history_req = rpc(&client, url, username, password, serde_json::json!({"method": "history", "params": [false]}))
         .send();
-    let status_req = client
-        .post(&api_url)
-        .json(&serde_json::json!({"method": "status", "params": []}))
+    let status_req = rpc(&client, url, username, password, serde_json::json!({"method": "status", "params": []}))
         .send();
 
     let (queue_resp, history_resp, status_resp) = tokio::join!(queue_req, history_req, status_req);

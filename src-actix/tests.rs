@@ -1170,6 +1170,35 @@ async fn downloads_status_returns_count() {
     assert_eq!(body["configured_clients"], 0);
 }
 
+#[actix_rt::test]
+async fn nzbget_sends_credentials_as_basic_auth() {
+    let nzbget = MockServer::start().await;
+    // "user:pass" in base64; the URL must be plain host:port/jsonrpc.
+    Mock::given(method("POST"))
+        .and(path("/jsonrpc"))
+        .and(header("Authorization", "Basic dXNlcjpwYXNz"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"result": []})))
+        .expect(3)
+        .mount(&nzbget).await;
+
+    let config = mock_config("http://plex.local:32400", "token");
+    config.write().unwrap().download_clients = vec![DownloadClientConfig {
+        name: "NZBGet".into(),
+        client_type: DownloadClientType::Nzbget,
+        url: nzbget.uri(),
+        api_key: String::new(),
+        username: "user".into(),
+        password: "pass".into(),
+        enabled: true,
+    }];
+    let app = test_app!(config);
+
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/downloads").to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    // Dropping the mock server verifies all three RPC calls arrived with basic auth.
+}
+
 // ─── Watch Party ─────────────────────────────────────────────────────────────
 
 #[actix_rt::test]
