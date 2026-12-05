@@ -1133,6 +1133,193 @@ async fn watch_party_invalid_id_returns_400() {
     assert_eq!(resp.status(), 400);
 }
 
+// ─── Watch Party room state ──────────────────────────────────────────────────
+
+mod room_state {
+    use crate::watch_party::room::{
+        Participant, RoomAccessMode, RoomManager, RoomStatus, HEARTBEAT_IDLE_MS,
+    };
+    use uuid::Uuid;
+
+    const HOST: i64 = 1;
+    const GUEST: i64 = 2;
+
+    /// A room with the host and one guest, both connected.
+    fn room_with_two_users() -> (RoomManager, Uuid) {
+        let rooms = RoomManager::new();
+        let room = rooms.create_room(
+            None, HOST, "host".into(), String::new(), RoomAccessMode::Everyone, vec![],
+        );
+        rooms.add_participant(&room.id, Participant {
+            user_id: GUEST,
+            username: "guest".into(),
+            thumb: String::new(),
+            joined_at: chrono::Utc::now(),
+        });
+        rooms.register_presence(&room.id, HOST);
+        rooms.register_presence(&room.id, GUEST);
+        (rooms, room.id)
+    }
+
+    fn status(rooms: &RoomManager, id: &Uuid) -> RoomStatus {
+        rooms.get_room(id).unwrap().status
+    }
+
+    #[test]
+    fn stale_connection_cleanup_keeps_newer_connection() {
+        let rooms = RoomManager::new();
+        let room = rooms.create_room(None, HOST, "host".into(), String::new(), RoomAccessMode::Everyone, vec![]);
+        let (old_conn, _) = rooms.register_presence(&room.id, HOST);
+        let (new_conn, replaced) = rooms.register_presence(&room.id, HOST);
+        assert_eq!(replaced, Some(old_conn));
+
+        // The old socket closing must not remove the reconnected one.
+        assert!(!rooms.unregister_presence(&room.id, HOST, old_conn));
+        assert!(rooms.is_connected(&room.id, HOST));
+        assert!(rooms.unregister_presence(&room.id, HOST, new_conn));
+        assert!(!rooms.is_connected(&room.id, HOST));
+    }
+
+    #[test]
+    fn reconnect_within_grace_cancels_leave() {
+        let (rooms, id) = room_with_two_users();
+        let (conn, _) = rooms.register_presence(&id, GUEST);
+        assert!(rooms.unregister_presence(&id, GUEST, conn));
+        let token = rooms.schedule_leave(&id, GUEST);
+
+        rooms.register_presence(&id, GUEST);
+        assert!(rooms.cancel_pending_leave(&id, GUEST));
+        assert!(!rooms.take_pending_leave(&id, GUEST, token));
+        // Rejoining an existing participant is not announced as a new join.
+        assert!(rooms.find_participant(&id, GUEST).is_some());
+    }
+
+    #[test]
+    fn newer_disconnect_supersedes_older_grace_timer() {
+        let (rooms, id) = room_with_two_users();
+        let (conn, _) = rooms.register_presence(&id, GUEST);
+        rooms.unregister_presence(&id, GUEST, conn);
+        let first = rooms.schedule_leave(&id, GUEST);
+        let second = rooms.schedule_leave(&id, GUEST);
+        assert!(!rooms.take_pending_leave(&id, GUEST, first));
+        assert!(rooms.take_pending_leave(&id, GUEST, second));
+    }
+
+    #[test]
+    fn media_change_waits_for_everyone_then_starts_at_resume_point() {
+        let (rooms, id) = room_with_two_users();
+        let t = rooms.change_media(&id, "42".into(), None, 0, 60_000).unwrap();
+        assert_eq!(t.position_ms, 60_000);
+        assert_eq!(status(&rooms, &id), RoomStatus::Loading);
+
+        // Same media again is a no-op (no reset to 0).
+        assert!(rooms.change_media(&id, "42".into(), None, 0, 0).is_none());
+
+        assert!(rooms.mark_ready(&id, HOST, "42").is_none());
+        assert!(rooms.mark_ready(&id, GUEST, "stale-media").is_none());
+        let start = rooms.mark_ready(&id, GUEST, "42").unwrap();
+        assert_eq!(start.position_ms, 60_000);
+        assert_eq!(status(&rooms, &id), RoomStatus::Watching);
+    }
+
+    #[test]
+    fn disconnect_of_last_unready_user_starts_playback() {
+        let (rooms, id) = room_with_two_users();
+        rooms.change_media(&id, "42".into(), None, 0, 0);
+        rooms.mark_ready(&id, HOST, "42");
+
+        let (conn, _) = rooms.register_presence(&id, GUEST);
+        rooms.unregister_presence(&id, GUEST, conn);
+        let outcome = rooms.handle_disconnect(&id, GUEST);
+        assert!(outcome.paused.is_none());
+        assert!(outcome.started.is_some());
+        assert_eq!(status(&rooms, &id), RoomStatus::Watching);
+    }
+
+    #[test]
+    fn disconnect_while_watching_pauses_room() {
+        let (rooms, id) = room_with_two_users();
+        rooms.user_play(&id, 5_000);
+        let (conn, _) = rooms.register_presence(&id, GUEST);
+        rooms.unregister_presence(&id, GUEST, conn);
+        let outcome = rooms.handle_disconnect(&id, GUEST);
+        assert!(outcome.paused.unwrap().position_ms >= 5_000);
+        assert_eq!(status(&rooms, &id), RoomStatus::Paused);
+    }
+
+    #[test]
+    fn buffering_recovery_resumes_only_if_room_wanted_to_play() {
+        let (rooms, id) = room_with_two_users();
+        rooms.user_play(&id, 0);
+
+        let change = rooms.set_buffering(&id, GUEST, true).unwrap();
+        assert_eq!(change.user_ids, vec![GUEST]);
+        assert_eq!(status(&rooms, &id), RoomStatus::Buffering);
+        // Repeating the same state changes nothing.
+        assert!(rooms.set_buffering(&id, GUEST, true).is_none());
+
+        let change = rooms.set_buffering(&id, GUEST, false).unwrap();
+        assert!(change.resumed.is_some());
+        assert_eq!(status(&rooms, &id), RoomStatus::Watching);
+
+        // Someone pauses while a user buffers: recovery must not unpause.
+        rooms.set_buffering(&id, GUEST, true);
+        rooms.user_pause(&id, 10_000);
+        let change = rooms.set_buffering(&id, GUEST, false).unwrap();
+        assert!(change.resumed.is_none());
+        assert_eq!(status(&rooms, &id), RoomStatus::Paused);
+    }
+
+    #[test]
+    fn play_while_someone_buffers_waits_for_them() {
+        let (rooms, id) = room_with_two_users();
+        rooms.set_buffering(&id, GUEST, true);
+        rooms.user_play(&id, 1_000);
+        assert_eq!(status(&rooms, &id), RoomStatus::Buffering);
+        assert!(rooms.snapshot(&id).unwrap().is_paused);
+
+        let change = rooms.set_buffering(&id, GUEST, false).unwrap();
+        assert_eq!(change.resumed.unwrap().position_ms, 1_000);
+    }
+
+    #[test]
+    fn seq_increases_on_every_transition() {
+        let (rooms, id) = room_with_two_users();
+        let mut seqs = vec![
+            rooms.change_media(&id, "1".into(), None, 0, 0).unwrap().seq,
+            rooms.user_play(&id, 0).unwrap().seq,
+            rooms.user_seek(&id, 30_000).unwrap().seq,
+            rooms.set_buffering(&id, GUEST, true).unwrap().seq,
+            rooms.set_buffering(&id, GUEST, false).unwrap().seq,
+            rooms.user_pause(&id, 31_000).unwrap().seq,
+        ];
+        seqs.push(rooms.snapshot(&id).unwrap().seq);
+        assert!(seqs.windows(2).take(5).all(|w| w[0] < w[1]), "{seqs:?}");
+        assert_eq!(seqs[5], seqs[6]);
+    }
+
+    #[test]
+    fn heartbeat_cadence_depends_on_status() {
+        let (rooms, id) = room_with_two_users();
+        let t0 = 1_000_000;
+        // Paused/idle rooms beat every 2s.
+        assert_eq!(rooms.heartbeat_tick(t0).len(), 1);
+        assert!(rooms.heartbeat_tick(t0 + 500).is_empty());
+        assert_eq!(rooms.heartbeat_tick(t0 + HEARTBEAT_IDLE_MS).len(), 1);
+
+        // Playing rooms beat every 500ms.
+        rooms.user_play(&id, 0);
+        let t1 = t0 + HEARTBEAT_IDLE_MS;
+        assert_eq!(rooms.heartbeat_tick(t1 + 500).len(), 1);
+        assert_eq!(rooms.heartbeat_tick(t1 + 1_000).len(), 1);
+
+        // Rooms with nobody connected get no heartbeats.
+        let empty = RoomManager::new();
+        empty.create_room(None, HOST, "h".into(), String::new(), RoomAccessMode::Everyone, vec![]);
+        assert!(empty.heartbeat_tick(t0).is_empty());
+    }
+}
+
 // ─── Live Plex Integration Tests ─────────────────────────────────────────────
 // These tests require a running Plex server with valid config at the default
 // config path. Run with: cargo test -- --ignored

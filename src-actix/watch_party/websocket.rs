@@ -1,3 +1,6 @@
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
 use actix_web::{web, HttpRequest, HttpResponse};
 use actix_ws::Message;
 use futures_util::StreamExt;
@@ -5,33 +8,139 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::plex::client::{PlexClient, PlexUserInfo};
-use super::room::{RoomManager, RoomStatus, Participant};
+use super::room::{
+    BufferingChange, Participant, PlaybackSnapshot, RoomManager, RoomStatus, Transition, now_ms,
+};
+
+/// Close a connection when the client has sent nothing (not even a status
+/// ping, which it sends every 5s) for this long.
+const CLIENT_TIMEOUT: Duration = Duration::from_secs(20);
+/// How often the liveness check runs.
+const LIVENESS_CHECK_INTERVAL: Duration = Duration::from_secs(5);
+/// How long a disconnected user stays in the room before others are told
+/// they left. A reconnect inside this window is silent.
+const LEAVE_GRACE: Duration = Duration::from_secs(5);
+
+/// Why a playback transition happened. Clients use it for notifications.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum PlaybackCause {
+    /// A user pressed play/pause/seek.
+    #[default]
+    User,
+    /// A user's connection dropped, so the room paused.
+    Disconnect,
+    /// Everyone finished loading new media.
+    Start,
+    /// The last buffering user recovered.
+    BufferingResolved,
+}
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum WsMessage {
+    // ─── Playback (client → server request, server → all clients result) ───
     #[serde(rename = "play")]
-    Play { position_ms: u64, #[serde(default)] user_id: i64 },
+    Play {
+        position_ms: u64,
+        #[serde(default)] user_id: i64,
+        #[serde(default)] username: String,
+        #[serde(default)] seq: u64,
+        #[serde(default)] cause: PlaybackCause,
+    },
     #[serde(rename = "pause")]
-    Pause { position_ms: u64, #[serde(default)] user_id: i64 },
+    Pause {
+        position_ms: u64,
+        #[serde(default)] user_id: i64,
+        #[serde(default)] username: String,
+        #[serde(default)] seq: u64,
+        #[serde(default)] cause: PlaybackCause,
+    },
     #[serde(rename = "seek")]
-    Seek { position_ms: u64, #[serde(default)] user_id: i64 },
-    #[serde(rename = "sync_request")]
-    SyncRequest,
-    #[serde(rename = "sync_response")]
-    SyncResponse {
+    Seek {
+        position_ms: u64,
+        #[serde(default)] user_id: i64,
+        #[serde(default)] username: String,
+        #[serde(default)] seq: u64,
+        #[serde(default)] cause: PlaybackCause,
+    },
+    #[serde(rename = "media_change")]
+    MediaChange {
+        media_id: String,
+        #[serde(default)]
+        title: Option<String>,
+        #[serde(default)]
+        duration_ms: u64,
+        /// Start offset (resume point) for the new media.
+        #[serde(default)]
+        position_ms: u64,
+        #[serde(default)] user_id: i64,
+        #[serde(default)] username: String,
+        #[serde(default)] seq: u64,
+    },
+
+    // ─── State sync (server → client) ──────────────────────────────────────
+    /// Full authoritative playback state. Sent every 500ms while playing and
+    /// every 2s otherwise, so a client that missed a message self-corrects.
+    #[serde(rename = "heartbeat")]
+    Heartbeat {
         position_ms: u64,
         is_paused: bool,
+        status: RoomStatus,
         media_id: String,
+        seq: u64,
+        buffering_user_ids: Vec<i64>,
+        timestamp: u64,
     },
-    #[serde(rename = "heartbeat")]
-    Heartbeat { server_time: f64, timestamp: u64, media_id: String },
+    #[serde(rename = "room_state")]
+    RoomStateSnapshot {
+        media_id: String,
+        media_title: Option<String>,
+        position_ms: u64,
+        is_paused: bool,
+        status: RoomStatus,
+        seq: u64,
+        buffering_user_ids: Vec<i64>,
+        participants: Vec<ParticipantInfo>,
+        episode_queue: Vec<String>,
+    },
+    #[serde(rename = "buffering_state")]
+    BufferingState { user_ids: Vec<i64>, seq: u64 },
+
+    // ─── Client → server ───────────────────────────────────────────────────
+    /// Ask for an immediate heartbeat.
+    #[serde(rename = "sync_request")]
+    SyncRequest,
+    #[serde(rename = "sync_ack")]
+    SyncAck,
+    #[serde(rename = "buffering")]
+    Buffering { #[serde(default)] user_id: i64 },
+    #[serde(rename = "buffering_end")]
+    BufferingEnd { #[serde(default)] user_id: i64 },
+    /// The client loaded `media_id` at the room's start position.
+    #[serde(rename = "ready")]
+    Ready {
+        #[serde(default)] user_id: i64,
+        #[serde(default)] media_id: String,
+    },
+    /// Keepalive that also reports the client's state, so a lost
+    /// buffering/buffering_end/ready message is reconciled.
+    #[serde(rename = "ping")]
+    Ping {
+        #[serde(default)] media_id: Option<String>,
+        #[serde(default)] buffering: Option<bool>,
+        #[serde(default)] loaded: Option<bool>,
+    },
+    #[serde(rename = "pong")]
+    Pong,
     #[serde(rename = "next_episode")]
     NextEpisode,
     #[serde(rename = "queue_add")]
     QueueAdd { media_id: String },
     #[serde(rename = "queue_remove")]
     QueueRemove { index: usize },
+
+    // ─── Room membership and misc ──────────────────────────────────────────
     #[serde(rename = "chat")]
     ChatMessage {
         from: String,
@@ -55,45 +164,28 @@ pub enum WsMessage {
         #[serde(alias = "name", default)]
         username: String,
     },
-    #[serde(rename = "media_change")]
-    MediaChange {
-        media_id: String,
-        #[serde(default)]
-        title: Option<String>,
-        #[serde(default)]
-        duration_ms: u64,
-    },
     #[serde(rename = "navigate")]
     Navigate { media_id: String, route: String },
     #[serde(rename = "kicked")]
     Kicked { reason: Option<String> },
     #[serde(rename = "room_closed")]
     RoomClosed,
-    #[serde(rename = "room_state")]
-    RoomStateSnapshot {
-        media_id: String,
-        media_title: Option<String>,
-        position_ms: u64,
-        is_paused: bool,
-        participants: Vec<ParticipantInfo>,
-        episode_queue: Vec<String>,
-    },
-    #[serde(rename = "buffering")]
-    Buffering { #[serde(default)] user_id: i64 },
-    #[serde(rename = "ready")]
-    Ready { #[serde(default)] user_id: i64 },
-    #[serde(rename = "all_ready")]
-    AllReady,
-    #[serde(rename = "sync_ack")]
-    SyncAck,
-    /// Client-side keepalive ping.
-    #[serde(rename = "ping")]
-    Ping,
-    /// Server response to client ping — keeps the connection alive during pause.
-    #[serde(rename = "pong")]
-    Pong,
     #[serde(rename = "error")]
     Error { message: String },
+}
+
+impl WsMessage {
+    pub fn heartbeat(s: PlaybackSnapshot) -> Self {
+        WsMessage::Heartbeat {
+            position_ms: s.position_ms,
+            is_paused: s.is_paused,
+            status: s.status,
+            media_id: s.media_id,
+            seq: s.seq,
+            buffering_user_ids: s.buffering_user_ids,
+            timestamp: now_ms(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -102,6 +194,72 @@ pub struct ParticipantInfo {
     pub username: String,
     pub thumb: String,
     pub is_host: bool,
+}
+
+#[derive(Clone, Copy)]
+enum TransitionKind {
+    Play,
+    Pause,
+    Seek,
+}
+
+async fn broadcast_transition(
+    rooms: &RoomManager,
+    room_id: &Uuid,
+    kind: TransitionKind,
+    t: Transition,
+    user_id: i64,
+    username: &str,
+    cause: PlaybackCause,
+) {
+    let (position_ms, seq, username) = (t.position_ms, t.seq, username.to_string());
+    let msg = match kind {
+        TransitionKind::Play => WsMessage::Play { position_ms, user_id, username, seq, cause },
+        TransitionKind::Pause => WsMessage::Pause { position_ms, user_id, username, seq, cause },
+        TransitionKind::Seek => WsMessage::Seek { position_ms, user_id, username, seq, cause },
+    };
+    rooms.broadcast(room_id, &msg).await;
+}
+
+/// Broadcast a new buffering set, plus the resume if the last buffering user recovered.
+pub async fn broadcast_buffering_change(rooms: &RoomManager, room_id: &Uuid, change: BufferingChange) {
+    rooms.broadcast(room_id, &WsMessage::BufferingState {
+        user_ids: change.user_ids,
+        seq: change.seq,
+    }).await;
+    if let Some(t) = change.resumed {
+        broadcast_transition(rooms, room_id, TransitionKind::Play, t, 0, "", PlaybackCause::BufferingResolved).await;
+    }
+}
+
+/// The media a room switched to.
+struct NewMedia {
+    media_id: String,
+    title: Option<String>,
+    duration_ms: u64,
+}
+
+async fn broadcast_media_change(
+    rooms: &RoomManager,
+    room_id: &Uuid,
+    media: NewMedia,
+    t: Transition,
+    user_id: i64,
+    username: &str,
+) {
+    rooms.broadcast(room_id, &WsMessage::MediaChange {
+        media_id: media.media_id.clone(),
+        title: media.title,
+        duration_ms: media.duration_ms,
+        position_ms: t.position_ms,
+        user_id,
+        username: username.to_string(),
+        seq: t.seq,
+    }).await;
+    rooms.broadcast(room_id, &WsMessage::Navigate {
+        route: format!("/player/{}", media.media_id),
+        media_id: media.media_id,
+    }).await;
 }
 
 pub async fn ws_handler(
@@ -116,27 +274,40 @@ pub async fn ws_handler(
         .ok_or_else(|| actix_web::error::ErrorUnauthorized("Not signed in"))?;
 
     // Verify room exists
-    let _room = rooms.get_room(&room_id)
-        .ok_or_else(|| actix_web::error::ErrorNotFound("Room not found"))?;
+    if rooms.get_room(&room_id).is_none() {
+        return Err(actix_web::error::ErrorNotFound("Room not found"));
+    }
 
     // Check access permission
     if !rooms.can_user_join(&room_id, user_id) {
         return Err(actix_web::error::ErrorForbidden("You are not allowed to join this room"));
     }
 
-    // Fetch user info from Plex
-    let user_info = plex.fetch_user_info(&token).await
-        .unwrap_or_else(|_| PlexUserInfo {
-            user_id,
-            username: format!("User {}", user_id),
-            thumb: String::new(),
-        });
+    // Reuse the stored profile on reconnect; only new members hit plex.tv.
+    let user_info = match rooms.find_participant(&room_id, user_id) {
+        Some(p) => PlexUserInfo { user_id, username: p.username, thumb: p.thumb },
+        None => plex.fetch_user_info(&token).await
+            .unwrap_or_else(|_| PlexUserInfo {
+                user_id,
+                username: format!("User {}", user_id),
+                thumb: String::new(),
+            }),
+    };
 
     // Perform WS upgrade
     let (resp, session, msg_stream) = actix_ws::handle(&req, stream)?;
 
-    // Register session for broadcasting
-    rooms.add_connection(&room_id, user_id, session.clone());
+    // Register this connection. If the user already had one (a reconnect
+    // that beat the old socket's close), close the old socket. Its cleanup
+    // will see it is no longer current and do nothing.
+    let (conn_id, replaced) = rooms.register_presence(&room_id, user_id);
+    rooms.attach_session(conn_id, session.clone());
+    if let Some(old) = replaced.and_then(|cid| rooms.detach_session(&cid)) {
+        let _ = old.close(None).await;
+    }
+
+    // A reconnect inside the grace period cancels the pending leave.
+    rooms.cancel_pending_leave(&room_id, user_id);
 
     // The host is auto-synced (they are the authority); non-hosts must send
     // a SyncAck after receiving and applying the room state snapshot.
@@ -144,230 +315,235 @@ pub async fn ws_handler(
         rooms.mark_synced(&room_id, user_id);
     }
 
-    // Add participant to room state
-    rooms.add_participant(&room_id, Participant {
+    let newly_joined = rooms.add_participant(&room_id, Participant {
         user_id,
         username: user_info.username.clone(),
         thumb: user_info.thumb.clone(),
         joined_at: chrono::Utc::now(),
     });
 
-    // Broadcast join to others
-    let join_msg = WsMessage::Join {
-        user_id,
-        username: user_info.username.clone(),
-        thumb: user_info.thumb.clone(),
-    };
-    rooms.broadcast_except(&room_id, &join_msg, user_id).await;
+    if newly_joined {
+        rooms.broadcast_except(&room_id, &WsMessage::Join {
+            user_id,
+            username: user_info.username.clone(),
+            thumb: user_info.thumb.clone(),
+        }, user_id).await;
+    }
 
-    // Send room state snapshot to the joining client (fresh read for accurate position)
-    if let Some(fresh_room) = rooms.get_room(&room_id) {
-        let computed_ms = if fresh_room.status == RoomStatus::Watching {
-            let now = chrono::Utc::now().timestamp_millis() as u64;
-            fresh_room.position_ms + now.saturating_sub(fresh_room.last_update_ms)
-        } else {
-            fresh_room.position_ms
-        };
+    // Send the room state snapshot to the joining client.
+    if let Some(room) = rooms.get_room(&room_id) {
+        let s = room.snapshot(now_ms());
         let snapshot = WsMessage::RoomStateSnapshot {
-            media_id: fresh_room.media_id.clone(),
-            media_title: fresh_room.media_title.clone(),
-            position_ms: computed_ms,
-            is_paused: fresh_room.status != RoomStatus::Watching,
-            participants: fresh_room.participants.iter().map(|p| ParticipantInfo {
+            media_id: s.media_id,
+            media_title: room.media_title.clone(),
+            position_ms: s.position_ms,
+            is_paused: s.is_paused,
+            status: s.status,
+            seq: s.seq,
+            buffering_user_ids: s.buffering_user_ids,
+            participants: room.participants.iter().map(|p| ParticipantInfo {
                 user_id: p.user_id,
                 username: p.username.clone(),
                 thumb: p.thumb.clone(),
-                is_host: p.user_id == fresh_room.host_user_id,
+                is_host: p.user_id == room.host_user_id,
             }).collect(),
-            episode_queue: fresh_room.episode_queue.clone(),
+            episode_queue: room.episode_queue.clone(),
         };
         rooms.send_to_user(&room_id, user_id, &snapshot).await;
     }
 
-    // Spawn message handling loop
-    let rooms_clone = rooms.into_inner();
+    let rooms = rooms.into_inner();
     actix_web::rt::spawn(async move {
-        handle_ws_messages(rooms_clone, room_id, user_id, user_info, session, msg_stream).await;
+        handle_ws_messages(rooms, room_id, user_id, conn_id, user_info, session, msg_stream).await;
     });
 
     Ok(resp)
 }
 
 async fn handle_ws_messages(
-    rooms: std::sync::Arc<RoomManager>,
+    rooms: Arc<RoomManager>,
     room_id: Uuid,
     user_id: i64,
+    conn_id: Uuid,
     user_info: PlexUserInfo,
     mut session: actix_ws::Session,
     mut msg_stream: actix_ws::MessageStream,
 ) {
-    while let Some(Ok(msg)) = msg_stream.next().await {
-        match msg {
-            Message::Text(text) => {
-                if let Ok(ws_msg) = serde_json::from_str::<WsMessage>(&text) {
-                    match ws_msg {
-                        WsMessage::Play { position_ms, .. } => {
-                            if !rooms.is_synced(&room_id, user_id) {
-                                continue;
-                            }
-                            rooms.remove_buffering_user(&room_id, user_id);
-                            rooms.update_position(&room_id, position_ms);
-                            if !rooms.has_buffering_users(&room_id) {
-                                rooms.set_status(&room_id, RoomStatus::Watching);
-                            }
-                            rooms.broadcast_except(&room_id, &WsMessage::Play { position_ms, user_id }, user_id).await;
+    let mut last_seen = Instant::now();
+    let mut liveness = tokio::time::interval(LIVENESS_CHECK_INTERVAL);
+
+    loop {
+        tokio::select! {
+            msg = msg_stream.next() => {
+                let Some(Ok(msg)) = msg else { break };
+                last_seen = Instant::now();
+                match msg {
+                    Message::Text(text) => {
+                        if let Ok(ws_msg) = serde_json::from_str::<WsMessage>(&text) {
+                            handle_client_message(&rooms, room_id, user_id, &user_info.username, ws_msg).await;
                         }
-                        WsMessage::Pause { position_ms, .. } => {
-                            if !rooms.is_synced(&room_id, user_id) {
-                                continue;
-                            }
-                            rooms.update_position(&room_id, position_ms);
-                            rooms.set_status(&room_id, RoomStatus::Paused);
-                            rooms.broadcast_except(&room_id, &WsMessage::Pause { position_ms, user_id }, user_id).await;
-                        }
-                        WsMessage::Seek { position_ms, .. } => {
-                            if !rooms.is_synced(&room_id, user_id) {
-                                continue;
-                            }
-                            rooms.update_position(&room_id, position_ms);
-                            rooms.broadcast_except(&room_id, &WsMessage::Seek { position_ms, user_id }, user_id).await;
-                        }
-                        WsMessage::SyncRequest => {
-                            if let Some(room) = rooms.get_room(&room_id) {
-                                let computed_ms = if room.status == RoomStatus::Watching {
-                                    let now = chrono::Utc::now().timestamp_millis() as u64;
-                                    room.position_ms + now.saturating_sub(room.last_update_ms)
-                                } else {
-                                    room.position_ms
-                                };
-                                let resp = WsMessage::SyncResponse {
-                                    position_ms: computed_ms,
-                                    is_paused: room.status != RoomStatus::Watching,
-                                    media_id: room.media_id.clone(),
-                                };
-                                rooms.send_to_user(&room_id, user_id, &resp).await;
-                            }
-                        }
-                        WsMessage::SyncResponse { position_ms, is_paused, media_id } => {
-                            // Host sending authoritative sync - broadcast to others
-                            if rooms.is_host(&room_id, user_id) {
-                                rooms.update_position(&room_id, position_ms);
-                                rooms.broadcast_except(&room_id, &WsMessage::SyncResponse {
-                                    position_ms, is_paused, media_id,
-                                }, user_id).await;
-                            }
-                        }
-                        WsMessage::MediaChange { media_id, title, duration_ms } => {
-                            if !rooms.is_synced(&room_id, user_id) {
-                                continue;
-                            }
-                            // Only process if the media actually changed (prevents duplicate resets)
-                            if rooms.set_media_if_changed(&room_id, media_id.clone(), title.clone(), duration_ms) {
-                                rooms.broadcast(&room_id, &WsMessage::MediaChange {
-                                    media_id: media_id.clone(), title, duration_ms,
-                                }).await;
-                                rooms.broadcast(&room_id, &WsMessage::Navigate {
-                                    media_id: media_id.clone(),
-                                    route: format!("/player/{}", media_id),
-                                }).await;
-                            }
-                        }
-                        WsMessage::NextEpisode => {
-                            if rooms.is_host(&room_id, user_id)
-                                && let Some(next_media) = rooms.next_in_queue(&room_id) {
-                                    rooms.broadcast(&room_id, &WsMessage::MediaChange {
-                                        media_id: next_media.clone(), title: None, duration_ms: 0,
-                                    }).await;
-                                    rooms.broadcast(&room_id, &WsMessage::Navigate {
-                                        media_id: next_media.clone(),
-                                        route: format!("/player/{}", next_media),
-                                    }).await;
-                                }
-                        }
-                        WsMessage::QueueAdd { media_id } => {
-                            rooms.add_to_queue(&room_id, media_id);
-                        }
-                        WsMessage::QueueRemove { index } => {
-                            rooms.remove_from_queue(&room_id, index);
-                        }
-                        WsMessage::ChatMessage { message, .. } => {
-                            let chat = WsMessage::ChatMessage {
-                                from: user_info.username.clone(),
-                                user_id,
-                                message,
-                            };
-                            rooms.broadcast(&room_id, &chat).await;
-                        }
-                        // Navigate is server-to-client only
-                        WsMessage::Navigate { media_id, .. } => {
-                            if rooms.is_host(&room_id, user_id) {
-                                rooms.broadcast(&room_id, &WsMessage::Navigate {
-                                    media_id: media_id.clone(),
-                                    route: format!("/player/{}", media_id),
-                                }).await;
-                            }
-                        }
-                        WsMessage::Buffering { .. } => {
-                            if !rooms.is_synced(&room_id, user_id) {
-                                continue;
-                            }
-                            rooms.add_buffering_user(&room_id, user_id);
-                            rooms.set_status(&room_id, RoomStatus::Buffering);
-                            rooms.broadcast_except(&room_id, &WsMessage::Buffering { user_id }, user_id).await;
-                        }
-                        WsMessage::Ready { .. } => {
-                            let all_ready = rooms.mark_ready(&room_id, user_id);
-                            if all_ready {
-                                rooms.clear_ready(&room_id);
-                                rooms.set_status(&room_id, RoomStatus::Watching);
-                                rooms.broadcast(&room_id, &WsMessage::AllReady).await;
-                            }
-                        }
-                        WsMessage::SyncAck => {
-                            rooms.mark_synced(&room_id, user_id);
-                        }
-                        WsMessage::Ping => {
-                            rooms.send_to_user(&room_id, user_id, &WsMessage::Pong).await;
-                        }
-                        // Client-sent join/leave/all_ready are handled on connect/disconnect or server-only
-                        _ => {}
                     }
+                    Message::Ping(bytes) => {
+                        if session.pong(&bytes).await.is_err() {
+                            break;
+                        }
+                    }
+                    Message::Close(_) => break,
+                    _ => {}
                 }
             }
-            Message::Ping(bytes) => {
-                let _ = session.pong(&bytes).await;
+            _ = liveness.tick() => {
+                if last_seen.elapsed() > CLIENT_TIMEOUT {
+                    log::debug!("watch party: closing silent connection for user {user_id} in room {room_id}");
+                    break;
+                }
             }
-            Message::Close(_) => break,
-            _ => {}
         }
     }
 
-    // Cleanup on disconnect
-    rooms.remove_connection(&room_id, user_id);
+    let _ = session.close(None).await;
+    rooms.detach_session(&conn_id);
+
+    // A newer connection replaced this one, or the user was kicked or the
+    // room closed: nothing else to clean up.
+    if !rooms.unregister_presence(&room_id, user_id, conn_id) {
+        return;
+    }
 
     // Pause the room so remaining members don't continue without this user.
-    // set_status snapshots the computed position (position_ms + elapsed) for
-    // Watching→Paused transitions, so we must read position_ms AFTER it runs.
-    if rooms.get_room(&room_id).is_some_and(|r| r.status == RoomStatus::Watching || r.status == RoomStatus::Buffering) {
-        rooms.set_status(&room_id, RoomStatus::Paused);
-        let position_ms = rooms.get_room(&room_id).map(|r| r.position_ms).unwrap_or(0);
-        rooms.broadcast(&room_id, &WsMessage::Pause { position_ms, user_id }).await;
+    let outcome = rooms.handle_disconnect(&room_id, user_id);
+    if let Some(t) = outcome.paused {
+        broadcast_transition(&rooms, &room_id, TransitionKind::Pause, t, user_id, &user_info.username, PlaybackCause::Disconnect).await;
+    }
+    if let Some(change) = outcome.buffering {
+        broadcast_buffering_change(&rooms, &room_id, change).await;
+    }
+    if let Some(t) = outcome.started {
+        broadcast_transition(&rooms, &room_id, TransitionKind::Play, t, 0, "", PlaybackCause::Start).await;
     }
 
-    // Remove from buffering set
-    rooms.remove_buffering_user(&room_id, user_id);
+    // Only announce the leave if they don't come back within the grace period.
+    let token = rooms.schedule_leave(&room_id, user_id);
+    tokio::time::sleep(LEAVE_GRACE).await;
+    if rooms.take_pending_leave(&room_id, user_id, token) {
+        let username = rooms.remove_participant(&room_id, user_id)
+            .unwrap_or(user_info.username);
+        rooms.broadcast(&room_id, &WsMessage::Leave { user_id, username }).await;
+    }
+}
 
-    // Re-check ready state: if the disconnecting user was the last holdout, trigger AllReady
-    if rooms.check_all_ready(&room_id) {
-        rooms.clear_ready(&room_id);
-        rooms.set_status(&room_id, RoomStatus::Watching);
-        rooms.broadcast(&room_id, &WsMessage::AllReady).await;
+async fn handle_client_message(
+    rooms: &RoomManager,
+    room_id: Uuid,
+    user_id: i64,
+    username: &str,
+    msg: WsMessage,
+) {
+    let room_id = &room_id;
+    let synced = || rooms.is_synced(room_id, user_id);
+
+    match msg {
+        WsMessage::Play { position_ms, .. } if synced() => {
+            if let Some(t) = rooms.user_play(room_id, position_ms) {
+                broadcast_transition(rooms, room_id, TransitionKind::Play, t, user_id, username, PlaybackCause::User).await;
+            }
+        }
+        WsMessage::Pause { position_ms, .. } if synced() => {
+            if let Some(t) = rooms.user_pause(room_id, position_ms) {
+                broadcast_transition(rooms, room_id, TransitionKind::Pause, t, user_id, username, PlaybackCause::User).await;
+            }
+        }
+        WsMessage::Seek { position_ms, .. } if synced() => {
+            if let Some(t) = rooms.user_seek(room_id, position_ms) {
+                broadcast_transition(rooms, room_id, TransitionKind::Seek, t, user_id, username, PlaybackCause::User).await;
+            }
+        }
+        WsMessage::MediaChange { media_id, title, duration_ms, position_ms, .. } if synced() => {
+            if let Some(t) = rooms.change_media(room_id, media_id.clone(), title.clone(), duration_ms, position_ms) {
+                let media = NewMedia { media_id, title, duration_ms };
+                broadcast_media_change(rooms, room_id, media, t, user_id, username).await;
+            }
+        }
+        WsMessage::NextEpisode if rooms.is_host(room_id, user_id) => {
+            if let Some((media_id, t)) = rooms.next_in_queue(room_id) {
+                let media = NewMedia { media_id, title: None, duration_ms: 0 };
+                broadcast_media_change(rooms, room_id, media, t, user_id, username).await;
+            }
+        }
+        WsMessage::Navigate { media_id, .. } if rooms.is_host(room_id, user_id) => {
+            rooms.broadcast(room_id, &WsMessage::Navigate {
+                route: format!("/player/{}", media_id),
+                media_id,
+            }).await;
+        }
+        WsMessage::SyncRequest => {
+            if let Some(s) = rooms.snapshot(room_id) {
+                rooms.send_to_user(room_id, user_id, &WsMessage::heartbeat(s)).await;
+            }
+        }
+        WsMessage::SyncAck => rooms.mark_synced(room_id, user_id),
+        WsMessage::Buffering { .. } if synced() => {
+            if let Some(change) = rooms.set_buffering(room_id, user_id, true) {
+                broadcast_buffering_change(rooms, room_id, change).await;
+            }
+        }
+        // Always allow clearing buffering, even before sync completes.
+        WsMessage::BufferingEnd { .. } => {
+            if let Some(change) = rooms.set_buffering(room_id, user_id, false) {
+                broadcast_buffering_change(rooms, room_id, change).await;
+            }
+        }
+        WsMessage::Ready { media_id, .. } => {
+            if let Some(t) = rooms.mark_ready(room_id, user_id, &media_id) {
+                broadcast_transition(rooms, room_id, TransitionKind::Play, t, 0, "", PlaybackCause::Start).await;
+            }
+        }
+        WsMessage::Ping { media_id, buffering, loaded } => {
+            rooms.send_to_user(room_id, user_id, &WsMessage::Pong).await;
+            reconcile_client_status(rooms, room_id, user_id, media_id, buffering, loaded).await;
+        }
+        WsMessage::QueueAdd { media_id } => rooms.add_to_queue(room_id, media_id),
+        WsMessage::QueueRemove { index } => rooms.remove_from_queue(room_id, index),
+        WsMessage::ChatMessage { message, .. } => {
+            rooms.broadcast(room_id, &WsMessage::ChatMessage {
+                from: username.to_string(),
+                user_id,
+                message,
+            }).await;
+        }
+        // Server-only messages, or messages from unsynced users / non-hosts.
+        _ => {}
+    }
+}
+
+/// Apply the state a client reports in its keepalive ping, in case its
+/// buffering/buffering_end/ready message was lost.
+async fn reconcile_client_status(
+    rooms: &RoomManager,
+    room_id: &Uuid,
+    user_id: i64,
+    media_id: Option<String>,
+    buffering: Option<bool>,
+    loaded: Option<bool>,
+) {
+    let Some(media_id) = media_id else { return };
+    let Some(room) = rooms.get_room(room_id) else { return };
+    if room.media_id != media_id {
+        return;
     }
 
-    let username = user_info.username.clone();
+    if let Some(buffering) = buffering
+        && room.buffering_users.contains(&user_id) != buffering
+        && (!buffering || rooms.is_synced(room_id, user_id))
+        && let Some(change) = rooms.set_buffering(room_id, user_id, buffering)
+    {
+        broadcast_buffering_change(rooms, room_id, change).await;
+    }
 
-    rooms.remove_participant(&room_id, user_id);
-
-    let leave_msg = WsMessage::Leave { user_id, username };
-    rooms.broadcast(&room_id, &leave_msg).await;
+    if loaded == Some(true)
+        && room.status == RoomStatus::Loading
+        && let Some(t) = rooms.mark_ready(room_id, user_id, &media_id)
+    {
+        broadcast_transition(rooms, room_id, TransitionKind::Play, t, 0, "", PlaybackCause::Start).await;
+    }
 }

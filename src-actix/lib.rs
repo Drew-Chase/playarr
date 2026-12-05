@@ -73,20 +73,18 @@ pub async fn run() -> Result<()> {
         });
     }
 
-    // Spawn heartbeat task: every 500ms, broadcast server time + media_id to all playing rooms
+    // Spawn heartbeat task: broadcast the full playback state to every room with
+    // connected users (every 500ms while playing, every 2s otherwise).
     let hb_rooms = room_manager.clone();
     actix_web::rt::spawn(async move {
-        let mut interval = actix_web::rt::time::interval(std::time::Duration::from_millis(500));
+        let mut interval = actix_web::rt::time::interval(std::time::Duration::from_millis(
+            watch_party::room::HEARTBEAT_WATCHING_MS,
+        ));
         loop {
             interval.tick().await;
-            let ticks = hb_rooms.heartbeat_tick();
-            let now = chrono::Utc::now().timestamp_millis() as u64;
-            for (room_id, server_time, media_id) in ticks {
-                hb_rooms.broadcast(&room_id, &WsMessage::Heartbeat {
-                    server_time,
-                    timestamp: now,
-                    media_id,
-                }).await;
+            let ticks = hb_rooms.heartbeat_tick(watch_party::room::now_ms());
+            for (room_id, snapshot) in ticks {
+                hb_rooms.broadcast(&room_id, &WsMessage::heartbeat(snapshot)).await;
             }
         }
     });
