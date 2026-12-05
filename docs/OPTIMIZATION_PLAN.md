@@ -5,17 +5,30 @@ as of v1.3.3. The watch party sync rework landed separately and is not
 repeated here. Phases are in priority order; each item names where the
 problem is and the suggested fix.
 
-## Phase 1 — Security and data loss
+## Phase 1 — Security and data loss (done)
 
-| Issue | Where | Fix |
-|---|---|---|
-| The `plex_user_token` cookie's user id is trusted without verifying the token. A cookie like `<adminId>:x:x` passes `require_admin`, and anyone can pose as another watch party user (including the host). | `settings/endpoints.rs:10`, `plex/client.rs::user_from_request` | Auth middleware that validates the token server-side (cached per token, short TTL) and puts a verified identity in request extensions. |
-| Sonarr, Radarr, downloads, discover and media routes have no auth check. `get_json_as_user` falls back to the admin token when the cookie is missing. | `sonarr/`, `radarr/`, `downloads/`, `discover/`, `plex/media.rs`, `plex/client.rs` | Apply the middleware to the whole `/api` scope except auth/setup/status. Drop the admin-token fallback. |
-| `transcode_proxy` and `stream_proxy` forward user-controlled paths with the admin token; `../` reaches any Plex endpoint. | `plex/media.rs` (`transcode_proxy`, `stream_proxy`) | Reject `..` and percent-encoded traversal; allow-list path prefixes. |
-| Tokens leak into error JSON and logs: the Plex token goes in URL query strings, and reqwest errors include the URL. The health check logs it every 30s. Same for the TMDB `api_key`, the SABnzbd key and the NZBGet `user:pass@` URL. | `plex/client.rs`, `status_endpoints.rs`, `discover/tmdb.rs`, `downloads/mod.rs` | Send the token as the `X-Plex-Token` header. Format errors with `e.without_url()`. Never log full upstream URLs. |
-| Saving settings wipes stored secrets: the forms send `""` when the field shows the masked placeholder, and the server replaces the whole struct. | `settings/endpoints.rs` (plex/sonarr/radarr/download clients); `SonarrSettings.tsx`, `RadarrSettings.tsx`, `DownloadClientSettings.tsx` | On the server, keep the existing secret when the incoming value is empty. |
-| NZBGet with a username builds `http://u:p@host:6789:/jsonrpc` (invalid port), so fetch, pause and resume fail. | `downloads/nzbget.rs::build_api_url` | Use `.basic_auth()` like `status_endpoints.rs` does. |
-| The YouTube stream endpoint is an unauthenticated proxy. | `discover/tmdb.rs` (youtube stream) | Require auth (covered by the middleware). |
+Fixed in the commits after v1.3.3:
+
+- Session cookies are signed with a per-install secret (`[security]` in
+  the config), and `/api` requires a valid session except for auth, setup
+  and status routes. Forged cookies get 401 and are cleared.
+- The admin token is never substituted for a user's token (missing token,
+  rejected token, or guest sign-in).
+- The stream and transcode proxies only serve `/library/parts/` and
+  `session/` paths and reject dot segments; the image proxy only fetches
+  local Plex paths and HTTPS plex.tv images.
+- The Plex token is sent as a header; reqwest errors are stripped of URLs
+  where secrets were in query strings, and every JSON error response and
+  download-client log line is scrubbed of tokens, API keys and
+  `user:pass@` credentials.
+- Saving settings with a blank secret keeps the saved one.
+- NZBGet uses basic auth instead of a malformed credentials URL.
+
+Still open from this area: identities aren't re-validated against Plex,
+so revoking a user in Plex doesn't end their Playarr session until they
+sign out (sessions last 365 days). Many routes also still read Plex with
+the admin token rather than the user's, so shared users see the admin's
+libraries.
 
 ## Phase 2 — Streaming and backend throughput
 
