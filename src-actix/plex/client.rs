@@ -115,7 +115,7 @@ impl PlexClient {
         let url = format!("{}{}", self.base_url()?, path);
         Ok(self.http
             .get(&url)
-            .query(&[("X-Plex-Token", &token)])
+            .header("X-Plex-Token", &token)
             .header("X-Plex-Product", PLEX_PRODUCT)
             .header("X-Plex-Client-Identifier", self.client_id())
             .header("Accept", "application/json"))
@@ -134,7 +134,7 @@ impl PlexClient {
         let url = format!("{}{}", self.base_url()?, path);
         Ok(self.http
             .put(&url)
-            .query(&[("X-Plex-Token", &token)])
+            .header("X-Plex-Token", &token)
             .header("X-Plex-Product", PLEX_PRODUCT)
             .header("X-Plex-Client-Identifier", self.client_id())
             .header("Accept", "application/json"))
@@ -178,43 +178,53 @@ impl PlexClient {
         let url = format!("{}{}", self.base_url()?, path);
         Ok(self.http
             .get(&url)
-            .query(&[("X-Plex-Token", &token)])
+            .header("X-Plex-Token", &token)
             .header("X-Plex-Product", PLEX_PRODUCT)
             .header("X-Plex-Client-Identifier", self.client_id()))
     }
 
-    /// Extract (user_id, plex_tv_token) from the plex_user_token HttpOnly cookie.
+    /// Extract (user_id, plex_tv_token) from the signed session cookie.
     /// Cookie format: "{user_id}:{plex_tv_token}:{server_access_token}"
     /// The plex_tv_token (2nd part) is used for plex.tv API calls (user info, etc.).
+    /// Returns None for missing, unsigned, or tampered cookies.
     pub fn user_from_request(req: &HttpRequest) -> Option<(i64, String)> {
-        req.cookie("plex_user_token").and_then(|c| {
-            let parts: Vec<&str> = c.value().splitn(3, ':').collect();
-            if parts.len() >= 2 {
-                Some((parts[0].parse::<i64>().ok()?, parts[1].to_string()))
-            } else {
-                None
-            }
-        })
+        let value = crate::auth::session::verified_value(req)?;
+        let parts: Vec<&str> = value.splitn(3, ':').collect();
+        if parts.len() >= 2 {
+            Some((parts[0].parse::<i64>().ok()?, parts[1].to_string()))
+        } else {
+            None
+        }
     }
 
-    /// Extract the server access token from the cookie for local PMS requests.
-    /// Returns the 3rd part (server token) if present, otherwise falls back
-    /// to the 2nd part (plex.tv token) for backwards compatibility.
+    /// Extract the server access token from the signed session cookie for
+    /// local PMS requests. Returns the 3rd part (server token) if present,
+    /// otherwise the 2nd part (plex.tv token).
     pub fn user_token_from_request(req: &HttpRequest) -> Option<String> {
-        req.cookie("plex_user_token").and_then(|c| {
-            let parts: Vec<&str> = c.value().splitn(3, ':').collect();
-            match parts.len() {
-                3 => Some(parts[2].to_string()),
-                2 => Some(parts[1].to_string()),
-                _ => None,
-            }
-        })
+        let value = crate::auth::session::verified_value(req)?;
+        let parts: Vec<&str> = value.splitn(3, ':').collect();
+        match parts.len() {
+            3 => Some(parts[2].to_string()),
+            2 => Some(parts[1].to_string()),
+            _ => None,
+        }
     }
 
-    /// Build a GET request using a per-user token (falls back to server token if empty).
+    /// A user's token, required: never substitute the admin token for a
+    /// missing user token, or the request runs with admin privileges.
+    fn require_user_token(user_token: &str) -> http_error::Result<String> {
+        if user_token.is_empty() {
+            return Err(http_error::Error::Unauthorized(
+                "Not authenticated with Plex. Please sign in first.".to_string(),
+            ));
+        }
+        Ok(user_token.to_string())
+    }
+
+    /// Build a GET request using a per-user token.
     #[allow(dead_code)]
     pub fn get_as_user(&self, path: &str, user_token: &str) -> http_error::Result<reqwest::RequestBuilder> {
-        let token = if user_token.is_empty() { self.token() } else { user_token.to_string() };
+        let token = Self::require_user_token(user_token)?;
         if token.is_empty() {
             return Err(http_error::Error::Unauthorized(
                 "Not authenticated with Plex. Please sign in first.".to_string(),
@@ -223,13 +233,13 @@ impl PlexClient {
         let url = format!("{}{}", self.base_url()?, path);
         Ok(self.http
             .get(&url)
-            .query(&[("X-Plex-Token", &token)])
+            .header("X-Plex-Token", &token)
             .header("X-Plex-Product", PLEX_PRODUCT)
             .header("X-Plex-Client-Identifier", self.client_id())
             .header("Accept", "application/json"))
     }
 
-    /// GET a PMS endpoint as a user, with automatic fallback to admin token on 401.
+    /// GET a PMS endpoint as a user. On 401, retries once with the user's resolved server token.
     /// Use this for endpoints where a secondary user's token may be rejected by the PMS.
     pub async fn get_json_as_user(
         &self,
@@ -241,7 +251,7 @@ impl PlexClient {
         let url = format!("{}{}", base_url, path);
         let client_id = self.client_id();
 
-        let token = if user_token.is_empty() { self.token() } else { user_token.to_string() };
+        let token = Self::require_user_token(user_token)?;
         if token.is_empty() {
             return Err(http_error::Error::Unauthorized(
                 "Not authenticated with Plex. Please sign in first.".to_string(),
@@ -249,7 +259,7 @@ impl PlexClient {
         }
 
         let resp = self.http.get(&url)
-            .query(&[("X-Plex-Token", token.as_str())])
+            .header("X-Plex-Token", token.as_str())
             .query(extra_query)
             .header("X-Plex-Product", PLEX_PRODUCT)
             .header("X-Plex-Client-Identifier", &client_id)
@@ -264,7 +274,7 @@ impl PlexClient {
                 && server_token != token {
                     debug!("Resolved server access token, retrying {} as user", path);
                     let req = self.http.get(&url)
-                        .query(&[("X-Plex-Token", server_token.as_str())])
+                        .header("X-Plex-Token", server_token.as_str())
                         .query(extra_query)
                         .header("X-Plex-Product", PLEX_PRODUCT)
                         .header("X-Plex-Client-Identifier", &client_id)
@@ -272,18 +282,9 @@ impl PlexClient {
                     return self.send_json(req).await;
                 }
 
-            // Last resort: fall back to admin token (loses per-user personalization)
-            let admin_token = self.token();
-            if !admin_token.is_empty() && admin_token != token {
-                warn!("Could not resolve user server token for {}, falling back to admin token", path);
-                let req = self.http.get(&url)
-                    .query(&[("X-Plex-Token", admin_token.as_str())])
-                    .query(extra_query)
-                    .header("X-Plex-Product", PLEX_PRODUCT)
-                    .header("X-Plex-Client-Identifier", &client_id)
-                    .header("Accept", "application/json");
-                return self.send_json(req).await;
-            }
+            // Never retry with the admin token: that would hand this user the
+            // admin's access (all libraries, other users' data).
+            warn!("Plex rejected the user's token for {} and no server token could be resolved", path);
             return Err(http_error::Error::Unauthorized(
                 "Plex rejected the auth token. Please sign in again.".to_string(),
             ));
@@ -304,7 +305,7 @@ impl PlexClient {
     }
 
     /// Internal: send a GET request to Plex with a specific client identifier,
-    /// with automatic fallback to admin token on 401.
+    /// retrying once with the user's resolved server token on 401.
     async fn send_with_client_id(
         &self,
         path: &str,
@@ -315,7 +316,7 @@ impl PlexClient {
         let base_url = self.base_url()?;
         let url = format!("{}{}", base_url, path);
 
-        let token = if user_token.is_empty() { self.token() } else { user_token.to_string() };
+        let token = Self::require_user_token(user_token)?;
         if token.is_empty() {
             return Err(http_error::Error::Unauthorized(
                 "Not authenticated with Plex. Please sign in first.".to_string(),
@@ -323,7 +324,7 @@ impl PlexClient {
         }
 
         let resp = self.http.get(&url)
-            .query(&[("X-Plex-Token", token.as_str())])
+            .header("X-Plex-Token", token.as_str())
             .query(extra_query)
             .header("X-Plex-Product", PLEX_PRODUCT)
             .header("X-Plex-Client-Identifier", client_id)
@@ -337,7 +338,7 @@ impl PlexClient {
                 && server_token != token {
                     debug!("Resolved server access token, retrying {} as user", path);
                     return self.http.get(&url)
-                        .query(&[("X-Plex-Token", server_token.as_str())])
+                        .header("X-Plex-Token", server_token.as_str())
                         .query(extra_query)
                         .header("X-Plex-Product", PLEX_PRODUCT)
                         .header("X-Plex-Client-Identifier", client_id)
@@ -346,25 +347,14 @@ impl PlexClient {
                         .map_err(|e| color_eyre::eyre::eyre!("Plex request failed: {}", e).into());
                 }
 
-            // Last resort: admin token
-            let admin_token = self.token();
-            if !admin_token.is_empty() && admin_token != token {
-                warn!("Could not resolve user server token for {}, falling back to admin token", path);
-                return self.http.get(&url)
-                    .query(&[("X-Plex-Token", admin_token.as_str())])
-                    .query(extra_query)
-                    .header("X-Plex-Product", PLEX_PRODUCT)
-                    .header("X-Plex-Client-Identifier", client_id)
-                    .header("Accept", "application/json")
-                    .send().await
-                    .map_err(|e| color_eyre::eyre::eyre!("Plex request failed: {}", e).into());
-            }
+            // Never retry with the admin token (see get_json_as_user).
+            warn!("Plex rejected the user's token for {} and no server token could be resolved", path);
         }
 
         Ok(resp)
     }
 
-    /// Send a GET-based PMS request as a user, with automatic fallback to admin token on 401.
+    /// Send a GET-based PMS request as a user (see send_with_client_id).
     /// Uses the configured client_id for X-Plex-Client-Identifier.
     #[allow(dead_code)]
     pub async fn send_as_user(
@@ -390,9 +380,9 @@ impl PlexClient {
         self.send_with_client_id(path, user_token, session_client_id, extra_query).await
     }
 
-    /// Build a PUT request using a per-user token (falls back to server token if empty).
+    /// Build a PUT request using a per-user token.
     pub fn put_as_user(&self, path: &str, user_token: &str) -> http_error::Result<reqwest::RequestBuilder> {
-        let token = if user_token.is_empty() { self.token() } else { user_token.to_string() };
+        let token = Self::require_user_token(user_token)?;
         if token.is_empty() {
             return Err(http_error::Error::Unauthorized(
                 "Not authenticated with Plex. Please sign in first.".to_string(),
@@ -401,7 +391,7 @@ impl PlexClient {
         let url = format!("{}{}", self.base_url()?, path);
         Ok(self.http
             .put(&url)
-            .query(&[("X-Plex-Token", &token)])
+            .header("X-Plex-Token", &token)
             .header("X-Plex-Product", PLEX_PRODUCT)
             .header("X-Plex-Client-Identifier", self.client_id())
             .header("Accept", "application/json"))
@@ -469,7 +459,7 @@ impl PlexClient {
         }
         let base_url = self.base_url().ok()?;
         let resp = self.http.get(&base_url)
-            .query(&[("X-Plex-Token", token.as_str())])
+            .header("X-Plex-Token", token.as_str())
             .header("Accept", "application/json")
             .send().await.ok()?;
 

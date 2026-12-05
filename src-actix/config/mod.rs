@@ -74,6 +74,21 @@ pub fn init_shared_config() -> SharedConfig {
 
     let mut config = load_config();
 
+    // Session cookies are signed with a per-install secret. Generate it once
+    // (new install or upgrade) and persist it, or every restart would sign
+    // everyone out.
+    let needs_session_secret = crate::auth::session::SessionKey::from_hex(&config.security.session_secret).is_none();
+    if needs_session_secret {
+        info!("Generating session signing key; existing sessions must sign in again.");
+        config.security.session_secret = crate::auth::session::SessionKey::generate_hex();
+    }
+
+    if (needs_client_id || needs_session_secret)
+        && let Err(e) = save_config(&config)
+    {
+        warn!("Failed to persist config: {}", e);
+    }
+
     if needs_client_id {
         // The token (if any) was created with a different client identifier,
         // so it will be rejected by Plex. Clear it to force re-authentication.

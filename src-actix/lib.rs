@@ -52,6 +52,13 @@ pub async fn run() -> Result<()> {
     let radarr_client = web::Data::new(radarr::client::RadarrClient::new(shared_config.clone()));
     let room_manager = web::Data::new(watch_party::room::RoomManager::new());
     let config_data = web::Data::new(shared_config.clone());
+    let session_key = {
+        let cfg = shared_config.read().expect("config lock poisoned");
+        web::Data::new(
+            auth::session::SessionKey::from_hex(&cfg.security.session_secret)
+                .expect("session secret is generated at startup"),
+        )
+    };
     let health_state = web::Data::new(status_endpoints::new_health_state());
 
     // Spawn health check task: every 30s, ping all configured services
@@ -110,8 +117,11 @@ pub async fn run() -> Result<()> {
             .app_data(radarr_client.clone())
             .app_data(room_manager.clone())
             .app_data(health_state.clone())
+            .app_data(session_key.clone())
             .service(
                 web::scope("api")
+                    // Every /api route needs a signed session except sign-in, setup and status.
+                    .wrap(middleware::from_fn(auth::session::require_session))
                     .configure(status_endpoints::configure)
                     .configure(settings::endpoints::configure)
                     .configure(auth::plex_auth::configure)

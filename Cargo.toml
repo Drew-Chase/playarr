@@ -16,7 +16,7 @@ path = "src-actix/lib.rs"
 crate-type = ["lib"]
 
 [dependencies]
-actix-web = { version = ">=4.9.0" }
+actix-web = { version = ">=4.9.0", features = ["secure-cookies"] }
 actix-files = { version = ">=0.6.6" }
 actix-ws = ">=0.3.0"
 futures-util = ">=0.3.30"

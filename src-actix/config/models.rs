@@ -10,6 +10,16 @@ pub struct AppConfig {
     pub radarr: RadarrConfig,
     #[serde(default)]
     pub download_clients: Vec<DownloadClientConfig>,
+    /// Server-only secrets. Never included in API responses.
+    #[serde(default)]
+    pub security: SecurityConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct SecurityConfig {
+    /// Hex-encoded key used to sign session cookies. Generated on first start.
+    #[serde(default)]
+    pub session_secret: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

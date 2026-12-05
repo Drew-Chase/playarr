@@ -1,11 +1,11 @@
 use actix_web::{get, post, web, HttpRequest, HttpResponse, Responder};
-use actix_web::cookie::{Cookie, SameSite};
 use log::{debug, warn};
 use serde::Deserialize;
 use crate::config::{save_config, SharedConfig};
 use crate::config::models::*;
 use crate::http_error::Result;
 use crate::plex::client::PlexClient;
+use crate::auth::session::{removal_cookie, session_cookie, SessionKey};
 
 /// Extract an XML attribute value like `name="value"` from a string.
 fn extract_xml_attr(xml: &str, attr: &str) -> Option<String> {
@@ -42,6 +42,7 @@ async fn request_pin(
 #[get("/pin/{id}")]
 async fn poll_pin(
     plex: web::Data<PlexClient>,
+    session_key: web::Data<SessionKey>,
     path: web::Path<u64>,
 ) -> Result<HttpResponse> {
     let pin_id = path.into_inner();
@@ -98,14 +99,8 @@ async fn poll_pin(
             }
         };
 
-        // Set HttpOnly cookie: "{user_id}:{plex_tv_token}:{server_access_token}"
-        let cookie_value = format!("{}:{}:{}", user_id, auth_token, server_token);
-        let cookie = Cookie::build("plex_user_token", cookie_value)
-            .path("/")
-            .http_only(true)
-            .same_site(SameSite::Lax)
-            .max_age(actix_web::cookie::time::Duration::days(365))
-            .finish();
+        // Signed HttpOnly cookie: "{user_id}:{plex_tv_token}:{server_access_token}"
+        let cookie = session_cookie(&session_key, user_id, auth_token, &server_token);
 
         debug!("Plex user {} authenticated via PIN, cookie set (admin={})", user_id, is_admin);
 
@@ -158,6 +153,7 @@ async fn check_guest_available(
 async fn guest_login(
     plex: web::Data<PlexClient>,
     config: web::Data<SharedConfig>,
+    session_key: web::Data<SessionKey>,
 ) -> Result<HttpResponse> {
     let admin_token = {
         let cfg = config.read().map_err(|e| color_eyre::eyre::eyre!("Lock error: {}", e))?;
@@ -232,18 +228,14 @@ async fn guest_login(
             token
         }
         None => {
-            warn!("Could not resolve server access token for guest user; falling back to admin token");
-            admin_token.clone()
+            // Never hand the guest the admin token: it would give the guest
+            // full admin access to the server.
+            warn!("Could not resolve server access token for guest user; using the guest plex.tv token");
+            guest_token.clone()
         }
     };
 
-    let cookie_value = format!("{}:{}:{}", guest_user_id, guest_token, server_token);
-    let cookie = Cookie::build("plex_user_token", cookie_value)
-        .path("/")
-        .http_only(true)
-        .same_site(SameSite::Lax)
-        .max_age(actix_web::cookie::time::Duration::days(365))
-        .finish();
+    let cookie = session_cookie(&session_key, guest_user_id, &guest_token, &server_token);
 
     debug!("Guest user {} authenticated, cookie set", guest_user_id);
 
@@ -325,15 +317,8 @@ async fn get_user(
 
 #[post("/logout")]
 async fn logout() -> HttpResponse {
-    let cookie = Cookie::build("plex_user_token", "")
-        .path("/")
-        .http_only(true)
-        .same_site(SameSite::Lax)
-        .max_age(actix_web::cookie::time::Duration::ZERO)
-        .finish();
-
     HttpResponse::Ok()
-        .cookie(cookie)
+        .cookie(removal_cookie())
         .json(serde_json::json!({ "success": true }))
 }
 

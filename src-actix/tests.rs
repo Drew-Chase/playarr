@@ -2,7 +2,7 @@ use actix_web::{web, App, test};
 use serde_json::{json, Value};
 use std::sync::{Arc, RwLock};
 use wiremock::{Mock, MockServer, ResponseTemplate};
-use wiremock::matchers::{method, path, query_param};
+use wiremock::matchers::{header, method, path, query_param};
 
 use crate::config::models::*;
 use crate::config::SharedConfig;
@@ -12,10 +12,15 @@ use crate::radarr::client::RadarrClient;
 use crate::watch_party::room::RoomManager;
 use actix_web::cookie::Cookie;
 
-/// Build an admin auth cookie for test requests.
+/// Session signing key shared by the test app and test cookies.
+fn test_session_key() -> crate::auth::session::SessionKey {
+    crate::auth::session::SessionKey::from_hex(&"5a".repeat(64)).unwrap()
+}
+
+/// Build a signed admin session cookie for test requests.
 /// The mock configs use admin_user_id=0, so the cookie encodes user_id 0.
 fn admin_cookie() -> Cookie<'static> {
-    Cookie::new("plex_user_token", "0:test-token:test-token")
+    crate::auth::session::session_cookie(&test_session_key(), 0, "test-token", "test-token")
 }
 
 fn mock_config(plex_url: &str, plex_token: &str) -> SharedConfig {
@@ -29,6 +34,7 @@ fn mock_config(plex_url: &str, plex_token: &str) -> SharedConfig {
         sonarr: SonarrConfig::default(),
         radarr: RadarrConfig::default(),
         download_clients: vec![],
+        security: SecurityConfig::default(),
     }))
 }
 
@@ -49,6 +55,7 @@ fn full_mock_config(plex_url: &str, sonarr_url: &str, radarr_url: &str) -> Share
             api_key: "radarr-key".to_string(),
         },
         download_clients: vec![],
+        security: SecurityConfig::default(),
     }))
 }
 
@@ -64,12 +71,14 @@ macro_rules! test_app {
         test::init_service(
             App::new()
                 .app_data(config_data)
+                .app_data(web::Data::new(test_session_key()))
                 .app_data(plex_client)
                 .app_data(sonarr_client)
                 .app_data(radarr_client)
                 .app_data(room_manager)
                 .service(
                     web::scope("/api")
+                        .wrap(actix_web::middleware::from_fn(crate::auth::session::require_session))
                         .configure(crate::settings::endpoints::configure)
                         .configure(crate::auth::plex_auth::configure)
                         .configure(crate::plex::libraries::configure)
@@ -110,7 +119,7 @@ async fn settings_get_returns_redacted_config() {
     let config = mock_config("http://plex.local:32400", "secret-token");
     let app = test_app!(config);
 
-    let req = test::TestRequest::get().uri("/api/settings").cookie(admin_cookie()).to_request();
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/settings").cookie(admin_cookie()).to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
@@ -130,9 +139,8 @@ async fn settings_update_plex_frontend_save_url_only() {
     let app = test_app!(config.clone());
 
     // Exactly what the frontend sends: only the URL, no token field
-    let req = test::TestRequest::put()
+    let req = test::TestRequest::put().cookie(admin_cookie())
         .uri("/api/settings/plex")
-        .cookie(admin_cookie())
         .set_json(json!({ "url": "http://192.168.1.75:32400/" }))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -149,9 +157,8 @@ async fn settings_update_plex_with_url_and_token() {
     let config = mock_config("", "");
     let app = test_app!(config.clone());
 
-    let req = test::TestRequest::put()
+    let req = test::TestRequest::put().cookie(admin_cookie())
         .uri("/api/settings/plex")
-        .cookie(admin_cookie())
         .set_json(json!({ "url": "http://192.168.1.75:32400/", "token": "manually-entered-token" }))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -173,7 +180,7 @@ async fn settings_save_preserves_token_for_plex_api_calls() {
     // Plex mock that REQUIRES the correct token as query parameter
     Mock::given(method("GET"))
         .and(path("/library/sections"))
-        .and(query_param("X-Plex-Token", "my-secret-plex-token"))
+        .and(header("X-Plex-Token", "my-secret-plex-token"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "MediaContainer": {
                 "Directory": [
@@ -193,14 +200,13 @@ async fn settings_save_preserves_token_for_plex_api_calls() {
     let app = test_app!(config.clone());
 
     // Step 1: Verify libraries work BEFORE settings save
-    let req = test::TestRequest::get().uri("/api/libraries").to_request();
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/libraries").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200, "Libraries should work before settings save");
 
     // Step 2: Save settings with URL only (no token) — mimics frontend
-    let req = test::TestRequest::put()
+    let req = test::TestRequest::put().cookie(admin_cookie())
         .uri("/api/settings/plex")
-        .cookie(admin_cookie())
         .set_json(json!({ "url": mock_server.uri() }))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -213,7 +219,7 @@ async fn settings_save_preserves_token_for_plex_api_calls() {
     }
 
     // Step 4: Verify libraries STILL work AFTER settings save (token sent correctly)
-    let req = test::TestRequest::get().uri("/api/libraries").to_request();
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/libraries").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200, "Libraries must still work after settings save — token must be sent in X-Plex-Token header");
 }
@@ -226,7 +232,7 @@ async fn pin_auth_then_settings_save_then_plex_api() {
     // Plex mock requires the auth token as query parameter
     Mock::given(method("GET"))
         .and(path("/library/sections"))
-        .and(query_param("X-Plex-Token", "token-from-pin-auth"))
+        .and(header("X-Plex-Token", "token-from-pin-auth"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "MediaContainer": {
                 "Directory": [{"key": "1", "title": "Movies", "type": "movie"}]
@@ -245,7 +251,7 @@ async fn pin_auth_then_settings_save_then_plex_api() {
     let app = test_app!(config.clone());
 
     // Step 1: Libraries should fail (no token)
-    let req = test::TestRequest::get().uri("/api/libraries").to_request();
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/libraries").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 401, "Should fail without token");
 
@@ -256,21 +262,20 @@ async fn pin_auth_then_settings_save_then_plex_api() {
     }
 
     // Step 3: Libraries should now work
-    let req = test::TestRequest::get().uri("/api/libraries").to_request();
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/libraries").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200, "Should work after PIN auth sets token");
 
     // Step 4: Frontend saves settings (URL only) — this is the bug scenario
-    let req = test::TestRequest::put()
+    let req = test::TestRequest::put().cookie(admin_cookie())
         .uri("/api/settings/plex")
-        .cookie(admin_cookie())
         .set_json(json!({ "url": mock_server.uri() }))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
     // Step 5: Libraries must STILL work after settings save
-    let req = test::TestRequest::get().uri("/api/libraries").to_request();
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/libraries").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200, "BUG: Settings save wiped the auth token — libraries return 401 after saving URL");
 }
@@ -280,9 +285,8 @@ async fn settings_update_sonarr() {
     let config = mock_config("", "");
     let app = test_app!(config.clone());
 
-    let req = test::TestRequest::put()
+    let req = test::TestRequest::put().cookie(admin_cookie())
         .uri("/api/settings/sonarr")
-        .cookie(admin_cookie())
         .set_json(json!({ "url": "http://sonarr:8989", "api_key": "test-key" }))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -298,9 +302,8 @@ async fn settings_update_radarr() {
     let config = mock_config("", "");
     let app = test_app!(config.clone());
 
-    let req = test::TestRequest::put()
+    let req = test::TestRequest::put().cookie(admin_cookie())
         .uri("/api/settings/radarr")
-        .cookie(admin_cookie())
         .set_json(json!({ "url": "http://radarr:7878", "api_key": "radarr-key" }))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -315,9 +318,8 @@ async fn settings_update_download_clients() {
     let config = mock_config("", "");
     let app = test_app!(config.clone());
 
-    let req = test::TestRequest::put()
+    let req = test::TestRequest::put().cookie(admin_cookie())
         .uri("/api/settings/download-clients")
-        .cookie(admin_cookie())
         .set_json(json!([{
             "name": "SABnzbd", "type": "sabnzbd", "url": "http://sab:8080",
             "api_key": "sab-key", "username": "", "password": "", "enabled": true
@@ -335,7 +337,7 @@ async fn settings_update_download_clients() {
 async fn settings_test_unknown_service_returns_400() {
     let app = test_app!(mock_config("", ""));
 
-    let req = test::TestRequest::post().uri("/api/settings/test/unknown").cookie(admin_cookie()).set_json(json!({})).to_request();
+    let req = test::TestRequest::post().cookie(admin_cookie()).uri("/api/settings/test/unknown").cookie(admin_cookie()).set_json(json!({})).to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
 
@@ -347,7 +349,7 @@ async fn settings_test_unknown_service_returns_400() {
 async fn settings_test_plex_unconfigured_returns_400() {
     let app = test_app!(mock_config("", ""));
 
-    let req = test::TestRequest::post().uri("/api/settings/test/plex").cookie(admin_cookie()).set_json(json!({})).to_request();
+    let req = test::TestRequest::post().cookie(admin_cookie()).uri("/api/settings/test/plex").cookie(admin_cookie()).set_json(json!({})).to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
 
@@ -372,7 +374,7 @@ async fn auth_logout_clears_token() {
     let config = mock_config("http://plex.local:32400", "some-token");
     let app = test_app!(config.clone());
 
-    let req = test::TestRequest::post().uri("/api/auth/logout").to_request();
+    let req = test::TestRequest::post().cookie(admin_cookie()).uri("/api/auth/logout").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
@@ -389,13 +391,50 @@ async fn auth_logout_clears_token() {
     assert_eq!(body["success"], true);
 }
 
+#[actix_rt::test]
+async fn requests_without_a_session_are_rejected() {
+    let app = test_app!(mock_config("http://plex.local:32400", "admin-token"));
+
+    let req = test::TestRequest::get().uri("/api/libraries").to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 401);
+}
+
+#[actix_rt::test]
+async fn forged_session_cookie_is_rejected() {
+    let app = test_app!(mock_config("http://plex.local:32400", "admin-token"));
+
+    // Claims to be the admin (user 0) without the server's signature.
+    for uri in ["/api/settings", "/api/libraries", "/api/watch-party/rooms"] {
+        let req = test::TestRequest::get()
+            .cookie(Cookie::new("plex_user_token", "0:x:x"))
+            .uri(uri)
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 401, "{uri} accepted a forged cookie");
+        let cleared = resp.response().headers().get("set-cookie")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.starts_with("plex_user_token=;"));
+        assert!(cleared, "forged cookie should be cleared");
+    }
+}
+
+#[actix_rt::test]
+async fn public_routes_work_without_a_session() {
+    let app = test_app!(mock_config("http://plex.local:32400", ""));
+
+    let req = test::TestRequest::post().uri("/api/auth/logout").to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+}
+
 // ─── Plex Libraries ─────────────────────────────────────────────────────────
 
 #[actix_rt::test]
 async fn libraries_without_token_returns_401() {
     let app = test_app!(mock_config("http://plex.local:32400", ""));
 
-    let req = test::TestRequest::get().uri("/api/libraries").to_request();
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/libraries").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 401);
 }
@@ -404,7 +443,7 @@ async fn libraries_without_token_returns_401() {
 async fn libraries_without_url_returns_503() {
     let app = test_app!(mock_config("", "some-token"));
 
-    let req = test::TestRequest::get().uri("/api/libraries").to_request();
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/libraries").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 503);
 }
@@ -426,7 +465,7 @@ async fn libraries_returns_directory_array() {
 
     let app = test_app!(mock_config(&mock_server.uri(), "valid-token"));
 
-    let req = test::TestRequest::get().uri("/api/libraries").to_request();
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/libraries").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
@@ -455,7 +494,7 @@ async fn library_items_returns_paginated() {
 
     let app = test_app!(mock_config(&mock_server.uri(), "valid-token"));
 
-    let req = test::TestRequest::get()
+    let req = test::TestRequest::get().cookie(admin_cookie())
         .uri("/api/libraries/1/items?start=0&size=2")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -479,7 +518,7 @@ async fn library_recent_returns_metadata() {
 
     let app = test_app!(mock_config(&mock_server.uri(), "valid-token"));
 
-    let req = test::TestRequest::get().uri("/api/libraries/1/recent").to_request();
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/libraries/1/recent").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
@@ -499,7 +538,7 @@ async fn library_folders_returns_metadata() {
 
     let app = test_app!(mock_config(&mock_server.uri(), "valid-token"));
 
-    let req = test::TestRequest::get().uri("/api/libraries/1/folders").to_request();
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/libraries/1/folders").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
@@ -523,7 +562,7 @@ async fn media_get_metadata() {
 
     let app = test_app!(mock_config(&mock_server.uri(), "valid-token"));
 
-    let req = test::TestRequest::get().uri("/api/media/123").to_request();
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/media/123").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
@@ -547,7 +586,7 @@ async fn media_get_children() {
 
     let app = test_app!(mock_config(&mock_server.uri(), "valid-token"));
 
-    let req = test::TestRequest::get().uri("/api/media/200/children").to_request();
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/media/200/children").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
@@ -568,7 +607,7 @@ async fn media_get_related() {
 
     let app = test_app!(mock_config(&mock_server.uri(), "valid-token"));
 
-    let req = test::TestRequest::get().uri("/api/media/123/related").to_request();
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/media/123/related").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
@@ -591,7 +630,7 @@ async fn media_stream_direct_play() {
 
     let app = test_app!(mock_config(&mock_server.uri(), "valid-token"));
 
-    let req = test::TestRequest::get().uri("/api/media/50/stream?direct_play=true").to_request();
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/media/50/stream?direct_play=true").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
@@ -630,7 +669,7 @@ async fn media_stream_transcode() {
 
     let app = test_app!(mock_config(&mock_server.uri(), "valid-token"));
 
-    let req = test::TestRequest::get()
+    let req = test::TestRequest::get().cookie(admin_cookie())
         .uri("/api/media/50/stream?direct_play=false&quality=720p")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -673,7 +712,7 @@ async fn media_stream_directstream() {
 
     let app = test_app!(mock_config(&mock_server.uri(), "valid-token"));
 
-    let req = test::TestRequest::get()
+    let req = test::TestRequest::get().cookie(admin_cookie())
         .uri("/api/media/50/stream?direct_play=false&direct_stream=true&quality=original")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -702,7 +741,7 @@ async fn hubs_continue_watching() {
 
     let app = test_app!(mock_config(&mock_server.uri(), "valid-token"));
 
-    let req = test::TestRequest::get().uri("/api/hubs/continue-watching").to_request();
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/hubs/continue-watching").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
@@ -722,7 +761,7 @@ async fn hubs_continue_watching_empty() {
 
     let app = test_app!(mock_config(&mock_server.uri(), "valid-token"));
 
-    let req = test::TestRequest::get().uri("/api/hubs/continue-watching").to_request();
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/hubs/continue-watching").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
@@ -742,7 +781,7 @@ async fn hubs_on_deck() {
 
     let app = test_app!(mock_config(&mock_server.uri(), "valid-token"));
 
-    let req = test::TestRequest::get().uri("/api/hubs/on-deck").to_request();
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/hubs/on-deck").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
@@ -762,7 +801,7 @@ async fn hubs_recently_added() {
 
     let app = test_app!(mock_config(&mock_server.uri(), "valid-token"));
 
-    let req = test::TestRequest::get().uri("/api/hubs/recently-added").to_request();
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/hubs/recently-added").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
@@ -788,7 +827,7 @@ async fn search_returns_hub_results() {
 
     let app = test_app!(mock_config(&mock_server.uri(), "valid-token"));
 
-    let req = test::TestRequest::get().uri("/api/search?q=batman").to_request();
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/search?q=batman").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
@@ -808,7 +847,7 @@ async fn timeline_update() {
 
     let app = test_app!(mock_config(&mock_server.uri(), "valid-token"));
 
-    let req = test::TestRequest::put()
+    let req = test::TestRequest::put().cookie(admin_cookie())
         .uri("/api/player/timeline")
         .set_json(json!({
             "ratingKey": "123", "key": "/library/metadata/123",
@@ -832,7 +871,7 @@ async fn scrobble_marks_watched() {
 
     let app = test_app!(mock_config(&mock_server.uri(), "valid-token"));
 
-    let req = test::TestRequest::put().uri("/api/player/scrobble/123").to_request();
+    let req = test::TestRequest::put().cookie(admin_cookie()).uri("/api/player/scrobble/123").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
@@ -850,7 +889,7 @@ async fn unscrobble_marks_unwatched() {
 
     let app = test_app!(mock_config(&mock_server.uri(), "valid-token"));
 
-    let req = test::TestRequest::put().uri("/api/player/unscrobble/123").to_request();
+    let req = test::TestRequest::put().cookie(admin_cookie()).uri("/api/player/unscrobble/123").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
@@ -873,7 +912,7 @@ async fn plex_401_returns_unauthorized() {
 
     let app = test_app!(mock_config(&mock_server.uri(), "bad-token"));
 
-    let req = test::TestRequest::get().uri("/api/libraries").to_request();
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/libraries").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 401);
 
@@ -891,7 +930,7 @@ async fn plex_500_returns_internal_error() {
 
     let app = test_app!(mock_config(&mock_server.uri(), "valid-token"));
 
-    let req = test::TestRequest::get().uri("/api/libraries").to_request();
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/libraries").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 500);
 }
@@ -911,7 +950,7 @@ async fn sonarr_lookup() {
 
     let app = test_app!(full_mock_config("http://unused", &mock_server.uri(), ""));
 
-    let req = test::TestRequest::get().uri("/api/sonarr/lookup?term=breaking").to_request();
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/sonarr/lookup?term=breaking").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
@@ -931,7 +970,7 @@ async fn sonarr_calendar() {
 
     let app = test_app!(full_mock_config("http://unused", &mock_server.uri(), ""));
 
-    let req = test::TestRequest::get().uri("/api/sonarr/calendar").to_request();
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/sonarr/calendar").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
@@ -951,7 +990,7 @@ async fn sonarr_queue() {
 
     let app = test_app!(full_mock_config("http://unused", &mock_server.uri(), ""));
 
-    let req = test::TestRequest::get().uri("/api/sonarr/queue").to_request();
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/sonarr/queue").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 }
@@ -969,7 +1008,7 @@ async fn sonarr_episodes() {
 
     let app = test_app!(full_mock_config("http://unused", &mock_server.uri(), ""));
 
-    let req = test::TestRequest::get().uri("/api/sonarr/episodes?seriesId=1").to_request();
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/sonarr/episodes?seriesId=1").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
@@ -992,7 +1031,7 @@ async fn radarr_lookup() {
 
     let app = test_app!(full_mock_config("http://unused", "", &mock_server.uri()));
 
-    let req = test::TestRequest::get().uri("/api/radarr/lookup?term=inception").to_request();
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/radarr/lookup?term=inception").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
@@ -1012,7 +1051,7 @@ async fn radarr_calendar() {
 
     let app = test_app!(full_mock_config("http://unused", "", &mock_server.uri()));
 
-    let req = test::TestRequest::get().uri("/api/radarr/calendar").to_request();
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/radarr/calendar").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 }
@@ -1029,7 +1068,7 @@ async fn radarr_queue() {
 
     let app = test_app!(full_mock_config("http://unused", "", &mock_server.uri()));
 
-    let req = test::TestRequest::get().uri("/api/radarr/queue").to_request();
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/radarr/queue").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 }
@@ -1040,7 +1079,7 @@ async fn radarr_queue() {
 async fn downloads_empty_returns_empty() {
     let app = test_app!(mock_config("http://plex.local:32400", "token"));
 
-    let req = test::TestRequest::get().uri("/api/downloads").to_request();
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/downloads").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
@@ -1054,7 +1093,7 @@ async fn downloads_empty_returns_empty() {
 async fn downloads_status_returns_count() {
     let app = test_app!(mock_config("http://plex.local:32400", "token"));
 
-    let req = test::TestRequest::get().uri("/api/downloads/status").to_request();
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/downloads/status").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
@@ -1068,9 +1107,8 @@ async fn downloads_status_returns_count() {
 async fn watch_party_create_room() {
     let app = test_app!(mock_config("http://plex.local:32400", "token"));
 
-    let req = test::TestRequest::post()
+    let req = test::TestRequest::post().cookie(admin_cookie())
         .uri("/api/watch-party/rooms")
-        .cookie(admin_cookie())
         .set_json(json!({"accessMode": "everyone"}))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -1088,9 +1126,8 @@ async fn watch_party_get_room() {
     let app = test_app!(mock_config("http://plex.local:32400", "token"));
 
     // Create room
-    let create_req = test::TestRequest::post()
+    let create_req = test::TestRequest::post().cookie(admin_cookie())
         .uri("/api/watch-party/rooms")
-        .cookie(admin_cookie())
         .set_json(json!({"accessMode": "everyone"}))
         .to_request();
     let create_resp = test::call_service(&app, create_req).await;
@@ -1098,9 +1135,8 @@ async fn watch_party_get_room() {
     let room_id = created["id"].as_str().unwrap();
 
     // Fetch it
-    let get_req = test::TestRequest::get()
+    let get_req = test::TestRequest::get().cookie(admin_cookie())
         .uri(&format!("/api/watch-party/rooms/{}", room_id))
-        .cookie(admin_cookie())
         .to_request();
     let get_resp = test::call_service(&app, get_req).await;
     assert_eq!(get_resp.status(), 200);
@@ -1113,9 +1149,8 @@ async fn watch_party_get_room() {
 async fn watch_party_nonexistent_room_returns_404() {
     let app = test_app!(mock_config("http://plex.local:32400", "token"));
 
-    let req = test::TestRequest::get()
+    let req = test::TestRequest::get().cookie(admin_cookie())
         .uri("/api/watch-party/rooms/00000000-0000-0000-0000-000000000000")
-        .cookie(admin_cookie())
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 404);
@@ -1125,9 +1160,8 @@ async fn watch_party_nonexistent_room_returns_404() {
 async fn watch_party_invalid_id_returns_400() {
     let app = test_app!(mock_config("http://plex.local:32400", "token"));
 
-    let req = test::TestRequest::get()
+    let req = test::TestRequest::get().cookie(admin_cookie())
         .uri("/api/watch-party/rooms/not-a-uuid")
-        .cookie(admin_cookie())
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
