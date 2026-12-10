@@ -1,11 +1,12 @@
-import {Link, useLocation, useNavigate, useParams} from "react-router-dom";
+import {useLocation, useNavigate, useParams} from "react-router-dom";
 import {useRef, useState} from "react";
 import {AnimatePresence} from "framer-motion";
-import {BreadcrumbItem, Breadcrumbs, Button, Chip, Dropdown, DropdownItem, DropdownMenu, DropdownSection, DropdownTrigger, Progress, Spinner, Tooltip} from "@heroui/react";
+import {Button, Chip, Dropdown, DropdownItem, DropdownMenu, DropdownSection, DropdownTrigger, Progress, Spinner, Tooltip} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useAllEpisodes, useChildren, useMetadata, useShowOnDeck, useTmdbTrailer} from "../hooks/usePlex.ts";
 import {useRadarrMovieByTmdb, useServiceUrls, useSonarrEpisodes, useSonarrSeries, useSonarrSeriesByTmdb} from "../hooks/useDiscover.ts";
 import SeasonCard from "../components/media/SeasonCard.tsx";
+import {BreadcrumbTrail, CastRow, type Crumb, DetailHero} from "../components/media/DetailLayout.tsx";
 import MissingSeasonCard from "../components/media/MissingSeasonCard.tsx";
 import {plexWebUrl, radarrMovieUrl, sonarrSeriesUrl} from "../lib/serviceLinks.ts";
 import MetadataInfo from "../components/media/MetadataInfo.tsx";
@@ -33,7 +34,7 @@ function extractTmdbId(item: PlexMediaItem): number | undefined {
 
 
 function DetailBreadcrumbs({item}: { item: PlexMediaItem }) {
-    const crumbs: { label: string; href?: string }[] = [];
+    const crumbs: Crumb[] = [];
 
     if (item.type === "season") {
         if (item.parentRatingKey && item.parentTitle) {
@@ -51,19 +52,7 @@ function DetailBreadcrumbs({item}: { item: PlexMediaItem }) {
         crumbs.push({label: item.title});
     }
 
-    if (crumbs.length === 0) return null;
-
-    return (
-        <Breadcrumbs size="lg" className="mb-4" classNames={{list: "gap-1"}}>
-            {crumbs.map((crumb, i) => (
-                <BreadcrumbItem key={i} isCurrent={!crumb.href} classNames={{item: "text-white/90 data-[current=true]:text-white data-[current=true]:font-bold"}}>
-                    {/* HeroUI renders `href` as a raw <a>, which bypasses the router and forces a full reload.
-                        A react-router Link keeps left-click client-side while middle-click still opens a new tab. */}
-                    {crumb.href ? <Link to={crumb.href} className="hover:underline">{crumb.label}</Link> : crumb.label}
-                </BreadcrumbItem>
-            ))}
-        </Breadcrumbs>
-    );
+    return <BreadcrumbTrail crumbs={crumbs}/>;
 }
 
 function SeasonsGrid({showId, sonarrSeriesId, showTmdbId}: { showId: string; sonarrSeriesId?: number; showTmdbId?: string }) {
@@ -183,65 +172,13 @@ function MediaInfo({item}: { item: PlexMediaItem }) {
 }
 
 function CastSection({roles}: { roles: PlexRole[] }) {
-    const scrollRef = useRef<HTMLDivElement>(null);
-
-    if (!roles || roles.length === 0) return null;
-
-    const scroll = (direction: "left" | "right") => {
-        if (!scrollRef.current) return;
-        const amount = scrollRef.current.clientWidth * 0.8;
-        scrollRef.current.scrollBy({
-            left: direction === "left" ? -amount : amount,
-            behavior: "smooth",
-        });
-    };
-
     return (
-        <section className="mt-10">
-            <h2 className="text-xl font-semibold mb-4">Cast & Crew</h2>
-            <div className="relative group/cast">
-                <button
-                    onClick={() => scroll("left")}
-                    className="absolute -left-4 top-1/3 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-black/60 flex items-center justify-center opacity-0 group-hover/cast:opacity-100 transition-opacity hover:bg-black/80"
-                >
-                    <Icon icon="mdi:chevron-left" width="28" className="text-white"/>
-                </button>
-
-                <div
-                    ref={scrollRef}
-                    className="flex gap-5 overflow-x-auto pb-2"
-                    style={{scrollbarWidth: "none"}}
-                >
-                    {roles.map((role) => (
-                        <div key={`${role.tag}-${role.role}`} className="flex-shrink-0 w-[120px] text-center">
-                            <div className="w-[120px] h-[120px] rounded-full overflow-hidden bg-content2 mx-auto">
-                                {role.thumb ? (
-                                    <img
-                                        src={plexImage(role.thumb, 240, 240)}
-                                        alt={role.tag}
-                                        className="w-full h-full object-cover"
-                                        loading="lazy"
-                                    />
-                                ) : (
-                                    <div className="w-full h-full flex items-center justify-center">
-                                        <Icon icon="mdi:account" width="48" className="text-default-400"/>
-                                    </div>
-                                )}
-                            </div>
-                            <p className="text-sm font-medium mt-2 truncate">{role.tag}</p>
-                            <p className="text-xs text-default-400 truncate">{role.role}</p>
-                        </div>
-                    ))}
-                </div>
-
-                <button
-                    onClick={() => scroll("right")}
-                    className="absolute -right-4 top-1/3 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-black/60 flex items-center justify-center opacity-0 group-hover/cast:opacity-100 transition-opacity hover:bg-black/80"
-                >
-                    <Icon icon="mdi:chevron-right" width="28" className="text-white"/>
-                </button>
-            </div>
-        </section>
+        <CastRow people={roles.map(role => ({
+            key: `${role.tag}-${role.role}`,
+            name: role.tag,
+            role: role.role,
+            imageUrl: role.thumb ? plexImage(role.thumb, 240, 240) : undefined,
+        }))}/>
     );
 }
 
@@ -769,16 +706,7 @@ export default function Detail() {
     return (
         <div>
             {/* Full-bleed art background */}
-            <div className="relative w-full h-[50vh] -mt-16 min-h-[700px]">
-                <div
-                    className="absolute inset-0 bg-cover bg-center"
-                    style={{
-                        backgroundImage: artSource ? `url(${plexImage(artSource, 1920, 1080)})` : undefined,
-                    }}
-                />
-                <div className="absolute inset-0 hero-gradient-bottom"/>
-                <div className="absolute inset-0 hero-gradient-left opacity-40"/>
-            </div>
+            <DetailHero imageUrl={artSource ? plexImage(artSource, 1920, 1080) : undefined}/>
 
             {/* Content area */}
             <div className="relative z-10 -mt-96 px-6 md:px-12 lg:px-16">

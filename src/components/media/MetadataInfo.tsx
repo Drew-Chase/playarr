@@ -4,7 +4,7 @@ import {Link} from "react-router-dom";
 import type {PlexMediaItem} from "../../lib/types.ts";
 import {formatDuration} from "../../lib/utils.ts";
 import {usePlexLogo} from "../../hooks/usePlexLogo.ts";
-import TitleLogo from "./TitleLogo.tsx";
+import {DetailTitle} from "./DetailLayout.tsx";
 
 interface MetadataInfoProps {
     item: PlexMediaItem;
@@ -12,19 +12,16 @@ interface MetadataInfoProps {
 
 export default function MetadataInfo({item}: MetadataInfoProps) {
     const [expanded, setExpanded] = useState(false);
-    const {logoUrl} = usePlexLogo(item);
+    // Only movies and shows swap their title for a logo; seasons and episodes keep their own titles
+    const hasLogoTitle = item.type === "movie" || item.type === "show";
+    const {logoUrl} = usePlexLogo(hasLogoTitle ? item : undefined);
 
     const title = getTitle(item);
     const metaParts = getMetaParts(item);
 
     return (
         <div>
-            <TitleLogo
-                title={title}
-                logoUrl={logoUrl}
-                textClassName="text-3xl md:text-4xl font-bold"
-                heightClassName="h-20 md:h-28"
-            />
+            <DetailTitle title={title} logoUrl={logoUrl}/>
 
             <div className="flex flex-wrap items-center gap-2 mb-4 text-default-800">
                 {metaParts.map((part, i) => (

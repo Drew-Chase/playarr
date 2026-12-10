@@ -67,3 +67,16 @@ export function useTmdbLogo(item: PlexMediaItem | undefined, enabled = true) {
 
     return {logoUrl};
 }
+
+/** TMDB logo for a title that isn't in Plex, looked up directly by its TMDB id. */
+export function useTmdbLogoById(tmdbId: string | undefined, mediaType: "movie" | "tv") {
+    const lang = getBrowserLanguage();
+    const {data} = useQuery({
+        // Same key shape as useTmdbLogo, so both share the cache
+        queryKey: ["tmdb", "logo", tmdbId ?? null, mediaType, lang],
+        queryFn: () => api.get<LogoResponse>("/discover/logo", {tmdb_id: tmdbId!, type: mediaType, lang}),
+        enabled: !!tmdbId,
+        staleTime: 1000 * 60 * 60,
+    });
+    return {logoUrl: data?.logo_path ? tmdbImage(data.logo_path, "w500") : null};
+}
