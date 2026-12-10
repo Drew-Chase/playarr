@@ -1,8 +1,7 @@
 import {useMemo, useState} from "react";
 import {
     Modal, ModalContent, ModalHeader, ModalBody,
-    Spinner, Button, Chip, Tooltip, Input, Checkbox,
-    Table, TableHeader, TableColumn, TableBody, TableRow, TableCell,
+    Spinner, Button, Chip, Tooltip, Input, Checkbox, Switch, Select, SelectItem,
     Popover, PopoverTrigger, PopoverContent
 } from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
@@ -12,67 +11,83 @@ import {api} from "../../lib/api.ts";
 import {useSonarrReleases, useRadarrReleases} from "../../hooks/useDiscover.ts";
 import type {ReleaseResource} from "../../lib/types.ts";
 
-interface SortDescriptor
-{
-    column: string | number;
+type SortColumn = "age" | "title" | "indexer" | "size" | "peers" | "quality" | "language";
+
+interface SortDescriptor {
+    column: SortColumn;
     direction: "ascending" | "descending";
 }
 
-function formatSize(bytes: number): string
-{
+function formatSize(bytes: number): string {
     if (bytes === 0) return "0 B";
     const units = ["B", "KB", "MB", "GB", "TB"];
     const i = Math.floor(Math.log(bytes) / Math.log(1024));
     return `${(bytes / Math.pow(1024, i)).toFixed(1)} ${units[i]}`;
 }
 
-function formatAge(ageMinutes: number): string
-{
+function formatAge(ageMinutes: number): string {
     if (ageMinutes < 60) return `${Math.round(ageMinutes)}m`;
     const hours = ageMinutes / 60;
-    if (hours < 24) return `${hours.toFixed(1)} hours`;
+    if (hours < 24) return `${hours.toFixed(1)}h`;
     const days = Math.floor(hours / 24);
-    return `${days} day${days !== 1 ? "s" : ""}`;
+    return `${days}d`;
 }
 
-interface ManualSearchModalProps
-{
-    isOpen: boolean;
-    onClose: () => void;
-    title: string;
-    sonarrEpisodeId?: number;
-    sonarrSeriesId?: number;
-    sonarrSeasonNumber?: number;
-    radarrMovieId?: number;
+const sourceOf = (r: ReleaseResource) => (r.protocol === "usenet" ? "Usenet" : "Torrent");
+const qualityOf = (r: ReleaseResource) => r.quality?.quality?.name || "Unknown";
+const languageOf = (r: ReleaseResource) => r.languages?.[0]?.name || "English";
+
+const SORT_OPTIONS: { key: SortColumn; label: string }[] = [
+    {key: "age", label: "Age"},
+    {key: "size", label: "Size"},
+    {key: "quality", label: "Quality"},
+    {key: "peers", label: "Seeders"},
+    {key: "title", label: "Title"},
+    {key: "indexer", label: "Indexer"},
+    {key: "language", label: "Language"},
+];
+
+// Inline SVGs so the grab button never depends on a runtime icon fetch.
+const DOWNLOAD_PATH = "M5,20H19V18H5M19,9H15V3H9V9H5L12,16L19,9Z";
+const CHECK_PATH = "M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z";
+
+function SvgIcon({path, size = 16, className}: { path: string; size?: number; className?: string }) {
+    return (
+        <svg viewBox="0 0 24 24" width={size} height={size} fill="currentColor" className={className} aria-hidden="true">
+            <path d={path}/>
+        </svg>
+    );
 }
 
-/** Filter popover rendered inline in a column header */
-function ColumnFilter({allValues, selected, onSelectionChange, label}: {
+/** Multi-select filter shown as a toolbar chip. */
+function FilterChipButton({label, allValues, selected, onSelectionChange}: {
+    label: string;
     allValues: string[];
     selected: Set<string>;
     onSelectionChange: (v: Set<string>) => void;
-    label: string;
-})
-{
+}) {
     const [search, setSearch] = useState("");
     const filtered = allValues.filter(v => v.toLowerCase().includes(search.toLowerCase()));
-    const hasFilters = selected.size > 0;
+    const count = selected.size;
 
     return (
         <Popover placement="bottom-start">
             <PopoverTrigger>
-                <button
-                    className={`ml-1 inline-flex items-center ${hasFilters ? "text-primary" : "text-default-400 hover:text-default-200"}`}
-                    onClick={(e) => e.stopPropagation()}
+                <Button
+                    size="sm"
+                    variant={count > 0 ? "flat" : "bordered"}
+                    color={count > 0 ? "primary" : "default"}
+                    className="h-8"
+                    endContent={<Icon icon="mdi:chevron-down" width="14"/>}
                 >
-                    <Icon icon={hasFilters ? "mdi:filter" : "mdi:filter-outline"} width="14"/>
-                </button>
+                    {label}{count > 0 ? ` · ${count}` : ""}
+                </Button>
             </PopoverTrigger>
             <PopoverContent className="w-56 p-0">
                 <div className="p-2 border-b border-divider">
                     <Input
                         size="sm"
-                        placeholder={`Search ${label.toLowerCase()}...`}
+                        placeholder={`Search ${label.toLowerCase()}…`}
                         value={search}
                         onValueChange={setSearch}
                         startContent={<Icon icon="mdi:magnify" width="16" className="text-default-400"/>}
@@ -87,8 +102,7 @@ function ColumnFilter({allValues, selected, onSelectionChange, label}: {
                             key={value}
                             size="sm"
                             isSelected={selected.has(value)}
-                            onValueChange={(checked) =>
-                            {
+                            onValueChange={(checked) => {
                                 const next = new Set(selected);
                                 if (checked) next.add(value);
                                 else next.delete(value);
@@ -100,7 +114,7 @@ function ColumnFilter({allValues, selected, onSelectionChange, label}: {
                         </Checkbox>
                     ))}
                 </div>
-                {hasFilters && (
+                {count > 0 && (
                     <div className="p-2 border-t border-divider">
                         <Button size="sm" variant="light" className="w-full text-danger" onPress={() => onSelectionChange(new Set())}>
                             Clear
@@ -112,40 +126,127 @@ function ColumnFilter({allValues, selected, onSelectionChange, label}: {
     );
 }
 
-function GrabButton({release, service}: { release: ReleaseResource; service: "sonarr" | "radarr" })
-{
+/** Fixed-size grab button. Always rendered, so the action column never shifts. */
+function GrabButton({release, service}: { release: ReleaseResource; service: "sonarr" | "radarr" }) {
     const [grabbing, setGrabbing] = useState(false);
     const [grabbed, setGrabbed] = useState(false);
 
-    const handleGrab = async () =>
-    {
+    const handleGrab = async () => {
         setGrabbing(true);
-        try
-        {
+        try {
             await api.post(`/${service}/release`, {guid: release.guid, indexerId: release.indexerId});
             setGrabbed(true);
             toast.success("Release grabbed");
-        } catch
-        {
+        } catch {
             toast.error("Failed to grab release");
-        } finally
-        {
+        } finally {
             setGrabbing(false);
         }
     };
 
-    if (grabbed) return <Icon icon="mdi:check" width="18" className="text-success"/>;
+    if (grabbed) {
+        return (
+            <span className="flex h-8 w-8 flex-none items-center justify-center text-success" aria-label="Grabbed">
+                <SvgIcon path={CHECK_PATH} size={18}/>
+            </span>
+        );
+    }
+
     return (
         <Button
             onPress={handleGrab}
             isIconOnly
-            variant={"light"}
+            size="sm"
+            variant="flat"
+            color="primary"
+            aria-label="Grab release"
             isLoading={grabbing}
-            disabled={grabbing}
+            isDisabled={grabbing}
+            className="h-8 w-8 min-w-8 flex-none"
         >
-            <Icon icon="mdi:download" width={16} className={"min-w-4 min-h-4"}/>
+            {!grabbing && <SvgIcon path={DOWNLOAD_PATH} size={16}/>}
         </Button>
     );
+}
+
+/** One release, as a two-line row: title on top, muted metadata beneath, actions on the right. */
+function ReleaseRow({release, service}: { release: ReleaseResource; service: "sonarr" | "radarr" }) {
+    const [showReasons, setShowReasons] = useState(false);
+    const rejections = release.rejections ?? [];
+    const isRejected = rejections.length > 0;
+    const language = languageOf(release);
+    const isTorrent = release.protocol === "torrent";
+
+    return (
+        <div className={`flex flex-col gap-1 px-3 py-2.5 rounded-lg hover:bg-content2 transition-colors ${isRejected ? "opacity-60" : ""}`}>
+            <div className="flex items-center gap-3">
+                <div className="min-w-0 flex-1">
+                    <Tooltip content={release.title} delay={500} placement="top-start">
+                        <p className="truncate text-sm text-foreground">{release.title}</p>
+                    </Tooltip>
+                </div>
+                <Chip size="sm" variant="flat" className="flex-none text-[11px] bg-primary/20 text-primary">
+                    {qualityOf(release)}
+                </Chip>
+                <GrabButton release={release} service={service}/>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-default-400">
+                <Chip
+                    size="sm"
+                    variant="flat"
+                    className={`h-5 text-[10px] ${isTorrent ? "bg-green-500/20 text-green-400" : "bg-blue-500/20 text-blue-400"}`}
+                >
+                    {isTorrent ? "tor" : "nzb"}
+                </Chip>
+                <span>{release.indexer}</span>
+                <span aria-hidden="true">·</span>
+                <span>{formatAge(release.ageMinutes)}</span>
+                <span aria-hidden="true">·</span>
+                <span>{formatSize(release.size)}</span>
+                {isTorrent && (
+                    <>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                            <span className="text-green-400">{release.seeders ?? 0}</span>
+                            <span>/{release.leechers ?? 0}</span>
+                        </span>
+                    </>
+                )}
+                <span aria-hidden="true">·</span>
+                <span>{language}</span>
+
+                {isRejected && (
+                    <button
+                        type="button"
+                        className="ml-auto inline-flex items-center gap-1 text-danger hover:underline"
+                        onClick={() => setShowReasons(v => !v)}
+                        aria-expanded={showReasons}
+                    >
+                        <Icon icon="mdi:alert" width="14"/>
+                        {rejections.length} rejection{rejections.length !== 1 ? "s" : ""}
+                        <Icon icon={showReasons ? "mdi:chevron-up" : "mdi:chevron-down"} width="14"/>
+                    </button>
+                )}
+            </div>
+
+            {isRejected && showReasons && (
+                <ul className="mt-1 list-disc pl-5 text-xs text-danger whitespace-normal">
+                    {rejections.map((reason, i) => <li key={i}>{reason}</li>)}
+                </ul>
+            )}
+        </div>
+    );
+}
+
+interface ManualSearchModalProps {
+    isOpen: boolean;
+    onClose: () => void;
+    title: string;
+    sonarrEpisodeId?: number;
+    sonarrSeriesId?: number;
+    sonarrSeasonNumber?: number;
+    radarrMovieId?: number;
 }
 
 export default function ManualSearchModal({
@@ -156,8 +257,7 @@ export default function ManualSearchModal({
                                               sonarrSeriesId,
                                               sonarrSeasonNumber,
                                               radarrMovieId
-                                          }: ManualSearchModalProps)
-{
+                                          }: ManualSearchModalProps) {
     const queryClient = useQueryClient();
     const isSonarr = sonarrEpisodeId !== undefined || sonarrSeriesId !== undefined;
     const isRadarr = radarrMovieId !== undefined;
@@ -175,121 +275,95 @@ export default function ManualSearchModal({
     const isLoading = isSonarr ? sonarrLoading : radarrLoading;
     const service = isSonarr ? "sonarr" : "radarr";
 
-    // Sorting
-    const [sortDescriptor, setSortDescriptor] = useState<SortDescriptor>({column: "age", direction: "ascending"});
-
-    // Title search
+    const [sort, setSort] = useState<SortDescriptor>({column: "age", direction: "ascending"});
     const [titleSearch, setTitleSearch] = useState("");
-
-    // Filters
     const [sourceFilter, setSourceFilter] = useState<Set<string>>(new Set());
     const [qualityFilter, setQualityFilter] = useState<Set<string>>(new Set());
     const [languageFilter, setLanguageFilter] = useState<Set<string>>(new Set());
     const [indexerFilter, setIndexerFilter] = useState<Set<string>>(new Set());
+    const [hideRejected, setHideRejected] = useState(false);
 
-    // Derive unique values for filter dropdowns
-    const uniqueValues = useMemo(() =>
-    {
+    const uniqueValues = useMemo(() => {
         if (!releases) return {sources: [], qualities: [], languages: [], indexers: []};
-        const sources = [...new Set(releases.map(r => r.protocol === "usenet" ? "Usenet" : "Torrent"))].sort();
-        const qualities = [...new Set(releases.map(r => r.quality?.quality?.name || "Unknown"))].sort();
-        const languages = [...new Set(releases.map(r => r.languages?.[0]?.name || "English"))].sort();
-        const indexers = [...new Set(releases.map(r => r.indexer))].sort();
-        return {sources, qualities, languages, indexers};
+        return {
+            sources: [...new Set(releases.map(sourceOf))].sort(),
+            qualities: [...new Set(releases.map(qualityOf))].sort(),
+            languages: [...new Set(releases.map(languageOf))].sort(),
+            indexers: [...new Set(releases.map(r => r.indexer))].sort(),
+        };
     }, [releases]);
 
-    // Filter + sort releases
-    const processedReleases = useMemo(() =>
-    {
+    const processedReleases = useMemo(() => {
         if (!releases) return [];
         let filtered = [...releases];
 
-        if (titleSearch.trim())
-        {
+        if (titleSearch.trim()) {
             const q = titleSearch.toLowerCase();
             filtered = filtered.filter(r => r.title.toLowerCase().includes(q));
         }
-        if (sourceFilter.size > 0)
-        {
-            filtered = filtered.filter(r => sourceFilter.has(r.protocol === "usenet" ? "Usenet" : "Torrent"));
-        }
-        if (qualityFilter.size > 0)
-        {
-            filtered = filtered.filter(r => qualityFilter.has(r.quality?.quality?.name || "Unknown"));
-        }
-        if (languageFilter.size > 0)
-        {
-            filtered = filtered.filter(r => languageFilter.has(r.languages?.[0]?.name || "English"));
-        }
-        if (indexerFilter.size > 0)
-        {
-            filtered = filtered.filter(r => indexerFilter.has(r.indexer));
-        }
+        if (sourceFilter.size > 0) filtered = filtered.filter(r => sourceFilter.has(sourceOf(r)));
+        if (qualityFilter.size > 0) filtered = filtered.filter(r => qualityFilter.has(qualityOf(r)));
+        if (languageFilter.size > 0) filtered = filtered.filter(r => languageFilter.has(languageOf(r)));
+        if (indexerFilter.size > 0) filtered = filtered.filter(r => indexerFilter.has(r.indexer));
+        if (hideRejected) filtered = filtered.filter(r => (r.rejections?.length ?? 0) === 0);
 
-        // Sort by column
-        filtered.sort((a, b) =>
-        {
-            const col = sortDescriptor.column as string;
-            const dir = sortDescriptor.direction === "ascending" ? 1 : -1;
-
+        const dir = sort.direction === "ascending" ? 1 : -1;
+        filtered.sort((a, b) => {
             let cmp = 0;
-            switch (col)
-            {
-                case "age":
-                    cmp = a.ageMinutes - b.ageMinutes;
-                    break;
-                case "title":
-                    cmp = a.title.localeCompare(b.title);
-                    break;
-                case "indexer":
-                    cmp = a.indexer.localeCompare(b.indexer);
-                    break;
-                case "size":
-                    cmp = a.size - b.size;
-                    break;
-                case "peers":
-                    cmp = (a.seeders ?? 0) - (b.seeders ?? 0);
-                    break;
-                case "quality":
-                    cmp = (a.quality?.quality?.name || "").localeCompare(b.quality?.quality?.name || "");
-                    break;
-                case "language":
-                    cmp = (a.languages?.[0]?.name || "").localeCompare(b.languages?.[0]?.name || "");
-                    break;
+            switch (sort.column) {
+                case "age": cmp = a.ageMinutes - b.ageMinutes; break;
+                case "title": cmp = a.title.localeCompare(b.title); break;
+                case "indexer": cmp = a.indexer.localeCompare(b.indexer); break;
+                case "size": cmp = a.size - b.size; break;
+                case "peers": cmp = (a.seeders ?? 0) - (b.seeders ?? 0); break;
+                case "quality": cmp = qualityOf(a).localeCompare(qualityOf(b)); break;
+                case "language": cmp = languageOf(a).localeCompare(languageOf(b)); break;
             }
             return cmp * dir;
         });
 
         return filtered;
-    }, [releases, titleSearch, sourceFilter, qualityFilter, languageFilter, indexerFilter, sortDescriptor]);
+    }, [releases, titleSearch, sourceFilter, qualityFilter, languageFilter, indexerFilter, hideRejected, sort]);
 
     const hasTorrents = releases?.some(r => r.protocol === "torrent") ?? false;
+    const sortOptions = SORT_OPTIONS.filter(o => o.key !== "peers" || hasTorrents);
     const activeFilterCount = [sourceFilter, qualityFilter, languageFilter, indexerFilter].filter(s => s.size > 0).length;
 
-    const handleClose = () =>
-    {
-        onClose();
-        queryClient.removeQueries({queryKey: ["sonarr", "releases"]});
-        queryClient.removeQueries({queryKey: ["radarr", "releases"]});
+    const resetFilters = () => {
         setTitleSearch("");
         setSourceFilter(new Set());
         setQualityFilter(new Set());
         setLanguageFilter(new Set());
         setIndexerFilter(new Set());
-        setSortDescriptor({column: "age", direction: "ascending"});
+        setHideRejected(false);
+    };
+
+    const handleClose = () => {
+        onClose();
+        queryClient.removeQueries({queryKey: ["sonarr", "releases"]});
+        queryClient.removeQueries({queryKey: ["radarr", "releases"]});
+        resetFilters();
+        setSort({column: "age", direction: "ascending"});
     };
 
     return (
-        <Modal isOpen={isOpen} onClose={handleClose} size="full" backdrop="blur" scrollBehavior="inside" classNames={{wrapper: "z-[100]", backdrop: "z-[100]"}}>
+        <Modal
+            isOpen={isOpen}
+            onClose={handleClose}
+            size="4xl"
+            backdrop="blur"
+            scrollBehavior="inside"
+            classNames={{wrapper: "z-[100]", backdrop: "z-[100]", base: "max-h-[85vh]"}}
+        >
             <ModalContent>
                 <ModalHeader className="flex items-center gap-3 pb-2">
                     <Icon icon="mdi:magnify" width="20"/>
-                    <span>{title}</span>
+                    <span className="truncate">{title}</span>
                     {releases && (
-                        <Chip size="sm" variant="flat" className="ml-2">
+                        <Chip size="sm" variant="flat" className="ml-1 flex-none">
                             {processedReleases.length === releases.length
                                 ? `${releases.length} results`
-                                : `${processedReleases.length} of ${releases.length} results`}
+                                : `${processedReleases.length} of ${releases.length}`}
                         </Chip>
                     )}
                 </ModalHeader>
@@ -306,143 +380,81 @@ export default function ManualSearchModal({
                         </div>
                     ) : (
                         <>
-                            {/* Search bar */}
-                            <div className="flex items-center gap-2 pb-3 sticky top-0 z-20 bg-content1 pt-1">
-                                <Input
-                                    size="sm"
-                                    placeholder="Search releases..."
-                                    value={titleSearch}
-                                    onValueChange={setTitleSearch}
-                                    startContent={<Icon icon="mdi:magnify" width="16" className="text-default-400"/>}
-                                    isClearable
-                                    onClear={() => setTitleSearch("")}
-                                    classNames={{base: "w-72", inputWrapper: "h-8"}}
-                                />
-                                {activeFilterCount > 0 && (
-                                    <Button size="sm" variant="light" className="text-danger" onPress={() =>
-                                    {
-                                        setSourceFilter(new Set());
-                                        setQualityFilter(new Set());
-                                        setLanguageFilter(new Set());
-                                        setIndexerFilter(new Set());
-                                    }}>
-                                        Clear {activeFilterCount} filter{activeFilterCount > 1 ? "s" : ""}
+                            {/* Toolbar */}
+                            <div className="sticky top-0 z-20 -mx-4 flex flex-col gap-2 border-b border-divider bg-content1 px-4 pb-3 pt-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <Input
+                                        size="sm"
+                                        placeholder="Filter releases…"
+                                        value={titleSearch}
+                                        onValueChange={setTitleSearch}
+                                        startContent={<Icon icon="mdi:magnify" width="16" className="text-default-400"/>}
+                                        isClearable
+                                        onClear={() => setTitleSearch("")}
+                                        classNames={{base: "min-w-[200px] flex-1", inputWrapper: "h-8"}}
+                                    />
+                                    <Select
+                                        size="sm"
+                                        aria-label="Sort by"
+                                        selectedKeys={[sort.column]}
+                                        disallowEmptySelection
+                                        onSelectionChange={(keys) => {
+                                            const key = Array.from(keys)[0] as SortColumn | undefined;
+                                            if (key) setSort(prev => ({column: key, direction: prev.direction}));
+                                        }}
+                                        className="w-40"
+                                        classNames={{trigger: "h-8 min-h-8"}}
+                                        startContent={<Icon icon="mdi:sort" width="14" className="text-default-400"/>}
+                                    >
+                                        {sortOptions.map(o => <SelectItem key={o.key}>{o.label}</SelectItem>)}
+                                    </Select>
+                                    <Button
+                                        size="sm"
+                                        variant="bordered"
+                                        isIconOnly
+                                        className="h-8 w-8 min-w-8"
+                                        aria-label={sort.direction === "ascending" ? "Sort ascending" : "Sort descending"}
+                                        onPress={() => setSort(prev => ({
+                                            ...prev,
+                                            direction: prev.direction === "ascending" ? "descending" : "ascending"
+                                        }))}
+                                    >
+                                        <Icon icon={sort.direction === "ascending" ? "mdi:sort-ascending" : "mdi:sort-descending"} width="16"/>
                                     </Button>
-                                )}
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2">
+                                    {hasTorrents && (
+                                        <FilterChipButton label="Source" allValues={uniqueValues.sources} selected={sourceFilter} onSelectionChange={setSourceFilter}/>
+                                    )}
+                                    <FilterChipButton label="Quality" allValues={uniqueValues.qualities} selected={qualityFilter} onSelectionChange={setQualityFilter}/>
+                                    <FilterChipButton label="Indexer" allValues={uniqueValues.indexers} selected={indexerFilter} onSelectionChange={setIndexerFilter}/>
+                                    <FilterChipButton label="Language" allValues={uniqueValues.languages} selected={languageFilter} onSelectionChange={setLanguageFilter}/>
+                                    <div className="ml-auto flex items-center gap-3">
+                                        <Switch size="sm" isSelected={hideRejected} onValueChange={setHideRejected}>
+                                            <span className="text-xs text-default-400">Hide rejected</span>
+                                        </Switch>
+                                        {(activeFilterCount > 0 || hideRejected || titleSearch) && (
+                                            <Button size="sm" variant="light" className="text-danger" onPress={resetFilters}>
+                                                Reset
+                                            </Button>
+                                        )}
+                                    </div>
+                                </div>
                             </div>
 
-                            {/* Table */}
-                            <Table
-                                aria-label="Release search results"
-                                sortDescriptor={sortDescriptor}
-                                onSortChange={setSortDescriptor}
-                                removeWrapper
-                                fullWidth
-                                classNames={{
-                                    base: "w-full",
-                                    table: "w-full",
-                                    th: "bg-content2 text-default-400 text-xs uppercase",
-                                    td: "text-sm py-2"
-                                }}
-                            >
-                                <TableHeader>
-                                    <TableColumn key="source" width={70}>
-                                        <span className="inline-flex items-center">
-                                            SOURCE
-                                            <ColumnFilter label="Source" allValues={uniqueValues.sources} selected={sourceFilter} onSelectionChange={setSourceFilter}/>
-                                        </span>
-                                    </TableColumn>
-                                    <TableColumn key="age" allowsSorting width={90}>AGE</TableColumn>
-                                    <TableColumn key="title" allowsSorting>TITLE</TableColumn>
-                                    <TableColumn key="indexer" allowsSorting width={110}>
-                                        <span className="inline-flex items-center">
-                                            INDEXER
-                                            <ColumnFilter label="Indexer" allValues={uniqueValues.indexers} selected={indexerFilter} onSelectionChange={setIndexerFilter}/>
-                                        </span>
-                                    </TableColumn>
-                                    <TableColumn key="size" allowsSorting width={90} align="end">SIZE</TableColumn>
-                                    {hasTorrents ? (
-                                        <TableColumn key="peers" allowsSorting width={80} align="center">PEERS</TableColumn>
-                                    ) : (
-                                        <TableColumn key="peers_hidden" width={0}> </TableColumn>
-                                    )}
-                                    <TableColumn key="language" allowsSorting width={100}>
-                                        <span className="inline-flex items-center">
-                                            LANGUAGE
-                                            <ColumnFilter label="Language" allValues={uniqueValues.languages} selected={languageFilter} onSelectionChange={setLanguageFilter}/>
-                                        </span>
-                                    </TableColumn>
-                                    <TableColumn key="quality" allowsSorting width={130}>
-                                        <span className="inline-flex items-center">
-                                            QUALITY
-                                            <ColumnFilter label="Quality" allValues={uniqueValues.qualities} selected={qualityFilter} onSelectionChange={setQualityFilter}/>
-                                        </span>
-                                    </TableColumn>
-                                    <TableColumn key="actions" width={80} align="center"> </TableColumn>
-                                </TableHeader>
-                                <TableBody items={processedReleases}>
-                                    {(release) =>
-                                    {
-                                        const isRejected = (release.rejections?.length ?? 0) > 0;
-                                        const qualityName = release.quality?.quality?.name || "Unknown";
-                                        const language = release.languages?.[0]?.name || "English";
-
-                                        return (
-                                            <TableRow key={release.guid}>
-                                                <TableCell>
-                                                    <Chip
-                                                        size="sm"
-                                                        variant="flat"
-                                                        className={`text-[10px] ${release.protocol === "usenet" ? "bg-blue-500/20 text-blue-400" : "bg-green-500/20 text-green-400"}`}
-                                                    >
-                                                        {release.protocol === "usenet" ? "nzb" : "tor"}
-                                                    </Chip>
-                                                </TableCell>
-                                                <TableCell>
-                                                    <span className="text-default-300 text-xs">{formatAge(release.ageMinutes)}</span>
-                                                </TableCell>
-                                                <TableCell>
-                                                    <Tooltip content={release.title} delay={500}>
-                                                        <p className="truncate max-w-[600px] text-foreground text-xs">
-                                                            {release.title}
-                                                        </p>
-                                                    </Tooltip>
-                                                </TableCell>
-                                                <TableCell>
-                                                    <span className="text-default-300 text-xs">{release.indexer}</span>
-                                                </TableCell>
-                                                <TableCell>
-                                                    <span className="text-default-300 text-xs">{formatSize(release.size)}</span>
-                                                </TableCell>
-                                                <TableCell>
-                                                    {release.protocol === "torrent" ? (
-                                                        <span className="text-xs">
-                                                            <span className="text-green-400">{release.seeders ?? 0}</span>
-                                                            <span className="text-default-400">/{release.leechers ?? 0}</span>
-                                                        </span>
-                                                    ) : null}
-                                                </TableCell>
-                                                <TableCell>
-                                                    <Chip size="sm" variant="flat" className="text-[10px]">{language}</Chip>
-                                                </TableCell>
-                                                <TableCell>
-                                                    <Chip size="sm" variant="flat" className="text-[10px] bg-primary/20 text-primary">{qualityName}</Chip>
-                                                </TableCell>
-                                                <TableCell>
-                                                    <div className="flex flex-row items-center justify-end gap-4">
-                                                        {isRejected && (
-                                                            <Tooltip content={release.rejections!.join("\n")}>
-                                                                <span><Icon icon="mdi:alert-circle" width="16" className="text-danger"/></span>
-                                                            </Tooltip>
-                                                        )}
-                                                        <GrabButton release={release} service={service}/>
-                                                    </div>
-                                                </TableCell>
-                                            </TableRow>
-                                        );
-                                    }}
-                                </TableBody>
-                            </Table>
+                            {/* Results */}
+                            {processedReleases.length === 0 ? (
+                                <div className="flex flex-col items-center justify-center py-12 gap-2">
+                                    <p className="text-sm text-default-400">No releases match these filters</p>
+                                </div>
+                            ) : (
+                                <div className="flex flex-col gap-1 py-2">
+                                    {processedReleases.map(release => (
+                                        <ReleaseRow key={release.guid} release={release} service={service}/>
+                                    ))}
+                                </div>
+                            )}
                         </>
                     )}
                 </ModalBody>
