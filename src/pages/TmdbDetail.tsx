@@ -1,4 +1,4 @@
-import {useParams} from "react-router-dom";
+import {Navigate, useParams} from "react-router-dom";
 import {useMemo, useRef, useState} from "react";
 import {Button, Chip, Dropdown, DropdownItem, DropdownMenu, DropdownSection, DropdownTrigger, Spinner, Tooltip} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
@@ -8,6 +8,7 @@ import {api} from "../lib/api.ts";
 import {tmdbImage} from "../lib/utils.ts";
 import {useRadarrMovieByTmdb, useSonarrEpisodes, useSonarrSeriesByTmdb, useTmdbMovieDetail, useTmdbSeason, useTmdbTvDetail} from "../hooks/useDiscover.ts";
 import RequestModal from "../components/discover/RequestModal.tsx";
+import {usePlexByTmdb} from "../hooks/usePlexMatch.ts";
 import ManualSearchModal from "../components/discover/ManualSearchModal.tsx";
 import type {SonarrEpisode, TmdbCastMember, TmdbSeasonSummary} from "../lib/types.ts";
 
@@ -394,7 +395,7 @@ function EpisodeRow({
     );
 }
 
-export default function DiscoverDetail()
+export default function TmdbDetail()
 {
     const {mediaType, tmdbId} = useParams<{ mediaType: string; tmdbId: string }>();
     const queryClient = useQueryClient();
@@ -418,6 +419,8 @@ export default function DiscoverDetail()
     const isLoading = movieLoading || tvLoading;
 
     const title = isMovie ? movie?.title : tv?.name;
+    // When Plex already has this title, its own page is the one to show
+    const {data: plexMatch} = usePlexByTmdb(Number(tmdbId), isMovie ? "movie" : "tv", title);
     const overview = isMovie ? movie?.overview : tv?.overview;
     const tagline = isMovie ? movie?.tagline : tv?.tagline;
     const rating = isMovie ? movie?.vote_average : tv?.vote_average;
@@ -476,6 +479,11 @@ export default function DiscoverDetail()
             toast.error("Failed to update monitoring");
         }
     };
+
+    if (plexMatch?.ratingKey)
+    {
+        return <Navigate to={`/detail/${plexMatch.ratingKey}`} replace/>;
+    }
 
     if (isLoading)
     {
@@ -739,4 +747,11 @@ export default function DiscoverDetail()
             {/*)}*/}
         </div>
     );
+}
+
+/** Old `/discover/...` links keep working by forwarding to the unified detail route. */
+export function DiscoverRedirect()
+{
+    const {mediaType, tmdbId} = useParams<{ mediaType: string; tmdbId: string }>();
+    return <Navigate to={`/detail/tmdb/${mediaType}/${tmdbId}`} replace/>;
 }

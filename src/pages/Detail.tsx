@@ -6,6 +6,7 @@ import {Icon} from "@iconify-icon/react";
 import {useAllEpisodes, useChildren, useMetadata, useShowOnDeck, useTmdbTrailer} from "../hooks/usePlex.ts";
 import {useRadarrMovieByTmdb, useServiceUrls, useSonarrEpisodes, useSonarrSeries, useSonarrSeriesByTmdb} from "../hooks/useDiscover.ts";
 import SeasonCard from "../components/media/SeasonCard.tsx";
+import MissingSeasonCard from "../components/media/MissingSeasonCard.tsx";
 import {plexWebUrl, radarrMovieUrl, sonarrSeriesUrl} from "../lib/serviceLinks.ts";
 import MetadataInfo from "../components/media/MetadataInfo.tsx";
 import EpisodeList from "../components/media/EpisodeList.tsx";
@@ -69,12 +70,19 @@ function SeasonsGrid({showId, sonarrSeriesId, showTmdbId}: { showId: string; son
     const {data: seasons, isLoading} = useChildren(showId);
     const {data: serviceUrls} = useServiceUrls();
     const {data: sonarrSeries} = useSonarrSeries();
-    const sonarrSeriesLink = sonarrSeriesUrl(serviceUrls, sonarrSeries?.find(s => s.id === sonarrSeriesId)?.titleSlug);
+    const sonarrEntry = sonarrSeries?.find(s => s.id === sonarrSeriesId);
+    const sonarrSeriesLink = sonarrSeriesUrl(serviceUrls, sonarrEntry?.titleSlug);
+    // Seasons Sonarr knows about that Plex doesn't have yet
+    const plexSeasonNumbers = new Set(seasons?.map(s => s.index));
+    const missingSeasonNumbers = (sonarrEntry?.seasons ?? [])
+        .map(s => s.seasonNumber)
+        .filter(n => n > 0 && !plexSeasonNumbers.has(n))
+        .sort((a, b) => a - b);
 
     if (isLoading) return <Spinner size="sm"/>;
     if (!seasons || seasons.length === 0) return null;
 
-    if (seasons.length === 1) {
+    if (seasons.length === 1 && missingSeasonNumbers.length === 0) {
         return <EpisodeList seasonId={seasons[0].ratingKey} sonarrSeriesId={sonarrSeriesId} showTmdbId={showTmdbId} seasonNumber={seasons[0].index}/>;
     }
 
@@ -89,6 +97,14 @@ function SeasonsGrid({showId, sonarrSeriesId, showTmdbId}: { showId: string; son
                         sonarrSeriesId={sonarrSeriesId}
                         sonarrSeriesLink={sonarrSeriesLink}
                         plexLink={plexWebUrl(serviceUrls, season.ratingKey)}
+                    />
+                ))}
+                {missingSeasonNumbers.map((seasonNumber, i) => (
+                    <MissingSeasonCard
+                        key={`missing-${seasonNumber}`}
+                        seasonNumber={seasonNumber}
+                        showTmdbId={showTmdbId}
+                        index={seasons.length + i}
                     />
                 ))}
             </AnimatePresence>

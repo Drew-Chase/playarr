@@ -21,10 +21,10 @@ function getEventColors(event: CalendarEvent) {
 
 function getEventRoute(event: CalendarEvent): string | null {
     if (event.type === "movie" && event.radarrMovie?.tmdbId) {
-        return `/discover/movie/${event.radarrMovie.tmdbId}`;
+        return `/detail/tmdb/movie/${event.radarrMovie.tmdbId}`;
     }
     if (event.type === "tv" && event.sonarrEpisode?.series?.tmdbId) {
-        return `/discover/tv/${event.sonarrEpisode.series.tmdbId}`;
+        return `/detail/tmdb/tv/${event.sonarrEpisode.series.tmdbId}`;
     }
     return null;
 }

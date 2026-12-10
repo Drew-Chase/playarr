@@ -156,8 +156,15 @@ export default function Search()
         };
     }, [hubs]);
 
-    const tmdbMovies = tmdbResults?.movies ?? [];
-    const tmdbTv = tmdbResults?.tv ?? [];
+    // TMDB results Plex already has are shown in the library groups, so hide them here
+    const libraryTmdbIds = useMemo(() =>
+    {
+        const ids = new Set<string>();
+        hubs?.forEach(hub => hub.Metadata?.forEach(item => item.Guid?.forEach(g => ids.add(g.id))));
+        return ids;
+    }, [hubs]);
+    const tmdbMovies = (tmdbResults?.movies ?? []).filter(item => !libraryTmdbIds.has(`tmdb://${item.id}`));
+    const tmdbTv = (tmdbResults?.tv ?? []).filter(item => !libraryTmdbIds.has(`tmdb://${item.id}`));
 
     const counts = {
         library: groups.movies.length + groups.shows.length + groups.episodes.length,
@@ -254,7 +261,7 @@ export default function Search()
 
             {showDiscover && (
                 <div className="mt-2">
-                    <SectionHeader title="Discover" count={counts.discover} note="Not in library — opens Discover page"/>
+                    <SectionHeader title="Discover" count={counts.discover} note="Not in your library"/>
 
                     {tmdbMovies.length > 0 && (
                         <div className="mb-7">
