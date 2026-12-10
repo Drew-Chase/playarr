@@ -1,7 +1,7 @@
 import {Link, useLocation, useNavigate, useParams} from "react-router-dom";
 import {useRef, useState} from "react";
 import {AnimatePresence} from "framer-motion";
-import {BreadcrumbItem, Breadcrumbs, Button, Chip, Dropdown, DropdownItem, DropdownMenu, DropdownSection, DropdownTrigger, Modal, ModalBody, ModalContent, Progress, Spinner, Tooltip} from "@heroui/react";
+import {BreadcrumbItem, Breadcrumbs, Button, Chip, Dropdown, DropdownItem, DropdownMenu, DropdownSection, DropdownTrigger, Progress, Spinner, Tooltip} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useAllEpisodes, useChildren, useMetadata, useShowOnDeck, useTmdbTrailer} from "../hooks/usePlex.ts";
 import {useRadarrMovieByTmdb, useServiceUrls, useSonarrEpisodes, useSonarrSeries, useSonarrSeriesByTmdb} from "../hooks/useDiscover.ts";
@@ -13,6 +13,7 @@ import ContentRow from "../components/layout/ContentRow.tsx";
 import MediaCard from "../components/media/MediaCard.tsx";
 import ResumePlaybackModal from "../components/media/ResumePlaybackModal.tsx";
 import ManualSearchModal from "../components/discover/ManualSearchModal.tsx";
+import TrailerModal, {type TrailerSource} from "../components/media/TrailerModal.tsx";
 import {plexApi} from "../lib/plex.ts";
 import {api} from "../lib/api.ts";
 import {formatDuration, plexImage, shuffleArray} from "../lib/utils.ts";
@@ -391,7 +392,12 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
     const {addToQueue, clearQueue, requestPlay} = usePlayer();
     const [showResumeModal, setShowResumeModal] = useState(false);
     const [watchedOverride, setWatchedOverride] = useState<boolean | null>(null);
-    const [youtubeOpen, setYoutubeOpen] = useState(false);
+    const [trailerOpen, setTrailerOpen] = useState(false);
+    const trailerSource: TrailerSource | null = plexTrailer
+        ? {kind: "plex", ratingKey: plexTrailer.ratingKey}
+        : tmdbTrailer
+            ? {kind: "youtube", videoKey: tmdbTrailer.key}
+            : null;
 
     // For shows/seasons, use the on-deck episode for playback
     const playTarget = onDeckEpisode ?? item;
@@ -480,26 +486,18 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
                     </Button>
                 </Tooltip>
             )}
-            {/* TODO: Fix trailer fix trailer implementation */}
-            {/*{(plexTrailer || tmdbTrailer) && (*/}
-            {/*    <Button*/}
-            {/*        variant="ghost"*/}
-            {/*        radius="sm"*/}
-            {/*        size="lg"*/}
-            {/*        startContent={<Icon icon="mdi:play-outline" width="20"/>}*/}
-            {/*        isDisabled*/}
-            {/*        onPress={() => {*/}
-            {/*            if (plexTrailer) {*/}
-            {/*                navigate(`/player/${plexTrailer.ratingKey}?from=${encodeURIComponent(location.pathname)}`);*/}
-            {/*            } else {*/}
-            {/*                setYoutubeOpen(true);*/}
-            {/*            }*/}
-            {/*        }}*/}
-            {/*        className="border-2 border-white/90"*/}
-            {/*    >*/}
-            {/*        Trailer*/}
-            {/*    </Button>*/}
-            {/*)}*/}
+            {trailerSource && (
+                <Button
+                    variant="ghost"
+                    radius="sm"
+                    size="lg"
+                    startContent={<Icon icon="mdi:play-outline" width="20"/>}
+                    onPress={() => setTrailerOpen(true)}
+                    className="border-2 border-white/90"
+                >
+                    Trailer
+                </Button>
+            )}
             {!isGuest && effectiveProgress > 0 && (
                 <div className="flex items-center">
                     <Progress
@@ -580,25 +578,12 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
                 viewOffset={playTarget.viewOffset!}
                 duration={playTarget.duration!}
             />
-            {tmdbTrailer && (
-                <Modal
-                    isOpen={youtubeOpen}
-                    onClose={() => setYoutubeOpen(false)}
-                    size="5xl"
-                    backdrop="blur"
-                >
-                    <ModalContent>
-                        <ModalBody className="p-0">
-                            <video
-                                className="w-full rounded-lg"
-                                src={`/api/discover/youtube-stream/${tmdbTrailer.key}`}
-                                controls
-                                autoPlay
-                            />
-                        </ModalBody>
-                    </ModalContent>
-                </Modal>
-            )}
+            <TrailerModal
+                isOpen={trailerOpen}
+                onClose={() => setTrailerOpen(false)}
+                title={`${item.title} · Trailer`}
+                source={trailerSource}
+            />
         </div>
     );
 }

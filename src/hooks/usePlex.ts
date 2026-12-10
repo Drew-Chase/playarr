@@ -184,12 +184,13 @@ export function useTmdbTrailer(item: PlexMediaItem | undefined) {
     const tmdbGuid = item?.Guid?.find(g => g.id.startsWith("tmdb://"));
     const tmdbId = tmdbGuid ? parseInt(tmdbGuid.id.replace("tmdb://", ""), 10) : null;
     const mediaType = item?.type === "movie" ? "movie" : "tv";
-    const hasPlexExtras = (item?.Extras?.Video?.length ?? 0) > 0;
+    // Only a Plex trailer counts; other extras (featurettes, clips) don't replace the TMDB trailer
+    const hasPlexTrailer = (item?.Extras?.Video ?? []).some(v => v.subtype === "trailer");
 
     return useQuery({
         queryKey: ["tmdb", "videos", tmdbId],
         queryFn: () => plexApi.getTmdbVideos(tmdbId!, mediaType),
-        enabled: !!tmdbId && !hasPlexExtras,
+        enabled: !!tmdbId && !hasPlexTrailer,
         select: (data) => data.results[0] ?? null,
     });
 }
