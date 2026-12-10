@@ -280,6 +280,8 @@ export interface TimelineUpdate {
 
 // Download types
 export interface DownloadItem {
+    /** Client-native id (SABnzbd nzo_id, NZBGet NZBID, qBittorrent hash, Transmission id) */
+    id: string;
     name: string;
     progress: number;
     speed: number;

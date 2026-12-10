@@ -12,6 +12,8 @@ use crate::http_error::Result;
 
 #[derive(Debug, Serialize, Clone)]
 pub struct DownloadItem {
+    /// Client-native id: SABnzbd nzo_id, NZBGet NZBID, qBittorrent hash, Transmission id
+    pub id: String,
     pub name: String,
     pub progress: f64,
     pub speed: u64,
@@ -176,6 +178,67 @@ async fn pause_resume_downloads(
     Ok(HttpResponse::Ok().json(serde_json::json!({"success": true})))
 }
 
+#[derive(Debug, Deserialize)]
+struct ReorderRequest {
+    /// Name of the download client whose queue is being reordered
+    client_name: String,
+    /// Item that was moved
+    id: String,
+    /// Its index in that client's queue before and after the move
+    from: usize,
+    to: usize,
+    /// The client's full queue (ids) in the new order
+    order: Vec<String>,
+}
+
+/// Move one item within a single client's queue.
+#[post("/reorder")]
+async fn reorder_queue(
+    config: web::Data<SharedConfig>,
+    body: web::Json<ReorderRequest>,
+) -> Result<impl Responder> {
+    let client_cfg = {
+        let cfg = config.read().map_err(|e| color_eyre::eyre::eyre!("Lock error: {}", e))?;
+        cfg.download_clients
+            .iter()
+            .find(|c| c.enabled && c.name == body.client_name)
+            .cloned()
+    };
+    let Some(client_cfg) = client_cfg else {
+        return Err(crate::http_error::Error::NotFound(format!("Download client '{}' not found", body.client_name)));
+    };
+    if body.from == body.to {
+        return Ok(HttpResponse::Ok().json(serde_json::json!({"success": true})));
+    }
+    if !body.order.contains(&body.id) {
+        return Err(crate::http_error::Error::BadRequest("Moved item is not in the new order".to_string()));
+    }
+
+    let result = match client_cfg.client_type {
+        DownloadClientType::Sabnzbd => {
+            sabnzbd::move_item(&client_cfg.url, &client_cfg.api_key, &body.id, body.to).await
+        }
+        DownloadClientType::Nzbget => {
+            let offset = body.to as i64 - body.from as i64;
+            nzbget::move_item(&client_cfg.url, &client_cfg.username, &client_cfg.password, &body.id, offset).await
+        }
+        DownloadClientType::Qbittorrent => {
+            qbittorrent::reorder(&client_cfg.url, &body.order).await
+        }
+        DownloadClientType::Transmission => {
+            transmission::reorder(&client_cfg.url, &client_cfg.username, &client_cfg.password, &body.order).await
+        }
+    };
+
+    result.map_err(|e| {
+        let msg = crate::http_error::scrub_secrets(&e.to_string());
+        log::warn!("Failed to reorder queue on {}: {}", client_cfg.name, msg);
+        crate::http_error::Error::UpstreamError(msg)
+    })?;
+
+    Ok(HttpResponse::Ok().json(serde_json::json!({"success": true})))
+}
+
 #[get("/status")]
 async fn get_status(
     config: web::Data<SharedConfig>,
@@ -192,6 +255,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
         web::scope("/downloads")
             .service(get_downloads)
             .service(get_status)
-            .service(pause_resume_downloads),
+            .service(pause_resume_downloads)
+            .service(reorder_queue),
     );
 }

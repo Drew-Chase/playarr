@@ -38,6 +38,25 @@ pub async fn resume_queue(url: &str, username: &str, password: &str) -> color_ey
     Ok(())
 }
 
+/// Move a queue group by `offset` places (negative = toward the top).
+pub async fn move_item(url: &str, username: &str, password: &str, nzb_id: &str, offset: i64) -> color_eyre::eyre::Result<()> {
+    let id: i64 = nzb_id.parse().map_err(|_| color_eyre::eyre::eyre!("Invalid NZBGet id"))?;
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()?;
+    // editqueue(Command, Param, IDs) — the three-argument form used by NZBGet 16+
+    let resp: serde_json::Value = rpc(&client, url, username, password, serde_json::json!({
+        "method": "editqueue",
+        "params": ["GroupMoveOffset", offset.to_string(), [id]],
+    }))
+        .send().await?
+        .json().await?;
+    if resp["result"].as_bool() != Some(true) {
+        color_eyre::eyre::bail!("NZBGet rejected the move");
+    }
+    Ok(())
+}
+
 pub async fn fetch_downloads(url: &str, username: &str, password: &str) -> color_eyre::eyre::Result<ClientDownloads> {
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(10))
@@ -77,6 +96,7 @@ pub async fn fetch_downloads(url: &str, username: &str, password: &str) -> color
                     };
 
                     queue.push(DownloadItem {
+                        id: group["NZBID"].as_i64().map(|n| n.to_string()).unwrap_or_default(),
                         name: group["NZBName"].as_str().unwrap_or("Unknown").to_string(),
                         progress,
                         speed: (group["DownloadRate"].as_f64().unwrap_or(0.0)) as u64,

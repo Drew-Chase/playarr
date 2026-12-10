@@ -18,6 +18,30 @@ pub async fn resume_queue(url: &str, api_key: &str) -> color_eyre::eyre::Result<
     Ok(())
 }
 
+/// Move a queue item to an absolute position (0 = top).
+pub async fn move_item(url: &str, api_key: &str, nzo_id: &str, position: usize) -> color_eyre::eyre::Result<()> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()?;
+    let api_url = format!("{}/api", url.trim_end_matches('/'));
+    let resp = client
+        .get(&api_url)
+        .query(&[
+            ("mode", "switch"),
+            ("value", nzo_id),
+            ("value2", &position.to_string()),
+            ("output", "json"),
+            ("apikey", api_key),
+        ])
+        .send()
+        .await
+        .map_err(reqwest::Error::without_url)?;
+    if !resp.status().is_success() {
+        color_eyre::eyre::bail!("SABnzbd returned {}", resp.status());
+    }
+    Ok(())
+}
+
 pub async fn fetch_downloads(url: &str, api_key: &str) -> color_eyre::eyre::Result<ClientDownloads> {
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(10))
@@ -54,6 +78,7 @@ pub async fn fetch_downloads(url: &str, api_key: &str) -> color_eyre::eyre::Resu
                     };
 
                     queue.push(DownloadItem {
+                        id: slot["nzo_id"].as_str().unwrap_or_default().to_string(),
                         name: slot["filename"].as_str().unwrap_or("Unknown").to_string(),
                         progress,
                         speed,

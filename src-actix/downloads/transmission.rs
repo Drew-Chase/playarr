@@ -49,7 +49,7 @@ pub async fn fetch_downloads(url: &str, username: &str, password: &str) -> color
     let body = serde_json::json!({
         "method": "torrent-get",
         "arguments": {
-            "fields": ["name", "totalSize", "percentDone", "rateDownload", "eta", "status", "sizeWhenDone", "downloadedEver", "doneDate"]
+            "fields": ["id", "queuePosition", "name", "totalSize", "percentDone", "rateDownload", "eta", "status", "sizeWhenDone", "downloadedEver", "doneDate"]
         }
     });
 
@@ -144,7 +144,8 @@ fn parse_transmission_response(resp: &serde_json::Value) -> color_eyre::eyre::Re
                     _ => "unknown",
                 };
 
-                queue.push(DownloadItem {
+                queue.push((t["queuePosition"].as_i64().unwrap_or(i64::MAX), DownloadItem {
+                    id: t["id"].as_i64().map(|n| n.to_string()).unwrap_or_default(),
                     name: t["name"].as_str().unwrap_or("Unknown").to_string(),
                     progress,
                     speed,
@@ -154,11 +155,73 @@ fn parse_transmission_response(resp: &serde_json::Value) -> color_eyre::eyre::Re
                     downloaded,
                     client_name: String::new(),
                     client_type: "transmission".to_string(),
-                });
+                }));
             }
         }
     }
 
+    // Show the queue in Transmission's own order
+    queue.sort_by_key(|(pos, _)| *pos);
+    let queue: Vec<DownloadItem> = queue.into_iter().map(|(_, item)| item).collect();
+
     let paused = !queue.is_empty() && queue.iter().all(|i| i.status == "paused");
     Ok(ClientDownloads { paused, queue, history })
+}
+
+/// Send an RPC call (handling the session-id handshake) and return the JSON body.
+async fn rpc_json(url: &str, username: &str, password: &str, body: &serde_json::Value) -> color_eyre::eyre::Result<serde_json::Value> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()?;
+    let api_url = format!("{}/transmission/rpc", url.trim_end_matches('/'));
+    let build = |session: Option<&str>| {
+        let mut req = client.post(&api_url).json(body);
+        if let Some(id) = session {
+            req = req.header("X-Transmission-Session-Id", id);
+        }
+        if !username.is_empty() {
+            req = req.basic_auth(username, Some(password));
+        }
+        req
+    };
+    let resp = build(None).send().await?;
+    let resp = if resp.status().as_u16() == 409 {
+        let session_id = resp.headers()
+            .get("X-Transmission-Session-Id")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_string();
+        build(Some(&session_id)).send().await?
+    } else {
+        resp
+    };
+    Ok(resp.json().await?)
+}
+
+/// Apply a full queue order: take the queue positions these torrents already
+/// occupy and hand them out again in the new order.
+pub async fn reorder(url: &str, username: &str, password: &str, ids_in_order: &[String]) -> color_eyre::eyre::Result<()> {
+    let ids: Vec<i64> = ids_in_order.iter().filter_map(|s| s.parse().ok()).collect();
+    if ids.len() != ids_in_order.len() {
+        color_eyre::eyre::bail!("Invalid Transmission id");
+    }
+    let current = rpc_json(url, username, password, &serde_json::json!({
+        "method": "torrent-get",
+        "arguments": {"ids": ids, "fields": ["id", "queuePosition"]},
+    })).await?;
+    let mut positions: Vec<i64> = current["arguments"]["torrents"]
+        .as_array()
+        .map(|ts| ts.iter().filter_map(|t| t["queuePosition"].as_i64()).collect())
+        .unwrap_or_default();
+    if positions.len() != ids.len() {
+        color_eyre::eyre::bail!("Some torrents are no longer in Transmission");
+    }
+    positions.sort_unstable();
+    for (id, position) in ids.iter().zip(positions) {
+        rpc_json(url, username, password, &serde_json::json!({
+            "method": "torrent-set",
+            "arguments": {"ids": [id], "queuePosition": position},
+        })).await?;
+    }
+    Ok(())
 }

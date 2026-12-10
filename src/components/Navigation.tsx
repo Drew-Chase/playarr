@@ -7,7 +7,7 @@ import {countActiveDownloads, useDownloads} from "../hooks/useDownloads.ts";
 import {useWatchPartyContext} from "../providers/WatchPartyProvider.tsx";
 import {useLibraries} from "../hooks/usePlex.ts";
 import SettingsModal from "./settings/SettingsModal.tsx";
-import DownloadsDrawer from "./downloads/DownloadsDrawer.tsx";
+import DownloadsModal from "./downloads/DownloadsModal.tsx";
 import Logo from "./Logo.tsx";
 
 /** True once the page has scrolled past a few pixels; drives the navbar's transparent → frosted switch. */
@@ -414,7 +414,7 @@ export default function Navigation()
                 </NavbarMenu>
             </Navbar>
             <SettingsModal isOpen={isSettingsOpen} onClose={onSettingsClose}/>
-            <DownloadsDrawer isOpen={isDownloadsOpen} onClose={onDownloadsClose}/>
+            <DownloadsModal isOpen={isDownloadsOpen} onClose={onDownloadsClose}/>
             <Modal isOpen={isSignOutOpen} onClose={onSignOutClose} size="sm">
                 <ModalContent>
                     <ModalHeader>Sign Out</ModalHeader>

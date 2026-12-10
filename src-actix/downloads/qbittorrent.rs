@@ -18,6 +18,26 @@ pub async fn resume_queue(url: &str) -> color_eyre::eyre::Result<()> {
     Ok(())
 }
 
+/// Apply a full queue order. qBittorrent only has relative moves, so push each
+/// torrent to the top in reverse order; the first hash ends up first. Requires
+/// torrent queueing to be enabled in qBittorrent (otherwise it answers 409).
+pub async fn reorder(url: &str, hashes_in_order: &[String]) -> color_eyre::eyre::Result<()> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()?;
+    let api_url = format!("{}/api/v2/torrents/topPrio", url.trim_end_matches('/'));
+    for hash in hashes_in_order.iter().rev() {
+        let resp = client.post(&api_url).form(&[("hashes", hash.as_str())]).send().await?;
+        if resp.status().as_u16() == 409 {
+            color_eyre::eyre::bail!("Torrent queueing is disabled in qBittorrent");
+        }
+        if !resp.status().is_success() {
+            color_eyre::eyre::bail!("qBittorrent returned {}", resp.status());
+        }
+    }
+    Ok(())
+}
+
 pub async fn fetch_downloads(url: &str) -> color_eyre::eyre::Result<ClientDownloads> {
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(10))
@@ -25,8 +45,10 @@ pub async fn fetch_downloads(url: &str) -> color_eyre::eyre::Result<ClientDownlo
 
     let base = url.trim_end_matches('/');
 
-    // Fetch active and completed torrents in parallel
-    let active_url = format!("{}/api/v2/torrents/info?filter=active", base);
+    // Fetch unfinished and completed torrents in parallel. "all" (rather than
+    // "active") so queued and paused torrents show up too; finished ones are
+    // skipped below. Sorted by queue priority so the list matches qBittorrent's order.
+    let active_url = format!("{}/api/v2/torrents/info?filter=all&sort=priority", base);
     let completed_url = format!("{}/api/v2/torrents/info?filter=completed", base);
 
     let (active_resp, completed_resp) = tokio::join!(
@@ -68,6 +90,7 @@ pub async fn fetch_downloads(url: &str) -> color_eyre::eyre::Result<ClientDownlo
                 };
 
                 queue.push(DownloadItem {
+                    id: t["hash"].as_str().unwrap_or_default().to_string(),
                     name: t["name"].as_str().unwrap_or("Unknown").to_string(),
                     progress,
                     speed: dlspeed,
