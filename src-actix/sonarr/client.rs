@@ -40,6 +40,16 @@ impl SonarrClient {
             .header("Content-Type", "application/json")
     }
 
+    /// Runs a named command on the arr (e.g. `RefreshMonitoredDownloads`).
+    pub async fn command(&self, name: &str) -> Result<(), reqwest::Error> {
+        self.post("/command")
+            .json(&serde_json::json!({ "name": name }))
+            .send()
+            .await?
+            .error_for_status()?;
+        Ok(())
+    }
+
     pub fn put(&self, path: &str) -> reqwest::RequestBuilder {
         let url = format!("{}/api/v3{}", self.base_url(), path);
         self.http

@@ -2,6 +2,7 @@ pub mod sabnzbd;
 pub mod nzbget;
 pub mod qbittorrent;
 pub mod transmission;
+pub mod watcher;
 
 use actix_web::{get, post, web, HttpResponse, Responder};
 use serde::{Deserialize, Serialize};
@@ -52,20 +53,15 @@ struct PauseResumeRequest {
     action: String, // "pause" or "resume"
 }
 
-#[get("")]
-async fn get_downloads(
-    config: web::Data<SharedConfig>,
-) -> Result<impl Responder> {
-    let clients = {
-        let cfg = config.read().map_err(|e| color_eyre::eyre::eyre!("Lock error: {}", e))?;
-        cfg.download_clients.clone()
-    };
+/// Queries every enabled download client and merges their queues and history.
+/// Shared by the HTTP endpoint and the background import watcher.
+pub async fn fetch_all(clients: &[crate::config::models::DownloadClientConfig]) -> DownloadStatus {
     let mut all_queue: Vec<DownloadItem> = Vec::new();
     let mut all_history: Vec<DownloadHistoryItem> = Vec::new();
     let mut any_client = false;
     let mut all_paused = true;
 
-    for client_cfg in &clients {
+    for client_cfg in clients {
         if !client_cfg.enabled {
             continue;
         }
@@ -109,15 +105,24 @@ async fn get_downloads(
 
     let total_speed: u64 = all_queue.iter().map(|i| i.speed).sum();
     let paused = any_client && all_paused;
-    let status = DownloadStatus {
+    DownloadStatus {
         total_speed,
         queue_size: all_queue.len(),
         paused,
         queue: all_queue,
         history: all_history,
-    };
+    }
+}
 
-    Ok(HttpResponse::Ok().json(status))
+#[get("")]
+async fn get_downloads(
+    config: web::Data<SharedConfig>,
+) -> Result<impl Responder> {
+    let clients = {
+        let cfg = config.read().map_err(|e| color_eyre::eyre::eyre!("Lock error: {}", e))?;
+        cfg.download_clients.clone()
+    };
+    Ok(HttpResponse::Ok().json(fetch_all(&clients).await))
 }
 
 #[post("/pause")]

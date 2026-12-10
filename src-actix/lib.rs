@@ -63,6 +63,16 @@ pub async fn run() -> Result<()> {
     };
     let health_state = web::Data::new(status_endpoints::new_health_state());
 
+    // Spawn download watcher: asks Sonarr/Radarr to import finished downloads promptly
+    {
+        let cfg = shared_config.clone();
+        let sonarr = sonarr_client.clone();
+        let radarr = radarr_client.clone();
+        actix_web::rt::spawn(async move {
+            downloads::watcher::run(cfg, sonarr, radarr).await;
+        });
+    }
+
     // Spawn health check task: every 30s, ping all configured services
     {
         let state = health_state.clone();
