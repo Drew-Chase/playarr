@@ -1,5 +1,5 @@
 import {useState, useRef, useEffect} from "react";
-import {Progress, CircularProgress, Dropdown, DropdownTrigger, DropdownMenu, DropdownItem, DropdownSection, Button} from "@heroui/react";
+import {Progress, CircularProgress, Dropdown, DropdownTrigger, DropdownMenu, DropdownItem, DropdownSection, Button, Tooltip} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useNavigate, useLocation} from "react-router-dom";
 import {AnimatePresence, motion} from "framer-motion";
@@ -15,6 +15,14 @@ import {plexApi} from "../../lib/plex.ts";
 import {usePlayer} from "../../providers/PlayerProvider.tsx";
 import ResumePlaybackModal from "./ResumePlaybackModal.tsx";
 import ManualSearchModal from "../discover/ManualSearchModal.tsx";
+
+/** Formats Sonarr's "YYYY-MM-DD" air date without timezone shifting. */
+function formatAirDate(airDate: string | null): string | null {
+    if (!airDate) return null;
+    const [y, m, d] = airDate.split("-").map(Number);
+    if (!y || !m || !d) return airDate;
+    return new Date(y, m - 1, d).toLocaleDateString(undefined, {year: "numeric", month: "short", day: "numeric"});
+}
 
 interface EpisodeListProps {
     seasonId: string;
@@ -275,6 +283,13 @@ function MissingEpisodeCard({sonarrEpisode, tmdbEpisode, index, downloadItem, re
         ?? (downloadItem ? ((downloadItem.size - downloadItem.sizeleft) / downloadItem.size) * 100 : 0);
     const isDownloading = !!downloadItem && downloadItem.sizeleft > 0;
 
+    // Unreleased = no air date yet, or the air date is still in the future
+    const isUnreleased = !sonarrEpisode.airDateUtc || new Date(sonarrEpisode.airDateUtc) > new Date();
+    const airDateLabel = formatAirDate(sonarrEpisode.airDate);
+    const statusTooltip = isUnreleased
+        ? (airDateLabel ? `Unreleased — airs ${airDateLabel}` : "Unreleased — air date TBA")
+        : "Missing — not downloaded";
+
     const handleAutoSearch = async () => {
         try {
             await api.post("/sonarr/command", {
@@ -306,8 +321,16 @@ function MissingEpisodeCard({sonarrEpisode, tmdbEpisode, index, downloadItem, re
                                 loading="lazy"
                             />
                         ) : (
-                            <div className="w-full h-full bg-content3 flex items-center justify-center">
+                            <div className="w-full h-full bg-content3 flex flex-col items-center justify-center gap-1">
                                 <Icon icon="mdi:television" width="32" className="text-default-400"/>
+                                {isUnreleased && (
+                                    <span className="text-xs font-medium text-default-400">Coming Soon</span>
+                                )}
+                            </div>
+                        )}
+                        {stillUrl && isUnreleased && (
+                            <div className="absolute inset-0 flex items-center justify-center">
+                                <span className="text-sm font-semibold text-white drop-shadow-md">Coming Soon</span>
                             </div>
                         )}
 
@@ -332,7 +355,11 @@ function MissingEpisodeCard({sonarrEpisode, tmdbEpisode, index, downloadItem, re
                                     aria-label="Download progress"
                                 />
                             ) : (
-                                <Icon icon="mdi:alert" width="20" className="text-warning drop-shadow-md"/>
+                                <Tooltip content={statusTooltip} placement="bottom" showArrow>
+                                    <span className="inline-flex" aria-label={statusTooltip}>
+                                        <Icon icon="mdi:alert" width="20" className="text-warning drop-shadow-md"/>
+                                    </span>
+                                </Tooltip>
                             )}
                             <Dropdown>
                                 <DropdownTrigger>
@@ -375,9 +402,9 @@ function MissingEpisodeCard({sonarrEpisode, tmdbEpisode, index, downloadItem, re
                     {/* Title */}
                     <div className="p-3">
                         <p className="text-sm font-medium truncate text-default-400">{sonarrEpisode.title}</p>
-                        {sonarrEpisode.airDate && (
+                        {airDateLabel && (
                             <p className="text-xs text-default-500 mt-1">
-                                {sonarrEpisode.airDate}
+                                {airDateLabel}
                             </p>
                         )}
                     </div>
