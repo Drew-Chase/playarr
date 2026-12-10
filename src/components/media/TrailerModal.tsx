@@ -20,7 +20,7 @@ interface TrailerModalProps {
 }
 
 const youtubeEmbedUrl = (key: string) =>
-    `https://www.youtube-nocookie.com/embed/${encodeURIComponent(key)}?autoplay=1&rel=0`;
+    `https://www.youtube.com/embed/${encodeURIComponent(key)}?autoplay=1&rel=0`;
 
 /**
  * Minimal player for trailers. It has no timeline reporting or scrobbling,
@@ -108,7 +108,9 @@ function TrailerPlayer({source}: { source: TrailerSource }) {
                 title="Trailer"
                 src={youtubeEmbedUrl(youtubeKey)}
                 className="w-full aspect-video rounded-lg"
-                allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+                // YouTube rejects embeds that send no referrer (error 153)
+                referrerPolicy="strict-origin-when-cross-origin"
                 allowFullScreen
             />
         );

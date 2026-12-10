@@ -110,26 +110,38 @@ function EpisodeResult({episode}: { episode: PlexMediaItem })
 export default function Search()
 {
     const [searchParams, setSearchParams] = useSearchParams();
-    const [query, setQuery] = useState("");
-    const [filter, setFilter] = useState<Filter>("all");
+    const urlQuery = searchParams.get("q") ?? "";
+    const urlFilter = searchParams.get("filter");
+    const filter: Filter = FILTERS.some(f => f.key === urlFilter) ? urlFilter as Filter : "all";
+    // The URL holds the search, so going back to this page restores it
+    const [query, setQuery] = useState(urlQuery);
     const inputRef = useRef<HTMLInputElement>(null);
     const debouncedQuery = useDebounce(query, 300);
     const {data: hubs, isLoading} = useSearch(debouncedQuery);
     const {data: tmdbResults, isLoading: tmdbLoading} = useTmdbSearch(debouncedQuery);
 
+    const updateParams = (q: string, f: Filter) =>
+    {
+        const next: Record<string, string> = {};
+        if (q) next.q = q;
+        if (f !== "all") next.filter = f;
+        // Replace rather than push so each keystroke isn't its own history entry
+        setSearchParams(next, {replace: true});
+    };
+    const setFilter = (f: Filter) => updateParams(query, f);
+
+    // Follow URL changes made elsewhere (e.g. the nav search button clearing it)
     useEffect(() =>
     {
-        if (query !== "") return;
-        let searchQuery = searchParams.get("q") || undefined;
-        if (searchQuery !== undefined) setQuery(searchQuery);
-    }, [searchParams]);
+        if (urlQuery !== debouncedQuery) setQuery(urlQuery);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [urlQuery]);
 
     useEffect(() =>
     {
-        let searchQuery = searchParams.get("q") || undefined;
-        if (query && searchQuery !== query) setSearchParams({q: query});
-        else if (!query) setSearchParams({});
-    }, [query]);
+        if (debouncedQuery !== urlQuery) updateParams(debouncedQuery, filter);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [debouncedQuery]);
 
     // "/" focuses the search field from anywhere on the page
     useEffect(() =>
