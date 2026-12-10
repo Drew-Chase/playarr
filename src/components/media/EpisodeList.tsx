@@ -1,4 +1,6 @@
 import {useState, useRef, useEffect} from "react";
+import PosterImage, {PosterFallback} from "./PosterImage.tsx";
+import {useCardMenu} from "../../hooks/useCardMenu.ts";
 import {Progress, CircularProgress, Dropdown, DropdownTrigger, DropdownMenu, DropdownItem, DropdownSection, Button, Tooltip} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useNavigate, useLocation} from "react-router-dom";
@@ -78,6 +80,8 @@ function EpisodeCard({episode, index, downloadItem, sonarrEpisode, realtimeProgr
         }
     };
 
+    const cardMenu = useCardMenu(!isDownloading);
+
     const handleMarkWatched = () => {
         setWatchedOverride(true);
         plexApi.scrobble(episode.ratingKey);
@@ -97,23 +101,13 @@ function EpisodeCard({episode, index, downloadItem, sonarrEpisode, realtimeProgr
                 transition={{delay: index * 0.05, duration: 0.3}}
                 className="cursor-pointer group"
                 onClick={() => navigate(`/detail/${episode.ratingKey}`)}
+                onContextMenu={cardMenu.onContextMenu}
                 data-href={`/detail/${episode.ratingKey}`}
             >
                 <div className={`relative rounded-xl overflow-hidden bg-content1 ring-1 ring-white/5 shadow-card group-hover:ring-primary/60 group-hover:bg-content2 transition ${isWatched ? "opacity-60" : ""}`}>
                     {/* 16:9 thumbnail */}
                     <div className="relative aspect-video">
-                        {thumbUrl ? (
-                            <img
-                                src={thumbUrl}
-                                alt={episode.title}
-                                className="object-cover w-full h-full"
-                                loading="lazy"
-                            />
-                        ) : (
-                            <div className="w-full h-full bg-content3 flex items-center justify-center">
-                                <Icon icon="mdi:television" width="32" className="text-default-400"/>
-                            </div>
-                        )}
+                        <PosterImage src={thumbUrl} alt={episode.title} variant="wide"/>
 
                         {/* Episode number badge */}
                         <div className="absolute top-2 left-2 bg-black/60 backdrop-blur-md text-white text-xs font-bold px-2 py-1 rounded-md flex items-center gap-1">
@@ -148,8 +142,8 @@ function EpisodeCard({episode, index, downloadItem, sonarrEpisode, realtimeProgr
 
                         {/* 3-dot dropdown (top-right, visible on hover) */}
                         {!isDownloading && (
-                            <div className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition-opacity z-10" onClick={(e) => e.stopPropagation()}>
-                                <Dropdown>
+                            <div className={`absolute top-1 right-1 transition-opacity z-10 ${cardMenu.visibility}`} onClick={(e) => e.stopPropagation()}>
+                                <Dropdown {...cardMenu.dropdownProps}>
                                     <DropdownTrigger>
                                         <Button isIconOnly size="sm" variant="flat" radius="full" className="bg-black/50 backdrop-blur-md min-w-7 w-7 h-7">
                                             <Icon icon="mdi:dots-vertical" width="14" className="text-white"/>
@@ -311,6 +305,8 @@ function MissingEpisodeCard({sonarrEpisode, tmdbEpisode, index, downloadItem, re
         ? (airDateLabel ? `Unreleased — airs ${airDateLabel}` : "Unreleased — air date TBA")
         : "Missing — not downloaded";
 
+    const cardMenu = useCardMenu();
+
     const handleAutoSearch = async () => {
         try {
             await api.post("/sonarr/command", {
@@ -330,6 +326,7 @@ function MissingEpisodeCard({sonarrEpisode, tmdbEpisode, index, downloadItem, re
                 animate={{opacity: 1, y: 0}}
                 transition={{delay: index * 0.05, duration: 0.3}}
                 className="group"
+                onContextMenu={cardMenu.onContextMenu}
             >
                 <div className="relative rounded-xl overflow-hidden bg-content2 ring-1 ring-white/5">
                     {/* 16:9 thumbnail — blurred */}
@@ -342,12 +339,12 @@ function MissingEpisodeCard({sonarrEpisode, tmdbEpisode, index, downloadItem, re
                                 loading="lazy"
                             />
                         ) : (
-                            <div className="w-full h-full bg-content3 flex flex-col items-center justify-center gap-1">
-                                <Icon icon="mdi:television" width="32" className="text-default-400"/>
+                            <>
+                                <PosterFallback variant="wide"/>
                                 {isUnreleased && (
-                                    <span className="text-xs font-medium text-default-400">Coming Soon</span>
+                                    <span className="absolute bottom-3 inset-x-0 text-center text-xs font-semibold text-white/80">Coming Soon</span>
                                 )}
-                            </div>
+                            </>
                         )}
                         {stillUrl && isUnreleased && (
                             <div className="absolute inset-0 flex items-center justify-center">
@@ -382,7 +379,7 @@ function MissingEpisodeCard({sonarrEpisode, tmdbEpisode, index, downloadItem, re
                                     </span>
                                 </Tooltip>
                             )}
-                            <Dropdown>
+                            <Dropdown {...cardMenu.dropdownProps}>
                                 <DropdownTrigger>
                                     <Button isIconOnly size="sm" variant="flat" radius="full" className="bg-black/50 backdrop-blur-md min-w-7 w-7 h-7">
                                         <Icon icon="mdi:dots-vertical" width="14" className="text-white"/>

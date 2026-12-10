@@ -1,4 +1,5 @@
 import {Chip} from "@heroui/react";
+import PosterImage from "./PosterImage.tsx";
 import {Icon} from "@iconify-icon/react";
 import {useNavigate} from "react-router-dom";
 import type {TmdbItem} from "../../lib/types.ts";
@@ -31,12 +32,7 @@ export default function DiscoverCard({item, mediaType, dimmed, showDiscoverBadge
                 className={`relative rounded-xl overflow-hidden bg-content2 aspect-[2/3] shadow-card ring-1 ring-white/5 transition-[filter] ${dimmed ? "saturate-50 brightness-75 group-hover:saturate-100 group-hover:brightness-100" : ""}`}
                 style={{width}}
             >
-                <img
-                    alt={title}
-                    className="object-cover w-full h-full"
-                    src={tmdbImage(item.poster_path, "w300")}
-                    loading="lazy"
-                />
+                <PosterImage alt={title} src={item.poster_path ? tmdbImage(item.poster_path, "w300") : ""}/>
                 {/* Hover overlay */}
                 <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 transition-colors flex items-center justify-center">
                     <div className="opacity-0 group-hover:opacity-100 transition-opacity">

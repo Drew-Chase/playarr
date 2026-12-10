@@ -1,4 +1,6 @@
 import {useState} from "react";
+import PosterImage from "./PosterImage.tsx";
+import {useCardMenu} from "../../hooks/useCardMenu.ts";
 import {motion} from "framer-motion";
 import {useNavigate} from "react-router-dom";
 import {Button, Dropdown, DropdownItem, DropdownMenu, DropdownSection, DropdownTrigger} from "@heroui/react";
@@ -64,6 +66,7 @@ export default function SeasonCard({season, index, sonarrSeriesId, sonarrSeriesL
     };
 
     const canSearchSonarr = !!sonarrSeriesId && seasonNumber != null;
+    const cardMenu = useCardMenu();
 
     return (
         <>
@@ -75,26 +78,16 @@ export default function SeasonCard({season, index, sonarrSeriesId, sonarrSeriesL
                 transition={{duration: 0.3, delay: index * 0.03}}
                 className="cursor-pointer group"
                 onClick={() => navigate(`/detail/${season.ratingKey}`)}
+                onContextMenu={cardMenu.onContextMenu}
                 data-href={`/detail/${season.ratingKey}`}
             >
                 <div className="relative rounded-xl overflow-hidden bg-content2 aspect-[2/3] shadow-card ring-1 ring-white/5">
-                    {thumbUrl ? (
-                        <img
-                            src={thumbUrl}
-                            alt={season.title}
-                            className="object-cover w-full h-full group-hover:scale-105 transition-transform duration-200"
-                            loading="lazy"
-                        />
-                    ) : (
-                        <div className="w-full h-full bg-content3 flex items-center justify-center">
-                            <Icon icon="mdi:folder" width="48" className="text-default-400"/>
-                        </div>
-                    )}
+                    <PosterImage src={thumbUrl} alt={season.title} className="object-cover w-full h-full group-hover:scale-105 transition-transform duration-200"/>
                     <div className="absolute inset-0 rounded-xl ring-0 group-hover:ring-2 ring-primary/70 transition-all"/>
 
                     {/* ⋮ menu (visible on hover) */}
-                    <div className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition-opacity z-10" onClick={(e) => e.stopPropagation()}>
-                        <Dropdown>
+                    <div className={`absolute top-1 right-1 transition-opacity z-10 ${cardMenu.visibility}`} onClick={(e) => e.stopPropagation()}>
+                        <Dropdown {...cardMenu.dropdownProps}>
                             <DropdownTrigger>
                                 <Button isIconOnly size="sm" variant="flat" radius="full" className="bg-black/50 backdrop-blur-md min-w-7 w-7 h-7" aria-label="Season actions">
                                     <Icon icon="mdi:dots-vertical" width="14" className="text-white"/>

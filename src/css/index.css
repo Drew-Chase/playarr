@@ -76,6 +76,36 @@ h1, h2, h3 {
 @container (min-width: 7181px) { .grid-episodes { grid-template-columns: repeat(11, minmax(0, 1fr)); } }
 @container (min-width: 7901px) { .grid-episodes { grid-template-columns: repeat(12, minmax(0, 1fr)); } }
 
+/* Card context menus: React Aria puts the available-space max-height on the
+   outer positioner; an animation wrapper sits between it and the menu, so pass
+   it down explicitly and let the content scroll when the menu can't fit. */
+:where(div):has(> .card-menu) { max-height: inherit; display: flex; flex-direction: column; }
+.card-menu { max-height: inherit; display: flex; flex-direction: column; min-height: 0; }
+.card-menu > [data-slot="content"] { max-height: inherit; overflow-y: auto; min-height: 0; }
+/* The list takes focus when the menu opens; it shouldn't draw an outline. A
+   keyboard-focused item gets the same soft highlight as hover instead of a ring. */
+.card-menu [role="menu"]:focus,
+.card-menu [role="menu"]:focus-visible,
+.card-menu [role="menuitem"]:focus,
+.card-menu [role="menuitem"]:focus-visible { outline: none !important; }
+
+/* Firefox draws its native focus ring on whichever menu/list item holds focus,
+   even when React Aria decided the focus wasn't keyboard-driven. Suppress the
+   native ring on all menus; HeroUI's own data-focus-visible styling remains
+   the keyboard indicator. */
+[role="menu"]:focus,
+[role="menu"]:focus-visible,
+[role="menuitem"]:not([data-focus-visible="true"]):focus,
+[role="menuitem"]:not([data-focus-visible="true"]):focus-visible { outline: none; }
+/* Kept separate: browsers drop a whole rule if any selector is unknown to them */
+[role="menu"]:-moz-focusring,
+[role="menuitem"]:not([data-focus-visible="true"]):-moz-focusring { outline: none; }
+.card-menu [role="menuitem"][data-focus-visible="true"] {
+  outline: none;
+  background-color: hsl(var(--heroui-default-100));
+  box-shadow: inset 2px 0 0 hsl(var(--heroui-primary));
+}
+
 /* Frosted glass surface */
 .glass {
   background: hsl(var(--heroui-content1) / 0.72);

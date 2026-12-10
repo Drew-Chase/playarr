@@ -1,4 +1,6 @@
 import React, {memo, useEffect, useRef, useState} from "react";
+import PosterImage from "./PosterImage.tsx";
+import {useCardMenu} from "../../hooks/useCardMenu.ts";
 import {Progress, Dropdown, DropdownTrigger, DropdownMenu, DropdownItem, DropdownSection, Button} from "@heroui/react";
 import {useNavigate, useLocation} from "react-router-dom";
 import {Icon} from "@iconify-icon/react";
@@ -132,9 +134,11 @@ const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAir
             ? item.title
             : item.year?.toString() || "";
 
+    const cardMenu = useCardMenu();
+
     const queueMenu = (
-        <div className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition-opacity z-10" onClick={(e) => e.stopPropagation()}>
-            <Dropdown>
+        <div className={`absolute top-1 right-1 transition-opacity z-10 ${cardMenu.visibility}`} onClick={(e) => e.stopPropagation()}>
+            <Dropdown {...cardMenu.dropdownProps}>
                 <DropdownTrigger>
                     <Button isIconOnly size="sm" variant="flat" radius="full" className="bg-black/50 backdrop-blur-md min-w-7 w-7 h-7">
                         <Icon icon="mdi:dots-vertical" width="14" className="text-white"/>
@@ -180,15 +184,11 @@ const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAir
                 <div
                     className="shrink-0 cursor-pointer group scroll-snap-start transition-transform duration-200 hover:scale-105"
                     onClick={handleClick}
+                    onContextMenu={cardMenu.onContextMenu}
                     data-href={detailPath}
                 >
                     <div className="relative aspect-[3/1.5] rounded-xl shadow-card ring-1 ring-white/5 overflow-hidden bg-content2" style={{width: width ? `${width}px` : "100%"}}>
-                        <img
-                            alt={item.title}
-                            className="object-cover w-full h-full"
-                            src={artUrl}
-                            loading="lazy"
-                        />
+                        <PosterImage alt={item.title} src={artUrl} variant="wide"/>
                         {queueMenu}
                         {showAirDate && item.originallyAvailableAt && (
                             <div className="absolute top-2 left-2 z-10 flex items-center gap-1 bg-black/70 rounded-md px-2 py-1">
@@ -241,15 +241,11 @@ const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAir
             <div
                 className="cursor-pointer group transition-transform duration-200 hover:scale-105"
                 onClick={handleClick}
+                onContextMenu={cardMenu.onContextMenu}
                 data-href={detailPath}
             >
                 <div className="relative rounded-xl overflow-hidden bg-content2 aspect-[2/3] shadow-card ring-1 ring-white/5" style={{width: width ?? "unset"}}>
-                    <img
-                        alt={item.title}
-                        className="object-cover w-full h-full"
-                        src={thumbUrl}
-                        loading="lazy"
-                    />
+                    <PosterImage alt={item.title} src={thumbUrl} title={title}/>
                     {/* Watched indicator */}
                     {item.viewCount != null && item.viewCount > 0 && !progress && (
                         <div className="absolute top-1.5 right-1.5 z-10">

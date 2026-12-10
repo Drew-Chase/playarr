@@ -44,6 +44,8 @@ export default {
                         DEFAULT: "#eaeaea",
                         foreground: "#000"
                     },
+                    // Keyboard focus rings app-wide: brand green instead of HeroUI's default blue
+                    focus: "#1ce783",
                     background: "#09090b",
                     foreground: "#f5f5f7",
                     content1: "#131316",
