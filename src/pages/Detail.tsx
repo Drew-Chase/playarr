@@ -1,10 +1,12 @@
 import {Link, useLocation, useNavigate, useParams} from "react-router-dom";
 import {useRef, useState} from "react";
-import {AnimatePresence, motion} from "framer-motion";
+import {AnimatePresence} from "framer-motion";
 import {BreadcrumbItem, Breadcrumbs, Button, Chip, Dropdown, DropdownItem, DropdownMenu, DropdownSection, DropdownTrigger, Modal, ModalBody, ModalContent, Progress, Spinner, Tooltip} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useAllEpisodes, useChildren, useMetadata, useShowOnDeck, useTmdbTrailer} from "../hooks/usePlex.ts";
-import {useRadarrMovieByTmdb, useServiceUrls, useSonarrEpisodes, useSonarrSeriesByTmdb} from "../hooks/useDiscover.ts";
+import {useRadarrMovieByTmdb, useServiceUrls, useSonarrEpisodes, useSonarrSeries, useSonarrSeriesByTmdb} from "../hooks/useDiscover.ts";
+import SeasonCard from "../components/media/SeasonCard.tsx";
+import {plexWebUrl, radarrMovieUrl, sonarrSeriesUrl} from "../lib/serviceLinks.ts";
 import MetadataInfo from "../components/media/MetadataInfo.tsx";
 import EpisodeList from "../components/media/EpisodeList.tsx";
 import ContentRow from "../components/layout/ContentRow.tsx";
@@ -63,8 +65,10 @@ function DetailBreadcrumbs({item}: { item: PlexMediaItem }) {
 }
 
 function SeasonsGrid({showId, sonarrSeriesId, showTmdbId}: { showId: string; sonarrSeriesId?: number; showTmdbId?: string }) {
-    const navigate = useNavigate();
     const {data: seasons, isLoading} = useChildren(showId);
+    const {data: serviceUrls} = useServiceUrls();
+    const {data: sonarrSeries} = useSonarrSeries();
+    const sonarrSeriesLink = sonarrSeriesUrl(serviceUrls, sonarrSeries?.find(s => s.id === sonarrSeriesId)?.titleSlug);
 
     if (isLoading) return <Spinner size="sm"/>;
     if (!seasons || seasons.length === 0) return null;
@@ -76,46 +80,16 @@ function SeasonsGrid({showId, sonarrSeriesId, showTmdbId}: { showId: string; son
     return (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
             <AnimatePresence mode="popLayout">
-                {seasons.map((season: PlexMediaItem) => {
-                    const thumbUrl = season.thumb ? `/api/media/${season.ratingKey}/thumb` : "";
-                    const episodeCount = season.leafCount;
-                    return (
-                        <motion.div
-                            key={season.ratingKey}
-                            layout
-                            initial={{opacity: 0, scale: 0.95}}
-                            animate={{opacity: 1, scale: 1}}
-                            exit={{opacity: 0, scale: 0.95}}
-                            transition={{duration: 0.3}}
-                            className="cursor-pointer group"
-                            onClick={() => navigate(`/detail/${season.ratingKey}`)}
-                            data-href={`/detail/${season.ratingKey}`}
-                        >
-                            <div className="relative rounded-lg overflow-hidden bg-content2 aspect-[2/3]">
-                                {thumbUrl ? (
-                                    <img
-                                        src={thumbUrl}
-                                        alt={season.title}
-                                        className="object-cover w-full h-full group-hover:scale-105 transition-transform duration-200"
-                                        loading="lazy"
-                                    />
-                                ) : (
-                                    <div className="w-full h-full bg-content3 flex items-center justify-center">
-                                        <Icon icon="mdi:folder" width="48" className="text-default-400"/>
-                                    </div>
-                                )}
-                                <div
-                                    className="absolute inset-0 rounded-lg ring-0 group-hover:ring-2 ring-primary/50 transition-all"/>
-                            </div>
-                            <div className="mt-2 px-1">
-                                <p className="text-sm font-semibold truncate">{season.title}</p>
-                                {episodeCount != null && (
-                                    <p className="text-xs text-default-400">{episodeCount} episode{episodeCount !== 1 ? "s" : ""}</p>
-                                )}
-                            </div>
-                        </motion.div>
-                    );
-                })}
+                {seasons.map((season: PlexMediaItem, index: number) => (
+                    <SeasonCard
+                        key={season.ratingKey}
+                        season={season}
+                        index={index}
+                        sonarrSeriesId={sonarrSeriesId}
+                        sonarrSeriesLink={sonarrSeriesLink}
+                        plexLink={plexWebUrl(serviceUrls, season.ratingKey)}
+                    />
+                ))}
             </AnimatePresence>
         </div>
     );
@@ -624,7 +598,7 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
     );
 }
 
-function EpisodeDetail({item, onAutoSearch, onManualSearch, serviceName}: { item: PlexMediaItem; onAutoSearch?: () => void; onManualSearch?: () => void; serviceName?: "Sonarr" | "Radarr" }) {
+function EpisodeDetail({item, onAutoSearch, onManualSearch, serviceName, plexUrl, serviceUrl}: { item: PlexMediaItem; onAutoSearch?: () => void; onManualSearch?: () => void; serviceName?: "Sonarr" | "Radarr"; plexUrl?: string; serviceUrl?: string }) {
     const thumbUrl = item.thumb ? `/api/media/${item.ratingKey}/thumb` : "";
     const progress = item.viewOffset && item.duration
         ? (item.viewOffset / item.duration) * 100
@@ -649,7 +623,7 @@ function EpisodeDetail({item, onAutoSearch, onManualSearch, serviceName}: { item
                     <MetadataInfo item={item}/>
                     <CrewInfo item={item}/>
                     <MediaInfo item={item}/>
-                    <ActionButtons item={item} progress={progress} onAutoSearch={onAutoSearch} onManualSearch={onManualSearch} serviceName={serviceName}/>
+                    <ActionButtons item={item} progress={progress} onAutoSearch={onAutoSearch} onManualSearch={onManualSearch} serviceName={serviceName} plexUrl={plexUrl} serviceUrl={serviceUrl}/>
                 </div>
             </div>
 
@@ -717,18 +691,11 @@ export default function Detail() {
     const canSearch = !!searchModalProps;
     const searchService: "Sonarr" | "Radarr" | undefined = radarrMovie ? "Radarr" : sonarrSeries ? "Sonarr" : undefined;
 
-    // Build external URLs for "Open in Plex" / "Open in Sonarr/Radarr" (only for shows and movies)
-    const isTopLevel = item?.type === "show" || item?.type === "movie";
-    const plexExternalUrl = isTopLevel && serviceUrls?.plex_url && serviceUrls?.plex_machine_id
-        ? `${serviceUrls.plex_url}/web/index.html#!/server/${serviceUrls.plex_machine_id}/details?key=${encodeURIComponent(`/library/metadata/${item.ratingKey}`)}`
-        : undefined;
-    const serviceExternalUrl = isTopLevel && serviceUrls
-        ? sonarrSeries && serviceUrls.sonarr_url
-            ? `${serviceUrls.sonarr_url}/series/${sonarrSeries.titleSlug}`
-            : radarrMovie && serviceUrls.radarr_url
-                ? `${serviceUrls.radarr_url}/movie/${radarrMovie.titleSlug}`
-                : undefined
-        : undefined;
+    // "Open in Plex" / "Open in Sonarr/Radarr" for every item type (episodes and seasons open their series)
+    const plexExternalUrl = item ? plexWebUrl(serviceUrls, item.ratingKey) : undefined;
+    const serviceExternalUrl = item?.type === "movie"
+        ? radarrMovieUrl(serviceUrls, radarrMovie?.titleSlug)
+        : sonarrSeriesUrl(serviceUrls, sonarrSeries?.titleSlug);
 
     const handleAutoSearch = async () => {
         try {
@@ -812,7 +779,7 @@ export default function Detail() {
                 <DetailBreadcrumbs item={item}/>
 
                 {item.type === "episode" ? (
-                    <EpisodeDetail item={item} onAutoSearch={canSearch ? handleAutoSearch : undefined} onManualSearch={canSearch ? () => setSearchModalOpen(true) : undefined} serviceName={searchService}/>
+                    <EpisodeDetail item={item} onAutoSearch={canSearch ? handleAutoSearch : undefined} onManualSearch={canSearch ? () => setSearchModalOpen(true) : undefined} serviceName={searchService} plexUrl={plexExternalUrl} serviceUrl={serviceExternalUrl}/>
                 ) : (
                     /* Movie / Show / Season — poster + metadata layout */
                     <div>

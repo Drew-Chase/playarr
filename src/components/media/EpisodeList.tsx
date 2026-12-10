@@ -4,12 +4,13 @@ import {Icon} from "@iconify-icon/react";
 import {useNavigate, useLocation} from "react-router-dom";
 import {AnimatePresence, motion} from "framer-motion";
 import {useChildren} from "../../hooks/usePlex.ts";
-import {useSonarrQueue, useSonarrEpisodes, useTmdbSeason} from "../../hooks/useDiscover.ts";
+import {useSonarrQueue, useSonarrEpisodes, useTmdbSeason, useServiceUrls, useSonarrSeries} from "../../hooks/useDiscover.ts";
+import {plexWebUrl, sonarrSeriesUrl} from "../../lib/serviceLinks.ts";
 import {useDownloads} from "../../hooks/useDownloads.ts";
 import {useQueryClient} from "@tanstack/react-query";
 import {api} from "../../lib/api.ts";
 import {toast} from "sonner";
-import type {PlexMediaItem, QueueItem, SonarrEpisode, TmdbEpisode} from "../../lib/types.ts";
+import type {PlexMediaItem, QueueItem, ServiceUrls, SonarrEpisode, TmdbEpisode} from "../../lib/types.ts";
 import {formatDuration, tmdbImage} from "../../lib/utils.ts";
 import {plexApi} from "../../lib/plex.ts";
 import {usePlayer} from "../../providers/PlayerProvider.tsx";
@@ -31,7 +32,7 @@ interface EpisodeListProps {
     seasonNumber?: number;
 }
 
-function EpisodeCard({episode, index, downloadItem, sonarrEpisode, realtimeProgress}: { episode: PlexMediaItem; index: number; downloadItem?: QueueItem; sonarrEpisode?: SonarrEpisode; realtimeProgress?: number }) {
+function EpisodeCard({episode, index, downloadItem, sonarrEpisode, realtimeProgress, serviceUrls, sonarrSeriesLink}: { episode: PlexMediaItem; index: number; downloadItem?: QueueItem; sonarrEpisode?: SonarrEpisode; realtimeProgress?: number; serviceUrls?: ServiceUrls; sonarrSeriesLink?: string }) {
     const navigate = useNavigate();
     const location = useLocation();
     const [showResumeModal, setShowResumeModal] = useState(false);
@@ -50,6 +51,8 @@ function EpisodeCard({episode, index, downloadItem, sonarrEpisode, realtimeProgr
     const downloadProgress = realtimeProgress
         ?? (downloadItem ? ((downloadItem.size - downloadItem.sizeleft) / downloadItem.size) * 100 : 0);
     const isDownloading = !!downloadItem && downloadItem.sizeleft > 0;
+
+    const plexLink = plexWebUrl(serviceUrls, episode.ratingKey);
 
     const handlePlay = (e: React.MouseEvent) => {
         e.stopPropagation();
@@ -155,6 +158,8 @@ function EpisodeCard({episode, index, downloadItem, sonarrEpisode, realtimeProgr
                                         if (key === "manual-search") setManualSearchOpen(true);
                                         if (key === "mark-watched") handleMarkWatched();
                                         if (key === "mark-unwatched") handleMarkUnwatched();
+                                        if (key === "open-sonarr" && sonarrSeriesLink) window.open(sonarrSeriesLink, "_blank");
+                                        if (key === "open-plex" && plexLink) window.open(plexLink, "_blank");
                                         if (key === "play-next") {
                                             playNext([episode]);
                                             toast.success(`Playing ${episode.title} next`);
@@ -164,14 +169,23 @@ function EpisodeCard({episode, index, downloadItem, sonarrEpisode, realtimeProgr
                                             toast.success(`Added ${episode.title} to queue`);
                                         }
                                     }}>
-                                        {sonarrEpisode ? (
+                                        {(sonarrEpisode || sonarrSeriesLink) ? (
                                             <DropdownSection title="Sonarr" showDivider>
-                                                <DropdownItem key="auto-search" startContent={<Icon icon="mdi:magnify" width="16"/>}>
-                                                    Auto Search
-                                                </DropdownItem>
-                                                <DropdownItem key="manual-search" startContent={<Icon icon="mdi:text-search" width="16"/>}>
-                                                    Manual Search
-                                                </DropdownItem>
+                                                {sonarrEpisode ? (
+                                                    <DropdownItem key="auto-search" startContent={<Icon icon="mdi:magnify" width="16"/>}>
+                                                        Auto Search
+                                                    </DropdownItem>
+                                                ) : null}
+                                                {sonarrEpisode ? (
+                                                    <DropdownItem key="manual-search" startContent={<Icon icon="mdi:text-search" width="16"/>}>
+                                                        Manual Search
+                                                    </DropdownItem>
+                                                ) : null}
+                                                {sonarrSeriesLink ? (
+                                                    <DropdownItem key="open-sonarr" startContent={<Icon icon="mdi:open-in-new" width="16"/>}>
+                                                        Open in Sonarr
+                                                    </DropdownItem>
+                                                ) : null}
                                             </DropdownSection>
                                         ) : null}
                                         <DropdownSection title="Queue" showDivider>
@@ -192,6 +206,11 @@ function EpisodeCard({episode, index, downloadItem, sonarrEpisode, realtimeProgr
                                                     Mark Watched
                                                 </DropdownItem>
                                             )}
+                                            {plexLink ? (
+                                                <DropdownItem key="open-plex" startContent={<Icon icon="mdi:open-in-new" width="16"/>}>
+                                                    Open in Plex
+                                                </DropdownItem>
+                                            ) : null}
                                         </DropdownSection>
                                     </DropdownMenu>
                                 </Dropdown>
@@ -273,7 +292,7 @@ function EpisodeCard({episode, index, downloadItem, sonarrEpisode, realtimeProgr
     );
 }
 
-function MissingEpisodeCard({sonarrEpisode, tmdbEpisode, index, downloadItem, realtimeProgress}: { sonarrEpisode: SonarrEpisode; tmdbEpisode?: TmdbEpisode; index: number; downloadItem?: QueueItem; realtimeProgress?: number }) {
+function MissingEpisodeCard({sonarrEpisode, tmdbEpisode, index, downloadItem, realtimeProgress, sonarrSeriesLink}: { sonarrEpisode: SonarrEpisode; tmdbEpisode?: TmdbEpisode; index: number; downloadItem?: QueueItem; realtimeProgress?: number; sonarrSeriesLink?: string }) {
     const [manualSearchOpen, setManualSearchOpen] = useState(false);
 
     const stillUrl = tmdbEpisode?.still_path ? tmdbImage(tmdbEpisode.still_path, "w780") : "";
@@ -370,6 +389,7 @@ function MissingEpisodeCard({sonarrEpisode, tmdbEpisode, index, downloadItem, re
                                 <DropdownMenu aria-label="Missing episode actions" onAction={(key) => {
                                     if (key === "auto-search") handleAutoSearch();
                                     if (key === "manual-search") setManualSearchOpen(true);
+                                    if (key === "open-sonarr" && sonarrSeriesLink) window.open(sonarrSeriesLink, "_blank");
                                 }}>
                                     <DropdownSection title="Sonarr">
                                         <DropdownItem key="auto-search" startContent={<Icon icon="mdi:magnify" width="16"/>}>
@@ -378,6 +398,11 @@ function MissingEpisodeCard({sonarrEpisode, tmdbEpisode, index, downloadItem, re
                                         <DropdownItem key="manual-search" startContent={<Icon icon="mdi:text-search" width="16"/>}>
                                             Manual Search
                                         </DropdownItem>
+                                        {sonarrSeriesLink ? (
+                                            <DropdownItem key="open-sonarr" startContent={<Icon icon="mdi:open-in-new" width="16"/>}>
+                                                Open in Sonarr
+                                            </DropdownItem>
+                                        ) : null}
                                     </DropdownSection>
                                 </DropdownMenu>
                             </Dropdown>
@@ -426,6 +451,9 @@ export default function EpisodeList({seasonId, sonarrSeriesId, showTmdbId, seaso
     const {data: sonarrEpisodes} = useSonarrEpisodes(sonarrSeriesId);
     const {data: tmdbSeason} = useTmdbSeason(showTmdbId, seasonNumber);
     const {data: downloads} = useDownloads();
+    const {data: serviceUrls} = useServiceUrls();
+    const {data: sonarrSeries} = useSonarrSeries();
+    const sonarrSeriesLink = sonarrSeriesUrl(serviceUrls, sonarrSeries?.find(s => s.id === sonarrSeriesId)?.titleSlug);
     const queryClient = useQueryClient();
 
     // Track downloading episode IDs — when one disappears, a download completed
@@ -535,6 +563,8 @@ export default function EpisodeList({seasonId, sonarrSeriesId, showTmdbId, seaso
                                     index={index}
                                     downloadItem={entry.downloadItem}
                                     sonarrEpisode={entry.sonarrEpisode}
+                                    serviceUrls={serviceUrls}
+                                    sonarrSeriesLink={sonarrSeriesLink}
                                     realtimeProgress={entry.realtimeProgress}
                                 />
                             </motion.div>
@@ -552,6 +582,7 @@ export default function EpisodeList({seasonId, sonarrSeriesId, showTmdbId, seaso
                                 <MissingEpisodeCard
                                     sonarrEpisode={entry.sonarrEpisode}
                                     tmdbEpisode={entry.tmdbEpisode}
+                                    sonarrSeriesLink={sonarrSeriesLink}
                                     index={index}
                                     downloadItem={entry.downloadItem}
                                     realtimeProgress={entry.realtimeProgress}
