@@ -9,6 +9,7 @@ import {tmdbImage} from "../lib/utils.ts";
 import {useRadarrMovieByTmdb, useSonarrEpisodes, useSonarrSeriesByTmdb, useTmdbMovieDetail, useTmdbSeason, useTmdbTvDetail} from "../hooks/useDiscover.ts";
 import RequestModal from "../components/discover/RequestModal.tsx";
 import {usePlexByTmdb} from "../hooks/usePlexMatch.ts";
+import TrailerModal from "../components/media/TrailerModal.tsx";
 import ManualSearchModal from "../components/discover/ManualSearchModal.tsx";
 import type {SonarrEpisode, TmdbCastMember, TmdbSeasonSummary} from "../lib/types.ts";
 
@@ -401,8 +402,7 @@ export default function TmdbDetail()
     const queryClient = useQueryClient();
     const [showRequestModal, setShowRequestModal] = useState(false);
     const [manualSearchOpen, setManualSearchOpen] = useState(false);
-    // const [youtubeOpen, setYoutubeOpen] = useState(false);
-    // const [selectedTrailer, setSelectedTrailer] = useState<TmdbVideo | null>(null);
+    const [trailerOpen, setTrailerOpen] = useState(false);
 
     const isMovie = mediaType === "movie";
     const isTv = mediaType === "tv";
@@ -430,8 +430,8 @@ export default function TmdbDetail()
     const year = isMovie ? movie?.release_date?.slice(0, 4) : tv?.first_air_date?.slice(0, 4);
     const cast = isMovie ? movie?.credits?.cast : tv?.credits?.cast;
     const directors = isMovie ? movie?.credits?.crew?.filter(c => c.job === "Director") : [];
-    // const videos = isMovie ? movie?.videos?.results : tv?.videos?.results;
-    // const trailer = videos?.find(v => v.type === "Trailer" && v.site === "YouTube") || videos?.find(v => v.type === "Teaser" && v.site === "YouTube");
+    const videos = isMovie ? movie?.videos?.results : tv?.videos?.results;
+    const trailer = videos?.find(v => v.type === "Trailer" && v.site === "YouTube") || videos?.find(v => v.type === "Teaser" && v.site === "YouTube");
 
     const handleSearchAll = async () =>
     {
@@ -637,21 +637,18 @@ export default function TmdbDetail()
                                     </Button>
                                 </>
                             )}
-                            {/*{trailer && (*/}
-                            {/*    <Button*/}
-                            {/*        variant="ghost"*/}
-                            {/*        radius="sm"*/}
-                            {/*        size="lg"*/}
-                            {/*        startContent={<Icon icon="mdi:play-outline" width="20"/>}*/}
-                            {/*        onPress={() => {*/}
-                            {/*            setSelectedTrailer(trailer);*/}
-                            {/*            setYoutubeOpen(true);*/}
-                            {/*        }}*/}
-                            {/*        className="border-2 border-white/90"*/}
-                            {/*    >*/}
-                            {/*        Trailer*/}
-                            {/*    </Button>*/}
-                            {/*)}*/}
+                            {trailer && (
+                                <Button
+                                    variant="ghost"
+                                    radius="sm"
+                                    size="lg"
+                                    startContent={<Icon icon="mdi:play-outline" width="20"/>}
+                                    onPress={() => setTrailerOpen(true)}
+                                    className="border-2 border-white/90"
+                                >
+                                    Trailer
+                                </Button>
+                            )}
                         </div>
 
                         {/* Library status info */}
@@ -730,21 +727,12 @@ export default function TmdbDetail()
                 />
             )}
 
-            {/* YouTube Trailer Modal */}
-            {/*{selectedTrailer && (*/}
-            {/*    <Modal isOpen={youtubeOpen} onClose={() => setYoutubeOpen(false)} size="5xl" backdrop="blur">*/}
-            {/*        <ModalContent>*/}
-            {/*            <ModalBody className="p-0">*/}
-            {/*                <video*/}
-            {/*                    className="w-full rounded-lg"*/}
-            {/*                    src={`/api/discover/youtube-stream/${selectedTrailer.key}`}*/}
-            {/*                    controls*/}
-            {/*                    autoPlay*/}
-            {/*                />*/}
-            {/*            </ModalBody>*/}
-            {/*        </ModalContent>*/}
-            {/*    </Modal>*/}
-            {/*)}*/}
+            <TrailerModal
+                isOpen={trailerOpen}
+                onClose={() => setTrailerOpen(false)}
+                title={`${title ?? ""} · Trailer`}
+                source={trailer ? {kind: "youtube", videoKey: trailer.key} : null}
+            />
         </div>
     );
 }
