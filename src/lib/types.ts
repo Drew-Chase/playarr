@@ -159,6 +159,7 @@ export interface PlexMediaItem {
     parentIndex?: number;
     index?: number;
     Guid?: Array<{ id: string }>;
+    Image?: Array<{ type: string; url: string; alt?: string }>;
     grandparentRatingKey?: string;
     parentRatingKey?: string;
     leafCount?: number;

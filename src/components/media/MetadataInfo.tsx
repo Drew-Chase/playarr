@@ -3,6 +3,8 @@ import {Icon} from "@iconify-icon/react";
 import {Link} from "react-router-dom";
 import type {PlexMediaItem} from "../../lib/types.ts";
 import {formatDuration} from "../../lib/utils.ts";
+import {usePlexLogo} from "../../hooks/usePlexLogo.ts";
+import TitleLogo from "./TitleLogo.tsx";
 
 interface MetadataInfoProps {
     item: PlexMediaItem;
@@ -10,13 +12,19 @@ interface MetadataInfoProps {
 
 export default function MetadataInfo({item}: MetadataInfoProps) {
     const [expanded, setExpanded] = useState(false);
+    const {logoUrl} = usePlexLogo(item);
 
     const title = getTitle(item);
     const metaParts = getMetaParts(item);
 
     return (
         <div>
-            <h1 className="text-3xl md:text-4xl font-bold mb-3">{title}</h1>
+            <TitleLogo
+                title={title}
+                logoUrl={logoUrl}
+                textClassName="text-3xl md:text-4xl font-bold"
+                heightClassName="h-20 md:h-28"
+            />
 
             <div className="flex flex-wrap items-center gap-2 mb-4 text-default-800">
                 {metaParts.map((part, i) => (

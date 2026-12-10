@@ -5,7 +5,8 @@ import {useNavigate, useLocation} from "react-router-dom";
 import {AnimatePresence, motion} from "framer-motion";
 import type {PlexMediaItem} from "../../lib/types.ts";
 import {formatDuration, plexImage} from "../../lib/utils.ts";
-import {useTmdbLogo} from "../../hooks/useTmdbLogo.ts";
+import {usePlexLogo} from "../../hooks/usePlexLogo.ts";
+import TitleLogo from "./TitleLogo.tsx";
 import ResumePlaybackModal from "./ResumePlaybackModal.tsx";
 import {usePlayer} from "../../providers/PlayerProvider.tsx";
 
@@ -35,10 +36,12 @@ export default function HeroCarousel({items}: HeroCarouselProps) {
         return () => clearInterval(timer);
     }, [isPaused, next, items.length]);
 
+    // Hooks run before the early return so their order never changes
+    const {logoUrl} = usePlexLogo(items[current]);
+
     if (items.length === 0) return null;
 
     const item = items[current];
-    const {logoUrl} = useTmdbLogo(item);
     const progress = item.viewOffset && item.duration
         ? (item.viewOffset / item.duration) * 100
         : 0;
@@ -96,21 +99,15 @@ export default function HeroCarousel({items}: HeroCarouselProps) {
                         exit={{opacity: 0, y: -150}}
                         transition={{duration: 0.4}}
                     >
-                        {logoUrl ? (
-                            <img
-                                src={logoUrl}
-                                alt={item.title}
-                                className="max-h-24 md:max-h-32 w-auto object-contain mb-3"
-                            />
-                        ) : (
-                            <h1 className="text-4xl md:text-5xl lg:text-6xl font-bold mb-3">
-                                {item.type === "season" && item.parentTitle
-                                    ? item.parentTitle
-                                    : item.type === "episode" && item.grandparentTitle
-                                        ? item.grandparentTitle
-                                        : item.title}
-                            </h1>
-                        )}
+                        <TitleLogo
+                            title={item.type === "season" && item.parentTitle
+                                ? item.parentTitle
+                                : item.type === "episode" && item.grandparentTitle
+                                    ? item.grandparentTitle
+                                    : item.title}
+                            logoUrl={logoUrl}
+                            textClassName="text-4xl md:text-5xl lg:text-6xl font-bold"
+                        />
                         {item.type === "season" && (
                             <p className="text-lg text-white/50 mb-1">
                                 {item.parentTitle && `${item.parentTitle} — `}{item.title}

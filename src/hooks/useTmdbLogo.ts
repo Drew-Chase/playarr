@@ -34,7 +34,7 @@ function getBrowserLanguage(): string {
     return full.split("-")[0].toLowerCase();
 }
 
-export function useTmdbLogo(item: PlexMediaItem | undefined) {
+export function useTmdbLogo(item: PlexMediaItem | undefined, enabled = true) {
     const needsParent = item?.type === "season" || item?.type === "episode";
     const parentKey = item ? getShowRatingKey(item) : undefined;
     const lang = getBrowserLanguage();
@@ -59,7 +59,7 @@ export function useTmdbLogo(item: PlexMediaItem | undefined) {
                 type: mediaType,
                 lang,
             }),
-        enabled: !!tmdbId,
+        enabled: !!tmdbId && enabled,
         staleTime: 1000 * 60 * 60,
     });
 
