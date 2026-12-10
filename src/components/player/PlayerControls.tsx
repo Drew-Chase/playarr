@@ -3,7 +3,7 @@ import {Icon} from "@iconify-icon/react";
 import {formatTimestamp} from "../../lib/utils.ts";
 import type {BifData, PlexChapter, PlexStream, WatchPartyParticipant} from "../../lib/types.ts";
 import PlayerSettingsMenu, {type QualityGroup} from "./PlayerSettingsMenu.tsx";
-import SeekBar from "./SeekBar.tsx";
+import SeekBar, {type TimelineMarker} from "./SeekBar.tsx";
 import ParticipantsPopover from "./ParticipantsPopover.tsx";
 import VolumeControl from "./VolumeControl.tsx";
 import {motion} from "framer-motion";
@@ -38,6 +38,7 @@ interface PlayerControlsProps
     onSubtitleSelect?: (streamId: number | null) => void;
     onAudioSelect?: (streamId: number) => void;
     chapters?: PlexChapter[];
+    markers?: TimelineMarker[];
     isInParty?: boolean;
     participants?: WatchPartyParticipant[];
     hostUserId?: number;
@@ -79,6 +80,7 @@ export default function PlayerControls({
                                            onSubtitleSelect,
                                            onAudioSelect,
                                            chapters,
+                                           markers,
                                            isInParty,
                                            participants,
                                            hostUserId,
@@ -113,6 +115,7 @@ export default function PlayerControls({
                 bifData={bifData}
                 onSeek={onSeek}
                 onDragChange={onDragChange}
+                markers={markers}
             />
 
             <div className="flex items-center justify-between">

@@ -3,6 +3,26 @@ import {formatTimestamp} from "../../lib/utils.ts";
 import {getBifImageAtTime} from "../../lib/bif-parser.ts";
 import type {BifData} from "../../lib/types.ts";
 
+/** A skippable region or a point of interest shown as a dot on the seek bar. Times are in seconds. */
+export interface TimelineMarker
+{
+    kind: "intro" | "recap" | "credits";
+    start: number;
+    end?: number;
+}
+
+const MARKER_LABEL: Record<TimelineMarker["kind"], string> = {
+    intro: "Intro",
+    recap: "Recap",
+    credits: "Credits",
+};
+
+const MARKER_DOT: Record<TimelineMarker["kind"], string> = {
+    intro: "bg-sky-400",
+    recap: "bg-amber-400",
+    credits: "bg-violet-400",
+};
+
 interface SeekBarProps
 {
     currentTime: number;
@@ -11,11 +31,12 @@ interface SeekBarProps
     bifData: BifData | null;
     onSeek: (time: number) => void;
     onDragChange?: (isDragging: boolean) => void;
+    markers?: TimelineMarker[];
 }
 
 const TOOLTIP_WIDTH = 160; // w-40 = 10rem = 160px
 
-export default function SeekBar({currentTime, bufferedTime, duration, bifData, onSeek, onDragChange}: SeekBarProps)
+export default function SeekBar({currentTime, bufferedTime, duration, bifData, onSeek, onDragChange, markers}: SeekBarProps)
 {
     const containerRef = useRef<HTMLDivElement>(null);
     const isDraggingRef = useRef(false);
@@ -24,6 +45,15 @@ export default function SeekBar({currentTime, bufferedTime, duration, bifData, o
     const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null);
 
     const progressPercent = duration > 0 ? (currentTime / duration) * 100 : 0;
+
+    // The marker the cursor is on (or within a small distance of), if any
+    const activeMarker = useMemo<TimelineMarker | null>(() => {
+        if (hoverPosition === null || !markers?.length || duration <= 0) return null;
+        const tolerance = Math.max(1, duration * 0.01);
+        return markers.find(m =>
+            hoverTime >= m.start - tolerance && hoverTime <= (m.end ?? m.start) + tolerance
+        ) ?? null;
+    }, [hoverPosition, hoverTime, markers, duration]);
     const bufferedPercent = duration > 0 ? (bufferedTime / duration) * 100 : 0;
 
     const fractionFromEvent = useCallback((e: MouseEvent | React.MouseEvent) => {
@@ -128,6 +158,11 @@ export default function SeekBar({currentTime, bufferedTime, duration, bifData, o
                     className="absolute bottom-full mb-2 pointer-events-none z-10 flex flex-col items-center"
                     style={tooltipStyle}
                 >
+                    {activeMarker && (
+                        <div className="mb-1 bg-black/80 text-white text-xs font-semibold px-2 py-0.5 rounded whitespace-nowrap">
+                            {MARKER_LABEL[activeMarker.kind]}
+                        </div>
+                    )}
                     {thumbnailUrl && (
                         <img
                             src={thumbnailUrl}
@@ -156,6 +191,14 @@ export default function SeekBar({currentTime, bufferedTime, duration, bifData, o
                         className="absolute top-0 left-0 h-full bg-primary rounded-full"
                         style={{width: `${Math.min(progressPercent, 100)}%`}}
                     />
+                    {/* Intro / recap / credits markers */}
+                    {duration > 0 && markers?.map(m => (
+                        <div
+                            key={`${m.kind}-${m.start}`}
+                            className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-1.5 h-1.5 group-hover:w-2 group-hover:h-2 rounded-full ring-1 ring-black/60 pointer-events-none ${MARKER_DOT[m.kind]}`}
+                            style={{left: `${Math.min(100, Math.max(0, (m.start / duration) * 100))}%`}}
+                        />
+                    ))}
                 </div>
             </div>
         </div>

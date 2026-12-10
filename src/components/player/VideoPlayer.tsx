@@ -12,6 +12,7 @@ import {usePlayer} from "../../providers/PlayerProvider.tsx";
 import {expectedPartyPosition, useWatchPartyContext} from "../../providers/WatchPartyProvider.tsx";
 import BufferingCard from "../watch-party/BufferingCard.tsx";
 import PlayerControls from "./PlayerControls.tsx";
+import type {TimelineMarker} from "./SeekBar.tsx";
 import PlayerOverlay from "./PlayerOverlay.tsx";
 import WatchQueuePanel from "./WatchQueuePanel.tsx";
 import EpisodeQueuePanel from "./EpisodeQueuePanel.tsx";
@@ -1116,6 +1117,12 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
     const {data: introDb} = useIntroDb(item.ratingKey, item.type === "episode");
     const skipSegments = useMemo(() => getSkipSegments(item, introDb), [item, introDb]);
     const creditsStart = useMemo(() => getCreditsStart(item, introDb), [item, introDb]);
+    // Intro, recap and credits positions, shown as dots on the seek bar
+    const timelineMarkers = useMemo<TimelineMarker[]>(() => {
+        const markers: TimelineMarker[] = skipSegments.map(s => ({kind: s.kind, start: s.start, end: s.end}));
+        if (creditsStart !== null) markers.push({kind: "credits", start: creditsStart});
+        return markers;
+    }, [skipSegments, creditsStart]);
 
     const handleTimeUpdate = () => {
         const video = videoRef.current;
@@ -1334,6 +1341,7 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
                 onSubtitleSelect={handleSubtitleSelect}
                 onAudioSelect={handleAudioSelect}
                 chapters={item.Chapter}
+                markers={timelineMarkers}
                 onQualityChange={(q) => {
                     savedPositionRef.current = videoRef.current?.currentTime ?? 0;
                     setQuality(q);
