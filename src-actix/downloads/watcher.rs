@@ -51,15 +51,11 @@ async fn arr_status(
 }
 
 async fn request_refresh(sonarr: &SonarrClient, radarr: &RadarrClient, sonarr_on: bool, radarr_on: bool) {
-    if sonarr_on {
-        if let Err(e) = sonarr.command(REFRESH_COMMAND).await {
-            log::warn!("Sonarr refresh command failed: {}", scrub_secrets(&e.to_string()));
-        }
+    if sonarr_on && let Err(e) = sonarr.command(REFRESH_COMMAND).await {
+        log::warn!("Sonarr refresh command failed: {}", scrub_secrets(&e.to_string()));
     }
-    if radarr_on {
-        if let Err(e) = radarr.command(REFRESH_COMMAND).await {
-            log::warn!("Radarr refresh command failed: {}", scrub_secrets(&e.to_string()));
-        }
+    if radarr_on && let Err(e) = radarr.command(REFRESH_COMMAND).await {
+        log::warn!("Radarr refresh command failed: {}", scrub_secrets(&e.to_string()));
     }
 }
 

@@ -1044,7 +1044,7 @@ async fn sonarr_calendar() {
     assert_eq!(resp.status(), 200);
 
     let body: Value = test::read_body_json(resp).await;
-    assert!(body.as_array().unwrap().len() > 0);
+    assert!(!body.as_array().unwrap().is_empty());
 }
 
 #[actix_rt::test]
@@ -1619,7 +1619,7 @@ async fn start_transcode(
 
     // Fetch active sessions to see what Plex is actually doing
     let sessions_resp = plex.http
-        .get(&format!("{}/status/sessions", base_url))
+        .get(format!("{}/status/sessions", base_url))
         .query(&[("X-Plex-Token", token)])
         .header("Accept", "application/json")
         .send()
@@ -1630,7 +1630,7 @@ async fn start_transcode(
 
     // Stop the transcode session so we don't leave junk running
     let _ = plex.http
-        .get(&format!(
+        .get(format!(
             "{}/video/:/transcode/universal/stop",
             base_url
         ))
