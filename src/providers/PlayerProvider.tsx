@@ -17,6 +17,15 @@ interface PlayerState {
     isDrawerOpen: boolean;
 }
 
+/** A play request that would interrupt an active queue, waiting for the user's choice. */
+export interface PendingPlay {
+    item: PlexMediaItem;
+    /** Runs the original play action (navigate, or open the resume prompt). */
+    proceed: () => void;
+}
+
+export type QueueConflictChoice = "keep" | "replace" | "cancel";
+
 interface QueueContextType {
     queue: PlexMediaItem[];
     queueIndex: number;
@@ -31,6 +40,10 @@ interface QueueContextType {
     syncQueueIndex: (ratingKey: string) => void;
     isShuffled: boolean;
     toggleShuffle: () => void;
+    /** Runs `proceed` immediately, or asks first if an active queue would be interrupted. */
+    requestPlay: (item: PlexMediaItem, proceed: () => void) => void;
+    pendingQueueConflict: PendingPlay | null;
+    resolveQueueConflict: (choice: QueueConflictChoice) => void;
 }
 
 interface PlayerContextType extends PlayerState, QueueContextType {
@@ -159,6 +172,41 @@ export function PlayerProvider({children}: { children: ReactNode }) {
         }
     }, [isShuffled, queue, queueIndex]);
 
+    const [pendingPlay, setPendingPlay] = useState<PendingPlay | null>(null);
+
+    const requestPlay = useCallback((item: PlexMediaItem, proceed: () => void) => {
+        const inQueue = queue.some(q => q.ratingKey === item.ratingKey);
+        if (queue.length === 0 || inQueue) {
+            proceed();
+            return;
+        }
+        setPendingPlay({item, proceed});
+    }, [queue]);
+
+    const resolveQueueConflict = useCallback((choice: QueueConflictChoice) => {
+        const pending = pendingPlay;
+        setPendingPlay(null);
+        if (!pending || choice === "cancel") return;
+
+        if (choice === "replace") {
+            clearQueue();
+        } else {
+            // Play it now; when it ends the queue resumes with the item after the one being left.
+            const insertAt = queueIndex >= 0 ? queueIndex + 1 : 0;
+            setQueue(prev => [...prev.slice(0, insertAt), pending.item, ...prev.slice(insertAt)]);
+            setQueueIndex(insertAt);
+            // Keep the unshuffle snapshot in step, so unshuffling doesn't drop the new item
+            if (originalQueueRef.current.length > 0) {
+                const orig = originalQueueRef.current;
+                const currentKey = queue[queueIndex]?.ratingKey;
+                const origIdx = orig.findIndex(i => i.ratingKey === currentKey);
+                const origInsertAt = origIdx >= 0 ? origIdx + 1 : orig.length;
+                originalQueueRef.current = [...orig.slice(0, origInsertAt), pending.item, ...orig.slice(origInsertAt)];
+            }
+        }
+        pending.proceed();
+    }, [pendingPlay, queue, queueIndex, clearQueue]);
+
     const contextValue = useMemo<PlayerContextType>(() => ({
         currentItem,
         streamInfo,
@@ -197,12 +245,16 @@ export function PlayerProvider({children}: { children: ReactNode }) {
         syncQueueIndex,
         isShuffled,
         toggleShuffle,
+        requestPlay,
+        pendingQueueConflict: pendingPlay,
+        resolveQueueConflict,
     }), [
         currentItem, streamInfo, isPlaying, position, duration, volume,
         isMuted, isFullscreen, selectedSubtitleId, selectedAudioId, quality, isDrawerOpen,
         queue, queueIndex, isQueueActive, isShuffled,
         addToQueue, playNext, removeFromQueue, clearQueue, playFromQueue,
         advanceQueue, retreatQueue, syncQueueIndex, toggleShuffle,
+        requestPlay, pendingPlay, resolveQueueConflict,
     ]);
 
     return (

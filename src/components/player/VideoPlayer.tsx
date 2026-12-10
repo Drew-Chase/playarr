@@ -43,7 +43,7 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
     const fromParam = searchParams.get("from");
     const backPath = fromParam || "/";
     const {isGuest, user} = useAuth();
-    const {isDrawerOpen, isQueueActive, isShuffled, toggleShuffle} = usePlayer();
+    const {isDrawerOpen, isQueueActive, isShuffled, toggleShuffle, clearQueue} = usePlayer();
     const watchParty = useWatchPartyContext();
     const videoRef = useRef<HTMLVideoElement>(null);
     const hlsRef = useRef<Hls | null>(null);
@@ -1246,7 +1246,9 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
                     // In a watch party, only the host auto-advances;
                     // members navigate via the host's "navigate" broadcast
                     if (!isInParty || isHost) {
-                        onNext?.();
+                        if (onNext) onNext();
+                        // The last item of a queue ended: drop the queue so it stops interrupting plays
+                        else if (isQueueActive) clearQueue();
                     }
                 }}
                 onClick={() => {

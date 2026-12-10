@@ -7,6 +7,7 @@ import type {PlexMediaItem} from "../../lib/types.ts";
 import {formatDuration, plexImage} from "../../lib/utils.ts";
 import {useTmdbLogo} from "../../hooks/useTmdbLogo.ts";
 import ResumePlaybackModal from "./ResumePlaybackModal.tsx";
+import {usePlayer} from "../../providers/PlayerProvider.tsx";
 
 interface HeroCarouselProps {
     items: PlexMediaItem[];
@@ -17,6 +18,7 @@ export default function HeroCarousel({items}: HeroCarouselProps) {
     const [isPaused, setIsPaused] = useState(false);
     const [showResumeModal, setShowResumeModal] = useState(false);
     const navigate = useNavigate();
+    const {requestPlay} = usePlayer();
     const location = useLocation();
 
     const next = useCallback(() => {
@@ -43,11 +45,13 @@ export default function HeroCarousel({items}: HeroCarouselProps) {
 
     const handlePlay = () => {
         if (item.type === "episode" || item.type === "movie") {
-            if (item.viewOffset && item.duration) {
-                setShowResumeModal(true);
-            } else {
-                navigate(`/player/${item.ratingKey}?from=${encodeURIComponent(location.pathname)}`);
-            }
+            requestPlay(item, () => {
+                if (item.viewOffset && item.duration) {
+                    setShowResumeModal(true);
+                } else {
+                    navigate(`/player/${item.ratingKey}?from=${encodeURIComponent(location.pathname)}`);
+                }
+            });
         } else {
             navigate(`/detail/${item.ratingKey}`);
         }

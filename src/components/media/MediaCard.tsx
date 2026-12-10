@@ -48,7 +48,7 @@ const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAir
     const navigate = useNavigate();
     const location = useLocation();
     const [showResumeModal, setShowResumeModal] = useState(false);
-    const {addToQueue, playNext, clearQueue} = usePlayer();
+    const {addToQueue, playNext, clearQueue, requestPlay} = usePlayer();
     const isOnPlayerPage = location.pathname.startsWith("/player/");
 
     const detailPath = `/detail/${item.ratingKey}`;
@@ -61,14 +61,17 @@ const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAir
     const handlePlay = (e: React.MouseEvent) =>
     {
         e.stopPropagation();
-        if (item.viewOffset && item.duration)
+        requestPlay(item, () =>
         {
-            setShowResumeModal(true);
-        }
-        else
-        {
-            navigate(`/player/${item.ratingKey}?from=${encodeURIComponent(location.pathname)}`);
-        }
+            if (item.viewOffset && item.duration)
+            {
+                setShowResumeModal(true);
+            }
+            else
+            {
+                navigate(`/player/${item.ratingKey}?from=${encodeURIComponent(location.pathname)}`);
+            }
+        });
     };
 
     const navigateToPlayerIfNeeded = (ratingKey: string) => {

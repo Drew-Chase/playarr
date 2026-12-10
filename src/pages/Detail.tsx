@@ -334,12 +334,15 @@ function PlayablePoster({src, alt, playTarget, className, containerClassName}: {
     const location = useLocation();
     const [showResumeModal, setShowResumeModal] = useState(false);
 
+    const {requestPlay} = usePlayer();
     const handlePlay = () => {
-        if (playTarget.viewOffset && playTarget.duration) {
-            setShowResumeModal(true);
-        } else {
-            navigate(`/player/${playTarget.ratingKey}?from=${encodeURIComponent(location.pathname)}`);
-        }
+        requestPlay(playTarget, () => {
+            if (playTarget.viewOffset && playTarget.duration) {
+                setShowResumeModal(true);
+            } else {
+                navigate(`/player/${playTarget.ratingKey}?from=${encodeURIComponent(location.pathname)}`);
+            }
+        });
     };
 
     return (
@@ -385,7 +388,7 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
     const navigate = useNavigate();
     const location = useLocation();
     const {isGuest} = useAuth();
-    const {addToQueue, clearQueue} = usePlayer();
+    const {addToQueue, clearQueue, requestPlay} = usePlayer();
     const [showResumeModal, setShowResumeModal] = useState(false);
     const [watchedOverride, setWatchedOverride] = useState<boolean | null>(null);
     const [youtubeOpen, setYoutubeOpen] = useState(false);
@@ -401,11 +404,13 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
     const showResume = watchedOverride !== null ? false : !!playTarget.viewOffset;
 
     const handlePlay = () => {
-        if (showResume && playTarget.duration) {
-            setShowResumeModal(true);
-        } else {
-            navigate(`/player/${playTarget.ratingKey}?from=${encodeURIComponent(location.pathname)}`);
-        }
+        requestPlay(playTarget, () => {
+            if (showResume && playTarget.duration) {
+                setShowResumeModal(true);
+            } else {
+                navigate(`/player/${playTarget.ratingKey}?from=${encodeURIComponent(location.pathname)}`);
+            }
+        });
     };
 
     const handleMarkWatched = () => {

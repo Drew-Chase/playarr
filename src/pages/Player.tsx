@@ -5,6 +5,7 @@ import {useMetadata, useChildren, useAllEpisodes} from "../hooks/usePlex.ts";
 import {usePlayer} from "../providers/PlayerProvider.tsx";
 import type {PlexMediaItem} from "../lib/types.ts";
 import VideoPlayer from "../components/player/VideoPlayer.tsx";
+import QueueConflictDialog from "../components/player/QueueConflictDialog.tsx";
 
 export default function Player() {
     const {id} = useParams<{ id: string }>();
@@ -23,24 +24,28 @@ export default function Player() {
     if (data) lastItemRef.current = data;
     const item = data ?? lastItemRef.current;
 
+    // The queue only drives navigation while the playing item is part of it.
+    // A stale queue must not take over playback of something started elsewhere.
+    const inQueue = isQueueActive && !!item && queue.some(q => q.ratingKey === item.ratingKey);
+
     // Sync queue index when the player item changes
     useEffect(() => {
-        if (isQueueActive && item) {
+        if (inQueue && item) {
             syncQueueIndex(item.ratingKey);
         }
-    }, [isQueueActive, item?.ratingKey, syncQueueIndex]);
+    }, [inQueue, item?.ratingKey, syncQueueIndex]);
 
     const isEpisode = item?.type === "episode";
     // Current season episodes for next/prev navigation
-    const {data: seasonEpisodes} = useChildren(isEpisode && !isQueueActive ? (item?.parentRatingKey || "") : "");
+    const {data: seasonEpisodes} = useChildren(isEpisode && !inQueue ? (item?.parentRatingKey || "") : "");
     // All episodes across all seasons for the queue panel
-    const {data: allEpisodes} = useAllEpisodes(isEpisode && !isQueueActive ? (item?.grandparentRatingKey || "") : "");
+    const {data: allEpisodes} = useAllEpisodes(isEpisode && !inQueue ? (item?.grandparentRatingKey || "") : "");
 
     const fromParam = from ? `?from=${encodeURIComponent(from)}` : "";
 
     // Queue-based navigation
     const queueNav = useMemo(() => {
-        if (!isQueueActive) return null;
+        if (!inQueue) return null;
         return {
             hasNext: queueIndex < queue.length - 1,
             hasPrevious: queueIndex > 0,
@@ -57,7 +62,7 @@ export default function Player() {
                 }
                 : undefined,
         };
-    }, [isQueueActive, queue.length, queueIndex, advanceQueue, retreatQueue, navigate, fromParam]);
+    }, [inQueue, queue.length, queueIndex, advanceQueue, retreatQueue, navigate, fromParam]);
 
     // Episode-based navigation (original behavior)
     const episodeNav = useMemo(() => {
@@ -100,13 +105,16 @@ export default function Player() {
     }
 
     return (
-        <VideoPlayer
-            item={item}
-            onNext={onNext}
-            onPrevious={onPrevious}
-            hasNext={hasNext}
-            hasPrevious={hasPrevious}
-            episodes={allEpisodes || seasonEpisodes}
-        />
+        <>
+            <VideoPlayer
+                item={item}
+                onNext={onNext}
+                onPrevious={onPrevious}
+                hasNext={hasNext}
+                hasPrevious={hasPrevious}
+                episodes={allEpisodes || seasonEpisodes}
+            />
+            <QueueConflictDialog/>
+        </>
     );
 }

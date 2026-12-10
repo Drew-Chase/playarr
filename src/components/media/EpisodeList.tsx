@@ -38,7 +38,7 @@ function EpisodeCard({episode, index, downloadItem, sonarrEpisode, realtimeProgr
     const [showResumeModal, setShowResumeModal] = useState(false);
     const [manualSearchOpen, setManualSearchOpen] = useState(false);
     const [watchedOverride, setWatchedOverride] = useState<boolean | null>(null);
-    const {addToQueue, playNext} = usePlayer();
+    const {addToQueue, playNext, requestPlay} = usePlayer();
 
     const progress = episode.viewOffset && episode.duration
         ? (episode.viewOffset / episode.duration) * 100
@@ -56,11 +56,13 @@ function EpisodeCard({episode, index, downloadItem, sonarrEpisode, realtimeProgr
 
     const handlePlay = (e: React.MouseEvent) => {
         e.stopPropagation();
-        if (episode.viewOffset && episode.duration) {
-            setShowResumeModal(true);
-        } else {
-            navigate(`/player/${episode.ratingKey}?from=${encodeURIComponent(location.pathname)}`);
-        }
+        requestPlay(episode, () => {
+            if (episode.viewOffset && episode.duration) {
+                setShowResumeModal(true);
+            } else {
+                navigate(`/player/${episode.ratingKey}?from=${encodeURIComponent(location.pathname)}`);
+            }
+        });
     };
 
     const handleAutoSearch = async () => {
