@@ -1,8 +1,9 @@
 import React from "react";
 import {Link, useLocation, useNavigate} from "react-router-dom";
-import {Button, Dropdown, DropdownItem, DropdownMenu, DropdownSection, DropdownTrigger, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Navbar, NavbarBrand, NavbarContent, NavbarItem, NavbarMenu, NavbarMenuItem, NavbarMenuToggle, useDisclosure} from "@heroui/react";
+import {Badge, Button, Dropdown, DropdownItem, DropdownMenu, DropdownSection, DropdownTrigger, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Navbar, NavbarBrand, NavbarContent, NavbarItem, NavbarMenu, NavbarMenuItem, NavbarMenuToggle, useDisclosure} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useAuth} from "../providers/AuthProvider.tsx";
+import {countActiveDownloads, useDownloads} from "../hooks/useDownloads.ts";
 import {useWatchPartyContext} from "../providers/WatchPartyProvider.tsx";
 import {useLibraries} from "../hooks/usePlex.ts";
 import SettingsModal from "./settings/SettingsModal.tsx";
@@ -19,6 +20,9 @@ export default function Navigation()
     const {isOpen: isSettingsOpen, onOpen: onSettingsOpen, onClose: onSettingsClose} = useDisclosure();
     const {isOpen: isDownloadsOpen, onOpen: onDownloadsOpen, onClose: onDownloadsClose} = useDisclosure();
     const {isOpen: isSignOutOpen, onOpen: onSignOutOpen, onClose: onSignOutClose} = useDisclosure();
+    // Background poll (every 5s) so the navbar chip can show how many downloads are active
+    const {data: downloadStatus} = useDownloads(isAuthenticated, 5000);
+    const activeDownloads = countActiveDownloads(downloadStatus);
 
     const isActive = (path: string) => location.pathname === path;
 
@@ -154,14 +158,24 @@ export default function Navigation()
                         </Button>
                     </NavbarItem>
                     <NavbarItem>
-                        <Button
-                            isIconOnly
-                            variant="light"
+                        <Badge
+                            content={activeDownloads}
+                            color="primary"
                             size="sm"
-                            onPress={onDownloadsOpen}
+                            isInvisible={activeDownloads === 0}
+                            placement="top-right"
+                            shape="circle"
                         >
-                            <Icon icon="mdi:download" width="20"/>
-                        </Button>
+                            <Button
+                                isIconOnly
+                                variant="light"
+                                size="sm"
+                                aria-label={activeDownloads > 0 ? `Downloads (${activeDownloads} active)` : "Downloads"}
+                                onPress={onDownloadsOpen}
+                            >
+                                <Icon icon="mdi:download" width="20"/>
+                            </Button>
+                        </Badge>
                     </NavbarItem>
                     {isAuthenticated && user && (
                         <Dropdown>
@@ -282,6 +296,9 @@ export default function Navigation()
                         >
                             <Icon icon="mdi:download" width="18"/>
                             Downloads
+                            {activeDownloads > 0 && (
+                                <span className="ml-auto text-xs font-semibold text-primary">{activeDownloads} active</span>
+                            )}
                         </button>
                     </NavbarMenuItem>
                     {watchParty?.isInParty ? (
