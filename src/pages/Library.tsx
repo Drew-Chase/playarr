@@ -5,7 +5,9 @@ import {
     DropdownTrigger,
     DropdownMenu,
     DropdownItem,
-    Spinner,
+    Tab,
+    Tabs,
+    Tooltip,
 } from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
@@ -158,102 +160,111 @@ export default function Library() {
     };
 
     const sortLabel = SORT_OPTIONS.find(o => o.key === sort)?.label || "Title";
-    const filterLabel = FILTER_OPTIONS.find(o => o.key === filter)?.label || "All";
+
+    const libIcon = library?.type === "movie" ? "mdi:movie-open" : library?.type === "show" ? "mdi:television-classic" : "mdi:folder-play";
 
     return (
         <div className="relative">
-            <div className={`px-6 md:px-12 lg:px-16 py-6 ${letterMap ? "mr-6" : ""}`}>
+            <div className={`px-4 md:px-12 lg:px-16 pt-6 pb-12 ${letterMap ? "md:mr-8" : ""}`}>
                 {/* Library header */}
-                <div className="flex items-center gap-3 mb-2">
-                    <h1 className="text-xl font-bold">{library?.title || "Library"}</h1>
+                <div className="flex flex-wrap items-end justify-between gap-4 mb-5">
+                    <div className="flex items-center gap-4 min-w-0">
+                        <div className="hidden sm:flex w-12 h-12 rounded-2xl bg-primary/15 text-primary items-center justify-center ring-1 ring-primary/25 shrink-0">
+                            <Icon icon={libIcon} width="26"/>
+                        </div>
+                        <div className="min-w-0">
+                            <h1 className="text-2xl md:text-3xl font-extrabold truncate">{library?.title || "Library"}</h1>
+                            <p className="text-sm text-default-500 mt-0.5">
+                                {showSpinner ? "Loading…" : `${filteredItems.length.toLocaleString()} ${filteredItems.length === 1 ? "title" : "titles"}`}
+                                {!showSpinner && filter !== "all" && data?.items ? ` of ${data.items.length.toLocaleString()}` : ""}
+                            </p>
+                        </div>
+                    </div>
                 </div>
 
-                {/* Toolbar */}
-                <div className="flex items-center gap-1 mb-6">
-                    {/* Filter dropdown */}
-                    <Dropdown>
-                        <DropdownTrigger>
-                            <Button
-                                variant="light"
-                                size="sm"
-                                endContent={<Icon icon="mdi:chevron-down" width="16"/>}
-                                className="text-default-600"
-                            >
-                                {filterLabel}
-                            </Button>
-                        </DropdownTrigger>
-                        <DropdownMenu
-                            selectionMode="single"
-                            selectedKeys={new Set([filter])}
-                            onSelectionChange={(keys) => {
-                                const selected = [...keys][0] as string;
-                                if (selected) {
-                                    setFilter(selected);
-                                    window.scrollTo({top: 0});
-                                }
-                            }}
-                        >
-                            {FILTER_OPTIONS.map(opt => (
-                                <DropdownItem key={opt.key}>{opt.label}</DropdownItem>
-                            ))}
-                        </DropdownMenu>
-                    </Dropdown>
-
-                    {/* Sort dropdown */}
-                    <Dropdown>
-                        <DropdownTrigger>
-                            <Button
-                                variant="light"
-                                size="sm"
-                                endContent={<Icon icon="mdi:chevron-down" width="16"/>}
-                                className="text-default-600"
-                            >
-                                {sortLabel}
-                            </Button>
-                        </DropdownTrigger>
-                        <DropdownMenu
-                            selectionMode="single"
-                            selectedKeys={new Set([sort])}
-                            onSelectionChange={(keys) => {
-                                const selected = [...keys][0] as string;
-                                if (selected) handleSortChange(selected);
-                            }}
-                        >
-                            {SORT_OPTIONS.map(opt => (
-                                <DropdownItem key={opt.key}>{opt.label}</DropdownItem>
-                            ))}
-                        </DropdownMenu>
-                    </Dropdown>
-
-                    {/* Sort direction toggle */}
-                    {sort !== "random" && (
-                        <Button
-                            isIconOnly
+                {/* Toolbar — sticks under the navbar */}
+                <div className="sticky top-16 z-[15] -mx-4 md:-mx-12 lg:-mx-16 px-4 md:px-12 lg:px-16 py-3 mb-6 glass border-y border-white/5">
+                    <div className="flex flex-wrap items-center gap-3">
+                        <Tabs
+                            aria-label="Filter"
+                            radius="full"
                             size="sm"
-                            variant="light"
-                            onPress={() => setSortDir(d => d === "asc" ? "desc" : "asc")}
-                            className="text-default-500"
+                            color="primary"
+                            selectedKey={filter}
+                            onSelectionChange={(k) => {
+                                setFilter(String(k));
+                                window.scrollTo({top: 0});
+                            }}
+                            classNames={{
+                                tabList: "bg-content2/80 ring-1 ring-white/5 p-1",
+                                cursor: "shadow-glow",
+                                tab: "px-4 h-8",
+                                tabContent: "font-semibold text-default-600",
+                            }}
                         >
-                            <Icon icon={sortDir === "asc" ? "mdi:sort-ascending" : "mdi:sort-descending"} width="18"/>
-                        </Button>
-                    )}
+                            {FILTER_OPTIONS.map(opt => <Tab key={opt.key} title={opt.label}/>)}
+                        </Tabs>
 
-                    {/* Total count */}
-                    <span className="text-sm text-default-400 ml-2">
-                        {filteredItems.length}
-                    </span>
+                        <div className="ml-auto flex items-center gap-2">
+                            <Dropdown>
+                                <DropdownTrigger>
+                                    <Button
+                                        size="sm"
+                                        radius="full"
+                                        variant="flat"
+                                        startContent={<Icon icon="mdi:sort" width="16" className="text-default-500"/>}
+                                        endContent={<Icon icon="mdi:chevron-down" width="16" className="text-default-500"/>}
+                                        className="h-9 px-4 bg-content2/80 ring-1 ring-white/5 font-semibold"
+                                    >
+                                        <span className="text-default-500 font-medium">Sort:</span> {sortLabel}
+                                    </Button>
+                                </DropdownTrigger>
+                                <DropdownMenu
+                                    aria-label="Sort by"
+                                    selectionMode="single"
+                                    selectedKeys={new Set([sort])}
+                                    onSelectionChange={(keys) => {
+                                        const selected = [...keys][0] as string;
+                                        if (selected) handleSortChange(selected);
+                                    }}
+                                >
+                                    {SORT_OPTIONS.map(opt => (
+                                        <DropdownItem key={opt.key}>{opt.label}</DropdownItem>
+                                    ))}
+                                </DropdownMenu>
+                            </Dropdown>
+
+                            {sort !== "random" && (
+                                <Tooltip content={sortDir === "asc" ? "Ascending" : "Descending"} delay={600} closeDelay={0}>
+                                    <Button
+                                        isIconOnly
+                                        size="sm"
+                                        radius="full"
+                                        variant="flat"
+                                        aria-label={sortDir === "asc" ? "Sort ascending" : "Sort descending"}
+                                        onPress={() => setSortDir(d => d === "asc" ? "desc" : "asc")}
+                                        className="h-9 w-9 bg-content2/80 ring-1 ring-white/5"
+                                    >
+                                        <Icon icon={sortDir === "asc" ? "mdi:sort-ascending" : "mdi:sort-descending"} width="18"/>
+                                    </Button>
+                                </Tooltip>
+                            )}
+                        </div>
+                    </div>
                 </div>
 
                 {/* Content */}
                 {showSpinner ? (
-                    <div className="flex justify-center items-center h-64">
-                        <Spinner size="lg"/>
+                    <div className="grid-posters">
+                        {Array.from({length: 18}).map((_, i) => (
+                            <div key={i}>
+                                <div className="aspect-[2/3] rounded-xl bg-content2 animate-pulse"/>
+                                <div className="mt-2 h-3 w-3/4 rounded-full bg-content2 animate-pulse"/>
+                            </div>
+                        ))}
                     </div>
                 ) : filteredItems.length > 0 ? (
-                    <div
-                        className="grid gap-4"
-                        style={{gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))"}}
-                    >
+                    <div className="grid-posters">
                         {filteredItems.map((item) => {
                             let anchor: string | undefined;
                             if (letterMap) {
@@ -268,23 +279,32 @@ export default function Library() {
                                     key={item.ratingKey}
                                     ref={anchor ? (el) => registerAnchor(anchor, el) : undefined}
                                     data-letter={anchor || undefined}
+                                    className="pb-8"
                                 >
-                                    <MediaCard item={item} width={250} variant={"portrait"} lazy/>
+                                    <MediaCard item={item} variant={"portrait"} showProgress lazy/>
                                 </div>
                             );
                         })}
                     </div>
                 ) : (
-                    <div className="text-center py-16">
-                        <Icon icon="mdi:movie-open-outline" width="48" className="text-default-300 mx-auto mb-3"/>
-                        <p className="text-default-400">No items found</p>
+                    <div className="flex flex-col items-center text-center py-20 gap-3">
+                        <div className="w-16 h-16 rounded-2xl bg-content2 flex items-center justify-center">
+                            <Icon icon="mdi:movie-open-outline" width="32" className="text-default-400"/>
+                        </div>
+                        <p className="font-semibold">Nothing here yet</p>
+                        <p className="text-sm text-default-500">
+                            {filter === "all" ? "This library is empty." : "No titles match this filter."}
+                        </p>
+                        {filter !== "all" && (
+                            <Button size="sm" radius="full" variant="flat" onPress={() => setFilter("all")}>Show all</Button>
+                        )}
                     </div>
                 )}
             </div>
 
             {/* Alphabet sidebar */}
             {letterMap && (
-                <div className="fixed right-1 top-1/2 -translate-y-1/2 flex flex-col items-center z-30 select-none">
+                <div className="hidden md:flex fixed right-2 top-1/2 -translate-y-1/2 flex-col items-center z-30 select-none py-2 px-0.5 rounded-full glass ring-1 ring-white/5">
                     {ALPHABET.map(letter => {
                         const hasItems = letterMap.has(letter);
                         const isActive = activeLetter === letter;
@@ -293,11 +313,11 @@ export default function Library() {
                                 key={letter}
                                 disabled={!hasItems}
                                 onClick={() => scrollToLetter(letter)}
-                                className={`text-[11px] leading-[1.6] px-1 transition-colors ${
+                                className={`text-[10px] font-semibold w-5 h-[18px] rounded-full flex items-center justify-center transition-colors ${
                                     isActive
-                                        ? "text-primary font-bold"
+                                        ? "bg-primary text-black"
                                         : hasItems
-                                            ? "text-default-500 hover:text-primary"
+                                            ? "text-default-600 hover:text-primary"
                                             : "text-default-300 cursor-default"
                                 }`}
                             >

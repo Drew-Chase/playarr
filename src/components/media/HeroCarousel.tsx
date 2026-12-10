@@ -82,6 +82,8 @@ export default function HeroCarousel({items}: HeroCarouselProps) {
                             backgroundImage: item.art ? `url(${plexImage(item.art, 1920, 1080)})` : undefined,
                         }}
                     />
+                    {/* Top scrim keeps the transparent navbar legible on bright art */}
+                    <div className="absolute inset-x-0 top-0 h-48 hero-gradient-top"/>
                     {/* Bottom gradient */}
                     <div className="absolute inset-0 hero-gradient-bottom"/>
                     {/* Left gradient */}
@@ -114,13 +116,13 @@ export default function HeroCarousel({items}: HeroCarouselProps) {
                             </p>
                         )}
 
-                        <div className="flex flex-wrap items-center gap-3 text-sm text-white/70 mb-3">
+                        <div className="flex flex-wrap items-center gap-3 text-sm text-white/85 font-medium mb-3 drop-shadow">
                             {item.type === "episode" && item.grandparentTitle && (
                                 <span className="font-medium">{item.grandparentTitle}</span>
                             )}
                             {item.year && <span>{item.year}</span>}
                             {item.contentRating && (
-                                <span className="px-2 py-0.5 border border-default-400 rounded text-xs">
+                                <span className="px-2 py-0.5 border border-white/40 rounded-md text-xs font-semibold">
                                     {item.contentRating}
                                 </span>
                             )}
@@ -138,7 +140,7 @@ export default function HeroCarousel({items}: HeroCarouselProps) {
                             )}
                         </div>
 
-                        <p className="text-sm md:text-base text-white/50 line-clamp-2 max-w-2xl mb-5">
+                        <p className="text-sm md:text-base text-white/80 line-clamp-2 drop-shadow max-w-2xl mb-5">
                             {item.summary}
                         </p>
 
@@ -155,19 +157,19 @@ export default function HeroCarousel({items}: HeroCarouselProps) {
                         <div className="flex gap-3">
                             <Button
                                 color="primary"
-                                radius="sm"
+                                radius="full"
                                 size="lg"
                                 startContent={<Icon icon="mdi:play" width="24"/>}
                                 onPress={handlePlay}
-                                className="font-semibold"
+                                className="font-bold px-7 shadow-glow"
                             >
                                 {item.viewOffset ? "Resume" : "Play"}
                             </Button>
                             <Button
-                                variant="ghost"
-                                color={"secondary"}
-                                radius="sm"
+                                variant="flat"
+                                radius="full"
                                 size="lg"
+                                className="bg-white/15 text-white font-semibold backdrop-blur-md hover:bg-white/25 px-6"
                                 startContent={<Icon icon="mdi:information-outline" width="22"/>}
                                 onPress={() => navigate(`/detail/${item.ratingKey}`)}
                                 data-href={`/detail/${item.ratingKey}`}
@@ -184,13 +186,13 @@ export default function HeroCarousel({items}: HeroCarouselProps) {
                 <>
                     <button
                         onClick={prev}
-                        className="absolute left-4 top-1/2 -translate-y-1/2 z-20 w-12 h-12 rounded-full bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-black/60"
+                        className="absolute left-4 top-1/2 -translate-y-1/2 z-20 w-12 h-12 rounded-full bg-black/30 backdrop-blur-md ring-1 ring-white/15 flex items-center justify-center opacity-0 group-hover:opacity-100 transition hover:bg-black/50 hover:scale-105"
                     >
                         <Icon icon="mdi:chevron-left" width="32" className="text-white"/>
                     </button>
                     <button
                         onClick={next}
-                        className="absolute right-4 top-1/2 -translate-y-1/2 z-20 w-12 h-12 rounded-full bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-black/60"
+                        className="absolute right-4 top-1/2 -translate-y-1/2 z-20 w-12 h-12 rounded-full bg-black/30 backdrop-blur-md ring-1 ring-white/15 flex items-center justify-center opacity-0 group-hover:opacity-100 transition hover:bg-black/50 hover:scale-105"
                     >
                         <Icon icon="mdi:chevron-right" width="32" className="text-white"/>
                     </button>

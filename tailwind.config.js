@@ -14,18 +14,23 @@ export default {
     ],
     theme: {
         fontFamily: {
-            sans: ['Roboto', 'sans-serif'],
+            sans: ['"Plus Jakarta Sans"', 'Inter', 'system-ui', 'sans-serif'],
         },
-        extend: {},
+        extend: {
+            boxShadow: {
+                "card": "0 1px 0 0 rgb(255 255 255 / 0.04) inset, 0 8px 24px -12px rgb(0 0 0 / 0.6)",
+                "glow": "0 0 0 1px hsl(var(--heroui-primary) / 0.35), 0 12px 32px -12px hsl(var(--heroui-primary) / 0.45)",
+            },
+        },
     },
     darkMode: "class",
     plugins: [heroui({
         layout: {
             disabledOpacity: "0.3", // opacity-[0.3]
             radius: {
-                small: "2px", // rounded-small
-                medium: "4px", // rounded-medium
-                large: "6px", // rounded-large
+                small: "8px", // rounded-small
+                medium: "12px", // rounded-medium
+                large: "16px", // rounded-large
             },
         },
         themes: {
@@ -39,10 +44,29 @@ export default {
                         DEFAULT: "#eaeaea",
                         foreground: "#000"
                     },
-                    background: "#0b0b0d",
-                    content1: "#121214",
-                    content2: "#18181c",
-                    content3: "#222228",
+                    background: "#09090b",
+                    foreground: "#f5f5f7",
+                    content1: "#131316",
+                    content2: "#1b1b20",
+                    content3: "#25252c",
+                    content4: "#30303a",
+                    divider: "rgba(255, 255, 255, 0.08)",
+                    // Dark scale runs dark → light. Lifted the mid/upper steps so
+                    // secondary text (default-400/500) clears WCAG AA on content1.
+                    default: {
+                        50: "#16161a",
+                        100: "#222228",
+                        200: "#2e2e36",
+                        300: "#4a4a55",
+                        400: "#8e8e9a",
+                        500: "#a8a8b3",
+                        600: "#c2c2cb",
+                        700: "#d6d6dd",
+                        800: "#e8e8ed",
+                        900: "#f7f7f9",
+                        DEFAULT: "#2e2e36",
+                        foreground: "#f5f5f7",
+                    },
                 }
             },
         }

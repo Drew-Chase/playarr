@@ -1,36 +1,19 @@
-import {startOfWeek, endOfWeek, eachDayOfInterval, format, isToday} from "date-fns";
+import {startOfWeek, endOfWeek, eachDayOfInterval} from "date-fns";
 import type {CalendarEvent} from "../../lib/types.ts";
-import CalendarDayCell from "./CalendarDayCell.tsx";
+import DayColumns from "./DayColumns.tsx";
 
-interface WeekViewProps {
+interface WeekViewProps
+{
     currentDate: Date;
     eventsByDate: Map<string, CalendarEvent[]>;
+    onOpenDay: (date: Date) => void;
 }
 
-export default function WeekView({currentDate, eventsByDate}: WeekViewProps) {
-    const weekStart = startOfWeek(currentDate, {weekStartsOn: 0});
-    const weekEnd = endOfWeek(currentDate, {weekStartsOn: 0});
-    const days = eachDayOfInterval({start: weekStart, end: weekEnd});
-
-    return (
-        <div className="grid grid-cols-1 md:grid-cols-7 gap-px bg-content2 rounded-lg overflow-hidden flex-1">
-            {days.map(day => {
-                const dateStr = format(day, "yyyy-MM-dd");
-                const today = isToday(day);
-                return (
-                    <div key={dateStr} className="flex flex-col min-h-0">
-                        <div className={`bg-content1 py-2 text-center text-xs font-semibold ${today ? "text-primary" : "text-default-500"}`}>
-                            {format(day, "EEE")}
-                        </div>
-                        <div className="flex-1">
-                            <CalendarDayCell
-                                date={day}
-                                events={eventsByDate.get(dateStr) ?? []}
-                            />
-                        </div>
-                    </div>
-                );
-            })}
-        </div>
-    );
+export default function WeekView({currentDate, eventsByDate, onOpenDay}: WeekViewProps)
+{
+    const days = eachDayOfInterval({
+        start: startOfWeek(currentDate, {weekStartsOn: 0}),
+        end: endOfWeek(currentDate, {weekStartsOn: 0}),
+    });
+    return <DayColumns days={days} eventsByDate={eventsByDate} onOpenDay={onOpenDay}/>;
 }

@@ -17,6 +17,7 @@ export function DetailHero({imageUrl}: { imageUrl?: string }) {
                 className="absolute inset-0 bg-cover bg-center"
                 style={{backgroundImage: imageUrl ? `url(${imageUrl})` : undefined}}
             />
+            <div className="absolute inset-x-0 top-0 h-48 hero-gradient-top"/>
             <div className="absolute inset-0 hero-gradient-bottom"/>
             <div className="absolute inset-0 hero-gradient-left opacity-40"/>
         </div>

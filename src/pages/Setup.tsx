@@ -1,4 +1,5 @@
 import {useState, useRef} from "react";
+import {LogoMark} from "../components/Logo.tsx";
 import {Button, Card, CardBody, Input, Spinner, Select, SelectItem, Switch} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useAuth} from "../providers/AuthProvider.tsx";
@@ -223,7 +224,7 @@ export default function Setup() {
         <div className="flex items-center justify-center min-h-screen bg-background">
             <Card className="w-full max-w-lg">
                 <CardBody className="flex flex-col items-center gap-6 p-8">
-                    <Icon icon="mdi:play-circle" width="48" className="text-primary"/>
+                    <LogoMark size={56}/>
                     <h1 className="text-2xl font-bold">Welcome to Playarr</h1>
 
                     {/* Step indicator */}

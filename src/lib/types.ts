@@ -679,6 +679,7 @@ export interface ReleaseResource {
     downloadUrl?: string;
     infoUrl?: string;
     indexerFlags?: number;
+    customFormatScore?: number;
 }
 
 // Queue types (download progress)
@@ -749,7 +750,10 @@ export type CalendarEventStatus =
 export interface CalendarEvent {
     id: string;
     type: "tv" | "movie";
+    /** Local calendar day (yyyy-MM-dd) the event lands on */
     date: string;
+    /** Local air time for TV episodes, e.g. "9:00 PM" */
+    time?: string;
     title: string;
     subtitle?: string;
     status: CalendarEventStatus;

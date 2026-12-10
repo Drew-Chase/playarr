@@ -4,7 +4,6 @@ import ReactDOM from "react-dom/client";
 import {QueryClient, QueryClientProvider} from "@tanstack/react-query";
 import {Toaster} from "sonner";
 import {useEffect} from "react";
-import {Spinner} from "@heroui/react";
 
 import "./css/index.css";
 import Home from "./pages/Home.tsx";
@@ -19,6 +18,7 @@ import Playlist from "./pages/Playlist.tsx";
 import Login from "./pages/Login.tsx";
 import Setup from "./pages/Setup.tsx";
 import AppLayout from "./components/layout/AppLayout.tsx";
+import {markAppReady} from "./lib/bootSplash.ts";
 import {AuthProvider, useAuth} from "./providers/AuthProvider.tsx";
 import {PlayerProvider} from "./providers/PlayerProvider.tsx";
 import WatchPartyProvider from "./providers/WatchPartyProvider.tsx";
@@ -97,17 +97,16 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
 export function MainContentRenderer() {
     const navigate = useNavigate();
     const {isAuthenticated, isLoading, setupComplete, debugMode} = useAuth();
+    const booting = setupComplete === null || isLoading;
 
-    // Still checking setup status or user session
-    if (setupComplete === null || isLoading) {
-        return (
-            <HeroUIProvider navigate={navigate}>
-                <div className="flex items-center justify-center min-h-screen">
-                    <Spinner size="lg"/>
-                </div>
-            </HeroUIProvider>
-        );
-    }
+    // The boot splash in index.html covers the page until we know what to show
+    useEffect(() => {
+        // Pages can still hold the splash (see lib/bootSplash.ts) — Home waits for its hero and Continue Watching
+        if (!booting) markAppReady();
+    }, [booting]);
+
+    // Still checking setup status or user session — the splash is on screen
+    if (booting) return null;
 
     // Server not configured — show setup wizard
     if (!setupComplete) {

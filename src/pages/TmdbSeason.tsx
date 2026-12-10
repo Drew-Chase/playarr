@@ -39,7 +39,7 @@ function TmdbEpisodeCard({episode, index}: { episode: TmdbEpisode; index: number
             animate={{opacity: 1, y: 0}}
             transition={{delay: index * 0.05, duration: 0.3}}
         >
-            <div className="relative rounded-lg overflow-hidden bg-content2">
+            <div className="relative rounded-xl overflow-hidden bg-content2 ring-1 ring-white/5">
                 <div className="relative aspect-video">
                     {still ? (
                         <img src={still} alt={episode.name} className="object-cover w-full h-full blur-sm brightness-50 scale-105" loading="lazy"/>
@@ -54,7 +54,7 @@ function TmdbEpisodeCard({episode, index}: { episode: TmdbEpisode; index: number
                             <span className="text-sm font-semibold text-white drop-shadow-md">Coming Soon</span>
                         </div>
                     )}
-                    <div className="absolute top-2 left-2 bg-black/70 text-white text-xs font-bold px-2 py-1 rounded">
+                    <div className="absolute top-2 left-2 bg-black/60 backdrop-blur-md text-white text-xs font-bold px-2 py-1 rounded-md">
                         E{episode.episode_number.toString().padStart(2, "0")}
                     </div>
                 </div>
@@ -215,7 +215,7 @@ export default function TmdbSeason() {
                         // Sonarr's missing episodes for this season, with search actions
                         <EpisodeList seasonId="" sonarrSeriesId={sonarrSeries.id} showTmdbId={tmdbId} seasonNumber={seasonNumber}/>
                     ) : (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                        <div className="grid-episodes">
                             {episodes.map((episode, index) => (
                                 <TmdbEpisodeCard key={episode.id} episode={episode} index={index}/>
                             ))}

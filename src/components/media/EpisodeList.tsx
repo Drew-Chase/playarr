@@ -99,7 +99,7 @@ function EpisodeCard({episode, index, downloadItem, sonarrEpisode, realtimeProgr
                 onClick={() => navigate(`/detail/${episode.ratingKey}`)}
                 data-href={`/detail/${episode.ratingKey}`}
             >
-                <div className={`relative rounded-lg overflow-hidden bg-content2 ${isWatched ? "opacity-60" : ""}`}>
+                <div className={`relative rounded-xl overflow-hidden bg-content1 ring-1 ring-white/5 shadow-card group-hover:ring-primary/60 group-hover:bg-content2 transition ${isWatched ? "opacity-60" : ""}`}>
                     {/* 16:9 thumbnail */}
                     <div className="relative aspect-video">
                         {thumbUrl ? (
@@ -116,7 +116,7 @@ function EpisodeCard({episode, index, downloadItem, sonarrEpisode, realtimeProgr
                         )}
 
                         {/* Episode number badge */}
-                        <div className="absolute top-2 left-2 bg-black/70 text-white text-xs font-bold px-2 py-1 rounded flex items-center gap-1">
+                        <div className="absolute top-2 left-2 bg-black/60 backdrop-blur-md text-white text-xs font-bold px-2 py-1 rounded-md flex items-center gap-1">
                             E{episode.index?.toString().padStart(2, "0")}
                             {isWatched && (
                                 <Icon icon="mdi:check-circle" width="14" className="text-success"/>
@@ -151,7 +151,7 @@ function EpisodeCard({episode, index, downloadItem, sonarrEpisode, realtimeProgr
                             <div className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition-opacity z-10" onClick={(e) => e.stopPropagation()}>
                                 <Dropdown>
                                     <DropdownTrigger>
-                                        <Button isIconOnly size="sm" variant="flat" className="bg-black/60 min-w-6 w-6 h-6">
+                                        <Button isIconOnly size="sm" variant="flat" radius="full" className="bg-black/50 backdrop-blur-md min-w-7 w-7 h-7">
                                             <Icon icon="mdi:dots-vertical" width="14" className="text-white"/>
                                         </Button>
                                     </DropdownTrigger>
@@ -228,7 +228,7 @@ function EpisodeCard({episode, index, downloadItem, sonarrEpisode, realtimeProgr
 
                         {/* Duration */}
                         {episode.duration && (
-                            <div className="absolute bottom-2 right-2 bg-black/70 text-white text-xs px-1.5 py-0.5 rounded">
+                            <div className="absolute bottom-2 right-2 bg-black/60 backdrop-blur-md text-white text-xs font-medium px-1.5 py-0.5 rounded-md">
                                 {formatDuration(episode.duration)}
                             </div>
                         )}
@@ -331,7 +331,7 @@ function MissingEpisodeCard({sonarrEpisode, tmdbEpisode, index, downloadItem, re
                 transition={{delay: index * 0.05, duration: 0.3}}
                 className="group"
             >
-                <div className="relative rounded-lg overflow-hidden bg-content2">
+                <div className="relative rounded-xl overflow-hidden bg-content2 ring-1 ring-white/5">
                     {/* 16:9 thumbnail — blurred */}
                     <div className="relative aspect-video">
                         {stillUrl ? (
@@ -356,7 +356,7 @@ function MissingEpisodeCard({sonarrEpisode, tmdbEpisode, index, downloadItem, re
                         )}
 
                         {/* Episode number badge */}
-                        <div className="absolute top-2 left-2 bg-black/70 text-white text-xs font-bold px-2 py-1 rounded">
+                        <div className="absolute top-2 left-2 bg-black/60 backdrop-blur-md text-white text-xs font-bold px-2 py-1 rounded-md">
                             E{sonarrEpisode.episodeNumber.toString().padStart(2, "0")}
                         </div>
 
@@ -384,7 +384,7 @@ function MissingEpisodeCard({sonarrEpisode, tmdbEpisode, index, downloadItem, re
                             )}
                             <Dropdown>
                                 <DropdownTrigger>
-                                    <Button isIconOnly size="sm" variant="flat" className="bg-black/60 min-w-6 w-6 h-6">
+                                    <Button isIconOnly size="sm" variant="flat" radius="full" className="bg-black/50 backdrop-blur-md min-w-7 w-7 h-7">
                                         <Icon icon="mdi:dots-vertical" width="14" className="text-white"/>
                                     </Button>
                                 </DropdownTrigger>
@@ -547,7 +547,7 @@ export default function EpisodeList({seasonId, sonarrSeriesId, showTmdbId, seaso
     });
 
     return (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+        <div className="grid-episodes">
             <AnimatePresence mode="popLayout">
                 {entries.map((entry, index) => {
                     if (entry.type === "plex") {

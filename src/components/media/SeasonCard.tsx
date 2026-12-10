@@ -77,7 +77,7 @@ export default function SeasonCard({season, index, sonarrSeriesId, sonarrSeriesL
                 onClick={() => navigate(`/detail/${season.ratingKey}`)}
                 data-href={`/detail/${season.ratingKey}`}
             >
-                <div className="relative rounded-lg overflow-hidden bg-content2 aspect-[2/3]">
+                <div className="relative rounded-xl overflow-hidden bg-content2 aspect-[2/3] shadow-card ring-1 ring-white/5">
                     {thumbUrl ? (
                         <img
                             src={thumbUrl}
@@ -90,13 +90,13 @@ export default function SeasonCard({season, index, sonarrSeriesId, sonarrSeriesL
                             <Icon icon="mdi:folder" width="48" className="text-default-400"/>
                         </div>
                     )}
-                    <div className="absolute inset-0 rounded-lg ring-0 group-hover:ring-2 ring-primary/50 transition-all"/>
+                    <div className="absolute inset-0 rounded-xl ring-0 group-hover:ring-2 ring-primary/70 transition-all"/>
 
                     {/* ⋮ menu (visible on hover) */}
                     <div className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition-opacity z-10" onClick={(e) => e.stopPropagation()}>
                         <Dropdown>
                             <DropdownTrigger>
-                                <Button isIconOnly size="sm" variant="flat" className="bg-black/60 min-w-6 w-6 h-6" aria-label="Season actions">
+                                <Button isIconOnly size="sm" variant="flat" radius="full" className="bg-black/50 backdrop-blur-md min-w-7 w-7 h-7" aria-label="Season actions">
                                     <Icon icon="mdi:dots-vertical" width="14" className="text-white"/>
                                 </Button>
                             </DropdownTrigger>

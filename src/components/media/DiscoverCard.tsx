@@ -28,7 +28,7 @@ export default function DiscoverCard({item, mediaType, dimmed, showDiscoverBadge
             data-href={`/detail/tmdb/${mediaType}/${item.id}`}
         >
             <div
-                className={`relative rounded-lg overflow-hidden bg-content2 aspect-[2/3] transition-[filter] ${dimmed ? "saturate-50 brightness-75 group-hover:saturate-100 group-hover:brightness-100" : ""}`}
+                className={`relative rounded-xl overflow-hidden bg-content2 aspect-[2/3] shadow-card ring-1 ring-white/5 transition-[filter] ${dimmed ? "saturate-50 brightness-75 group-hover:saturate-100 group-hover:brightness-100" : ""}`}
                 style={{width}}
             >
                 <img
@@ -43,7 +43,7 @@ export default function DiscoverCard({item, mediaType, dimmed, showDiscoverBadge
                         <Icon icon="mdi:information-outline" width="48" className="text-white drop-shadow-lg"/>
                     </div>
                 </div>
-                <div className="absolute inset-0 rounded-lg ring-0 group-hover:ring-2 ring-primary/50 transition-all"/>
+                <div className="absolute inset-0 rounded-xl ring-0 group-hover:ring-2 ring-primary/70 transition-all"/>
                 {item.vote_average > 0 && (
                     <div className="absolute top-2 right-2">
                         <Chip size="sm" variant="flat" className="bg-black/60 text-white text-xs">

@@ -3,9 +3,138 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#09090b" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/favicon.svg" />
     <title>Playarr</title>
+    <!--
+      Boot splash. Lives in index.html (not React) so it paints before any JS
+      downloads. The app calls window.__playarrSplashDone() once it knows what to
+      render; that finishes the bar and fades the splash out.
+    -->
+    <style>
+      #boot-splash {
+        position: fixed; inset: 0; z-index: 9999;
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px;
+        background: radial-gradient(ellipse at 50% 42%, #10241b 0%, #09090b 60%);
+        transition: opacity .45s ease, visibility .45s ease;
+      }
+      #boot-splash.is-hidden { opacity: 0; visibility: hidden; }
+      #boot-splash svg { width: 112px; height: 112px; overflow: visible; }
+      #boot-splash .card { transform-box: view-box; transform-origin: 32px 54px; }
+      /* All three cards start stacked on the front card's angle, then fan out
+         and gather back in on a loop while the app loads. */
+      #boot-splash .c-back  { animation: fan-back 2.4s cubic-bezier(.34,1.56,.64,1) infinite; }
+      #boot-splash .c-mid   { animation: fan-mid  2.4s cubic-bezier(.34,1.56,.64,1) infinite; }
+      #boot-splash .c-front { transform: rotate(6deg); animation: front-pop 2.4s ease-in-out infinite; }
+      #boot-splash .play { transform-box: fill-box; transform-origin: center; animation: play-pulse 2.4s ease-in-out infinite; }
+      @keyframes fan-back {
+        0%, 8%    { transform: rotate(6deg);   opacity: 0; }
+        32%, 72%  { transform: rotate(-18deg); opacity: 1; }
+        92%, 100% { transform: rotate(6deg);   opacity: 0; }
+      }
+      @keyframes fan-mid {
+        0%, 4%    { transform: rotate(6deg);  opacity: 0; }
+        26%, 76%  { transform: rotate(-6deg); opacity: 1; }
+        94%, 100% { transform: rotate(6deg);  opacity: 0; }
+      }
+      @keyframes front-pop {
+        0%, 100% { transform: rotate(6deg) scale(1); }
+        30%      { transform: rotate(6deg) scale(1.04); }
+        50%      { transform: rotate(6deg) scale(1); }
+      }
+      @keyframes play-pulse {
+        0%, 25%, 100% { transform: scale(1); }
+        38%           { transform: scale(1.25); }
+        50%           { transform: scale(1); }
+      }
+      #boot-splash .wordmark {
+        margin-top: -10px;
+        font: 800 26px/1 "Plus Jakarta Sans", Inter, system-ui, sans-serif;
+        letter-spacing: -0.03em; color: #f5f5f7;
+        opacity: 0; animation: rise .6s .25s ease-out forwards;
+      }
+      #boot-splash .wordmark span { color: #1ce783; }
+      #boot-splash .bar {
+        width: 180px; height: 4px; border-radius: 999px; overflow: hidden;
+        background: rgba(255,255,255,.08);
+        opacity: 0; animation: rise .6s .4s ease-out forwards;
+      }
+      /* Fills quickly then slows toward 90% while we wait; .is-done snaps it to 100%. */
+      #boot-splash .bar > i {
+        display: block; height: 100%; width: 0; border-radius: inherit;
+        background: linear-gradient(90deg, #0aa56b, #1ce783 60%, #7df5bd);
+        box-shadow: 0 0 12px rgba(28,231,131,.6);
+        animation: load 6s cubic-bezier(.08,.82,.17,1) forwards;
+      }
+      #boot-splash.is-done .bar > i { width: 100% !important; animation: none; transition: width .3s ease-out; }
+      @keyframes load { from { width: 0; } to { width: 90%; } }
+      @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+      /* Page entrance, played as the splash fades. The app stays invisible while
+         booting, then the navbar drops in and the content rises out of a slight
+         blur. Transforms go on nav/main, never #root: a transform on #root would
+         re-anchor the fixed navbar while it plays. */
+      html.booting #root { opacity: 0; }
+      html.app-entering #root > * { animation: enter-fade .5s ease-out both; }
+      html.app-entering #root nav { animation: enter-nav .6s .05s cubic-bezier(.22,1,.36,1) both; }
+      html.app-entering #root main,
+      html.app-entering #root > :not(:has(main)) { animation: enter-content .8s .12s cubic-bezier(.22,1,.36,1) both; }
+      @keyframes enter-fade { from { opacity: 0; } to { opacity: 1; } }
+      @keyframes enter-nav { from { opacity: 0; transform: translateY(-100%); } to { opacity: 1; transform: none; } }
+      @keyframes enter-content {
+        from { opacity: 0; transform: translateY(24px) scale(.985); filter: blur(6px); }
+        to   { opacity: 1; transform: none; filter: none; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        html.app-entering #root > *, html.app-entering #root nav, html.app-entering #root main { animation: enter-fade .3s ease-out both !important; }
+        #boot-splash .card, #boot-splash .play, #boot-splash .wordmark, #boot-splash .bar { animation: none !important; opacity: 1; }
+        #boot-splash .c-back { transform: rotate(-18deg); }
+        #boot-splash .c-mid  { transform: rotate(-6deg); }
+      }
+    </style>
   </head>
-  <body>
+  <body style="background:#09090b">
+    <div id="boot-splash" role="status" aria-label="Loading Playarr">
+      <svg viewBox="0 0 64 64" aria-hidden="true">
+        <rect class="card c-back" x="20" y="14" width="24" height="34" rx="5" fill="none" stroke="#1ce783" stroke-opacity=".4" stroke-width="2.2"/>
+        <rect class="card c-mid" x="20" y="14" width="24" height="34" rx="5" fill="none" stroke="#1ce783" stroke-opacity=".7" stroke-width="2.2"/>
+        <g class="card c-front">
+          <rect x="20" y="14" width="24" height="34" rx="5" fill="#1ce783"/>
+          <path class="play" d="M29 26 37 31 29 36Z" fill="#09090b" stroke="#09090b" stroke-width="2.5" stroke-linejoin="round"/>
+        </g>
+      </svg>
+      <div class="wordmark">Play<span>arr</span></div>
+      <div class="bar"><i></i></div>
+    </div>
+    <script>
+      (function () {
+        var MIN_VISIBLE_MS = 1100; // let the first fan-out play even on a fast load
+        var root = document.documentElement;
+        root.classList.add("booting");
+        var done = false;
+        window.__playarrSplashDone = function () {
+          if (done) return;
+          done = true;
+          var el = document.getElementById("boot-splash");
+          if (!el) return;
+          var wait = Math.max(0, MIN_VISIBLE_MS - performance.now());
+          setTimeout(function () {
+            el.classList.add("is-done");
+            setTimeout(function () {
+              el.classList.add("is-hidden");
+              // Reveal the app as the splash fades, then drop the class so the
+              // entrance transforms don't linger on nav/main.
+              root.classList.remove("booting");
+              root.classList.add("app-entering");
+              setTimeout(function () { root.classList.remove("app-entering"); }, 1100);
+              setTimeout(function () { el.remove(); }, 500);
+            }, 320);
+          }, wait);
+        };
+        // Safety net: never trap the user behind the splash if the app fails to boot.
+        setTimeout(window.__playarrSplashDone, 20000);
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

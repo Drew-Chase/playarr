@@ -136,7 +136,7 @@ const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAir
         <div className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition-opacity z-10" onClick={(e) => e.stopPropagation()}>
             <Dropdown>
                 <DropdownTrigger>
-                    <Button isIconOnly size="sm" variant="flat" className="bg-black/60 min-w-6 w-6 h-6">
+                    <Button isIconOnly size="sm" variant="flat" radius="full" className="bg-black/50 backdrop-blur-md min-w-7 w-7 h-7">
                         <Icon icon="mdi:dots-vertical" width="14" className="text-white"/>
                     </Button>
                 </DropdownTrigger>
@@ -182,7 +182,7 @@ const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAir
                     onClick={handleClick}
                     data-href={detailPath}
                 >
-                    <div className="relative aspect-[3/1.5] rounded-lg overflow-hidden bg-content2" style={{width: width ? `${width}px` : "100%"}}>
+                    <div className="relative aspect-[3/1.5] rounded-xl shadow-card ring-1 ring-white/5 overflow-hidden bg-content2" style={{width: width ? `${width}px` : "100%"}}>
                         <img
                             alt={item.title}
                             className="object-cover w-full h-full"
@@ -243,7 +243,7 @@ const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAir
                 onClick={handleClick}
                 data-href={detailPath}
             >
-                <div className="relative rounded-lg overflow-hidden bg-content2 aspect-[2/3]" style={{width: width ?? "unset"}}>
+                <div className="relative rounded-xl overflow-hidden bg-content2 aspect-[2/3] shadow-card ring-1 ring-white/5" style={{width: width ?? "unset"}}>
                     <img
                         alt={item.title}
                         className="object-cover w-full h-full"
@@ -264,7 +264,7 @@ const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAir
                         </button>
                     </div>
                     {/* Hover ring glow */}
-                    <div className="absolute inset-0 rounded-lg ring-0 group-hover:ring-2 ring-primary/50 transition-all"/>
+                    <div className="absolute inset-0 rounded-xl ring-0 group-hover:ring-2 ring-primary/70 transition-all"/>
                     {/* Progress bar */}
                     {showProgress && progress > 0 && (
                         <div className="absolute bottom-0 left-0 right-0">
@@ -335,7 +335,7 @@ export default function MediaCard({lazy, ...props}: MediaCardProps)
         >
             {isVisible ? <MediaCardInner {...props} /> : (
                 <div
-                    className="rounded-lg bg-content2 w-full h-full"
+                    className="rounded-xl bg-content2 w-full h-full animate-pulse"
                 />
             )}
         </div>

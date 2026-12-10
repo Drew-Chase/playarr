@@ -1,47 +1,42 @@
-import {useEffect, useMemo, useRef, useState} from "react";
-import {format, isToday} from "date-fns";
+import {useEffect, useRef, useState} from "react";
+import {format, isBefore, isToday, startOfDay} from "date-fns";
 import type {CalendarEvent} from "../../lib/types.ts";
 import CalendarEventBar from "./CalendarEventBar.tsx";
 
-interface CalendarDayCellProps {
+interface CalendarDayCellProps
+{
     date: Date;
     events: CalendarEvent[];
     isCurrentMonth?: boolean;
-    compact?: boolean;
+    onOpenDay?: (date: Date) => void;
 }
 
-export default function CalendarDayCell({date, events, isCurrentMonth = true, compact = false}: CalendarDayCellProps) {
+/** One month-grid cell. Shows as many event pills as fit, then a "+N more" link to the day. */
+export default function CalendarDayCell({date, events, isCurrentMonth = true, onOpenDay}: CalendarDayCellProps)
+{
     const today = isToday(date);
+    const past = isBefore(date, startOfDay(new Date()));
     const listRef = useRef<HTMLDivElement>(null);
     const [hiddenCount, setHiddenCount] = useState(0);
 
-    const posterEvent = useMemo(() => {
-        const seriesPremiere = events.find(e => e.isSeriesPremiere && e.posterUrl);
-        if (seriesPremiere) return seriesPremiere;
-        const seasonPremiere = events.find(e => e.isSeasonPremiere && e.posterUrl);
-        if (seasonPremiere) return seasonPremiere;
-        const movie = events.find(e => e.type === "movie" && e.posterUrl);
-        if (movie) return movie;
-        return null;
-    }, [events]);
-
-    useEffect(() => {
+    useEffect(() =>
+    {
         const el = listRef.current;
-        if (!el) { setHiddenCount(0); return; }
-
-        const check = () => {
+        if (!el)
+        {
+            setHiddenCount(0);
+            return;
+        }
+        const check = () =>
+        {
             const children = Array.from(el.children) as HTMLElement[];
-            // Last child might be the "+N more" indicator, skip it
-            const eventChildren = children.filter(c => !c.dataset.overflow);
             let count = 0;
-            for (const child of eventChildren) {
-                if (child.offsetTop + child.offsetHeight > el.clientHeight) {
-                    count++;
-                }
+            for (const child of children)
+            {
+                if (child.offsetTop + child.offsetHeight > el.clientHeight + 1) count++;
             }
             setHiddenCount(count);
         };
-
         check();
         const observer = new ResizeObserver(check);
         observer.observe(el);
@@ -50,43 +45,46 @@ export default function CalendarDayCell({date, events, isCurrentMonth = true, co
 
     return (
         <div
-            className={`
-                relative bg-content1 p-1.5 md:p-2 flex flex-col overflow-hidden
-                ${!isCurrentMonth ? "opacity-40" : ""}
-                ${today ? "ring-1 ring-inset ring-primary/50" : ""}
-            `}
+            className={`relative flex flex-col min-h-[96px] md:min-h-[120px] p-1.5 md:p-2 overflow-hidden transition-colors ${
+                today
+                    ? "bg-primary/[0.07] ring-2 ring-inset ring-primary/70 z-[1]"
+                    : isCurrentMonth
+                        ? past ? "bg-content1/60" : "bg-content1"
+                        : "bg-background"
+            }`}
         >
-            {posterEvent?.posterUrl && (
-                <>
-                    <div
-                        className="absolute inset-0 bg-cover bg-center opacity-15"
-                        style={{backgroundImage: `url(${posterEvent.posterUrl})`}}
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-content1 via-content1/80 to-content1/40"/>
-                </>
-            )}
-
-            <div className="relative z-10 mb-1">
-                <span className={`
-                    text-xs font-semibold
-                    ${today
-                    ? "bg-primary text-black w-6 h-6 rounded-full inline-flex items-center justify-center"
-                    : "text-default-500"}
-                `}>
+            <div className="flex items-center justify-between mb-1.5">
+                <button
+                    type="button"
+                    onClick={() => onOpenDay?.(date)}
+                    className={`text-xs md:text-sm font-bold w-7 h-7 rounded-full inline-flex items-center justify-center transition-colors ${
+                        today
+                            ? "bg-primary text-black shadow-glow"
+                            : isCurrentMonth
+                                ? past ? "text-default-400 hover:bg-white/10" : "text-foreground hover:bg-white/10"
+                                : "text-default-300 hover:bg-white/5"
+                    }`}
+                    aria-label={format(date, "EEEE, MMMM d")}
+                >
                     {format(date, "d")}
-                </span>
+                </button>
+                {today && <span className="hidden md:inline text-[10px] font-extrabold uppercase tracking-wider text-primary pr-1">Today</span>}
             </div>
 
-            <div ref={listRef} className="relative z-10 flex flex-col gap-[3px] flex-1 overflow-hidden">
-                {events.map(event => (
-                    <CalendarEventBar key={event.id} event={event} compact={compact}/>
-                ))}
-                {hiddenCount > 0 && (
-                    <span data-overflow="true" className="text-xs text-default-400 pl-1 shrink-0">
-                        +{hiddenCount} more
-                    </span>
-                )}
+            <div className={`relative flex-1 min-h-0 ${past && !today ? "opacity-75" : ""}`}>
+                <div ref={listRef} className="absolute inset-0 flex flex-col gap-1 overflow-hidden">
+                    {events.map(event => <CalendarEventBar key={event.id} event={event}/>)}
+                </div>
             </div>
+            {hiddenCount > 0 && (
+                <button
+                    type="button"
+                    onClick={() => onOpenDay?.(date)}
+                    className="mt-1 self-start text-[11px] font-semibold text-default-500 hover:text-primary px-1"
+                >
+                    +{hiddenCount} more
+                </button>
+            )}
         </div>
     );
 }

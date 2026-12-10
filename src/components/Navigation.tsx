@@ -8,6 +8,26 @@ import {useWatchPartyContext} from "../providers/WatchPartyProvider.tsx";
 import {useLibraries} from "../hooks/usePlex.ts";
 import SettingsModal from "./settings/SettingsModal.tsx";
 import DownloadsDrawer from "./downloads/DownloadsDrawer.tsx";
+import Logo from "./Logo.tsx";
+
+/** True once the page has scrolled past a few pixels; drives the navbar's transparent → frosted switch. */
+function useScrolled(threshold = 8)
+{
+    const [scrolled, setScrolled] = React.useState(() => typeof window !== "undefined" && window.scrollY > threshold);
+    React.useEffect(() =>
+    {
+        const onScroll = () => setScrolled(window.scrollY > threshold);
+        onScroll();
+        window.addEventListener("scroll", onScroll, {passive: true});
+        return () => window.removeEventListener("scroll", onScroll);
+    }, [threshold]);
+    return scrolled;
+}
+
+const pillClass = (active: boolean) =>
+    `px-3.5 py-1.5 rounded-full text-sm font-semibold transition-colors ${
+        active ? "bg-white/15 text-white" : "text-white/75 hover:text-white hover:bg-white/10"
+    }`;
 
 export default function Navigation()
 {
@@ -25,6 +45,8 @@ export default function Navigation()
     const activeDownloads = countActiveDownloads(downloadStatus);
 
     const isActive = (path: string) => location.pathname === path;
+    const scrolled = useScrolled();
+    const solid = scrolled || isMenuOpen;
 
     const movieLibraries = libraries?.filter(l => l.type === "movie") || [];
     const tvLibraries = libraries?.filter(l => l.type === "show") || [];
@@ -34,25 +56,28 @@ export default function Navigation()
             <Navbar
                 onMenuOpenChange={setIsMenuOpen}
                 maxWidth="full"
-                className="bg-background/80 backdrop-blur-md border-none fixed top-0 z-[20] h-16"
+                isBlurred={false}
+                className={`fixed top-0 z-[20] h-16 transition-[background-color,box-shadow,backdrop-filter] duration-300 ${
+                    solid
+                        ? "glass shadow-[0_1px_0_0_rgba(255,255,255,0.06)]"
+                        : "bg-transparent shadow-none"
+                }`}
+                classNames={{wrapper: "px-4 md:px-8 lg:px-12"}}
             >
                 <NavbarContent>
                     <NavbarMenuToggle aria-label={isMenuOpen ? "Close menu" : "Open menu"} className="md:hidden"/>
                     <NavbarBrand>
-                        <Link to="/" className="flex items-center gap-2">
-                            <Icon icon="mdi:play-circle" width="28" className="text-primary"/>
-                            <p className="font-bold text-inherit text-lg">Playarr</p>
+                        <Link to="/" className="flex items-center" aria-label="Playarr home">
+                            <Logo size={30}/>
                         </Link>
                     </NavbarBrand>
                 </NavbarContent>
 
-                <NavbarContent className="hidden md:flex gap-6" justify="center">
+                <NavbarContent className="hidden md:flex gap-1" justify="center">
                     <NavbarItem>
                         <Link
                             to="/"
-                            className={`text-sm font-medium transition-colors ${
-                                isActive("/") ? "text-primary" : "text-foreground/70 hover:text-foreground"
-                            }`}
+                            className={pillClass(isActive("/"))}
                         >
                             Home
                         </Link>
@@ -62,9 +87,7 @@ export default function Navigation()
                         <NavbarItem>
                             <Link
                                 to={`/library/${movieLibraries[0].key}`}
-                                className={`text-sm font-medium transition-colors ${
-                                    location.pathname === `/library/${movieLibraries[0].key}` ? "text-primary" : "text-foreground/70 hover:text-foreground"
-                                }`}
+                                className={pillClass(location.pathname === `/library/${movieLibraries[0].key}`)}
                             >
                                 {movieLibraries[0].title}
                             </Link>
@@ -76,9 +99,8 @@ export default function Navigation()
                                     <Button
                                         variant="light"
                                         size="sm"
-                                        className={`text-sm font-medium p-0 min-w-0 ${
-                                            location.pathname.startsWith("/library") ? "text-primary" : "text-foreground/70"
-                                        }`}
+                                        radius="full"
+                                        className={`h-auto min-w-0 ${pillClass(movieLibraries.some(l => location.pathname === `/library/${l.key}`))}`}
                                         endContent={<Icon icon="mdi:chevron-down" width="16"/>}
                                     >
                                         Movies
@@ -99,9 +121,7 @@ export default function Navigation()
                         <NavbarItem>
                             <Link
                                 to={`/library/${tvLibraries[0].key}`}
-                                className={`text-sm font-medium transition-colors ${
-                                    location.pathname === `/library/${tvLibraries[0].key}` ? "text-primary" : "text-foreground/70 hover:text-foreground"
-                                }`}
+                                className={pillClass(location.pathname === `/library/${tvLibraries[0].key}`)}
                             >
                                 {tvLibraries[0].title}
                             </Link>
@@ -113,9 +133,8 @@ export default function Navigation()
                                     <Button
                                         variant="light"
                                         size="sm"
-                                        className={`text-sm font-medium p-0 min-w-0 ${
-                                            location.pathname.startsWith("/library") ? "text-primary" : "text-foreground/70"
-                                        }`}
+                                        radius="full"
+                                        className={`h-auto min-w-0 ${pillClass(tvLibraries.some(l => location.pathname === `/library/${l.key}`))}`}
                                         endContent={<Icon icon="mdi:chevron-down" width="16"/>}
                                     >
                                         TV Shows
@@ -135,9 +154,7 @@ export default function Navigation()
                     <NavbarItem>
                         <Link
                             to="/calendar"
-                            className={`text-sm font-medium transition-colors ${
-                                isActive("/calendar") ? "text-primary" : "text-foreground/70 hover:text-foreground"
-                            }`}
+                            className={pillClass(isActive("/calendar"))}
                         >
                             Calendar
                         </Link>
@@ -150,6 +167,8 @@ export default function Navigation()
                             isIconOnly
                             variant="light"
                             size="sm"
+                            radius="full"
+                            className="text-white/85"
                             aria-label="Search"
                             onPress={() => navigate("/search")}
                             data-href="/search"
@@ -170,6 +189,8 @@ export default function Navigation()
                                 isIconOnly
                                 variant="light"
                                 size="sm"
+                                radius="full"
+                                className="text-white/85"
                                 aria-label={activeDownloads > 0 ? `Downloads (${activeDownloads} active)` : "Downloads"}
                                 onPress={onDownloadsOpen}
                             >
@@ -180,7 +201,7 @@ export default function Navigation()
                     {isAuthenticated && user && (
                         <Dropdown>
                             <DropdownTrigger>
-                                <Button isIconOnly variant="light" size="sm" className="rounded-full">
+                                <Button isIconOnly variant="light" size="sm" radius="full" className="ml-1 ring-2 ring-white/10 hover:ring-primary/60 transition">
                                     {user.thumb ? (
                                         <img src={user.thumb} alt={user.title} className="w-8 h-8 rounded-full"/>
                                     ) : (
@@ -234,11 +255,11 @@ export default function Navigation()
                     )}
                 </NavbarContent>
 
-                <NavbarMenu className="bg-background/95 backdrop-blur-md pt-4">
+                <NavbarMenu className="glass pt-4 gap-1">
                     <NavbarMenuItem>
                         <Link
                             to="/"
-                            className={`flex items-center gap-3 w-full py-2 ${
+                            className={`flex items-center gap-3 w-full px-3 py-2.5 rounded-xl hover:bg-white/5 font-medium ${
                                 isActive("/") ? "text-primary" : "text-foreground"
                             }`}
                             onClick={() => setIsMenuOpen(false)}
@@ -250,7 +271,7 @@ export default function Navigation()
                         <NavbarMenuItem key={lib.key}>
                             <Link
                                 to={`/library/${lib.key}`}
-                                className="flex items-center gap-3 w-full py-2 text-foreground"
+                                className="flex items-center gap-3 w-full px-3 py-2.5 rounded-xl hover:bg-white/5 font-medium text-foreground"
                                 onClick={() => setIsMenuOpen(false)}
                             >
                                 <Icon
@@ -264,7 +285,7 @@ export default function Navigation()
                     <NavbarMenuItem>
                         <Link
                             to="/calendar"
-                            className={`flex items-center gap-3 w-full py-2 ${
+                            className={`flex items-center gap-3 w-full px-3 py-2.5 rounded-xl hover:bg-white/5 font-medium ${
                                 isActive("/calendar") ? "text-primary" : "text-foreground"
                             }`}
                             onClick={() => setIsMenuOpen(false)}
@@ -276,7 +297,7 @@ export default function Navigation()
                     <NavbarMenuItem>
                         <Link
                             to="/search"
-                            className={`flex items-center gap-3 w-full py-2 ${
+                            className={`flex items-center gap-3 w-full px-3 py-2.5 rounded-xl hover:bg-white/5 font-medium ${
                                 isActive("/search") ? "text-primary" : "text-foreground"
                             }`}
                             onClick={() => setIsMenuOpen(false)}
@@ -287,7 +308,7 @@ export default function Navigation()
                     </NavbarMenuItem>
                     <NavbarMenuItem>
                         <button
-                            className="flex items-center gap-3 w-full py-2 text-foreground"
+                            className="flex items-center gap-3 w-full px-3 py-2.5 rounded-xl hover:bg-white/5 font-medium text-foreground"
                             onClick={() =>
                             {
                                 setIsMenuOpen(false);
@@ -305,7 +326,7 @@ export default function Navigation()
                         <>
                             <NavbarMenuItem>
                                 <button
-                                    className="flex items-center gap-3 w-full py-2 text-warning"
+                                    className="flex items-center gap-3 w-full px-3 py-2.5 rounded-xl hover:bg-white/5 font-medium text-warning"
                                     onClick={() =>
                                     {
                                         setIsMenuOpen(false);
@@ -319,7 +340,7 @@ export default function Navigation()
                             {watchParty.isHost && (
                                 <NavbarMenuItem>
                                     <button
-                                        className="flex items-center gap-3 w-full py-2 text-danger"
+                                        className="flex items-center gap-3 w-full px-3 py-2.5 rounded-xl hover:bg-white/5 font-medium text-danger"
                                         onClick={() =>
                                         {
                                             setIsMenuOpen(false);
@@ -336,7 +357,7 @@ export default function Navigation()
                         <>
                             <NavbarMenuItem>
                                 <button
-                                    className="flex items-center gap-3 w-full py-2 text-foreground"
+                                    className="flex items-center gap-3 w-full px-3 py-2.5 rounded-xl hover:bg-white/5 font-medium text-foreground"
                                     onClick={() =>
                                     {
                                         setIsMenuOpen(false);
@@ -349,7 +370,7 @@ export default function Navigation()
                             </NavbarMenuItem>
                             <NavbarMenuItem>
                                 <button
-                                    className="flex items-center gap-3 w-full py-2 text-foreground"
+                                    className="flex items-center gap-3 w-full px-3 py-2.5 rounded-xl hover:bg-white/5 font-medium text-foreground"
                                     onClick={() =>
                                     {
                                         setIsMenuOpen(false);
@@ -365,7 +386,7 @@ export default function Navigation()
                     {isAdmin && (
                         <NavbarMenuItem>
                             <button
-                                className="flex items-center gap-3 w-full py-2 text-foreground"
+                                className="flex items-center gap-3 w-full px-3 py-2.5 rounded-xl hover:bg-white/5 font-medium text-foreground"
                                 onClick={() =>
                                 {
                                     setIsMenuOpen(false);
@@ -379,7 +400,7 @@ export default function Navigation()
                     )}
                     <NavbarMenuItem>
                         <button
-                            className="flex items-center gap-3 w-full py-2 text-danger"
+                            className="flex items-center gap-3 w-full px-3 py-2.5 rounded-xl hover:bg-white/5 font-medium text-danger"
                             onClick={() =>
                             {
                                 setIsMenuOpen(false);

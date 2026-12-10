@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Roboto:ital,wght@0,100;0,300;0,400;0,500;0,700;0,900;1,100;1,300;1,400;1,500;1,700;1,900&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -7,7 +7,7 @@
 
 :root {
   --scrollbar-background-color: transparent;
-  --scrollbar-thumb-color: hsl(var(--heroui-primary));
+  --scrollbar-thumb-color: hsl(var(--heroui-default-300));
   --scrollbar-thumb-hover-color: hsl(var(--heroui-primary));
   overflow: auto;
   scrollbar-color: var(--scrollbar-thumb-color) var(--scrollbar-background-color);
@@ -15,7 +15,72 @@
 }
 
 body{
-  font-family: 'Roboto', sans-serif;
+  font-family: 'Plus Jakarta Sans', Inter, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-feature-settings: "ss01", "cv11";
+}
+
+h1, h2, h3 {
+  letter-spacing: -0.02em;
+}
+
+/* Card grids. Cards grow with the available width until they reach their cap
+   (posters 400px, episodes 700px); only then does another column appear. The
+   column count is the smallest that keeps each card at or under the cap:
+   n = ceil((width + gap) / (cap + gap)). Measured against the grid's parent
+   (a size container) rather than the viewport, so page padding and side rails
+   don't skew it. Generated breakpoints: k*(cap+gap) - gap. */
+:where(*):has(> .grid-posters),
+:where(*):has(> .grid-episodes) {
+  container-type: inline-size;
+}
+.grid-posters,
+.grid-episodes {
+  display: grid;
+  gap: 1.5rem 20px;
+}
+/* Narrow containers: at least two poster columns on phones */
+.grid-posters { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.grid-episodes { grid-template-columns: minmax(0, 1fr); }
+.grid-posters > * { min-width: 0; max-width: 400px; }
+.grid-episodes > * { min-width: 0; max-width: 700px; }
+@container (min-width: 401px) { .grid-posters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (min-width: 821px) { .grid-posters { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container (min-width: 1241px) { .grid-posters { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@container (min-width: 1661px) { .grid-posters { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+@container (min-width: 2081px) { .grid-posters { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+@container (min-width: 2501px) { .grid-posters { grid-template-columns: repeat(7, minmax(0, 1fr)); } }
+@container (min-width: 2921px) { .grid-posters { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
+@container (min-width: 3341px) { .grid-posters { grid-template-columns: repeat(9, minmax(0, 1fr)); } }
+@container (min-width: 3761px) { .grid-posters { grid-template-columns: repeat(10, minmax(0, 1fr)); } }
+@container (min-width: 4181px) { .grid-posters { grid-template-columns: repeat(11, minmax(0, 1fr)); } }
+@container (min-width: 4601px) { .grid-posters { grid-template-columns: repeat(12, minmax(0, 1fr)); } }
+@container (min-width: 5021px) { .grid-posters { grid-template-columns: repeat(13, minmax(0, 1fr)); } }
+@container (min-width: 5441px) { .grid-posters { grid-template-columns: repeat(14, minmax(0, 1fr)); } }
+@container (min-width: 5861px) { .grid-posters { grid-template-columns: repeat(15, minmax(0, 1fr)); } }
+@container (min-width: 6281px) { .grid-posters { grid-template-columns: repeat(16, minmax(0, 1fr)); } }
+@container (min-width: 6701px) { .grid-posters { grid-template-columns: repeat(17, minmax(0, 1fr)); } }
+@container (min-width: 7121px) { .grid-posters { grid-template-columns: repeat(18, minmax(0, 1fr)); } }
+@container (min-width: 7541px) { .grid-posters { grid-template-columns: repeat(19, minmax(0, 1fr)); } }
+@container (min-width: 7961px) { .grid-posters { grid-template-columns: repeat(20, minmax(0, 1fr)); } }
+@container (min-width: 701px) { .grid-episodes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (min-width: 1421px) { .grid-episodes { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container (min-width: 2141px) { .grid-episodes { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@container (min-width: 2861px) { .grid-episodes { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+@container (min-width: 3581px) { .grid-episodes { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+@container (min-width: 4301px) { .grid-episodes { grid-template-columns: repeat(7, minmax(0, 1fr)); } }
+@container (min-width: 5021px) { .grid-episodes { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
+@container (min-width: 5741px) { .grid-episodes { grid-template-columns: repeat(9, minmax(0, 1fr)); } }
+@container (min-width: 6461px) { .grid-episodes { grid-template-columns: repeat(10, minmax(0, 1fr)); } }
+@container (min-width: 7181px) { .grid-episodes { grid-template-columns: repeat(11, minmax(0, 1fr)); } }
+@container (min-width: 7901px) { .grid-episodes { grid-template-columns: repeat(12, minmax(0, 1fr)); } }
+
+/* Frosted glass surface */
+.glass {
+  background: hsl(var(--heroui-content1) / 0.72);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
 }
 
 ::-webkit-scrollbar {
@@ -29,6 +94,8 @@ body{
 ::-webkit-scrollbar-thumb {
   background-color: var(--scrollbar-thumb-color);
   border-radius: 10px;
+  border: 3px solid transparent;
+  background-clip: content-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
@@ -76,6 +143,11 @@ video::-webkit-media-controls {
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+/* Top scrim so the transparent navbar stays legible over bright artwork */
+.hero-gradient-top {
+  background: linear-gradient(to bottom, rgb(0 0 0 / 0.65) 0%, rgb(0 0 0 / 0.35) 45%, transparent 100%);
 }
 
 /* Hero overlay gradients */

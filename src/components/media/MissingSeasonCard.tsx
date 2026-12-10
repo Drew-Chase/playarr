@@ -25,10 +25,10 @@ export default function MissingSeasonCard({seasonNumber, showTmdbId, index}: Mis
             onClick={() => path && navigate(path)}
             data-href={path}
         >
-            <div className="relative rounded-lg overflow-hidden bg-content2 aspect-[2/3] flex flex-col items-center justify-center gap-2 border border-dashed border-default-300">
+            <div className="relative rounded-xl overflow-hidden bg-content2 aspect-[2/3] shadow-card ring-1 ring-white/5 flex flex-col items-center justify-center gap-2 border border-dashed border-default-300">
                 <Icon icon="mdi:folder-outline" width="48" className="text-default-400"/>
                 <span className="text-xs font-semibold text-default-400">Not downloaded</span>
-                <div className="absolute inset-0 rounded-lg ring-0 group-hover:ring-2 ring-primary/50 transition-all"/>
+                <div className="absolute inset-0 rounded-xl ring-0 group-hover:ring-2 ring-primary/70 transition-all"/>
             </div>
             <div className="mt-2 px-1">
                 <p className="text-sm font-semibold truncate">Season {seasonNumber}</p>

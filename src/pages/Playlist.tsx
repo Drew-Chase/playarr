@@ -57,7 +57,8 @@ export default function Playlist() {
                 ) : (
                     <div className="absolute inset-0 bg-content2"/>
                 )}
-                <div className="absolute inset-0 hero-gradient-bottom"/>
+                <div className="absolute inset-x-0 top-0 h-48 hero-gradient-top"/>
+            <div className="absolute inset-0 hero-gradient-bottom"/>
                 <div className="absolute inset-0 hero-gradient-left opacity-40"/>
             </div>
 

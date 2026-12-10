@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useState} from "react";
+import {useEffect, useLayoutEffect, useMemo, useRef, useState} from "react";
 import {Chip, Skeleton} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useQuery} from "@tanstack/react-query";
@@ -9,6 +9,7 @@ import {useNavigate} from "react-router-dom";
 import {api} from "../lib/api.ts";
 import type {DiscoverResults, PlexCollection, PlexLibrary, PlexMediaItem, PlexPlaylist, TmdbGenreGroup} from "../lib/types.ts";
 import {plexImage} from "../lib/utils.ts";
+import {holdSplash, preloadImage, waitForVisibleImages} from "../lib/bootSplash.ts";
 import ContentRow from "../components/layout/ContentRow.tsx";
 import MediaCard from "../components/media/MediaCard.tsx";
 import HeroCarousel from "../components/media/HeroCarousel.tsx";
@@ -155,7 +156,7 @@ function PlaylistCard({playlist}: { playlist: PlexPlaylist })
                         <Icon icon="mdi:playlist-play" width="64"/>
                     </div>
                 )}
-                <div className="absolute inset-0 rounded-lg ring-0 group-hover:ring-2 ring-primary/50 transition-all"/>
+                <div className="absolute inset-0 rounded-xl ring-0 group-hover:ring-2 ring-primary/70 transition-all"/>
                 {playlist.leafCount != null && (
                     <div className="absolute bottom-2 right-2">
                         <Chip size="sm" variant="flat" className="bg-black/60 text-white text-xs">
@@ -175,14 +176,14 @@ export default function Home()
 {
     const {isGuest} = useAuth();
     const [cwView, setCwView] = useState<ViewMode>(() =>
-        (localStorage.getItem("playarr-view-continue-watching") as ViewMode) || "landscape"
+        (localStorage.getItem("playarr-view-continue-watching-v2") as ViewMode) || "portrait"
     );
-    useEffect(() => { localStorage.setItem("playarr-view-continue-watching", cwView); }, [cwView]);
+    useEffect(() => { localStorage.setItem("playarr-view-continue-watching-v2", cwView); }, [cwView]);
 
     const [airedView, setAiredView] = useState<ViewMode>(() =>
-        (localStorage.getItem("playarr-view-recently-aired") as ViewMode) || "landscape"
+        (localStorage.getItem("playarr-view-recently-aired-v2") as ViewMode) || "portrait"
     );
-    useEffect(() => { localStorage.setItem("playarr-view-recently-aired", airedView); }, [airedView]);
+    useEffect(() => { localStorage.setItem("playarr-view-recently-aired-v2", airedView); }, [airedView]);
 
     const {data: continueWatching, isLoading: cwLoading} = useContinueWatching();
     const {data: onDeck, isLoading: odLoading} = useOnDeck();
@@ -271,6 +272,36 @@ export default function Home()
         }
     }
 
+    // On first load, keep the boot splash up until the hero carousel (data + its
+    // first backdrop) and the visible Continue Watching posters are in.
+    const heroDataReady = isGuest ? !raLoading : !(cwLoading || odLoading || raLoading);
+    const splashRelease = useRef<(() => void) | null>(null);
+    const continueRowRef = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() =>
+    {
+        const release = holdSplash();
+        splashRelease.current = release;
+        return release;
+    }, []);
+    const heroArt = featured[0]?.art ? plexImage(featured[0].art, 1920, 1080) : "";
+    useEffect(() =>
+    {
+        if (!heroDataReady || !splashRelease.current) return;
+        let cancelled = false;
+        // Two frames so the rows that just got data have rendered their <img>s
+        requestAnimationFrame(() => requestAnimationFrame(() =>
+        {
+            Promise.all([
+                heroArt ? preloadImage(heroArt) : Promise.resolve(),
+                waitForVisibleImages(continueRowRef.current),
+            ]).then(() =>
+            {
+                if (!cancelled) splashRelease.current?.();
+            });
+        }));
+        return () => { cancelled = true; };
+    }, [heroDataReady, heroArt]);
+
     // Filter libraries to movie + show types for genre rows
     const genreLibraries = libraries?.filter(l => l.type === "movie" || l.type === "show") ?? [];
 
@@ -289,6 +320,7 @@ export default function Home()
                     />
                 )}
                 {watching.length > 0 && (
+                    <div ref={continueRowRef}>
                     <ContentRow
                         title="Continue Watching"
                         headerAction={<ViewToggle mode={cwView} onChange={setCwView}/>}
@@ -303,6 +335,7 @@ export default function Home()
                             />
                         ))}
                     </ContentRow>
+                    </div>
                 )}
 
                 {/* Recently Aired Episodes */}

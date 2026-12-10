@@ -1,4 +1,5 @@
 import {useState, useRef, useEffect} from "react";
+import {LogoMark} from "../components/Logo.tsx";
 import {Button, Card, CardBody, Spinner} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useAuth} from "../providers/AuthProvider.tsx";
@@ -66,7 +67,7 @@ export default function Login() {
         <div className="flex items-center justify-center min-h-screen bg-background">
             <Card className="w-full max-w-md">
                 <CardBody className="flex flex-col items-center gap-6 p-8">
-                    <Icon icon="mdi:play-circle" width="48" className="text-primary"/>
+                    <LogoMark size={56}/>
                     <h1 className="text-2xl font-bold">Welcome to Playarr</h1>
                     <p className="text-foreground/60 text-center">
                         Sign in with your Plex account to continue

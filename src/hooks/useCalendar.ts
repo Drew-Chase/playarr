@@ -8,7 +8,7 @@ import type {
     CalendarEventStatus,
 } from "../lib/types.ts";
 import {arrPosterUrl} from "../lib/utils.ts";
-import {isBefore} from "date-fns";
+import {format, isBefore} from "date-fns";
 
 export function useSonarrCalendar(start: string, end: string) {
     return useQuery({
@@ -35,13 +35,16 @@ export function useCalendarEvents(start: string, end: string) {
         const now = new Date();
 
         for (const ep of sonarr.data ?? []) {
-            const airDate = ep.airDate ?? ep.airDateUtc?.slice(0, 10) ?? null;
+            // Bucket by the viewer's local day. Sonarr's airDate is the network's
+            // local date, which can be a day off from when it actually airs here.
+            const airUtc = ep.airDateUtc ? new Date(ep.airDateUtc) : null;
+            const airDate = airUtc ? format(airUtc, "yyyy-MM-dd") : ep.airDate ?? null;
             if (!airDate) continue;
 
             let status: CalendarEventStatus;
             if (ep.hasFile) {
                 status = "downloaded";
-            } else if (isBefore(new Date(airDate + "T23:59:59"), now)) {
+            } else if (isBefore(airUtc ?? new Date(airDate + "T23:59:59"), now)) {
                 status = ep.monitored ? "missing_monitored" : "missing_unmonitored";
             } else {
                 status = "unaired";
@@ -51,6 +54,7 @@ export function useCalendarEvents(start: string, end: string) {
                 id: `sonarr-${ep.id}`,
                 type: "tv",
                 date: airDate,
+                time: airUtc ? format(airUtc, "p") : undefined,
                 title: ep.series?.title ?? "Unknown Series",
                 subtitle: `S${String(ep.seasonNumber).padStart(2, "0")}E${String(ep.episodeNumber).padStart(2, "0")} - ${ep.title}`,
                 status,
