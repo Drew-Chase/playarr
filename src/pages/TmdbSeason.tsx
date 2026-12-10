@@ -1,76 +1,86 @@
 import {useState} from "react";
-import {useNavigate, useParams} from "react-router-dom";
-import {Button, Spinner} from "@heroui/react";
-import {Icon} from "@iconify-icon/react";
+import {useParams} from "react-router-dom";
 import {motion} from "framer-motion";
-import {useSonarrSeriesByTmdb, useTmdbSeason, useTmdbTvDetail} from "../hooks/useDiscover.ts";
+import {Button, Dropdown, DropdownItem, DropdownMenu, DropdownSection, DropdownTrigger, Spinner} from "@heroui/react";
+import {Icon} from "@iconify-icon/react";
+import {useQueryClient} from "@tanstack/react-query";
+import {toast} from "sonner";
+import {api} from "../lib/api.ts";
+import {tmdbImage} from "../lib/utils.ts";
+import {sonarrSeriesUrl} from "../lib/serviceLinks.ts";
+import {useServiceUrls, useSonarrSeriesByTmdb, useTmdbSeason, useTmdbTvDetail} from "../hooks/useDiscover.ts";
 import EpisodeList from "../components/media/EpisodeList.tsx";
 import RequestModal from "../components/discover/RequestModal.tsx";
+import ManualSearchModal from "../components/discover/ManualSearchModal.tsx";
+import {BreadcrumbTrail, CastRow, DetailHero, DetailPoster, DetailTitle, MetaLine, Summary} from "../components/media/DetailLayout.tsx";
+import {tmdbCastPeople} from "../lib/tmdb.ts";
 import type {TmdbEpisode} from "../lib/types.ts";
-import {tmdbImage} from "../lib/utils.ts";
 
 /** "YYYY-MM-DD" as a local date, so it doesn't shift a day in some time zones. */
-function formatAirDate(airDate: string | null): string | null {
-    if (!airDate) return null;
-    const [y, m, d] = airDate.split("-").map(Number);
-    if (!y || !m || !d) return airDate;
-    return new Date(y, m - 1, d).toLocaleDateString(undefined, {year: "numeric", month: "short", day: "numeric"});
+function parseLocalDate(date: string | null): Date | null {
+    if (!date) return null;
+    const [y, m, d] = date.split("-").map(Number);
+    return y && m && d ? new Date(y, m - 1, d) : null;
 }
 
-function isUnreleased(airDate: string | null): boolean {
-    if (!airDate) return true;
-    const [y, m, d] = airDate.split("-").map(Number);
-    return new Date(y, m - 1, d) > new Date();
+function formatAirDate(date: string | null): string | null {
+    return parseLocalDate(date)?.toLocaleDateString(undefined, {year: "numeric", month: "short", day: "numeric"}) ?? null;
 }
 
-/** An episode the show's Sonarr entry doesn't cover yet (the show isn't in the library). */
+/** An episode of a show that isn't in Sonarr yet; mirrors the missing-episode card. */
 function TmdbEpisodeCard({episode, index}: { episode: TmdbEpisode; index: number }) {
     const still = episode.still_path ? tmdbImage(episode.still_path, "w780") : "";
-    const unreleased = isUnreleased(episode.air_date);
-    const airDate = formatAirDate(episode.air_date);
+    const airDate = parseLocalDate(episode.air_date);
+    const unreleased = !airDate || airDate > new Date();
 
     return (
         <motion.div
             initial={{opacity: 0, y: 10}}
             animate={{opacity: 1, y: 0}}
-            transition={{delay: index * 0.03, duration: 0.3}}
+            transition={{delay: index * 0.05, duration: 0.3}}
         >
-            <div className="relative aspect-video overflow-hidden rounded-lg bg-content2">
-                {still ? (
-                    <img src={still} alt="" className="h-full w-full object-cover blur-sm brightness-50 scale-105" loading="lazy"/>
-                ) : (
-                    <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-content3">
-                        <Icon icon="mdi:television" width="32" className="text-default-400"/>
-                        {unreleased && <span className="text-xs font-medium text-default-400">Coming Soon</span>}
+            <div className="relative rounded-lg overflow-hidden bg-content2">
+                <div className="relative aspect-video">
+                    {still ? (
+                        <img src={still} alt={episode.name} className="object-cover w-full h-full blur-sm brightness-50 scale-105" loading="lazy"/>
+                    ) : (
+                        <div className="w-full h-full bg-content3 flex flex-col items-center justify-center gap-1">
+                            <Icon icon="mdi:television" width="32" className="text-default-400"/>
+                            {unreleased && <span className="text-xs font-medium text-default-400">Coming Soon</span>}
+                        </div>
+                    )}
+                    {still && unreleased && (
+                        <div className="absolute inset-0 flex items-center justify-center">
+                            <span className="text-sm font-semibold text-white drop-shadow-md">Coming Soon</span>
+                        </div>
+                    )}
+                    <div className="absolute top-2 left-2 bg-black/70 text-white text-xs font-bold px-2 py-1 rounded">
+                        E{episode.episode_number.toString().padStart(2, "0")}
                     </div>
-                )}
-                <div className="absolute left-2 top-2 rounded bg-black/70 px-2 py-1 text-xs font-bold text-white">
-                    E{episode.episode_number.toString().padStart(2, "0")}
                 </div>
-                {still && unreleased && (
-                    <div className="absolute inset-0 flex items-center justify-center">
-                        <span className="text-sm font-semibold text-white drop-shadow-md">Coming Soon</span>
-                    </div>
-                )}
-            </div>
-            <div className="p-3">
-                <p className="truncate text-sm font-medium text-default-400">{episode.name}</p>
-                {airDate && <p className="mt-1 text-xs text-default-500">{airDate}</p>}
+                <div className="p-3">
+                    <p className="text-sm font-medium truncate text-default-400">{episode.name}</p>
+                    {formatAirDate(episode.air_date) && (
+                        <p className="text-xs text-default-500 mt-1">{formatAirDate(episode.air_date)}</p>
+                    )}
+                </div>
             </div>
         </motion.div>
     );
 }
 
-/** Season page for a TMDB show: download its episodes, or request the show first. */
+/** Season page for a TMDB show, laid out like a Plex season page. */
 export default function TmdbSeason() {
     const {tmdbId, season} = useParams<{ tmdbId: string; season: string }>();
-    const navigate = useNavigate();
-    const [showRequest, setShowRequest] = useState(false);
     const seasonNumber = Number(season);
+    const queryClient = useQueryClient();
+    const [showRequest, setShowRequest] = useState(false);
+    const [manualSearchOpen, setManualSearchOpen] = useState(false);
 
     const {data: tv, isLoading: tvLoading} = useTmdbTvDetail(tmdbId);
     const {data: tmdbSeason, isLoading: seasonLoading} = useTmdbSeason(tmdbId, seasonNumber);
     const sonarrSeries = useSonarrSeriesByTmdb(Number(tmdbId));
+    const {data: serviceUrls} = useServiceUrls();
 
     if (tvLoading || seasonLoading) {
         return (
@@ -84,40 +94,149 @@ export default function TmdbSeason() {
         return <p className="text-center text-default-400 py-12">Season not found</p>;
     }
 
+    const seasonName = tmdbSeason.name || `Season ${seasonNumber}`;
+    const episodes = tmdbSeason.episodes ?? [];
+    const sonarrSeason = sonarrSeries?.seasons.find(s => s.seasonNumber === seasonNumber);
+    const serviceUrl = sonarrSeriesUrl(serviceUrls, sonarrSeries?.titleSlug);
+    const year = tmdbSeason.air_date?.slice(0, 4);
+    const metaParts: string[] = [tv.name];
+    if (year) metaParts.push(year);
+    metaParts.push(`${episodes.length} episode${episodes.length !== 1 ? "s" : ""}`);
+
+    const handleSearch = async () => {
+        if (!sonarrSeries) return;
+        try {
+            await api.post("/sonarr/command", {name: "SeasonSearch", seriesId: sonarrSeries.id, seasonNumber});
+            toast.success(`Searching for ${seasonName}`);
+        } catch {
+            toast.error("Failed to trigger search");
+        }
+    };
+
+    const handleToggleMonitor = async () => {
+        if (!sonarrSeries) return;
+        const monitored = !sonarrSeason?.monitored;
+        try {
+            await api.put(`/sonarr/series/${sonarrSeries.id}`, {
+                ...sonarrSeries,
+                seasons: sonarrSeries.seasons.map(s => s.seasonNumber === seasonNumber ? {...s, monitored} : s),
+            });
+            await queryClient.invalidateQueries({queryKey: ["sonarr", "series"]});
+            toast.success(`${monitored ? "Monitoring" : "Unmonitored"} ${seasonName}`);
+        } catch {
+            toast.error("Failed to update monitoring");
+        }
+    };
+
+    const posterPath = tmdbSeason.poster_path ?? tv.poster_path;
+
     return (
-        <div className="px-4 md:px-8 lg:px-12 py-6 space-y-6">
-            <Button
-                variant="light"
-                size="sm"
-                startContent={<Icon icon="mdi:arrow-left" width="18"/>}
-                onPress={() => navigate(`/detail/tmdb/tv/${tmdbId}`)}
-            >
-                {tv.name}
-            </Button>
+        <div>
+            <DetailHero imageUrl={tv.backdrop_path ? tmdbImage(tv.backdrop_path, "original") : undefined}/>
 
-            <div>
-                <h1 className="text-2xl md:text-3xl font-bold">{tmdbSeason.name || `Season ${seasonNumber}`}</h1>
-                <p className="text-sm text-default-400">{tv.name}</p>
-            </div>
+            <div className="relative z-10 -mt-96 px-6 md:px-12 lg:px-16">
+                <BreadcrumbTrail crumbs={[
+                    {label: tv.name, href: `/detail/tmdb/tv/${tmdbId}`},
+                    {label: seasonName},
+                ]}/>
 
-            {sonarrSeries ? (
-                // In the library: Sonarr's missing episodes for this season, with search actions
-                <EpisodeList seasonId="" sonarrSeriesId={sonarrSeries.id} showTmdbId={tmdbId} seasonNumber={seasonNumber}/>
-            ) : (
-                <div className="space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg bg-content2 p-4">
-                        <p className="text-sm text-default-400">Request this show to download its episodes.</p>
-                        <Button color="primary" onPress={() => setShowRequest(true)}>Request show</Button>
-                    </div>
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                        {(tmdbSeason.episodes ?? []).map((episode, index) => (
-                            <TmdbEpisodeCard key={episode.id} episode={episode} index={index}/>
-                        ))}
+                <div className="flex flex-col md:flex-row gap-6">
+                    <DetailPoster src={posterPath ? tmdbImage(posterPath, "w780") : undefined} alt={seasonName}/>
+
+                    <div className="flex-1 pt-4 md:pt-12">
+                        <DetailTitle title={seasonName}/>
+                        <MetaLine parts={metaParts}/>
+                        <Summary text={tmdbSeason.overview || tv.overview}/>
+
+                        <div className="flex flex-wrap gap-3 mt-5">
+                            {sonarrSeries ? (
+                                <>
+                                    <Button
+                                        color="primary"
+                                        radius="sm"
+                                        size="lg"
+                                        startContent={<Icon icon="mdi:magnify" width="24"/>}
+                                        onPress={handleSearch}
+                                        className="font-semibold"
+                                    >
+                                        Search Season
+                                    </Button>
+                                    <Dropdown>
+                                        <DropdownTrigger>
+                                            <Button variant="ghost" radius="sm" size="lg" isIconOnly className="border-2 border-white/90" aria-label="More actions">
+                                                <Icon icon="mdi:dots-vertical" width="22"/>
+                                            </Button>
+                                        </DropdownTrigger>
+                                        <DropdownMenu aria-label="Actions" onAction={(key) => {
+                                            if (key === "manual-search") setManualSearchOpen(true);
+                                            if (key === "toggle-monitor") handleToggleMonitor();
+                                            if (key === "open-service" && serviceUrl) window.open(serviceUrl, "_blank");
+                                        }}>
+                                            <DropdownSection title="Sonarr">
+                                                <DropdownItem key="manual-search" startContent={<Icon icon="mdi:text-search" width="18"/>}>
+                                                    Manual Search
+                                                </DropdownItem>
+                                                <DropdownItem
+                                                    key="toggle-monitor"
+                                                    startContent={<Icon icon={sonarrSeason?.monitored ? "mdi:bookmark-off-outline" : "mdi:bookmark-outline"} width="18"/>}
+                                                >
+                                                    {sonarrSeason?.monitored ? "Unmonitor Season" : "Monitor Season"}
+                                                </DropdownItem>
+                                                {serviceUrl ? (
+                                                    <DropdownItem key="open-service" startContent={<Icon icon="mdi:open-in-new" width="18"/>}>
+                                                        Open in Sonarr
+                                                    </DropdownItem>
+                                                ) : null}
+                                            </DropdownSection>
+                                        </DropdownMenu>
+                                    </Dropdown>
+                                </>
+                            ) : (
+                                <Button
+                                    color="primary"
+                                    radius="sm"
+                                    size="lg"
+                                    startContent={<Icon icon="mdi:plus" width="24"/>}
+                                    onPress={() => setShowRequest(true)}
+                                    className="font-semibold"
+                                >
+                                    Request Show
+                                </Button>
+                            )}
+                        </div>
                     </div>
                 </div>
-            )}
+
+                <CastRow people={tmdbCastPeople(tv.credits?.cast)}/>
+
+                <div className="mt-8">
+                    <h2 className="text-xl font-semibold mb-4">Episodes</h2>
+                    {sonarrSeries ? (
+                        // Sonarr's missing episodes for this season, with search actions
+                        <EpisodeList seasonId="" sonarrSeriesId={sonarrSeries.id} showTmdbId={tmdbId} seasonNumber={seasonNumber}/>
+                    ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                            {episodes.map((episode, index) => (
+                                <TmdbEpisodeCard key={episode.id} episode={episode} index={index}/>
+                            ))}
+                        </div>
+                    )}
+                </div>
+
+                <div className="h-8"/>
+            </div>
 
             <RequestModal isOpen={showRequest} onClose={() => setShowRequest(false)} mediaType="tv" tv={tv}/>
+
+            {sonarrSeries && (
+                <ManualSearchModal
+                    isOpen={manualSearchOpen}
+                    onClose={() => setManualSearchOpen(false)}
+                    title={`Search: ${tv.name} - ${seasonName}`}
+                    sonarrSeriesId={sonarrSeries.id}
+                    sonarrSeasonNumber={seasonNumber}
+                />
+            )}
         </div>
     );
 }
