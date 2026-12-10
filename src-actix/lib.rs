@@ -3,6 +3,7 @@ use actix_web::{App, HttpResponse, HttpServer, middleware, web};
 use color_eyre::eyre::Result;
 use log::*;
 use serde_json::json;
+use tokio::sync::oneshot;
 use vite_actix::proxy_vite_options::ProxyViteOptions;
 use vite_actix::start_vite_server;
 
@@ -25,15 +26,17 @@ mod watch_party;
 #[cfg(test)]
 mod tests;
 mod status_endpoints;
+#[cfg(feature = "tray")]
+mod tray;
 
 pub static DEBUG: bool = cfg!(debug_assertions);
 
-pub async fn run() -> Result<()> {
+/// Starts Playarr. Desktop builds show a system tray icon unless running headless (see `tray::headless`); every
+/// other build, and a headless desktop build, just serves until it is stopped.
+pub fn main() -> Result<()> {
+    #[cfg(all(windows, feature = "tray"))]
+    tray::attach_parent_console();
     color_eyre::install()?;
-    let port: u16 = std::env::var("PLAYARR_PORT")
-        .unwrap_or("8080".to_string())
-        .parse()
-        .unwrap_or(8080);
     pretty_env_logger::env_logger::builder()
         .filter_level(if DEBUG {
             LevelFilter::Debug
@@ -42,6 +45,29 @@ pub async fn run() -> Result<()> {
         })
         .format_timestamp(None)
         .init();
+
+    #[cfg(feature = "tray")]
+    if !tray::headless() {
+        let url = format!("http://localhost:{}", port());
+        return tray::run(url, |shutdown| serve_blocking(Some(shutdown)));
+    }
+    serve_blocking(None)
+}
+
+fn port() -> u16 {
+    std::env::var("PLAYARR_PORT")
+        .ok()
+        .and_then(|port| port.parse().ok())
+        .unwrap_or(8080)
+}
+
+fn serve_blocking(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
+    actix_web::rt::System::new().block_on(run(shutdown))
+}
+
+/// Serves until the process is stopped or, when given, until `shutdown` resolves.
+pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
+    let port = port();
 
     info!("Starting PlayServer v{}...", env!("CARGO_PKG_VERSION"));
     status_endpoints::START_TIME.get_or_init(|| chrono::Utc::now().timestamp_millis() as u64);
@@ -177,8 +203,19 @@ pub async fn run() -> Result<()> {
             .configure_frontend_routes()
     })
     .workers(4)
+    .shutdown_timeout(5)
     .bind(format!("0.0.0.0:{port}", port = port))?
     .run();
+
+    if let Some(shutdown) = shutdown {
+        let handle = server.handle();
+        actix_web::rt::spawn(async move {
+            if shutdown.await.is_ok() {
+                info!("Stopping server...");
+                handle.stop(true).await;
+            }
+        });
+    }
 
     info!(
         "Starting {} server at http://127.0.0.1:{}...",
@@ -186,14 +223,20 @@ pub async fn run() -> Result<()> {
         port
     );
 
-    if DEBUG {
+    let vite = if DEBUG {
 	    ProxyViteOptions::default().disable_logging().build().map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
-        #[allow(clippy::zombie_processes)]
-        start_vite_server().expect("Failed to start vite server");
-    }
+        Some(start_vite_server().expect("Failed to start vite server"))
+    } else {
+        None
+    };
 
     let stop_result = server.await;
     debug!("Server stopped");
+    // Quit and Restart from the tray end the server, not the process group, so Vite has to be stopped here.
+    if let Some(mut vite) = vite {
+        let _ = vite.kill();
+        let _ = vite.wait();
+    }
 
     Ok(stop_result?)
 }

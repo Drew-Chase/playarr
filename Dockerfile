@@ -1,6 +1,7 @@
 FROM rust:1.90-alpine AS builder
 ARG TMDB_API_KEY
 ARG OPENSUBTITLES_API_KEY
+ARG VERSION=""
 WORKDIR /build
 COPY . .
 RUN apk update
@@ -14,7 +15,9 @@ RUN pnpm i --no-frozen-lockfile --force
 # Build the project
 # This will build both the frontend and the backend
 RUN pnpm run "build:frontend"
-RUN TMDB_API_KEY=${TMDB_API_KEY} OPENSUBTITLES_API_KEY=${OPENSUBTITLES_API_KEY} cargo build --release
+RUN if [ -n "$VERSION" ]; then awk -v v="$VERSION" '!done && /^version = /{print "version = \"" v "\""; done=1; next} 1' Cargo.toml > Cargo.toml.new && mv Cargo.toml.new Cargo.toml; fi
+# The image is headless, so it is built without the system tray (and the GTK libraries it needs).
+RUN TMDB_API_KEY=${TMDB_API_KEY} OPENSUBTITLES_API_KEY=${OPENSUBTITLES_API_KEY} cargo build --release --no-default-features
 RUN strip target/release/playarr
 
 FROM alpine:latest

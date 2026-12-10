@@ -23,6 +23,27 @@ A self-hosted media dashboard that unifies Plex, Sonarr, Radarr, TMDB, and popul
 | Animations    | Framer Motion                                    |
 | State         | DashMap (watch party rooms), TOML config on disk |
 
+## Install
+
+Download the latest build from the [releases page](https://github.com/Drew-Chase/playarr/releases/latest):
+
+- **Windows**: run `playarr-<version>-windows-x64-setup.exe`.
+- **macOS**: open `playarr-<version>-macos-arm64.dmg` (Apple silicon) or `-x64.dmg` (Intel) and drag Playarr to Applications.
+- **Linux**:
+
+  ```bash
+  curl -fsSL https://github.com/Drew-Chase/playarr/releases/latest/download/installer.sh | sh
+  ```
+
+  On a desktop this installs the tray build into `~/.local/bin` and starts it at sign-in. On a server (no display) it installs the headless build into `/usr/local/bin`; add `PLAYARR_SERVICE=1` (`... | PLAYARR_SERVICE=1 sh`) to run it as a systemd service. See the top of [`packaging/installer.sh`](packaging/installer.sh) for every option.
+- **Docker**: `docker run -p 3698:3698 ghcr.io/drew-chase/playarr:latest`
+
+On Windows, macOS and Linux desktops Playarr shows a system tray icon with **Open Playarr**, **Check for Updates**, **Restart** and **Quit**. Run with `--headless` (or `PLAYARR_HEADLESS=1`) to skip the tray; Linux skips it automatically when there is no display.
+
+### Releasing
+
+Push a tag such as `v1.7.0`. The [Release workflow](.github/workflows/release.yml) builds every platform, pushes the Docker image and publishes a GitHub release with the artifacts and an empty changelog. A tag with a `-` (`v1.7.0-beta.1`) becomes a prerelease and leaves `latest` alone.
+
 ## Prerequisites
 
 - [Rust](https://rustup.rs/) (latest stable, edition 2024)
