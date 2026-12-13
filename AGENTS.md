@@ -79,6 +79,70 @@ Notes for the backend:
   lifetime and locking explicit, and keep `DashMap` guard scopes short (never
   hold one across an `.await`).
 
+## Architecture
+
+Dual-stack app: Actix-web (Rust) serves a React (TypeScript) SPA. In dev mode,
+`cargo run` auto-starts Vite through `vite-actix`. In production, Vite builds
+to `target/wwwroot` and Actix serves the bundle.
+
+### Backend (`src-actix/`)
+
+All endpoints are scoped under `/api`. Shared state is passed with Actix
+`web::Data`:
+
+- `SharedConfig` (`Arc<RwLock<AppConfig>>`): the TOML config
+- `PlexClient`, `SonarrClient`, `RadarrClient`: reqwest-based HTTP clients that
+  read URLs and tokens from the config
+- `RoomManager` (`DashMap`): in-memory watch party room state
+
+Module → routes, as registered in `lib.rs::run()`:
+
+- `auth/`: Plex PIN-based OAuth flow and first-run setup
+- `plex/`: libraries, media metadata, hubs (on deck / recent), search
+  (including TMDB-id lookups), timeline, users, image proxy
+- `sonarr/`, `radarr/`: series/movies, episodes, calendar, queue, quality
+  profiles, commands, manual-search releases (proxied)
+- `discover/`: TMDB search, trending, upcoming, recent, by-genre, logos,
+  videos, movie/TV/season/person details, person name resolution, YouTube
+  trailer streaming
+- `downloads/`: aggregates SABnzbd, NZBGet, qBittorrent and Transmission
+- `watch_party/`: WebSocket rooms with play/pause/seek sync
+- `settings/`: CRUD for all service configs; GET responses are redacted
+- `introdb/`, `status_endpoints.rs`: intro markers and service health
+
+### Frontend (`src/`)
+
+Provider stack (`main.tsx`): `QueryClientProvider` → `AuthProvider` →
+`PlayerProvider` → `WatchPartyProvider`, with `HeroUIProvider` wrapping the
+routes.
+
+- `@tanstack/react-query` for all server data (30 s stale time, 1 retry by
+  default)
+- `src/lib/api.ts`: generic fetch wrapper; `src/lib/plex.ts`: Plex API
+  functions; `src/lib/tmdb.ts`, `src/lib/person.ts`: TMDB helpers
+- `src/hooks/usePlex.ts`, `src/hooks/useDiscover.ts`: query hooks
+- `hls.js` for transcoded video playback
+
+Routes: `/` (Home), `/library/:key`, `/detail/:id` (Plex),
+`/detail/tmdb/:mediaType/:tmdbId` and
+`/detail/tmdb/tv/:tmdbId/season/:season` (titles not in Plex),
+`/person/:personId` and `/person/lookup` (cast profiles), `/search`,
+`/calendar`, `/playlist/:id`, `/player/:id`. The legacy
+`/discover/:mediaType/:tmdbId` redirects to the TMDB detail route.
+
+TV navigation: Show → Seasons grid → Episodes grid → Episode detail → Player.
+
+## Conventions
+
+- Rust edition **2024** (not 2021).
+- Package manager: **pnpm** (not npm or yarn).
+- UI components: **HeroUI** (`@heroui/react`) with **Tailwind CSS**; icons from
+  `@iconify-icon/react` with the `mdi:` prefix.
+- Dark/light theme uses Tailwind's class strategy; custom colors live in
+  `tailwind.config.js`.
+- Config secrets are never exposed through the API; `RedactedAppConfig` hides
+  tokens and keys.
+
 ## Writing Code: Only When Explicitly Asked
 
 By default you are a chatbot: you answer questions, explain, review, and advise.
@@ -175,6 +239,8 @@ When reasoning about a change or answering a question about impact, work through
 
 - Build and lint with `cargo` and `pnpm` (not npm or yarn):
   - `pnpm build` (frontend into `target/wwwroot`, then `cargo build --release`)
+  - `pnpm run build:frontend` (`tsc && vite build`), `pnpm run build:api`
+    (`cargo build --release`), `pnpm run run:api` (`cargo run --bin playarr`)
   - `cargo fmt`, `cargo clippy`, `npx tsc --noEmit`, `npx eslint src/`
   - `cargo test`
   - `pnpm dev` runs the backend on :8080 and auto-starts Vite on :3000;
