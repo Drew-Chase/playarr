@@ -202,6 +202,42 @@ paths:
       responses:
         '200':
           description: ''
+  /api/discover/person/resolve:
+    get:
+      summary: Resolve a name to a TMDB person
+      operationId: Resolve a name to a TMDB person
+      description: ''
+      tags:
+        - discover
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: name
+          in: query
+          description: ''
+          required: true
+          example: ''
+        - name: tmdb_id
+          in: query
+          description: ''
+          required: false
+          example: ''
+        - name: type
+          in: query
+          description: ''
+          required: false
+          example: ''
+  /api/discover/person/:id:
+    get:
+      summary: Get TMDB person details
+      operationId: Get TMDB person details
+      description: ''
+      tags:
+        - discover
+      responses:
+        '200':
+          description: ''
   /api/hubs/continue-watching:
     get:
       summary: Get continue watching list
@@ -730,6 +766,16 @@ paths:
           description: ''
       requestBody:
         $ref: '#/components/requestBodies/grab_a_release_in_radarr'
+  /api/search/library-tmdb:
+    get:
+      summary: Map TMDB ids to Plex rating keys
+      operationId: Map TMDB ids to Plex rating keys
+      description: ''
+      tags:
+        - search
+      responses:
+        '200':
+          description: ''
   /api/search:
     get:
       summary: Search Plex library

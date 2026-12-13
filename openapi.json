@@ -487,6 +487,32 @@
         }
       }
     },
+    "/search/library-tmdb": {
+      "get": {
+        "tags": ["Search"],
+        "operationId": "searchLibraryTmdbIndex",
+        "summary": "Map TMDB ids to Plex rating keys",
+        "description": "Lists every TMDB id in the Plex movie and show libraries with its rating key, so a page can mark many TMDB titles as in-library with one request.",
+        "responses": {
+          "200": {
+            "description": "TMDB id to rating key, per kind",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "movie": { "type": "object", "additionalProperties": { "type": "string" } },
+                    "tv": { "type": "object", "additionalProperties": { "type": "string" } }
+                  }
+                }
+              }
+            }
+          },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
     "/player/timeline": {
       "put": {
         "tags": ["Player"],
@@ -892,6 +918,52 @@
             }
           },
           "503": { "$ref": "#/components/responses/ServiceUnavailable" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/discover/person/resolve": {
+      "get": {
+        "tags": ["Discover"],
+        "operationId": "discoverResolvePerson",
+        "summary": "Find the TMDB person id for a name",
+        "description": "Used for Plex cast members, which have no TMDB id. When tmdb_id and type are given, that title's TMDB credits are matched first; otherwise, or when nothing matches, a TMDB person search is used.",
+        "parameters": [
+          { "name": "name", "in": "query", "required": true, "description": "Person's name as credited", "schema": { "type": "string" } },
+          { "name": "tmdb_id", "in": "query", "required": false, "description": "TMDB id of the title the name was credited on", "schema": { "type": "integer" } },
+          { "name": "type", "in": "query", "required": false, "description": "Kind of title for tmdb_id", "schema": { "type": "string", "enum": ["movie", "tv"] } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matching person id, or null",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "id": { "type": "integer", "nullable": true } }
+                }
+              }
+            }
+          },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/discover/person/{id}": {
+      "get": {
+        "tags": ["Discover"],
+        "operationId": "discoverPerson",
+        "summary": "Get a TMDB person",
+        "description": "TMDB person details with combined_credits, images, tagged_images and external_ids appended.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "TMDB person id", "schema": { "type": "integer" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "TMDB person",
+            "content": { "application/json": { "schema": { "type": "object" } } }
+          },
+          "404": { "$ref": "#/components/responses/NotFound" },
           "500": { "$ref": "#/components/responses/InternalError" }
         }
       }
