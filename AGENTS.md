@@ -52,7 +52,7 @@ Key facts:
   - Auth is a `plex_user_token` cookie (`userId:plexTvToken[:serverToken]`).
   - `TMDB_API_KEY` is read at **compile time** (`env!` in
     `src-actix/discover/tmdb.rs`); builds fail without it set.
-- **Status:** released (v1.3.3), published as `ghcr.io/drew-chase/playarr`
+- **Status:** released (v2.0.0), published as `ghcr.io/drew-chase/playarr`
   on tag push. Undecided: no automated test or lint CI exists (the only
   workflow builds and pushes the Docker image); frontend tests do not exist.
   Confirm before assuming.
