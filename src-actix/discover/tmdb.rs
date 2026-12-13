@@ -514,7 +514,9 @@ async fn person_resolve(query: web::Query<ResolvePersonQuery>) -> Result<impl Re
             let found = ["cast", "crew"].iter().find_map(|list| {
                 body[*list].as_array()?.iter().find_map(|p| {
                     let name = p["name"].as_str()?;
-                    (fold_name(name) == wanted).then(|| p["id"].as_u64()).flatten()
+                    (fold_name(name) == wanted)
+                        .then(|| p["id"].as_u64())
+                        .flatten()
                 })
             });
             if let Some(id) = found {
@@ -556,14 +558,19 @@ async fn person_detail(path: web::Path<u64>) -> Result<impl Responder> {
         .get(format!("{}/person/{}", TMDB_BASE, id))
         .query(&[
             ("api_key", TMDB_API_KEY),
-            ("append_to_response", "combined_credits,images,external_ids,tagged_images"),
+            (
+                "append_to_response",
+                "combined_credits,images,external_ids,tagged_images",
+            ),
         ])
         .send()
         .await
         .map_err(|e| color_eyre::eyre::eyre!("TMDB request failed: {}", e.without_url()))?;
 
     if resp.status() == reqwest::StatusCode::NOT_FOUND {
-        return Err(crate::http_error::Error::NotFound("Person not found".to_string()));
+        return Err(crate::http_error::Error::NotFound(
+            "Person not found".to_string(),
+        ));
     }
 
     let body: serde_json::Value = resp

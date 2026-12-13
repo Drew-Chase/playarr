@@ -111,13 +111,25 @@ async fn library_tmdb(plex: web::Data<PlexClient>) -> Result<impl Responder> {
 
     let mut movie = serde_json::Map::new();
     let mut tv = serde_json::Map::new();
-    for (kind, body) in futures_util::future::join_all(fetches).await.into_iter().flatten() {
+    for (kind, body) in futures_util::future::join_all(fetches)
+        .await
+        .into_iter()
+        .flatten()
+    {
         let target = if kind == "movie" { &mut movie } else { &mut tv };
-        for item in body["MediaContainer"]["Metadata"].as_array().into_iter().flatten() {
-            let Some(rating_key) = item["ratingKey"].as_str() else { continue };
-            let tmdb = item["Guid"].as_array().into_iter().flatten().find_map(|g| {
-                g["id"].as_str()?.strip_prefix("tmdb://").map(str::to_owned)
-            });
+        for item in body["MediaContainer"]["Metadata"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            let Some(rating_key) = item["ratingKey"].as_str() else {
+                continue;
+            };
+            let tmdb = item["Guid"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find_map(|g| g["id"].as_str()?.strip_prefix("tmdb://").map(str::to_owned));
             if let Some(tmdb) = tmdb {
                 target.insert(tmdb, json!(rating_key));
             }
@@ -128,5 +140,10 @@ async fn library_tmdb(plex: web::Data<PlexClient>) -> Result<impl Responder> {
 }
 
 pub fn configure(cfg: &mut web::ServiceConfig) {
-    cfg.service(web::scope("/search").service(search).service(by_tmdb).service(library_tmdb));
+    cfg.service(
+        web::scope("/search")
+            .service(search)
+            .service(by_tmdb)
+            .service(library_tmdb),
+    );
 }
