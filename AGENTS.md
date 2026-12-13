@@ -44,6 +44,8 @@ Key facts:
 - **Data / formats / protocols:**
   - Config is TOML at `%APPDATA%/playarr/config.toml` (Windows) or
     `~/.config/playarr/config.toml` (resolved with `dirs::config_dir()`).
+    `PLAYARR_CONFIG_DIR` overrides the directory; the Docker image sets it to
+    `/config`, runs as UID/GID 568 and probes `/api/health`.
   - REST JSON under `/api`; errors use the `http_error::Error` enum and return
     `{ error, status }`.
   - Watch party messages are the `WsMessage` enum in

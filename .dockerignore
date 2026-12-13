@@ -1,0 +1,17 @@
+# Build outputs and dependencies are recreated inside the image
+target/
+node_modules/
+dist/
+
+# Local tooling and editor state
+.git/
+.idea/
+.vscode/
+.claude/
+.bruno/
+docs/
+
+# Never send secrets to the build context
+.env
+.env.*
+config.toml

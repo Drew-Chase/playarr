@@ -22,9 +22,18 @@ RUN strip target/release/playarr
 
 FROM alpine:latest
 ENV PLAYARR_PORT=3698
-RUN mkdir -p /app
+# config.toml lives here; mount a volume to keep it across container updates
+ENV PLAYARR_CONFIG_DIR=/config
+RUN mkdir -p /app /config && chown 568:568 /config
 COPY --from=builder /build/target/release/playarr /app/playarr
 RUN chmod +x /app/playarr
 WORKDIR /app
+# Run unprivileged. 568 is the "apps" user on TrueNAS; any UID works as long
+# as it can write to /config.
+USER 568:568
+VOLUME /config
 EXPOSE 3698
+# busybox wget ships with Alpine; /api/health never calls upstream services
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD wget -q -O /dev/null "http://127.0.0.1:${PLAYARR_PORT}/api/health" || exit 1
 CMD /app/playarr

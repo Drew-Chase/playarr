@@ -36,7 +36,9 @@ Download the latest build from the [releases page](https://github.com/Drew-Chase
   ```
 
   On a desktop this installs the tray build into `~/.local/bin` and starts it at sign-in. On a server (no display) it installs the headless build into `/usr/local/bin`; add `PLAYARR_SERVICE=1` (`... | PLAYARR_SERVICE=1 sh`) to run it as a systemd service. See the top of [`packaging/installer.sh`](packaging/installer.sh) for every option.
-- **Docker**: `docker run -p 3698:3698 ghcr.io/drew-chase/playarr:latest`
+- **Docker**: `docker run -p 3698:3698 -v playarr-config:/config ghcr.io/drew-chase/playarr:latest`
+
+  The image runs as UID/GID 568 and keeps `config.toml` in `/config`. With a host folder instead of a named volume, make it writable by that user (`chown 568:568 /path/to/config`), or pick another user with `--user`. Images before 2.1.0 ran as root and kept the config in `/root/.config/playarr`; to upgrade, copy `config.toml` from there into the new volume.
 
 On Windows, macOS and Linux desktops Playarr shows a system tray icon with **Open Playarr**, **Check for Updates**, **Restart** and **Quit**. Run with `--headless` (or `PLAYARR_HEADLESS=1`) to skip the tray; Linux skips it automatically when there is no display.
 
@@ -89,6 +91,9 @@ On first launch, Playarr creates a config file at:
 
 - **Windows**: `%APPDATA%/playarr/config.toml`
 - **Linux/macOS**: `~/.config/playarr/config.toml`
+- **Docker**: `/config/config.toml`
+
+Set `PLAYARR_CONFIG_DIR` to keep `config.toml` in another directory.
 
 All services can be configured through the **Settings** page in the UI:
 
