@@ -171,13 +171,30 @@ function MediaInfo({item}: { item: PlexMediaItem }) {
     );
 }
 
-function CastSection({roles}: { roles: PlexRole[] }) {
+/** The TMDB title a cast list belongs to, so a name resolves to the right person. */
+interface CastContext {
+    tmdbId?: number;
+    type: "movie" | "tv";
+}
+
+/** Plex roles carry no TMDB id, so faces link to a lookup that resolves the name. */
+function personLookupHref(name: string, context?: CastContext): string {
+    const params = new URLSearchParams({name});
+    if (context?.tmdbId) {
+        params.set("tmdb", String(context.tmdbId));
+        params.set("type", context.type);
+    }
+    return `/person/lookup?${params.toString()}`;
+}
+
+function CastSection({roles, context}: { roles: PlexRole[]; context?: CastContext }) {
     return (
         <CastRow people={roles.map(role => ({
             key: `${role.tag}-${role.role}`,
             name: role.tag,
             role: role.role,
             imageUrl: role.thumb ? plexImage(role.thumb, 240, 240) : undefined,
+            href: personLookupHref(role.tag, context),
         }))}/>
     );
 }
@@ -541,7 +558,7 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
     );
 }
 
-function EpisodeDetail({item, onAutoSearch, onManualSearch, serviceName, plexUrl, serviceUrl}: { item: PlexMediaItem; onAutoSearch?: () => void; onManualSearch?: () => void; serviceName?: "Sonarr" | "Radarr"; plexUrl?: string; serviceUrl?: string }) {
+function EpisodeDetail({item, castContext, onAutoSearch, onManualSearch, serviceName, plexUrl, serviceUrl}: { item: PlexMediaItem; castContext?: CastContext; onAutoSearch?: () => void; onManualSearch?: () => void; serviceName?: "Sonarr" | "Radarr"; plexUrl?: string; serviceUrl?: string }) {
     const thumbUrl = item.thumb ? `/api/media/${item.ratingKey}/thumb` : "";
     const progress = item.viewOffset && item.duration
         ? (item.viewOffset / item.duration) * 100
@@ -572,7 +589,7 @@ function EpisodeDetail({item, onAutoSearch, onManualSearch, serviceName, plexUrl
 
             {/* Cast & Crew */}
             {item.Role && item.Role.length > 0 && (
-                <CastSection roles={item.Role}/>
+                <CastSection roles={item.Role} context={castContext}/>
             )}
         </div>
     );
@@ -609,6 +626,9 @@ export default function Detail() {
         undefined
     );
     const radarrMovie = useRadarrMovieByTmdb(item?.type === "movie" ? tmdbId : undefined);
+    const castContext: CastContext = item?.type === "movie"
+        ? {tmdbId, type: "movie"}
+        : {tmdbId: item?.type === "show" ? tmdbId : showTmdbId, type: "tv"};
 
     // Fetch Sonarr episodes for episode-level search
     const {data: sonarrEpisodes} = useSonarrEpisodes(sonarrSeries?.id);
@@ -713,7 +733,7 @@ export default function Detail() {
                 <DetailBreadcrumbs item={item}/>
 
                 {item.type === "episode" ? (
-                    <EpisodeDetail item={item} onAutoSearch={canSearch ? handleAutoSearch : undefined} onManualSearch={canSearch ? () => setSearchModalOpen(true) : undefined} serviceName={searchService} plexUrl={plexExternalUrl} serviceUrl={serviceExternalUrl}/>
+                    <EpisodeDetail item={item} castContext={castContext} onAutoSearch={canSearch ? handleAutoSearch : undefined} onManualSearch={canSearch ? () => setSearchModalOpen(true) : undefined} serviceName={searchService} plexUrl={plexExternalUrl} serviceUrl={serviceExternalUrl}/>
                 ) : (
                     /* Movie / Show / Season — poster + metadata layout */
                     <div>
@@ -744,7 +764,7 @@ export default function Detail() {
 
                         {/* Cast & Crew */}
                         {item.Role && item.Role.length > 0 && (
-                            <CastSection roles={item.Role}/>
+                            <CastSection roles={item.Role} context={castContext}/>
                         )}
 
                         {/* Reviews */}

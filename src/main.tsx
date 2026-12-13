@@ -14,6 +14,7 @@ import Search from "./pages/Search.tsx";
 import TmdbDetail, {DiscoverRedirect} from "./pages/TmdbDetail.tsx";
 import TmdbSeason from "./pages/TmdbSeason.tsx";
 import Calendar from "./pages/Calendar.tsx";
+import Person, {PersonLookup} from "./pages/Person.tsx";
 import Playlist from "./pages/Playlist.tsx";
 import Login from "./pages/Login.tsx";
 import Setup from "./pages/Setup.tsx";
@@ -45,6 +46,8 @@ export function AppRoutes({playerElement}: { playerElement?: React.ReactNode }) 
                 <Route path="/discover/:mediaType/:tmdbId" element={<DiscoverRedirect/>}/>
                 <Route path="/detail/tmdb/tv/:tmdbId/season/:season" element={<TmdbSeason/>}/>
                 <Route path="/detail/tmdb/:mediaType/:tmdbId" element={<TmdbDetail/>}/>
+                <Route path="/person/lookup" element={<PersonLookup/>}/>
+                <Route path="/person/:personId" element={<Person/>}/>
                 <Route path="/calendar" element={<Calendar/>}/>
                 <Route path="/playlist/:id" element={<Playlist/>}/>
             </Route>

@@ -451,6 +451,129 @@ async fn by_genre() -> Result<impl Responder> {
     Ok(HttpResponse::Ok().json(groups))
 }
 
+#[derive(serde::Deserialize)]
+struct ResolvePersonQuery {
+    name: String,
+    tmdb_id: Option<u64>,
+    /// `movie` or `tv`: the title the name was credited on
+    #[serde(rename = "type")]
+    media_type: Option<String>,
+}
+
+/// Folds a name for loose comparison: lowercase, common Latin accents
+/// stripped, punctuation and spaces dropped ("Zoë Kravitz" == "zoe kravitz").
+fn fold_name(name: &str) -> String {
+    name.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' => 'a',
+            'ç' | 'ć' | 'č' => 'c',
+            'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ę' => 'e',
+            'ì' | 'í' | 'î' | 'ï' | 'ī' => 'i',
+            'ñ' | 'ń' => 'n',
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'ō' => 'o',
+            'ù' | 'ú' | 'û' | 'ü' | 'ū' => 'u',
+            'ý' | 'ÿ' => 'y',
+            'š' | 'ś' => 's',
+            'ž' | 'ź' | 'ż' => 'z',
+            'ł' => 'l',
+            other => other,
+        })
+        .filter(|c| c.is_alphanumeric())
+        .collect()
+}
+
+/// Finds the TMDB person id for a name, e.g. a Plex cast member, which has no
+/// TMDB id. The title's own credits are tried first so a common name still
+/// lands on the right person; a person search is the fallback.
+#[get("/person/resolve")]
+async fn person_resolve(query: web::Query<ResolvePersonQuery>) -> Result<impl Responder> {
+    let wanted = fold_name(&query.name);
+    if wanted.is_empty() {
+        return Ok(HttpResponse::Ok().json(serde_json::json!({ "id": null })));
+    }
+    let client = tmdb_client();
+
+    let credits_path = match (query.tmdb_id, query.media_type.as_deref()) {
+        (Some(id), Some("movie")) => Some(format!("{}/movie/{}/credits", TMDB_BASE, id)),
+        (Some(id), Some("tv")) => Some(format!("{}/tv/{}/aggregate_credits", TMDB_BASE, id)),
+        _ => None,
+    };
+
+    if let Some(url) = credits_path {
+        let credits = client
+            .get(url)
+            .query(&[("api_key", TMDB_API_KEY)])
+            .send()
+            .await
+            .ok()
+            .filter(|r| r.status().is_success());
+        if let Some(resp) = credits
+            && let Ok(body) = resp.json::<serde_json::Value>().await
+        {
+            let found = ["cast", "crew"].iter().find_map(|list| {
+                body[*list].as_array()?.iter().find_map(|p| {
+                    let name = p["name"].as_str()?;
+                    (fold_name(name) == wanted).then(|| p["id"].as_u64()).flatten()
+                })
+            });
+            if let Some(id) = found {
+                return Ok(HttpResponse::Ok().json(serde_json::json!({ "id": id })));
+            }
+        }
+    }
+
+    let people = client
+        .get(format!("{}/search/person", TMDB_BASE))
+        .query(&[
+            ("api_key", TMDB_API_KEY),
+            ("query", query.name.as_str()),
+            ("include_adult", "false"),
+        ])
+        .send()
+        .await
+        .map_err(|e| color_eyre::eyre::eyre!("TMDB request failed: {}", e.without_url()))?
+        .json::<serde_json::Value>()
+        .await
+        .map_err(|e| color_eyre::eyre::eyre!("TMDB parse failed: {}", e.without_url()))?;
+
+    let results = people["results"].as_array().cloned().unwrap_or_default();
+    // Prefer an exact name match, then TMDB's own ranking
+    let id = results
+        .iter()
+        .find(|p| p["name"].as_str().is_some_and(|n| fold_name(n) == wanted))
+        .or_else(|| results.first())
+        .and_then(|p| p["id"].as_u64());
+
+    Ok(HttpResponse::Ok().json(serde_json::json!({ "id": id })))
+}
+
+#[get("/person/{id}")]
+async fn person_detail(path: web::Path<u64>) -> Result<impl Responder> {
+    let id = path.into_inner();
+    let client = tmdb_client();
+    let resp = client
+        .get(format!("{}/person/{}", TMDB_BASE, id))
+        .query(&[
+            ("api_key", TMDB_API_KEY),
+            ("append_to_response", "combined_credits,images,external_ids,tagged_images"),
+        ])
+        .send()
+        .await
+        .map_err(|e| color_eyre::eyre::eyre!("TMDB request failed: {}", e.without_url()))?;
+
+    if resp.status() == reqwest::StatusCode::NOT_FOUND {
+        return Err(crate::http_error::Error::NotFound("Person not found".to_string()));
+    }
+
+    let body: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| color_eyre::eyre::eyre!("TMDB parse failed: {}", e.without_url()))?;
+
+    Ok(HttpResponse::Ok().json(body))
+}
+
 pub fn configure(cfg: &mut web::ServiceConfig) {
     cfg.service(
         web::scope("/discover")
@@ -464,6 +587,9 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
             .service(movie_detail)
             .service(tv_season)
             .service(tv_detail)
+            // `resolve` before `{id}`, so it isn't parsed as an id
+            .service(person_resolve)
+            .service(person_detail)
             .service(youtube_stream),
     );
 }

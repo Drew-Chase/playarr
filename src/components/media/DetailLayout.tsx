@@ -117,6 +117,50 @@ export interface CastPerson {
     name: string;
     role?: string;
     imageUrl?: string;
+    /** Profile page for this person; makes the face clickable. */
+    href?: string;
+}
+
+function CastFace({person}: { person: CastPerson }) {
+    const body = (
+        <>
+            <div className="relative w-[120px] h-[120px] mx-auto">
+                <div className="w-full h-full rounded-full overflow-hidden bg-content2 shadow-card">
+                    {person.imageUrl ? (
+                        <img
+                            src={person.imageUrl}
+                            alt={person.name}
+                            className="w-full h-full object-cover transition-transform duration-300 ease-out group-hover/person:scale-110"
+                            loading="lazy"
+                        />
+                    ) : (
+                        <div className="w-full h-full flex items-center justify-center">
+                            <Icon icon="mdi:account" width="48" className="text-default-400"/>
+                        </div>
+                    )}
+                </div>
+                {person.href && (
+                    <div className="absolute inset-0 rounded-full ring-0 ring-primary/80 ring-offset-0 ring-offset-background transition-all duration-200 group-hover/person:ring-2 group-hover/person:ring-offset-2 group-focus-visible/person:ring-2"/>
+                )}
+            </div>
+            <p className={`text-sm font-medium mt-2 truncate transition-colors ${person.href ? "group-hover/person:text-primary" : ""}`}>{person.name}</p>
+            {person.role && <p className="text-xs text-default-400 truncate">{person.role}</p>}
+        </>
+    );
+
+    if (!person.href) {
+        return <div className="flex-shrink-0 w-[120px] text-center">{body}</div>;
+    }
+
+    return (
+        <Link
+            to={person.href}
+            className="group/person flex-shrink-0 w-[120px] pt-1 text-center outline-none transition-transform duration-200 hover:-translate-y-1 active:scale-[0.97]"
+            aria-label={`${person.name}${person.role ? `, ${person.role}` : ""}: view profile`}
+        >
+            {body}
+        </Link>
+    );
 }
 
 /** Horizontally scrolling row of cast members with round photos. */
@@ -143,22 +187,8 @@ export function CastRow({people}: { people: CastPerson[] }) {
                     <Icon icon="mdi:chevron-left" width="28" className="text-white"/>
                 </button>
 
-                <div ref={scrollRef} className="flex gap-5 overflow-x-auto pb-2" style={{scrollbarWidth: "none"}}>
-                    {people.map((person) => (
-                        <div key={person.key} className="flex-shrink-0 w-[120px] text-center">
-                            <div className="w-[120px] h-[120px] rounded-full overflow-hidden bg-content2 mx-auto">
-                                {person.imageUrl ? (
-                                    <img src={person.imageUrl} alt={person.name} className="w-full h-full object-cover" loading="lazy"/>
-                                ) : (
-                                    <div className="w-full h-full flex items-center justify-center">
-                                        <Icon icon="mdi:account" width="48" className="text-default-400"/>
-                                    </div>
-                                )}
-                            </div>
-                            <p className="text-sm font-medium mt-2 truncate">{person.name}</p>
-                            {person.role && <p className="text-xs text-default-400 truncate">{person.role}</p>}
-                        </div>
-                    ))}
+                <div ref={scrollRef} className="flex gap-5 overflow-x-auto pb-2 px-1 -mx-1" style={{scrollbarWidth: "none"}}>
+                    {people.map((person) => <CastFace key={person.key} person={person}/>)}
                 </div>
 
                 <button

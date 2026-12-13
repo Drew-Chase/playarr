@@ -586,6 +586,64 @@ export interface TmdbSeasonDetail {
     episodes: TmdbEpisode[];
 }
 
+export interface TmdbPersonCredit {
+    id: number;
+    media_type: "movie" | "tv";
+    title?: string;
+    name?: string;
+    character?: string;
+    job?: string;
+    department?: string;
+    poster_path: string | null;
+    backdrop_path: string | null;
+    release_date?: string;
+    first_air_date?: string;
+    vote_average: number;
+    vote_count: number;
+    popularity: number;
+    genre_ids: number[];
+    episode_count?: number;
+    credit_id: string;
+}
+
+export interface TmdbImage {
+    file_path: string;
+    aspect_ratio: number;
+    width: number;
+    height: number;
+    vote_average?: number;
+}
+
+export interface TmdbPersonExternalIds {
+    imdb_id?: string | null;
+    instagram_id?: string | null;
+    twitter_id?: string | null;
+    tiktok_id?: string | null;
+}
+
+export interface TmdbPerson {
+    id: number;
+    name: string;
+    biography: string;
+    birthday: string | null;
+    deathday: string | null;
+    place_of_birth: string | null;
+    known_for_department: string;
+    profile_path: string | null;
+    also_known_as: string[];
+    homepage: string | null;
+    external_ids?: TmdbPersonExternalIds;
+    images?: { profiles: TmdbImage[] };
+    tagged_images?: { results: (TmdbImage & { media_type?: string })[] };
+    combined_credits?: { cast: TmdbPersonCredit[]; crew: TmdbPersonCredit[] };
+}
+
+/** TMDB id → Plex rating key, per kind. */
+export interface PlexTmdbIndex {
+    movie: Record<string, string>;
+    tv: Record<string, string>;
+}
+
 // Sonarr/Radarr types
 export interface QualityProfile {
     id: number;

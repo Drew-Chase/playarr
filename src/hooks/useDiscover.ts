@@ -4,6 +4,8 @@ import type {
     TmdbMovieDetail,
     TmdbTvDetail,
     TmdbSeasonDetail,
+    TmdbPerson,
+    PlexTmdbIndex,
     DiscoverResults,
     SonarrSeries,
     SonarrEpisode,
@@ -36,6 +38,39 @@ export function useTmdbSeason(tmdbId: string | undefined, seasonNumber: number |
         queryKey: ["tmdb", "tv", tmdbId, "season", seasonNumber],
         queryFn: () => api.get<TmdbSeasonDetail>(`/discover/tv/${tmdbId}/season/${seasonNumber}`),
         enabled: !!tmdbId && seasonNumber !== undefined,
+    });
+}
+
+export function useTmdbPerson(personId: string | undefined) {
+    return useQuery({
+        queryKey: ["tmdb", "person", personId],
+        queryFn: () => api.get<TmdbPerson>(`/discover/person/${personId}`),
+        enabled: !!personId,
+        staleTime: 10 * 60_000,
+    });
+}
+
+/** TMDB person id for a name, using the title's credits to disambiguate when given. */
+export function useResolvePerson(name: string | null, tmdbId: string | null, type: string | null) {
+    const params: Record<string, string> = {name: name ?? ""};
+    if (tmdbId && type) {
+        params.tmdb_id = tmdbId;
+        params.type = type;
+    }
+    return useQuery({
+        queryKey: ["tmdb", "person-resolve", name, tmdbId, type],
+        queryFn: () => api.get<{ id: number | null }>("/discover/person/resolve", params),
+        enabled: !!name,
+        staleTime: Infinity,
+    });
+}
+
+/** Which TMDB titles Plex already has, keyed by TMDB id. */
+export function usePlexTmdbIndex() {
+    return useQuery({
+        queryKey: ["plex", "library-tmdb"],
+        queryFn: () => api.get<PlexTmdbIndex>("/search/library-tmdb"),
+        staleTime: 5 * 60_000,
     });
 }
 

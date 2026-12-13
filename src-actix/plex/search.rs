@@ -77,6 +77,56 @@ async fn by_tmdb(
     Ok(HttpResponse::Ok().json(json!({ "ratingKey": rating_key })))
 }
 
+/// Every TMDB id in the movie and show libraries, mapped to its Plex rating
+/// key: `{"movie": {"603": "1234"}, "tv": {...}}`. Lets a page mark many
+/// TMDB titles as in-library with one request.
+#[get("/library-tmdb")]
+async fn library_tmdb(plex: web::Data<PlexClient>) -> Result<impl Responder> {
+    let sections = plex.send_json(plex.get("/library/sections")?).await?;
+    let wanted: Vec<(String, &'static str)> = sections["MediaContainer"]["Directory"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|dir| {
+            let kind = match dir["type"].as_str()? {
+                "movie" => "movie",
+                "show" => "tv",
+                _ => return None,
+            };
+            Some((dir["key"].as_str()?.to_owned(), kind))
+        })
+        .collect();
+
+    let fetches = wanted.into_iter().map(|(key, kind)| {
+        let plex = plex.clone();
+        async move {
+            let req = plex
+                .get(&format!("/library/sections/{}/all", key))
+                .ok()?
+                .query(&[("includeGuids", "1")]);
+            let body = plex.send_json(req).await.ok()?;
+            Some((kind, body))
+        }
+    });
+
+    let mut movie = serde_json::Map::new();
+    let mut tv = serde_json::Map::new();
+    for (kind, body) in futures_util::future::join_all(fetches).await.into_iter().flatten() {
+        let target = if kind == "movie" { &mut movie } else { &mut tv };
+        for item in body["MediaContainer"]["Metadata"].as_array().into_iter().flatten() {
+            let Some(rating_key) = item["ratingKey"].as_str() else { continue };
+            let tmdb = item["Guid"].as_array().into_iter().flatten().find_map(|g| {
+                g["id"].as_str()?.strip_prefix("tmdb://").map(str::to_owned)
+            });
+            if let Some(tmdb) = tmdb {
+                target.insert(tmdb, json!(rating_key));
+            }
+        }
+    }
+
+    Ok(HttpResponse::Ok().json(json!({ "movie": movie, "tv": tv })))
+}
+
 pub fn configure(cfg: &mut web::ServiceConfig) {
-    cfg.service(web::scope("/search").service(search).service(by_tmdb));
+    cfg.service(web::scope("/search").service(search).service(by_tmdb).service(library_tmdb));
 }

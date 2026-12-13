@@ -8,6 +8,7 @@ export function tmdbCastPeople(cast: TmdbCastMember[] | undefined) {
         name: member.name,
         role: member.character,
         imageUrl: member.profile_path ? tmdbImage(member.profile_path, "w185") : undefined,
+        href: `/person/${member.id}`,
     }));
 }
 
