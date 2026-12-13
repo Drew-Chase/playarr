@@ -7,12 +7,26 @@ use models::AppConfig;
 
 pub type SharedConfig = Arc<RwLock<AppConfig>>;
 
+/// Environment variable naming the directory that holds `config.toml`.
+/// The Docker image sets it to `/config`, its persistent volume.
+pub const CONFIG_DIR_ENV: &str = "PLAYARR_CONFIG_DIR";
+
 /// Returns the path to the config file.
+/// With `PLAYARR_CONFIG_DIR` set: $PLAYARR_CONFIG_DIR/config.toml
 /// On Windows: %APPDATA%/playarr/config.toml
 /// On Linux/macOS: ~/.config/playarr/config.toml
 pub fn config_path() -> PathBuf {
-    let base = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
-    base.join("playarr").join("config.toml")
+    resolve_config_path(std::env::var_os(CONFIG_DIR_ENV).map(PathBuf::from))
+}
+
+fn resolve_config_path(override_dir: Option<PathBuf>) -> PathBuf {
+    match override_dir.filter(|dir| !dir.as_os_str().is_empty()) {
+        Some(dir) => dir.join("config.toml"),
+        None => dirs::config_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("playarr")
+            .join("config.toml"),
+    }
 }
 
 /// Load config from disk, or return default if not found.
@@ -102,4 +116,21 @@ pub fn init_shared_config() -> SharedConfig {
     }
 
     Arc::new(RwLock::new(config))
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::*;
+
+    #[test]
+    fn override_dir_holds_config_directly() {
+        let path = resolve_config_path(Some(PathBuf::from("/config")));
+        assert_eq!(path, PathBuf::from("/config").join("config.toml"));
+    }
+
+    #[test]
+    fn empty_override_falls_back_to_platform_dir() {
+        let path = resolve_config_path(Some(PathBuf::new()));
+        assert!(path.ends_with(PathBuf::from("playarr").join("config.toml")));
+    }
 }
