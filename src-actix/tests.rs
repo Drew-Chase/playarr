@@ -79,6 +79,7 @@ macro_rules! test_app {
                 .service(
                     web::scope("/api")
                         .wrap(actix_web::middleware::from_fn(crate::auth::session::require_session))
+                        .configure(crate::status_endpoints::configure)
                         .configure(crate::settings::endpoints::configure)
                         .configure(crate::auth::plex_auth::configure)
                         .configure(crate::plex::libraries::configure)
@@ -477,6 +478,18 @@ async fn public_routes_work_without_a_session() {
     let req = test::TestRequest::post().uri("/api/auth/logout").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
+}
+
+#[actix_rt::test]
+async fn health_answers_without_a_session_or_upstreams() {
+    // No mock server: the probe must not depend on Plex being reachable.
+    let app = test_app!(mock_config("http://127.0.0.1:9", ""));
+
+    let req = test::TestRequest::get().uri("/api/health").to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: serde_json::Value = test::read_body_json(resp).await;
+    assert_eq!(body["status"], "ok");
 }
 
 #[actix_rt::test]

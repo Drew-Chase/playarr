@@ -3,6 +3,16 @@ info:
   title: playarr-openapi
   version: 1.0.0
 paths:
+  /api/health:
+    get:
+      summary: Liveness probe
+      operationId: Liveness probe
+      description: ''
+      tags:
+        - status
+      responses:
+        '200':
+          description: ''
   /api/auth/logout:
     post:
       summary: Clear stored Plex auth token

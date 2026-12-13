@@ -90,6 +90,7 @@ fn is_public(path: &str) -> bool {
         "/api/auth/",  // sign-in flow, current user (returns its own 401), logout
         "/api/setup",  // first-run setup (only usable before the server is configured)
         "/api/status", // health/status page
+        "/api/health", // container liveness probe
     ];
     PUBLIC_PREFIXES.iter().any(|p| path.starts_with(p))
 }
@@ -156,6 +157,7 @@ mod tests {
         assert!(is_public("/api/auth/pin"));
         assert!(is_public("/api/setup/test/sonarr"));
         assert!(is_public("/api/status"));
+        assert!(is_public("/api/health"));
         assert!(!is_public("/api/settings"));
         assert!(!is_public("/api/media/stream-proxy/library/parts/1/file.mkv"));
         assert!(!is_public("/api/authx"));

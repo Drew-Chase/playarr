@@ -23,9 +23,32 @@
     { "name": "Discover", "description": "TMDB trending, upcoming, and recent content" },
     { "name": "Downloads", "description": "Aggregated download client monitoring" },
     { "name": "Watch Party", "description": "Synchronized group viewing rooms" },
-    { "name": "Settings", "description": "Application configuration" }
+    { "name": "Settings", "description": "Application configuration" },
+    { "name": "Status", "description": "Health and service status" }
   ],
   "paths": {
+    "/health": {
+      "get": {
+        "tags": ["Status"],
+        "operationId": "health",
+        "summary": "Liveness probe",
+        "description": "Public, and never calls an upstream service. Used by the Docker HEALTHCHECK.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Server is up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "status": { "type": "string", "example": "ok" } }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/pin": {
       "post": {
         "tags": ["Auth"],

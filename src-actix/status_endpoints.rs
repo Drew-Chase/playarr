@@ -380,11 +380,19 @@ async fn get_status(
     }))
 }
 
+/// Liveness probe for container healthchecks. Answers without touching any
+/// upstream service, unlike `/api/status`, which pings every configured one.
+#[get("/health")]
+async fn liveness() -> impl Responder {
+    HttpResponse::Ok().json(json!({ "status": "ok" }))
+}
+
 // ---------------------------------------------------------------------------
 // Route configuration
 // ---------------------------------------------------------------------------
 
 pub fn configure(cfg: &mut web::ServiceConfig) {
+    cfg.service(liveness);
     cfg.service(
         web::scope("/status")
             .service(get_status)
