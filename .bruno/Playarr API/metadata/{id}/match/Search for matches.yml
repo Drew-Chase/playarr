@@ -1,0 +1,25 @@
+info:
+  name: Search for matches
+  type: http
+  seq: 1
+
+http:
+  method: GET
+  url: "{{baseUrl}}/metadata/:id/matches?title=&year="
+  params:
+    - name: id
+      value: ""
+      type: path
+    - name: title
+      value: ""
+      type: query
+    - name: year
+      value: ""
+      type: query
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

@@ -755,7 +755,11 @@
         "tags": ["Sonarr"],
         "operationId": "sonarrQueue",
         "summary": "Get Sonarr download queue",
-        "description": "Returns up to 50 items currently in the Sonarr download queue with series and episode info.",
+        "description": "Returns a page of the Sonarr download queue with series and episode info.",
+        "parameters": [
+          { "name": "page", "in": "query", "required": false, "description": "Page number", "schema": { "type": "integer", "default": 1, "minimum": 1 } },
+          { "name": "pageSize", "in": "query", "required": false, "description": "Items per page", "schema": { "type": "integer", "default": 50, "minimum": 1, "maximum": 200 } }
+        ],
         "responses": {
           "200": {
             "description": "Sonarr queue page object",
@@ -766,6 +770,103 @@
             }
           },
           "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/sonarr/queue/{id}": {
+      "delete": {
+        "tags": ["Sonarr"],
+        "operationId": "sonarrRemoveQueueItem",
+        "summary": "Remove an item from the Sonarr queue (admin only)",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Queue item id", "schema": { "type": "integer" } },
+          { "name": "removeFromClient", "in": "query", "required": false, "description": "Also delete it from the download client", "schema": { "type": "boolean", "default": true } },
+          { "name": "blocklist", "in": "query", "required": false, "description": "Never grab this release again", "schema": { "type": "boolean", "default": false } },
+          { "name": "skipRedownload", "in": "query", "required": false, "description": "With blocklist, don't search for a replacement", "schema": { "type": "boolean", "default": false } }
+        ],
+        "responses": {
+          "200": { "description": "Removed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/sonarr/queue/grab/{id}": {
+      "post": {
+        "tags": ["Sonarr"],
+        "operationId": "sonarrGrabQueueItem",
+        "summary": "Grab a delayed Sonarr queue item now (admin only)",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Queue item id", "schema": { "type": "integer" } }
+        ],
+        "responses": {
+          "200": { "description": "Sent to the download client", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/sonarr/wanted/{list}": {
+      "get": {
+        "tags": ["Sonarr"],
+        "operationId": "sonarrWanted",
+        "summary": "List Sonarr's missing or cutoff-unmet episodes",
+        "parameters": [
+          { "name": "list", "in": "path", "required": true, "description": "missing (no file) or cutoff (a file below the profile's cutoff)", "schema": { "type": "string", "enum": ["missing", "cutoff"] } },
+          { "name": "page", "in": "query", "required": false, "description": "Page number", "schema": { "type": "integer", "default": 1, "minimum": 1 } },
+          { "name": "pageSize", "in": "query", "required": false, "description": "Items per page", "schema": { "type": "integer", "default": 25, "minimum": 1, "maximum": 200 } },
+          { "name": "monitored", "in": "query", "required": false, "description": "Only monitored items", "schema": { "type": "boolean", "default": true } },
+          { "name": "sortKey", "in": "query", "required": false, "description": "Sonarr sort key", "schema": { "type": "string" } },
+          { "name": "sortDirection", "in": "query", "required": false, "description": "Sort direction", "schema": { "type": "string", "enum": ["ascending", "descending"] } }
+        ],
+        "responses": {
+          "200": { "description": "Sonarr page object (page, pageSize, totalRecords, records)", "content": { "application/json": { "schema": { "type": "object" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/sonarr/tag": {
+      "get": {
+        "tags": ["Sonarr"],
+        "operationId": "sonarrTags",
+        "summary": "List Sonarr tags",
+        "responses": {
+          "200": { "description": "Tags", "content": { "application/json": { "schema": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "integer" }, "label": { "type": "string" } } } } } } },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      },
+      "post": {
+        "tags": ["Sonarr"],
+        "operationId": "sonarrCreateTag",
+        "summary": "Create a Sonarr tag (admin only)",
+        "description": "The label is lower-cased and spaces become dashes, as the arrs expect.",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "type": "object", "required": ["label"], "properties": { "label": { "type": "string" } } } } }
+        },
+        "responses": {
+          "200": { "description": "The created tag", "content": { "application/json": { "schema": { "type": "object", "properties": { "id": { "type": "integer" }, "label": { "type": "string" } } } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/sonarr/series/{id}": {
+      "delete": {
+        "tags": ["Sonarr"],
+        "operationId": "sonarrDeleteSeries",
+        "summary": "Delete a series from Sonarr (admin only)",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Sonarr series id", "schema": { "type": "integer" } },
+          { "name": "deleteFiles", "in": "query", "required": false, "description": "Also delete its files from disk", "schema": { "type": "boolean", "default": false } },
+          { "name": "addExclusion", "in": "query", "required": false, "description": "Add an Sonarr import list exclusion so lists don't add it again", "schema": { "type": "boolean", "default": false } }
+        ],
+        "responses": {
+          "200": { "description": "Deleted", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
         }
       }
     },
@@ -863,7 +964,11 @@
         "tags": ["Radarr"],
         "operationId": "radarrQueue",
         "summary": "Get Radarr download queue",
-        "description": "Returns up to 50 items currently in the Radarr download queue with movie info.",
+        "description": "Returns a page of the Radarr download queue with movie info.",
+        "parameters": [
+          { "name": "page", "in": "query", "required": false, "description": "Page number", "schema": { "type": "integer", "default": 1, "minimum": 1 } },
+          { "name": "pageSize", "in": "query", "required": false, "description": "Items per page", "schema": { "type": "integer", "default": 50, "minimum": 1, "maximum": 200 } }
+        ],
         "responses": {
           "200": {
             "description": "Radarr queue page object",
@@ -874,6 +979,103 @@
             }
           },
           "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/radarr/queue/{id}": {
+      "delete": {
+        "tags": ["Radarr"],
+        "operationId": "radarrRemoveQueueItem",
+        "summary": "Remove an item from the Radarr queue (admin only)",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Queue item id", "schema": { "type": "integer" } },
+          { "name": "removeFromClient", "in": "query", "required": false, "description": "Also delete it from the download client", "schema": { "type": "boolean", "default": true } },
+          { "name": "blocklist", "in": "query", "required": false, "description": "Never grab this release again", "schema": { "type": "boolean", "default": false } },
+          { "name": "skipRedownload", "in": "query", "required": false, "description": "With blocklist, don't search for a replacement", "schema": { "type": "boolean", "default": false } }
+        ],
+        "responses": {
+          "200": { "description": "Removed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/radarr/queue/grab/{id}": {
+      "post": {
+        "tags": ["Radarr"],
+        "operationId": "radarrGrabQueueItem",
+        "summary": "Grab a delayed Radarr queue item now (admin only)",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Queue item id", "schema": { "type": "integer" } }
+        ],
+        "responses": {
+          "200": { "description": "Sent to the download client", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/radarr/wanted/{list}": {
+      "get": {
+        "tags": ["Radarr"],
+        "operationId": "radarrWanted",
+        "summary": "List Radarr's missing or cutoff-unmet movies",
+        "parameters": [
+          { "name": "list", "in": "path", "required": true, "description": "missing (no file) or cutoff (a file below the profile's cutoff)", "schema": { "type": "string", "enum": ["missing", "cutoff"] } },
+          { "name": "page", "in": "query", "required": false, "description": "Page number", "schema": { "type": "integer", "default": 1, "minimum": 1 } },
+          { "name": "pageSize", "in": "query", "required": false, "description": "Items per page", "schema": { "type": "integer", "default": 25, "minimum": 1, "maximum": 200 } },
+          { "name": "monitored", "in": "query", "required": false, "description": "Only monitored items", "schema": { "type": "boolean", "default": true } },
+          { "name": "sortKey", "in": "query", "required": false, "description": "Radarr sort key", "schema": { "type": "string" } },
+          { "name": "sortDirection", "in": "query", "required": false, "description": "Sort direction", "schema": { "type": "string", "enum": ["ascending", "descending"] } }
+        ],
+        "responses": {
+          "200": { "description": "Radarr page object (page, pageSize, totalRecords, records)", "content": { "application/json": { "schema": { "type": "object" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/radarr/tag": {
+      "get": {
+        "tags": ["Radarr"],
+        "operationId": "radarrTags",
+        "summary": "List Radarr tags",
+        "responses": {
+          "200": { "description": "Tags", "content": { "application/json": { "schema": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "integer" }, "label": { "type": "string" } } } } } } },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      },
+      "post": {
+        "tags": ["Radarr"],
+        "operationId": "radarrCreateTag",
+        "summary": "Create a Radarr tag (admin only)",
+        "description": "The label is lower-cased and spaces become dashes, as the arrs expect.",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "type": "object", "required": ["label"], "properties": { "label": { "type": "string" } } } } }
+        },
+        "responses": {
+          "200": { "description": "The created tag", "content": { "application/json": { "schema": { "type": "object", "properties": { "id": { "type": "integer" }, "label": { "type": "string" } } } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/radarr/movie/{id}": {
+      "delete": {
+        "tags": ["Radarr"],
+        "operationId": "radarrDeleteMovie",
+        "summary": "Delete a movie from Radarr (admin only)",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Radarr movie id", "schema": { "type": "integer" } },
+          { "name": "deleteFiles", "in": "query", "required": false, "description": "Also delete its files from disk", "schema": { "type": "boolean", "default": false } },
+          { "name": "addExclusion", "in": "query", "required": false, "description": "Add an Radarr import exclusion so lists don't add it again", "schema": { "type": "boolean", "default": false } }
+        ],
+        "responses": {
+          "200": { "description": "Deleted", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
         }
       }
     },
@@ -1654,6 +1856,92 @@
           "400": { "$ref": "#/components/responses/BadRequest" },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "413": { "description": "File larger than 20 MiB" }
+        }
+      }
+    },
+    "/metadata/{id}/matches": {
+      "get": {
+        "tags": ["Metadata"],
+        "operationId": "searchMatches",
+        "summary": "Search the item's agent for candidate matches (admin only)",
+        "description": "With no title Plex searches the item's own title, as Fix match does when it opens.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Plex rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } },
+          { "name": "title", "in": "query", "required": false, "description": "Title to search for", "schema": { "type": "string" } },
+          { "name": "year", "in": "query", "required": false, "description": "Release year", "schema": { "type": "integer" } },
+          { "name": "agent", "in": "query", "required": false, "description": "Agent identifier; defaults to the library's agent", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Candidates, best first, each with guid, name, year, score and thumb", "content": { "application/json": { "schema": { "type": "array", "items": { "type": "object" } } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/metadata/{id}/match": {
+      "put": {
+        "tags": ["Metadata"],
+        "operationId": "applyMatch",
+        "summary": "Match the item to an agent result (admin only)",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Plex rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "type": "object", "required": ["guid", "name"], "properties": { "guid": { "type": "string", "description": "Agent guid from the matches list, such as plex://movie/…" }, "name": { "type": "string" }, "year": { "type": "integer" } } } } }
+        },
+        "responses": {
+          "200": { "description": "Matched; Plex refreshes the item's metadata", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/metadata/{id}/unmatch": {
+      "put": {
+        "tags": ["Metadata"],
+        "operationId": "unmatch",
+        "summary": "Unmatch the item, clearing its agent metadata (admin only)",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Plex rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } }
+        ],
+        "responses": {
+          "200": { "description": "Unmatched", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/metadata/{id}/prefs": {
+      "get": {
+        "tags": ["Metadata"],
+        "operationId": "getItemSettings",
+        "summary": "List a movie's or show's advanced settings (admin only)",
+        "description": "The visible Plex item preferences, such as episode ordering, with their type, default, current value and choices.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Plex rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } }
+        ],
+        "responses": {
+          "200": { "description": "Settings", "content": { "application/json": { "schema": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "label": { "type": "string" }, "summary": { "type": "string" }, "type": { "type": "string", "enum": ["text", "int", "bool"] }, "default": { "type": "string" }, "value": { "type": "string" }, "enumValues": { "type": "string", "description": "key:Label pairs separated by |" } } } } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "put": {
+        "tags": ["Metadata"],
+        "operationId": "setItemSettings",
+        "summary": "Change a movie's or show's advanced settings (admin only)",
+        "description": "Only keys the server lists for the item are accepted, and each value must fit the setting's type or choices.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Plex rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "type": "object", "required": ["prefs"], "properties": { "prefs": { "type": "object", "additionalProperties": { "type": "string" }, "example": { "showOrdering": "aired" } } } } } }
+        },
+        "responses": {
+          "200": { "description": "Saved", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
         }
       }
     }

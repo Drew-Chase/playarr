@@ -1,0 +1,27 @@
+info:
+  name: Change advanced settings
+  type: http
+  seq: 2
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/metadata/:id/prefs"
+  params:
+    - name: id
+      value: ""
+      type: path
+  body:
+    type: json
+    data: |-
+      {
+        "prefs": {
+          "showOrdering": "aired"
+        }
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

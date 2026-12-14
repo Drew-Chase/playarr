@@ -1,0 +1,28 @@
+info:
+  name: Remove from the Radarr queue
+  type: http
+  seq: 2
+
+http:
+  method: DELETE
+  url: "{{baseUrl}}/radarr/queue/:id?removeFromClient=true&blocklist=false&skipRedownload=false"
+  params:
+    - name: id
+      value: ""
+      type: path
+    - name: removeFromClient
+      value: "true"
+      type: query
+    - name: blocklist
+      value: "false"
+      type: query
+    - name: skipRedownload
+      value: "false"
+      type: query
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

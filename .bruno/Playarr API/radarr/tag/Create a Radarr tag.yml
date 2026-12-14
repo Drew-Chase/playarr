@@ -1,0 +1,21 @@
+info:
+  name: Create a Radarr tag
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: "{{baseUrl}}/radarr/tag"
+  body:
+    type: json
+    data: |-
+      {
+        "label": ""
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

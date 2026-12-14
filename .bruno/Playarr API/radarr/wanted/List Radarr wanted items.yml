@@ -1,0 +1,28 @@
+info:
+  name: List Radarr wanted items
+  type: http
+  seq: 1
+
+http:
+  method: GET
+  url: "{{baseUrl}}/radarr/wanted/:list?page=1&pageSize=25&monitored=true"
+  params:
+    - name: list
+      value: "missing"
+      type: path
+    - name: page
+      value: "1"
+      type: query
+    - name: pageSize
+      value: "25"
+      type: query
+    - name: monitored
+      value: "true"
+      type: query
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

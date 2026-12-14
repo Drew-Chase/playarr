@@ -1675,6 +1675,289 @@ paths:
           description: ''
       requestBody:
         $ref: '#/components/requestBodies/upload_subtitle_to_plex'
+  /api/metadata/:id/matches:
+    get:
+      summary: Search for matches
+      operationId: Search for matches
+      description: ''
+      tags:
+        - metadata
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+        - name: title
+          in: query
+          description: ''
+          required: false
+          example: ''
+        - name: year
+          in: query
+          description: ''
+          required: false
+          example: ''
+  /api/metadata/:id/match:
+    put:
+      summary: Apply a match
+      operationId: Apply a match
+      description: ''
+      tags:
+        - metadata
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/metadata/:id/unmatch:
+    put:
+      summary: Unmatch
+      operationId: Unmatch
+      description: ''
+      tags:
+        - metadata
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/metadata/:id/prefs:
+    get:
+      summary: List advanced settings
+      operationId: List advanced settings
+      description: ''
+      tags:
+        - metadata
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+    put:
+      summary: Change advanced settings
+      operationId: Change advanced settings
+      description: ''
+      tags:
+        - metadata
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/sonarr/queue/:id:
+    delete:
+      summary: Remove from the Sonarr queue
+      operationId: Remove from the Sonarr queue
+      description: ''
+      tags:
+        - sonarr
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+        - name: removeFromClient
+          in: query
+          description: ''
+          required: false
+          example: ''
+        - name: blocklist
+          in: query
+          description: ''
+          required: false
+          example: ''
+        - name: skipRedownload
+          in: query
+          description: ''
+          required: false
+          example: ''
+  /api/sonarr/queue/grab/:id:
+    post:
+      summary: Grab a delayed Sonarr release
+      operationId: Grab a delayed Sonarr release
+      description: ''
+      tags:
+        - sonarr
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/sonarr/wanted/:list:
+    get:
+      summary: List Sonarr wanted items
+      operationId: List Sonarr wanted items
+      description: ''
+      tags:
+        - sonarr
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: list
+          in: query
+          description: ''
+          required: true
+          example: ''
+        - name: page
+          in: query
+          description: ''
+          required: false
+          example: ''
+        - name: pageSize
+          in: query
+          description: ''
+          required: false
+          example: ''
+        - name: monitored
+          in: query
+          description: ''
+          required: false
+          example: ''
+  /api/sonarr/tag:
+    get:
+      summary: List Sonarr tags
+      operationId: List Sonarr tags
+      description: ''
+      tags:
+        - sonarr
+      responses:
+        '200':
+          description: ''
+    post:
+      summary: Create a Sonarr tag
+      operationId: Create a Sonarr tag
+      description: ''
+      tags:
+        - sonarr
+      responses:
+        '200':
+          description: ''
+  /api/radarr/queue/:id:
+    delete:
+      summary: Remove from the Radarr queue
+      operationId: Remove from the Radarr queue
+      description: ''
+      tags:
+        - radarr
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+        - name: removeFromClient
+          in: query
+          description: ''
+          required: false
+          example: ''
+        - name: blocklist
+          in: query
+          description: ''
+          required: false
+          example: ''
+        - name: skipRedownload
+          in: query
+          description: ''
+          required: false
+          example: ''
+  /api/radarr/queue/grab/:id:
+    post:
+      summary: Grab a delayed Radarr release
+      operationId: Grab a delayed Radarr release
+      description: ''
+      tags:
+        - radarr
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/radarr/wanted/:list:
+    get:
+      summary: List Radarr wanted items
+      operationId: List Radarr wanted items
+      description: ''
+      tags:
+        - radarr
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: list
+          in: query
+          description: ''
+          required: true
+          example: ''
+        - name: page
+          in: query
+          description: ''
+          required: false
+          example: ''
+        - name: pageSize
+          in: query
+          description: ''
+          required: false
+          example: ''
+        - name: monitored
+          in: query
+          description: ''
+          required: false
+          example: ''
+  /api/radarr/tag:
+    get:
+      summary: List Radarr tags
+      operationId: List Radarr tags
+      description: ''
+      tags:
+        - radarr
+      responses:
+        '200':
+          description: ''
+    post:
+      summary: Create a Radarr tag
+      operationId: Create a Radarr tag
+      description: ''
+      tags:
+        - radarr
+      responses:
+        '200':
+          description: ''
 servers:
   - url: http://127.0.0.1:8080
 components:
