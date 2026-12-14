@@ -4,15 +4,86 @@ set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
 
 bin_name := "playarr"
 dist_dir := "target/dist"
-export OPENSUBTITLES_API_KEY := ""
-export TMDB_API_KEY := ""
+image := "playarr:dev"
+
+# Keys are read from your environment. TMDB_API_KEY is compiled in (`env!` in
+# src-actix/discover/tmdb.rs): without it builds still succeed, but Discover
+# pages will not load.
+export TMDB_API_KEY := env("TMDB_API_KEY", "")
+export OPENSUBTITLES_API_KEY := env("OPENSUBTITLES_API_KEY", "")
+
+# Debug builds start Vite themselves (vite-actix looks `vite` up on PATH), so
+# put the project's own Vite first.
+export PATH := justfile_directory() / "node_modules" / ".bin" + (if os_family() == "windows" { ";" } else { ":" }) + env("PATH")
 
 @default:
-    @just --list
+    just --list
 
-build:
-    cargo build --release
+# ── Setup ─────────────────────────────────────────────────────────────────────
+
+# Install the frontend dependencies
+install:
+    pnpm install
+
+# Install the cargo tools the recipes use (cargo-watch for `just watch`)
+setup: install
+    cargo install cargo-watch --locked
+
+# ── Development ───────────────────────────────────────────────────────────────
+
+# Run the dev server: backend on :8080, Vite with hot reload on :3000
+dev:
+    cargo run --bin {{ bin_name }}
+
+# Like `dev`, but rebuild and restart the backend when Rust code changes (frontend changes hot-reload through Vite)
+watch:
+    cargo watch --why --watch src-actix --watch Cargo.toml --watch Cargo.lock --exec "run --bin {{ bin_name }}"
+
+# Run the frontend alone on :3000 (API calls need a backend on :8080)
+frontend:
+    pnpm exec vite
+
+# Run an optimized build locally, serving the bundled frontend (builds the frontend first)
+run-release: build-frontend
+    cargo run --release --bin {{ bin_name }}
+
+# ── Checks ────────────────────────────────────────────────────────────────────
+
+# Type-check the backend and the frontend
+check:
+    cargo check --all-targets
+    pnpm exec tsc --noEmit
+
+# Lint the backend (clippy) and type-check the frontend
+lint:
+    cargo clippy --all-targets
+    pnpm exec tsc --noEmit
+
+# Run the backend tests (upstream services are mocked with wiremock)
+test *args:
+    cargo test {{ args }}
+
+# Run backend tests again whenever Rust code changes
+test-watch:
+    cargo watch --watch src-actix --watch Cargo.toml --exec test
+
+# Everything to run before pushing: lint, tests and a frontend build
+ci: lint test build-frontend
+
+# ── Builds ────────────────────────────────────────────────────────────────────
+
+# Build the frontend into target/wwwroot (the release binary embeds it)
+build-frontend:
+    pnpm run build:frontend
+
+# Build the release binary with the system tray, then zip it into target/dist
+build: build-frontend
+    cargo build --release --bin {{ bin_name }}
     just _package
+
+# Build the release binary without the system tray, as the Docker image and Linux servers use
+build-headless: build-frontend
+    cargo build --release --no-default-features --bin {{ bin_name }}
 
 [private]
 [windows]
@@ -31,8 +102,31 @@ _package:
 [private]
 [unix]
 _package:
+    rm -rf "{{ dist_dir }}/_staging"
     mkdir -p "{{ dist_dir }}/_staging"
     cp "target/release/{{ bin_name }}" "{{ dist_dir }}/_staging/"
-    cd "{{ dist_dir }}/_staging" && zip -r "../{{bin_name}}-{{ os() }}-{{ arch() }}.zip" .
+    rm -f "{{ dist_dir }}/{{ bin_name }}-{{ os() }}-{{ arch() }}.zip"
+    cd "{{ dist_dir }}/_staging" && zip -r "../{{ bin_name }}-{{ os() }}-{{ arch() }}.zip" .
     rm -rf "{{ dist_dir }}/_staging"
-    @echo "Packaged: {{ dist_dir }}/{{bin_name}}-{{ os() }}-{{ arch() }}.zip"
+    @echo "Packaged: {{ dist_dir }}/{{ bin_name }}-{{ os() }}-{{ arch() }}.zip"
+
+# ── Docker ────────────────────────────────────────────────────────────────────
+
+# Build the Docker image locally (tagged playarr:dev), passing the keys from your environment
+docker-build:
+    docker build --build-arg TMDB_API_KEY --build-arg OPENSUBTITLES_API_KEY -t {{ image }} .
+
+# Run the local image on :3698, keeping config in the playarr-config volume
+docker-run:
+    docker run --rm -it -p 3698:3698 -v playarr-config:/config --name playarr-dev {{ image }}
+
+# ── Housekeeping ──────────────────────────────────────────────────────────────
+
+# Remove build output (target/, including the bundled frontend and target/dist)
+clean:
+    cargo clean
+
+# Show outdated frontend and backend dependencies
+outdated:
+    -pnpm outdated
+    cargo update --dry-run
