@@ -91,15 +91,24 @@ async fn add_series(
     }
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MoveFiles {
+    /// Move the files when the path or root folder changes.
+    move_files: Option<bool>,
+}
+
 #[put("/series/{id}")]
 async fn update_series(
     sonarr: web::Data<SonarrClient>,
     path: web::Path<u64>,
+    move_query: web::Query<MoveFiles>,
     body: web::Json<serde_json::Value>,
 ) -> Result<impl Responder> {
     let id = path.into_inner();
     let resp = sonarr
         .put(&format!("/series/{}", id))
+        .query(&[("moveFiles", if move_query.move_files.unwrap_or(false) { "true" } else { "false" })])
         .json(&body.into_inner())
         .send()
         .await

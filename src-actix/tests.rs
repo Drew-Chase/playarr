@@ -96,7 +96,8 @@ macro_rules! test_app {
                                     .configure(crate::sonarr::series::configure)
                                     .configure(crate::sonarr::episodes::configure)
                                     .configure(crate::sonarr::calendar::configure)
-                                    .configure(crate::sonarr::queue::configure),
+                                    .configure(crate::sonarr::queue::configure)
+                                    .configure(crate::arr::configure::<SonarrClient>),
                             );
                         })
                         .configure(|cfg: &mut web::ServiceConfig| {
@@ -104,7 +105,8 @@ macro_rules! test_app {
                                 web::scope("/radarr")
                                     .configure(crate::radarr::movies::configure)
                                     .configure(crate::radarr::calendar::configure)
-                                    .configure(crate::radarr::queue::configure),
+                                    .configure(crate::radarr::queue::configure)
+                                    .configure(crate::arr::configure::<RadarrClient>),
                             );
                         })
                         .configure(crate::discover::tmdb::configure)
@@ -2135,3 +2137,218 @@ async fn artwork_from_url_only_accepts_web_addresses() {
     }
 }
 
+
+// ─── Match, show settings, and Sonarr/Radarr management ──────────────────────
+
+#[actix_rt::test]
+async fn match_and_prefs_are_admin_only() {
+    let app = test_app!(mock_config("http://plex.invalid:32400", "admin-token"));
+    let requests = [
+        test::TestRequest::get().uri("/api/metadata/5/matches?title=Heat"),
+        test::TestRequest::put()
+            .uri("/api/metadata/5/match")
+            .set_json(json!({ "guid": "plex://movie/abc", "name": "Heat" })),
+        test::TestRequest::put().uri("/api/metadata/5/unmatch"),
+        test::TestRequest::get().uri("/api/metadata/5/prefs"),
+    ];
+    for req in requests {
+        let resp = test::call_service(&app, req.cookie(shared_user_cookie()).to_request()).await;
+        assert_eq!(resp.status(), 403);
+    }
+}
+
+#[actix_rt::test]
+async fn apply_match_forwards_the_guid() {
+    let mock_server = MockServer::start().await;
+    Mock::given(method("PUT"))
+        .and(path("/library/metadata/55/match"))
+        .and(header("X-Plex-Token", "admin-token"))
+        .and(query_param("guid", "plex://movie/5d776825880197001ec967c1"))
+        .and(query_param("name", "Heat"))
+        .and(query_param("year", "1995"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+
+    let app = test_app!(mock_config(&mock_server.uri(), "admin-token"));
+    let req = test::TestRequest::put()
+        .cookie(admin_cookie())
+        .uri("/api/metadata/55/match")
+        .set_json(json!({ "guid": "plex://movie/5d776825880197001ec967c1", "name": "Heat", "year": 1995 }))
+        .to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 200);
+
+    let bad = test::TestRequest::put()
+        .cookie(admin_cookie())
+        .uri("/api/metadata/55/match")
+        .set_json(json!({ "guid": "javascript:alert(1)", "name": "Heat" }))
+        .to_request();
+    assert_eq!(test::call_service(&app, bad).await.status(), 400);
+}
+
+#[actix_rt::test]
+async fn show_prefs_only_accept_settings_the_server_lists() {
+    let mock_server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/library/metadata/9"))
+        .and(query_param("includePreferences", "1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "MediaContainer": { "Metadata": [{
+                "ratingKey": "9", "type": "show",
+                "Preferences": { "Setting": [
+                    { "id": "showOrdering", "type": "text", "value": "", "default": "",
+                      "enumValues": ":Library default|aired:TheTVDB (Aired)|absolute:TheTVDB (Absolute)" },
+                    { "id": "secret", "type": "text", "hidden": true }
+                ] }
+            }] }
+        })))
+        .mount(&mock_server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/library/metadata/9/prefs"))
+        .and(query_param("showOrdering", "absolute"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+
+    let app = test_app!(mock_config(&mock_server.uri(), "admin-token"));
+    let get = test::TestRequest::get().cookie(admin_cookie()).uri("/api/metadata/9/prefs").to_request();
+    let settings: Value = test::read_body_json(test::call_service(&app, get).await).await;
+    assert_eq!(settings.as_array().map(Vec::len), Some(1), "hidden settings are left out");
+
+    let ok = test::TestRequest::put()
+        .cookie(admin_cookie())
+        .uri("/api/metadata/9/prefs")
+        .set_json(json!({ "prefs": { "showOrdering": "absolute" } }))
+        .to_request();
+    assert_eq!(test::call_service(&app, ok).await.status(), 200);
+
+    for prefs in [json!({ "showOrdering": "dvd" }), json!({ "secret": "x" }), json!({ "title": "x" })] {
+        let req = test::TestRequest::put()
+            .cookie(admin_cookie())
+            .uri("/api/metadata/9/prefs")
+            .set_json(json!({ "prefs": prefs }))
+            .to_request();
+        assert_eq!(test::call_service(&app, req).await.status(), 400);
+    }
+}
+
+#[actix_rt::test]
+async fn arr_removals_are_admin_only() {
+    let config = full_mock_config("http://plex.invalid:32400", "http://sonarr.invalid", "http://radarr.invalid");
+    let app = test_app!(config);
+    let requests = [
+        test::TestRequest::delete().uri("/api/sonarr/queue/3"),
+        test::TestRequest::post().uri("/api/radarr/queue/grab/3"),
+        test::TestRequest::delete().uri("/api/sonarr/series/3?deleteFiles=true"),
+        test::TestRequest::delete().uri("/api/radarr/movie/3"),
+        test::TestRequest::post().uri("/api/sonarr/tag").set_json(json!({ "label": "x" })),
+    ];
+    for req in requests {
+        let resp = test::call_service(&app, req.cookie(shared_user_cookie()).to_request()).await;
+        assert_eq!(resp.status(), 403);
+    }
+}
+
+#[actix_rt::test]
+async fn queue_removal_forwards_its_options() {
+    let sonarr = MockServer::start().await;
+    Mock::given(method("DELETE"))
+        .and(path("/api/v3/queue/12"))
+        .and(header("X-Api-Key", "sonarr-key"))
+        .and(query_param("removeFromClient", "false"))
+        .and(query_param("blocklist", "true"))
+        .and(query_param("skipRedownload", "false"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&sonarr)
+        .await;
+
+    let app = test_app!(full_mock_config("http://plex.invalid:32400", &sonarr.uri(), "http://radarr.invalid"));
+    let req = test::TestRequest::delete()
+        .cookie(admin_cookie())
+        .uri("/api/sonarr/queue/12?removeFromClient=false&blocklist=true")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["success"], true);
+}
+
+#[actix_rt::test]
+async fn deleting_media_uses_each_arrs_exclusion_parameter() {
+    let sonarr = MockServer::start().await;
+    let radarr = MockServer::start().await;
+    Mock::given(method("DELETE"))
+        .and(path("/api/v3/series/4"))
+        .and(query_param("deleteFiles", "true"))
+        .and(query_param("addImportListExclusion", "true"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&sonarr)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api/v3/movie/8"))
+        .and(query_param("deleteFiles", "false"))
+        .and(query_param("addImportExclusion", "true"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&radarr)
+        .await;
+    // GET on the same path still reaches the existing handler.
+    Mock::given(method("GET"))
+        .and(path("/api/v3/series/4"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": 4, "title": "Show" })))
+        .mount(&sonarr)
+        .await;
+
+    let app = test_app!(full_mock_config("http://plex.invalid:32400", &sonarr.uri(), &radarr.uri()));
+    let series = test::TestRequest::delete()
+        .cookie(admin_cookie())
+        .uri("/api/sonarr/series/4?deleteFiles=true&addExclusion=true")
+        .to_request();
+    assert_eq!(test::call_service(&app, series).await.status(), 200);
+    let movie = test::TestRequest::delete()
+        .cookie(admin_cookie())
+        .uri("/api/radarr/movie/8?addExclusion=true")
+        .to_request();
+    assert_eq!(test::call_service(&app, movie).await.status(), 200);
+    let get = test::TestRequest::get().cookie(admin_cookie()).uri("/api/sonarr/series/4").to_request();
+    let body: Value = test::read_body_json(test::call_service(&app, get).await).await;
+    assert_eq!(body["title"], "Show");
+}
+
+#[actix_rt::test]
+async fn wanted_lists_page_and_include_series() {
+    let sonarr = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/v3/wanted/cutoff"))
+        .and(query_param("page", "2"))
+        .and(query_param("pageSize", "25"))
+        .and(query_param("monitored", "true"))
+        .and(query_param("includeSeries", "true"))
+        .and(query_param("includeEpisodeFile", "true"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "page": 2, "totalRecords": 30, "records": [] })))
+        .expect(1)
+        .mount(&sonarr)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v3/wanted/missing"))
+        .respond_with(ResponseTemplate::new(404).set_body_json(json!({ "message": "Not Found" })))
+        .mount(&sonarr)
+        .await;
+
+    let app = test_app!(full_mock_config("http://plex.invalid:32400", &sonarr.uri(), "http://radarr.invalid"));
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/sonarr/wanted/cutoff?page=2").to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["totalRecords"], 30);
+
+    let missing = test::TestRequest::get().cookie(admin_cookie()).uri("/api/sonarr/wanted/missing").to_request();
+    assert_eq!(test::call_service(&app, missing).await.status(), 404);
+    let unknown = test::TestRequest::get().cookie(admin_cookie()).uri("/api/sonarr/wanted/everything").to_request();
+    assert_eq!(test::call_service(&app, unknown).await.status(), 404);
+}

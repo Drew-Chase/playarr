@@ -420,8 +420,10 @@ async fn upload_artwork(
 }
 
 pub fn configure(cfg: &mut web::ServiceConfig) {
+    // One scope: actix does not fall through to a second "/metadata" scope.
+    let scope = super::matching::register(web::scope("/metadata"));
     cfg.service(
-        web::scope("/metadata")
+        scope
             .app_data(web::PayloadConfig::new(MAX_UPLOAD_BYTES))
             .service(preview_artwork)
             .service(list_artwork)

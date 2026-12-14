@@ -50,6 +50,14 @@ impl SonarrClient {
         Ok(())
     }
 
+    /// Any method against `/api/v3{path}`, with the API key.
+    pub fn request(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
+        let url = format!("{}/api/v3{}", self.base_url(), path);
+        self.http
+            .request(method, &url)
+            .header("X-Api-Key", self.api_key())
+    }
+
     pub fn put(&self, path: &str) -> reqwest::RequestBuilder {
         let url = format!("{}/api/v3{}", self.base_url(), path);
         self.http

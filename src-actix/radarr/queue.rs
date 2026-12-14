@@ -1,14 +1,26 @@
 use actix_web::{get, web, HttpResponse, Responder};
+use serde::Deserialize;
 use crate::http_error::Result;
 use crate::radarr::client::RadarrClient;
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct QueuePage {
+    page: Option<u32>,
+    page_size: Option<u32>,
+}
+
+/// The download queue, a page at a time (50 items unless `pageSize` says otherwise).
 #[get("/queue")]
 async fn queue(
     radarr: web::Data<RadarrClient>,
+    paging: web::Query<QueuePage>,
 ) -> Result<impl Responder> {
+    let page = paging.page.unwrap_or(1).max(1).to_string();
+    let page_size = paging.page_size.unwrap_or(50).clamp(1, 200).to_string();
     let resp = radarr
         .get("/queue")
-        .query(&[("pageSize", "50"), ("includeMovie", "true")])
+        .query(&[("page", page.as_str()), ("pageSize", page_size.as_str()), ("includeMovie", "true")])
         .send()
         .await
         .map_err(|e| color_eyre::eyre::eyre!("Failed to fetch queue: {}", e))?;

@@ -17,6 +17,7 @@ mod downloads;
 mod http_error;
 mod introdb;
 mod plex;
+mod arr;
 mod radarr;
 mod settings;
 mod sonarr;
@@ -182,7 +183,8 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
                                 .configure(sonarr::queue::configure)
                                 .configure(sonarr::profiles::configure)
                                 .configure(sonarr::commands::configure)
-                                .configure(sonarr::releases::configure),
+                                .configure(sonarr::releases::configure)
+                                .configure(arr::configure::<sonarr::client::SonarrClient>),
                         );
                     })
                     .configure(|cfg: &mut web::ServiceConfig| {
@@ -193,7 +195,8 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
                                 .configure(radarr::queue::configure)
                                 .configure(radarr::profiles::configure)
                                 .configure(radarr::commands::configure)
-                                .configure(radarr::releases::configure),
+                                .configure(radarr::releases::configure)
+                                .configure(arr::configure::<radarr::client::RadarrClient>),
                         );
                     })
                     .configure(discover::tmdb::configure)
