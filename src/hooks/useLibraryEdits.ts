@@ -211,3 +211,69 @@ export function useItemSave(item: PlexMediaItem) {
         onError: (err) => toast.error(`Could not save: ${errorMessage(err)}`),
     });
 }
+
+/* Fix match and advanced settings ───────────────────────────────────────── */
+
+/** Candidate matches; `search` is null until the dialog runs a search. */
+export function useMatchSearch(ratingKey: string, search: { title?: string; year?: number } | null) {
+    return useQuery({
+        queryKey: ["plex", "matches", ratingKey, search],
+        queryFn: () => plexApi.searchMatches(ratingKey, search ?? {}),
+        enabled: search !== null,
+        staleTime: 60_000,
+    });
+}
+
+/** Apply a match or unmatch. A new match changes the item's TMDB id, so the TMDB lookups are refreshed too. */
+export function useMatchActions(item: PlexMediaItem) {
+    const qc = useQueryClient();
+    const refreshItem = useRefreshItem();
+    const refresh = () => Promise.all([
+        refreshItem(item),
+        qc.invalidateQueries({queryKey: ["plex", "library-tmdb"]}),
+        qc.invalidateQueries({queryKey: ["plex", "by-tmdb"]}),
+        qc.invalidateQueries({queryKey: ["plex", "matches", item.ratingKey]}),
+    ]);
+    const apply = useMutation({
+        mutationFn: (match: { guid: string; name: string; year?: number }) => plexApi.applyMatch(item.ratingKey, match),
+        onSuccess: (_, match) => {
+            refresh();
+            toast.success(`Matched to ${match.name}${match.year ? ` (${match.year})` : ""}`, {description: "Plex is refreshing the metadata."});
+        },
+        onError: (err) => toast.error(`Could not apply the match: ${errorMessage(err)}`),
+    });
+    const unmatch = useMutation({
+        mutationFn: () => plexApi.unmatch(item.ratingKey),
+        onSuccess: () => {
+            refresh();
+            toast.success(`Unmatched ${item.title}`);
+        },
+        onError: (err) => toast.error(`Could not unmatch: ${errorMessage(err)}`),
+    });
+    return {apply, unmatch};
+}
+
+export function useItemSettings(ratingKey: string, enabled: boolean) {
+    return useQuery({
+        queryKey: ["plex", "item-settings", ratingKey],
+        queryFn: () => plexApi.getItemSettings(ratingKey),
+        enabled,
+        staleTime: 0,
+    });
+}
+
+export function useSaveItemSettings(item: PlexMediaItem) {
+    const qc = useQueryClient();
+    const refreshItem = useRefreshItem();
+    return useMutation({
+        mutationFn: (prefs: Record<string, string>) => plexApi.setItemSettings(item.ratingKey, prefs),
+        onSuccess: (settings) => {
+            qc.setQueryData(["plex", "item-settings", item.ratingKey], settings);
+            // Ordering and season settings renumber episodes and seasons.
+            refreshItem(item);
+            qc.invalidateQueries({queryKey: ["plex", "allLeaves", item.ratingKey]});
+            toast.success("Settings saved");
+        },
+        onError: (err) => toast.error(`Could not save the settings: ${errorMessage(err)}`),
+    });
+}

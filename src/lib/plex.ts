@@ -18,6 +18,8 @@ import type {
     PlexPlaylist,
     PlexArtwork,
     ArtworkKind,
+    PlexMatchResult,
+    PlexItemSetting,
     MetadataEdit,
 } from "./types.ts";
 
@@ -218,4 +220,21 @@ export const plexApi = {
 
     uploadArtwork: (id: string, kind: ArtworkKind, file: File) =>
         api.upload<{ success: boolean }>(`/metadata/${id}/artwork/${kind}/upload`, file),
+
+    // Fix match and advanced settings (admin only)
+    searchMatches: (id: string, search: { title?: string; year?: number }) =>
+        api.get<PlexMatchResult[]>(`/metadata/${id}/matches`, {
+            ...(search.title ? {title: search.title} : {}),
+            ...(search.year ? {year: String(search.year)} : {}),
+        }),
+
+    applyMatch: (id: string, match: { guid: string; name: string; year?: number }) =>
+        api.put<{ success: boolean }>(`/metadata/${id}/match`, match),
+
+    unmatch: (id: string) => api.put<{ success: boolean }>(`/metadata/${id}/unmatch`),
+
+    getItemSettings: (id: string) => api.get<PlexItemSetting[]>(`/metadata/${id}/prefs`),
+
+    setItemSettings: (id: string, prefs: Record<string, string>) =>
+        api.put<PlexItemSetting[]>(`/metadata/${id}/prefs`, {prefs}),
 };
