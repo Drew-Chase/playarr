@@ -165,6 +165,36 @@
         }
       }
     },
+    "/libraries/{key}/refresh": {
+      "put": {
+        "tags": ["Libraries"],
+        "operationId": "refreshLibrary",
+        "summary": "Scan a library for new and removed files (admin only)",
+        "description": "With force, Plex also refreshes all metadata that isn't locked.",
+        "parameters": [
+          { "name": "key", "in": "path", "required": true, "description": "Library section key", "schema": { "type": "string", "pattern": "^[0-9]+$" } },
+          { "name": "force", "in": "query", "required": false, "description": "Replace all metadata that isn't locked, not only what is missing", "schema": { "type": "boolean", "default": false } }
+        ],
+        "responses": {
+          "200": { "description": "Plex started the scan", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/libraries/{key}/analyze": {
+      "put": {
+        "tags": ["Libraries"],
+        "operationId": "analyzeLibrary",
+        "summary": "Analyze every item in a library (admin only)",
+        "parameters": [
+          { "name": "key", "in": "path", "required": true, "description": "Library section key", "schema": { "type": "string", "pattern": "^[0-9]+$" } }
+        ],
+        "responses": {
+          "200": { "description": "Plex started the analysis", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
     "/libraries/{key}/items": {
       "get": {
         "tags": ["Libraries"],
@@ -827,6 +857,86 @@
         }
       }
     },
+    "/sonarr/history": {
+      "get": {
+        "tags": ["Sonarr"],
+        "operationId": "sonarrHistory",
+        "summary": "List Sonarr history, newest first",
+        "description": "Grabs, imports, failures, deletions and renames, with each record's series and episode.",
+        "parameters": [
+          { "name": "page", "in": "query", "required": false, "description": "Page number", "schema": { "type": "integer", "default": 1, "minimum": 1 } },
+          { "name": "pageSize", "in": "query", "required": false, "description": "Events per page", "schema": { "type": "integer", "default": 25, "minimum": 1, "maximum": 200 } },
+          { "name": "event", "in": "query", "required": false, "description": "Only one kind of event", "schema": { "type": "string", "enum": ["all", "grabbed", "imported", "failed"], "default": "all" } },
+          { "name": "mediaId", "in": "query", "required": false, "description": "Only this Sonarr series", "schema": { "type": "integer" } },
+          { "name": "episodeId", "in": "query", "required": false, "description": "Only this episode", "schema": { "type": "integer" } }
+        ],
+        "responses": {
+          "200": { "description": "Sonarr page object (page, pageSize, totalRecords, records)", "content": { "application/json": { "schema": { "type": "object" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/sonarr/history/failed/{id}": {
+      "post": {
+        "tags": ["Sonarr"],
+        "operationId": "sonarrMarkFailed",
+        "summary": "Mark a grab as failed (admin only)",
+        "description": "Sonarr blocklists the release and searches for another.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "History record id", "schema": { "type": "integer" } }
+        ],
+        "responses": {
+          "200": { "description": "Marked as failed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/sonarr/manualimport": {
+      "get": {
+        "tags": ["Sonarr"],
+        "operationId": "sonarrManualImportCandidates",
+        "summary": "List files Sonarr can import by hand (admin only)",
+        "description": "Give a queue item's downloadId or a folder on the server. Each file carries what the arr detected and why it would reject it.",
+        "parameters": [
+          { "name": "downloadId", "in": "query", "required": false, "description": "A queue item's download id", "schema": { "type": "string" } },
+          { "name": "folder", "in": "query", "required": false, "description": "A folder the arr can read", "schema": { "type": "string" } },
+          { "name": "mediaId", "in": "query", "required": false, "description": "Match files against this series", "schema": { "type": "integer" } }
+        ],
+        "responses": {
+          "200": { "description": "Files", "content": { "application/json": { "schema": { "type": "array", "items": { "type": "object" } } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      },
+      "post": {
+        "tags": ["Sonarr"],
+        "operationId": "sonarrManualImport",
+        "summary": "Import files by hand (admin only)",
+        "description": "Sends Sonarr's ManualImport command. Each file needs its path and seriesId and episodeIds, plus quality, languages and releaseGroup.",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "type": "object", "required": ["files"], "properties": { "files": { "type": "array", "minItems": 1, "maxItems": 500, "items": { "type": "object", "required": ["path"] } }, "importMode": { "type": "string", "enum": ["move", "copy", "auto"], "default": "move" } } } } }
+        },
+        "responses": {
+          "200": { "description": "The queued command", "content": { "application/json": { "schema": { "type": "object" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/sonarr/qualitydefinition": {
+      "get": {
+        "tags": ["Sonarr"],
+        "operationId": "sonarrQualityDefinitions",
+        "summary": "List Sonarr qualities",
+        "responses": {
+          "200": { "description": "Quality definitions", "content": { "application/json": { "schema": { "type": "array", "items": { "type": "object" } } } } },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
     "/sonarr/tag": {
       "get": {
         "tags": ["Sonarr"],
@@ -1032,6 +1142,85 @@
         "responses": {
           "200": { "description": "Radarr page object (page, pageSize, totalRecords, records)", "content": { "application/json": { "schema": { "type": "object" } } } },
           "400": { "$ref": "#/components/responses/BadRequest" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/radarr/history": {
+      "get": {
+        "tags": ["Radarr"],
+        "operationId": "radarrHistory",
+        "summary": "List Radarr history, newest first",
+        "description": "Grabs, imports, failures, deletions and renames, with each record's movie.",
+        "parameters": [
+          { "name": "page", "in": "query", "required": false, "description": "Page number", "schema": { "type": "integer", "default": 1, "minimum": 1 } },
+          { "name": "pageSize", "in": "query", "required": false, "description": "Events per page", "schema": { "type": "integer", "default": 25, "minimum": 1, "maximum": 200 } },
+          { "name": "event", "in": "query", "required": false, "description": "Only one kind of event", "schema": { "type": "string", "enum": ["all", "grabbed", "imported", "failed"], "default": "all" } },
+          { "name": "mediaId", "in": "query", "required": false, "description": "Only this Radarr movie", "schema": { "type": "integer" } }
+        ],
+        "responses": {
+          "200": { "description": "Radarr page object (page, pageSize, totalRecords, records)", "content": { "application/json": { "schema": { "type": "object" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/radarr/history/failed/{id}": {
+      "post": {
+        "tags": ["Radarr"],
+        "operationId": "radarrMarkFailed",
+        "summary": "Mark a grab as failed (admin only)",
+        "description": "Radarr blocklists the release and searches for another.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "History record id", "schema": { "type": "integer" } }
+        ],
+        "responses": {
+          "200": { "description": "Marked as failed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/radarr/manualimport": {
+      "get": {
+        "tags": ["Radarr"],
+        "operationId": "radarrManualImportCandidates",
+        "summary": "List files Radarr can import by hand (admin only)",
+        "description": "Give a queue item's downloadId or a folder on the server. Each file carries what the arr detected and why it would reject it.",
+        "parameters": [
+          { "name": "downloadId", "in": "query", "required": false, "description": "A queue item's download id", "schema": { "type": "string" } },
+          { "name": "folder", "in": "query", "required": false, "description": "A folder the arr can read", "schema": { "type": "string" } },
+          { "name": "mediaId", "in": "query", "required": false, "description": "Match files against this movie", "schema": { "type": "integer" } }
+        ],
+        "responses": {
+          "200": { "description": "Files", "content": { "application/json": { "schema": { "type": "array", "items": { "type": "object" } } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      },
+      "post": {
+        "tags": ["Radarr"],
+        "operationId": "radarrManualImport",
+        "summary": "Import files by hand (admin only)",
+        "description": "Sends Radarr's ManualImport command. Each file needs its path and movieId, plus quality, languages and releaseGroup.",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "type": "object", "required": ["files"], "properties": { "files": { "type": "array", "minItems": 1, "maxItems": 500, "items": { "type": "object", "required": ["path"] } }, "importMode": { "type": "string", "enum": ["move", "copy", "auto"], "default": "move" } } } } }
+        },
+        "responses": {
+          "200": { "description": "The queued command", "content": { "application/json": { "schema": { "type": "object" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/radarr/qualitydefinition": {
+      "get": {
+        "tags": ["Radarr"],
+        "operationId": "radarrQualityDefinitions",
+        "summary": "List Radarr qualities",
+        "responses": {
+          "200": { "description": "Quality definitions", "content": { "application/json": { "schema": { "type": "array", "items": { "type": "object" } } } } },
           "503": { "$ref": "#/components/responses/ServiceUnavailable" }
         }
       }
@@ -1754,12 +1943,47 @@
         "summary": "List the streams playing on the Plex server now (admin only)",
         "description": "Every user's current sessions from Plex's /status/sessions, longest-running first. Drives the Activity page and the navigation's now-watching count.",
         "responses": {
-          "200": { "description": "Current sessions", "content": { "application/json": { "schema": { "type": "array", "items": { "type": "object", "properties": { "sessionKey": { "type": "string" }, "ratingKey": { "type": "string" }, "grandparentRatingKey": { "type": ["string", "null"] }, "type": { "type": "string" }, "title": { "type": "string" }, "grandparentTitle": { "type": ["string", "null"] }, "parentIndex": { "type": ["integer", "null"] }, "index": { "type": ["integer", "null"] }, "year": { "type": ["integer", "null"] }, "thumb": { "type": ["string", "null"], "description": "Plex image path; the show's poster for an episode" }, "duration": { "type": "integer" }, "viewOffset": { "type": "integer" }, "state": { "type": "string", "enum": ["playing", "paused", "buffering"] }, "user": { "type": "string" }, "userThumb": { "type": ["string", "null"] }, "player": { "type": "string" }, "product": { "type": ["string", "null"] }, "local": { "type": "boolean" }, "decision": { "type": "string", "enum": ["directplay", "copy", "transcode"] }, "bandwidthKbps": { "type": ["integer", "null"] } } } } } } },
+          "200": { "description": "Current sessions", "content": { "application/json": { "schema": { "type": "array", "items": { "type": "object", "properties": { "sessionKey": { "type": "string" }, "sessionId": { "type": ["string", "null"], "description": "Needed to stop the stream" }, "ratingKey": { "type": "string" }, "grandparentRatingKey": { "type": ["string", "null"] }, "type": { "type": "string" }, "title": { "type": "string" }, "grandparentTitle": { "type": ["string", "null"] }, "parentIndex": { "type": ["integer", "null"] }, "index": { "type": ["integer", "null"] }, "year": { "type": ["integer", "null"] }, "thumb": { "type": ["string", "null"], "description": "Plex image path; the show's poster for an episode" }, "duration": { "type": "integer" }, "viewOffset": { "type": "integer" }, "state": { "type": "string", "enum": ["playing", "paused", "buffering"] }, "user": { "type": "string" }, "userThumb": { "type": ["string", "null"] }, "player": { "type": "string" }, "product": { "type": ["string", "null"] }, "local": { "type": "boolean" }, "decision": { "type": "string", "enum": ["directplay", "copy", "transcode"] }, "bandwidthKbps": { "type": ["integer", "null"] } } } } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/plex/sessions/{id}/terminate": {
+      "post": {
+        "tags": ["Media"],
+        "operationId": "terminateSession",
+        "summary": "Stop a stream, showing a message to the viewer (admin only)",
+        "description": "Needs Plex Pass on the server. The id is a session's sessionId from GET /plex/sessions.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Plex session id", "schema": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" } }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": { "application/json": { "schema": { "type": "object", "properties": { "reason": { "type": "string", "maxLength": 200 } } } } }
+        },
+        "responses": {
+          "200": { "description": "Stopped", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
           "403": { "$ref": "#/components/responses/Forbidden" }
         }
       }
     },
     "/metadata/{id}": {
+      "delete": {
+        "tags": ["Metadata"],
+        "operationId": "deleteItem",
+        "summary": "Delete an item and its files from disk (admin only)",
+        "description": "Cannot be undone. Refused unless the Plex server's \"Allow media deletion\" setting is on. Logged with the user who did it.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Plex rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } }
+        ],
+        "responses": {
+          "200": { "description": "Deleted", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
       "put": {
         "tags": ["Metadata"],
         "operationId": "editMetadata",
@@ -1769,6 +1993,51 @@
         "responses": {
           "200": { "description": "The item's metadata after the edit", "content": { "application/json": { "schema": { "type": "object" } } } },
           "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/metadata/{id}/refresh": {
+      "put": {
+        "tags": ["Metadata"],
+        "operationId": "refreshItem",
+        "summary": "Refresh an item's metadata (admin only)",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Plex rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } },
+          { "name": "force", "in": "query", "required": false, "description": "Replace all metadata that isn't locked, not only what is missing", "schema": { "type": "boolean", "default": false } }
+        ],
+        "responses": {
+          "200": { "description": "Plex started the refresh", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/metadata/{id}/analyze": {
+      "put": {
+        "tags": ["Metadata"],
+        "operationId": "analyzeItem",
+        "summary": "Analyze an item's media (admin only)",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Plex rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } }
+        ],
+        "responses": {
+          "200": { "description": "Plex started the analysis", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/metadata/{id}/deletion": {
+      "get": {
+        "tags": ["Metadata"],
+        "operationId": "deletionPreview",
+        "summary": "Files that deleting an item would remove (admin only)",
+        "description": "For a show or season, every episode's files. Lists up to 200 files; fileCount and totalSize cover them all.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Plex rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } }
+        ],
+        "responses": {
+          "200": { "description": "Deletion preview", "content": { "application/json": { "schema": { "type": "object", "properties": { "allowed": { "type": "boolean", "description": "Plex's Allow media deletion setting" }, "title": { "type": "string" }, "type": { "type": "string" }, "fileCount": { "type": "integer" }, "totalSize": { "type": "integer" }, "files": { "type": "array", "items": { "type": "object", "properties": { "path": { "type": "string" }, "size": { "type": "integer" } } } } } } } } },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "$ref": "#/components/responses/NotFound" }
         }

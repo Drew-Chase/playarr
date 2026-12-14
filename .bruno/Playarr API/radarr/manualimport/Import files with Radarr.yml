@@ -1,0 +1,27 @@
+info:
+  name: Import files with Radarr
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: "{{baseUrl}}/radarr/manualimport"
+  body:
+    type: json
+    data: |-
+      {
+        "importMode": "move",
+        "files": [
+          {
+            "path": "",
+            "movieId": 0
+          }
+        ]
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

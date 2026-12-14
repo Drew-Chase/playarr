@@ -1,0 +1,19 @@
+info:
+  name: Analyze media
+  type: http
+  seq: 3
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/metadata/:id/analyze"
+  params:
+    - name: id
+      value: ""
+      type: path
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

@@ -1,0 +1,22 @@
+info:
+  name: Scan or refresh a library
+  type: http
+  seq: 1
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/libraries/:key/refresh?force=false"
+  params:
+    - name: key
+      value: ""
+      type: path
+    - name: force
+      value: "false"
+      type: query
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

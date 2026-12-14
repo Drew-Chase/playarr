@@ -1,0 +1,22 @@
+info:
+  name: Refresh metadata
+  type: http
+  seq: 2
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/metadata/:id/refresh?force=false"
+  params:
+    - name: id
+      value: ""
+      type: path
+    - name: force
+      value: "false"
+      type: query
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

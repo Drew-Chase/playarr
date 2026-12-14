@@ -1,0 +1,25 @@
+info:
+  name: Stop a stream
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: "{{baseUrl}}/plex/sessions/:id/terminate"
+  params:
+    - name: id
+      value: ""
+      type: path
+  body:
+    type: json
+    data: |-
+      {
+        "reason": "The server owner stopped this stream."
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

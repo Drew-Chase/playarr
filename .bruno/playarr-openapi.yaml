@@ -187,6 +187,21 @@ paths:
           required: true
           example: ''
   /api/metadata/:id:
+    delete:
+      summary: Delete from disk
+      operationId: Delete from disk
+      description: ''
+      tags:
+        - metadata
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
     put:
       summary: Edit fields, tags and locks
       operationId: Edit fields, tags and locks
@@ -1962,6 +1977,266 @@ paths:
     post:
       summary: Create a Radarr tag
       operationId: Create a Radarr tag
+      description: ''
+      tags:
+        - radarr
+      responses:
+        '200':
+          description: ''
+  /api/plex/sessions/:id/terminate:
+    post:
+      summary: Stop a stream
+      operationId: Stop a stream
+      description: ''
+      tags:
+        - plex
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/metadata/:id/refresh:
+    put:
+      summary: Refresh metadata
+      operationId: Refresh metadata
+      description: ''
+      tags:
+        - metadata
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+        - name: force
+          in: query
+          description: ''
+          required: false
+          example: ''
+  /api/metadata/:id/analyze:
+    put:
+      summary: Analyze media
+      operationId: Analyze media
+      description: ''
+      tags:
+        - metadata
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/metadata/:id/deletion:
+    get:
+      summary: Preview a deletion
+      operationId: Preview a deletion
+      description: ''
+      tags:
+        - metadata
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/libraries/:key/refresh:
+    put:
+      summary: Scan or refresh a library
+      operationId: Scan or refresh a library
+      description: ''
+      tags:
+        - libraries
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: key
+          in: query
+          description: ''
+          required: true
+          example: ''
+        - name: force
+          in: query
+          description: ''
+          required: false
+          example: ''
+  /api/libraries/:key/analyze:
+    put:
+      summary: Analyze a library
+      operationId: Analyze a library
+      description: ''
+      tags:
+        - libraries
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: key
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/sonarr/history:
+    get:
+      summary: List Sonarr history
+      operationId: List Sonarr history
+      description: ''
+      tags:
+        - sonarr
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: page
+          in: query
+          description: ''
+          required: false
+          example: ''
+        - name: pageSize
+          in: query
+          description: ''
+          required: false
+          example: ''
+        - name: event
+          in: query
+          description: ''
+          required: false
+          example: ''
+  /api/sonarr/history/failed/:id:
+    post:
+      summary: Mark a Sonarr grab as failed
+      operationId: Mark a Sonarr grab as failed
+      description: ''
+      tags:
+        - sonarr
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/sonarr/manualimport:
+    get:
+      summary: List files to import with Sonarr
+      operationId: List files to import with Sonarr
+      description: ''
+      tags:
+        - sonarr
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: downloadId
+          in: query
+          description: ''
+          required: false
+          example: ''
+    post:
+      summary: Import files with Sonarr
+      operationId: Import files with Sonarr
+      description: ''
+      tags:
+        - sonarr
+      responses:
+        '200':
+          description: ''
+  /api/sonarr/qualitydefinition:
+    get:
+      summary: List Sonarr qualities
+      operationId: List Sonarr qualities
+      description: ''
+      tags:
+        - sonarr
+      responses:
+        '200':
+          description: ''
+  /api/radarr/history:
+    get:
+      summary: List Radarr history
+      operationId: List Radarr history
+      description: ''
+      tags:
+        - radarr
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: page
+          in: query
+          description: ''
+          required: false
+          example: ''
+        - name: pageSize
+          in: query
+          description: ''
+          required: false
+          example: ''
+        - name: event
+          in: query
+          description: ''
+          required: false
+          example: ''
+  /api/radarr/history/failed/:id:
+    post:
+      summary: Mark a Radarr grab as failed
+      operationId: Mark a Radarr grab as failed
+      description: ''
+      tags:
+        - radarr
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/radarr/manualimport:
+    get:
+      summary: List files to import with Radarr
+      operationId: List files to import with Radarr
+      description: ''
+      tags:
+        - radarr
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: downloadId
+          in: query
+          description: ''
+          required: false
+          example: ''
+    post:
+      summary: Import files with Radarr
+      operationId: Import files with Radarr
+      description: ''
+      tags:
+        - radarr
+      responses:
+        '200':
+          description: ''
+  /api/radarr/qualitydefinition:
+    get:
+      summary: List Radarr qualities
+      operationId: List Radarr qualities
       description: ''
       tags:
         - radarr

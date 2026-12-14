@@ -1,0 +1,19 @@
+info:
+  name: Mark a Radarr grab as failed
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: "{{baseUrl}}/radarr/history/failed/:id"
+  params:
+    - name: id
+      value: ""
+      type: path
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
