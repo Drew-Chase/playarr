@@ -71,6 +71,13 @@ Notes for the frontend:
 - Plex requests attach `X-Plex-Token`, `X-Plex-Product` and
   `X-Plex-Client-Identifier`. Keep secrets out of the browser: config secrets
   are never returned by the API, and `RedactedAppConfig` hides tokens and keys.
+- **Always design before building UI.** Before you design or change any screen,
+  dialog or component, read the design guide (the `claude-artifacts` `guide`
+  tool, topic `design`) and search the Mobbin connection (`search_screens`,
+  `search_flows`, `search_sections`) for how established apps solve the same
+  problem. Base the layout on those references, then fit it to Playarr's
+  existing look (HeroUI, the `#1ce783` primary, dark surfaces). This applies to
+  every UI task, not only to ones that ask for it.
 
 Notes for the backend:
 
@@ -246,7 +253,12 @@ When reasoning about a change or answering a question about impact, work through
   - `cargo fmt`, `cargo clippy`, `npx tsc --noEmit`, `npx eslint src/`
   - `cargo test`
   - `pnpm dev` runs the backend on :8080 and auto-starts Vite on :3000;
-    `just build` builds the release binary and zips it into `target/dist`
+    `just build` builds the frontend and the release binary and zips it into
+    `target/dist`
+  - `just dev` runs the dev server; `just watch` also restarts the backend when
+    Rust code changes (needs `cargo-watch`, installed by `just setup`);
+    `just check`, `just lint`, `just test` and `just ci` run the checks; `just`
+    lists every recipe
 - Prefer the `Justfile` recipes and the `pnpm` scripts over ad-hoc commands.
 - Tests mock upstream services with `wiremock` (`src-actix/tests.rs`); tests
   must not call real Plex, Sonarr, Radarr, or TMDB servers.
