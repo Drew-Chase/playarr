@@ -891,6 +891,30 @@ export interface PlexItemSetting {
 }
 
 // Sonarr/Radarr management
+/** One stream on the Plex server now (`GET /api/plex/sessions`, admin only). */
+export interface PlexNowPlaying {
+    sessionKey: string;
+    ratingKey: string;
+    grandparentRatingKey?: string | null;
+    type: string;
+    title: string;
+    grandparentTitle?: string | null;
+    parentIndex?: number | null;
+    index?: number | null;
+    year?: number | null;
+    thumb?: string | null;
+    duration: number;
+    viewOffset: number;
+    state: "playing" | "paused" | "buffering" | string;
+    user: string;
+    userThumb?: string | null;
+    player: string;
+    product?: string | null;
+    local: boolean;
+    decision: "directplay" | "copy" | "transcode";
+    bandwidthKbps?: number | null;
+}
+
 export interface ArrTag {
     id: number;
     label: string;

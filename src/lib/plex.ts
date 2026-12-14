@@ -1,4 +1,5 @@
 import { api } from "./api.ts";
+import type {PlexNowPlaying} from "./types.ts";
 import type {
     PlexPin,
     PinPollResult,
@@ -220,6 +221,9 @@ export const plexApi = {
 
     uploadArtwork: (id: string, kind: ArtworkKind, file: File) =>
         api.upload<{ success: boolean }>(`/metadata/${id}/artwork/${kind}/upload`, file),
+
+    /** Streams playing on the server now (admin only). */
+    nowPlaying: () => api.get<PlexNowPlaying[]>("/plex/sessions"),
 
     // Fix match and advanced settings (admin only)
     searchMatches: (id: string, search: { title?: string; year?: number }) =>

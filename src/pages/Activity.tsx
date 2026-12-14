@@ -22,14 +22,14 @@ import {
     Tooltip,
 } from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
-import {useArrQueue, useQueueActions, useWanted, useWantedSearch} from "../hooks/useArr.ts";
+import {useArrQueue, useNowPlaying, useQueueActions, useWanted, useWantedSearch} from "../hooks/useArr.ts";
 import {useServiceUrls} from "../hooks/useDiscover.ts";
 import {ARR_NAME, type ArrService, arrPoster, type WantedList} from "../lib/arr.ts";
-import {formatFileSize} from "../lib/utils.ts";
+import {formatFileSize, formatTimestamp, plexImage} from "../lib/utils.ts";
 import {useAuth} from "../providers/AuthProvider.tsx";
-import type {ArrQueueItem, RadarrWantedMovie, SonarrWantedEpisode} from "../lib/types.ts";
+import type {ArrQueueItem, PlexNowPlaying, RadarrWantedMovie, SonarrWantedEpisode} from "../lib/types.ts";
 
-type ActivityTab = "queue" | WantedList;
+type ActivityTab = "watching" | "queue" | WantedList;
 type Source = "all" | ArrService;
 
 const episodeCode = (season?: number, episode?: number) =>
@@ -451,6 +451,75 @@ function WantedTab({svc, list, canSearch, canSearchAll}: { svc: ArrService; list
     );
 }
 
+/* Now playing ───────────────────────────────────────────────────────────── */
+
+const DECISION: Record<PlexNowPlaying["decision"], { label: string; color: "success" | "primary" | "warning" }> = {
+    directplay: {label: "Direct play", color: "success"},
+    copy: {label: "Direct stream", color: "primary"},
+    transcode: {label: "Transcode", color: "warning"},
+};
+
+function SessionCard({s}: { s: PlexNowPlaying }) {
+    const isEpisode = s.type === "episode";
+    const title = isEpisode ? s.grandparentTitle ?? s.title : s.title;
+    const sub = isEpisode
+        ? `${episodeCode(s.parentIndex ?? 0, s.index ?? 0)} · ${s.title}`
+        : s.year ? String(s.year) : s.type;
+    const done = s.duration > 0 ? Math.min(100, (s.viewOffset / s.duration) * 100) : 0;
+    const decision = DECISION[s.decision] ?? DECISION.directplay;
+    const stateIcon = s.state === "paused" ? "mdi:pause" : s.state === "buffering" ? "mdi:loading" : "mdi:play";
+
+    return (
+        <div className="flex gap-3 rounded-large bg-content1/60 ring-1 ring-white/5 p-3 min-w-0">
+            <Link to={`/detail/${s.ratingKey}`} className="shrink-0">
+                <div className="w-16 aspect-[2/3] rounded-medium overflow-hidden bg-content2 flex items-center justify-center">
+                    {s.thumb
+                        ? <img src={plexImage(s.thumb, 160, 240)} alt="" loading="lazy" className="w-full h-full object-cover"/>
+                        : <Icon icon="mdi:filmstrip" width="20" className="text-default-400"/>}
+                </div>
+            </Link>
+            <div className="flex-1 min-w-0 flex flex-col">
+                <Link to={`/detail/${s.ratingKey}`} className="font-semibold truncate hover:underline">{title}</Link>
+                <p className="text-sm text-default-500 truncate">{sub}</p>
+                <div className="flex items-center gap-2 mt-1.5 min-w-0 text-sm">
+                    {s.userThumb
+                        ? <img src={s.userThumb} alt="" referrerPolicy="no-referrer" className="w-5 h-5 rounded-full shrink-0"/>
+                        : <span className="w-5 h-5 rounded-full bg-content3 text-[10px] flex items-center justify-center shrink-0">{s.user.slice(0, 1).toUpperCase()}</span>}
+                    <span className="truncate">{s.user}</span>
+                    <span className="text-default-500 truncate">· {s.player}{s.product && s.product !== s.player ? ` (${s.product})` : ""}</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                    <Chip size="sm" variant="flat" color={decision.color}>{decision.label}</Chip>
+                    <Chip size="sm" variant="flat" startContent={<Icon icon={s.local ? "mdi:home-outline" : "mdi:web"} width="14" className="ml-1"/>}>
+                        {s.local ? "Local" : "Remote"}{s.bandwidthKbps ? ` · ${(s.bandwidthKbps / 1000).toFixed(1)} Mbps` : ""}
+                    </Chip>
+                </div>
+                <div className="flex items-center gap-2 mt-auto pt-2">
+                    <Icon icon={stateIcon} width="16" className={s.state === "paused" ? "text-default-500" : "text-primary"} aria-label={s.state}/>
+                    <Progress aria-label={`${title} progress`} size="sm" value={done} color={s.state === "paused" ? "default" : "primary"} className="flex-1"/>
+                    <span className="text-xs text-default-500 tabular-nums shrink-0">
+                        {formatTimestamp(s.viewOffset)}{s.duration > 0 && ` / ${formatTimestamp(s.duration)}`}
+                    </span>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+function NowPlayingTab() {
+    const {data: sessions = [], isLoading, isError} = useNowPlaying(true, 5000);
+    if (isLoading) return <div className="flex justify-center py-16"><Spinner/></div>;
+    if (isError) return <EmptyState icon="mdi:lan-disconnect" title="Could not reach Plex"/>;
+    if (sessions.length === 0) {
+        return <EmptyState icon="mdi:television-off" title="Nobody is watching" text="Streams on your Plex server show up here as they start."/>;
+    }
+    return (
+        <div className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-3">
+            {sessions.map(s => <SessionCard key={s.sessionKey} s={s}/>)}
+        </div>
+    );
+}
+
 /* Page ──────────────────────────────────────────────────────────────────── */
 
 /** Sonarr and Radarr activity: the download queue and the Wanted lists. */
@@ -460,7 +529,9 @@ export default function Activity() {
     const [params, setParams] = useSearchParams();
     const sources = ([urls?.sonarr_url && "sonarr", urls?.radarr_url && "radarr"].filter(Boolean)) as ArrService[];
 
-    const tab = (["queue", "missing", "cutoff"].includes(params.get("tab") ?? "") ? params.get("tab") : "queue") as ActivityTab;
+    const tabs: ActivityTab[] = isAdmin ? ["watching", "queue", "missing", "cutoff"] : ["queue", "missing", "cutoff"];
+    const tab = (tabs.includes(params.get("tab") as ActivityTab) ? params.get("tab") : tabs[0]) as ActivityTab;
+    const arrTab = tab !== "watching";
     const rawSource = params.get("source") as Source | null;
     // The Wanted lists come from one arr at a time; the queue can show both.
     const source: Source = tab === "queue"
@@ -480,39 +551,41 @@ export default function Activity() {
     ];
 
     return (
-        <div className="px-6 md:px-12 lg:px-16 pt-24 pb-12 max-w-6xl">
+        <div className="w-full max-w-[1600px] mx-auto px-6 md:px-10 pt-24 pb-12">
             <div className="flex items-center gap-3 mb-6">
                 <span className="w-11 h-11 rounded-xl bg-primary/15 text-primary flex items-center justify-center">
                     <Icon icon="mdi:pulse" width="26"/>
                 </span>
                 <div>
                     <h1 className="text-2xl font-bold">Activity</h1>
-                    <p className="text-sm text-default-500">Downloads in progress and what Sonarr and Radarr are still looking for</p>
+                    <p className="text-sm text-default-500">{isAdmin
+                        ? "Who's watching, what's downloading, and what Sonarr and Radarr are still looking for"
+                        : "Downloads in progress and what Sonarr and Radarr are still looking for"}</p>
                 </div>
             </div>
 
-            {isLoading ? (
+            <div className="flex flex-wrap items-end justify-between gap-3 mb-4">
+                <Tabs aria-label="Activity" variant="underlined" selectedKey={tab} onSelectionChange={(k) => update({tab: k as ActivityTab})}>
+                    {tabs.map(t => <Tab key={t} title={{watching: "Now playing", queue: "Queue", missing: "Missing", cutoff: "Cutoff unmet"}[t]}/>)}
+                </Tabs>
+                {arrTab && sourceOptions.length > 1 && (
+                    <Tabs aria-label="Source" size="sm" radius="full" selectedKey={source} onSelectionChange={(k) => update({source: k as Source})}>
+                        {sourceOptions.map(o => (
+                            <Tab key={o.key} title={<span className="flex items-center gap-1.5"><Icon icon={o.icon} width="16"/>{o.label}</span>}/>
+                        ))}
+                    </Tabs>
+                )}
+            </div>
+
+            {tab === "watching" ? (
+                <NowPlayingTab/>
+            ) : isLoading ? (
                 <div className="flex justify-center py-16"><Spinner/></div>
             ) : sources.length === 0 ? (
                 <EmptyState icon="mdi:connection" title="Sonarr and Radarr aren't set up"
                             text="Add them in Settings to see their download queue and Wanted lists here."/>
             ) : (
                 <>
-                    <div className="flex flex-wrap items-end justify-between gap-3 mb-4">
-                        <Tabs aria-label="Activity" variant="underlined" selectedKey={tab} onSelectionChange={(k) => update({tab: k as ActivityTab})}>
-                            <Tab key="queue" title="Queue"/>
-                            <Tab key="missing" title="Missing"/>
-                            <Tab key="cutoff" title="Cutoff unmet"/>
-                        </Tabs>
-                        {sourceOptions.length > 1 && (
-                            <Tabs aria-label="Source" size="sm" radius="full" selectedKey={source} onSelectionChange={(k) => update({source: k as Source})}>
-                                {sourceOptions.map(o => (
-                                    <Tab key={o.key} title={<span className="flex items-center gap-1.5"><Icon icon={o.icon} width="16"/>{o.label}</span>}/>
-                                ))}
-                            </Tabs>
-                        )}
-                    </div>
-
                     {tab === "queue" ? (
                         <QueueTab sources={sources} source={source} canManage={isAdmin}
                                   urls={{sonarr: urls?.sonarr_url || undefined, radarr: urls?.radarr_url || undefined}}/>

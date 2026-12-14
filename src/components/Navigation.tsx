@@ -3,6 +3,7 @@ import {Link, useLocation, useNavigate} from "react-router-dom";
 import {Badge, Button, Dropdown, DropdownItem, DropdownMenu, DropdownSection, DropdownTrigger, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Navbar, NavbarBrand, NavbarContent, NavbarItem, NavbarMenu, NavbarMenuItem, NavbarMenuToggle, useDisclosure} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useAuth} from "../providers/AuthProvider.tsx";
+import {useNowPlaying} from "../hooks/useArr.ts";
 import {countActiveDownloads, useDownloads} from "../hooks/useDownloads.ts";
 import {useWatchPartyContext} from "../providers/WatchPartyProvider.tsx";
 import {useLibraries} from "../hooks/usePlex.ts";
@@ -28,6 +29,35 @@ const pillClass = (active: boolean) =>
     `px-3.5 py-1.5 rounded-full text-sm font-semibold transition-colors ${
         active ? "bg-white/15 text-white" : "text-white/75 hover:text-white hover:bg-white/10"
     }`;
+
+/**
+ * Opens the Activity page. For the owner it also counts the streams playing on
+ * the server, switching to the accent colour while anyone is watching.
+ */
+function ActivityButton({active, showCount}: { active: boolean; showCount: boolean }) {
+    const navigate = useNavigate();
+    const {data: sessions} = useNowPlaying(showCount);
+    const watching = sessions?.length ?? 0;
+    const label = watching > 0 ? `Activity (${watching} watching)` : "Activity";
+    if (watching === 0) {
+        return (
+            <Button isIconOnly variant="light" size="sm" radius="full" className="text-white/85" aria-label={label}
+                    onPress={() => navigate("/activity")} data-href="/activity">
+                <Icon icon="mdi:pulse" width="20" className={active ? "text-primary" : undefined}/>
+            </Button>
+        );
+    }
+    return (
+        <Button variant="light" size="sm" radius="full" aria-label={label} title={label}
+                className="min-w-0 h-8 gap-1.5 pl-2.5 pr-0.5"
+                onPress={() => navigate("/activity?tab=watching")} data-href="/activity?tab=watching">
+            <span className="text-primary text-sm font-semibold tabular-nums">{watching}</span>
+            <span className="w-7 h-7 rounded-full bg-primary text-primary-foreground flex items-center justify-center">
+                <Icon icon="mdi:pulse" width="18"/>
+            </span>
+        </Button>
+    );
+}
 
 export default function Navigation()
 {
@@ -159,19 +189,14 @@ export default function Navigation()
                             Calendar
                         </Link>
                     </NavbarItem>
-                    {!isGuest ? (
-                        <NavbarItem>
-                            <Link
-                                to="/activity"
-                                className={pillClass(isActive("/activity"))}
-                            >
-                                Activity
-                            </Link>
-                        </NavbarItem>
-                    ) : null}
                 </NavbarContent>
 
                 <NavbarContent justify="end">
+                    {!isGuest ? (
+                        <NavbarItem>
+                            <ActivityButton active={isActive("/activity")} showCount={isAdmin}/>
+                        </NavbarItem>
+                    ) : null}
                     <NavbarItem>
                         <Button
                             isIconOnly
@@ -304,20 +329,6 @@ export default function Navigation()
                             Calendar
                         </Link>
                     </NavbarMenuItem>
-                    {!isGuest ? (
-                        <NavbarMenuItem>
-                            <Link
-                                to="/activity"
-                                className={`flex items-center gap-3 w-full px-3 py-2.5 rounded-xl hover:bg-white/5 font-medium ${
-                                    isActive("/activity") ? "text-primary" : "text-foreground"
-                                }`}
-                                onClick={() => setIsMenuOpen(false)}
-                            >
-                                <Icon icon="mdi:pulse" width="18"/>
-                                Activity
-                            </Link>
-                        </NavbarMenuItem>
-                    ) : null}
                     <NavbarMenuItem>
                         <Link
                             to="/search"

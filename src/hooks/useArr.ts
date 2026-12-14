@@ -2,6 +2,7 @@ import {keepPreviousData, useMutation, useQuery, useQueryClient} from "@tanstack
 import {toast} from "sonner";
 import {ARR_NAME, arrApi, type ArrService, type QueueRemoval, SEARCH_COMMANDS, type WantedList} from "../lib/arr.ts";
 import type {RadarrMovie, SonarrSeries} from "../lib/types.ts";
+import {plexApi} from "../lib/plex.ts";
 
 function errorMessage(err: unknown): string {
     return err instanceof Error ? err.message : String(err);
@@ -112,4 +113,19 @@ export function useArrMediaEdits(svc: ArrService) {
         onError: (err) => toast.error(`Could not create the tag: ${errorMessage(err)}`),
     });
     return {update, remove, createTag};
+}
+
+/**
+ * What is playing on the Plex server now. Admin only, because it shows every
+ * user's viewing; the nav badge and the Activity page share this cache entry.
+ */
+export function useNowPlaying(enabled: boolean, refetchInterval = 10_000) {
+    return useQuery({
+        queryKey: ["plex", "sessions"],
+        queryFn: () => plexApi.nowPlaying(),
+        enabled,
+        refetchInterval: enabled ? refetchInterval : false,
+        refetchIntervalInBackground: false,
+        retry: false,
+    });
 }
