@@ -720,6 +720,7 @@ export interface SonarrEpisode {
 export interface RadarrMovie {
     id: number;
     title: string;
+    year?: number;
     titleSlug: string;
     tmdbId: number;
     imdbId: string;
@@ -894,6 +895,8 @@ export interface PlexItemSetting {
 /** One stream on the Plex server now (`GET /api/plex/sessions`, admin only). */
 export interface PlexNowPlaying {
     sessionKey: string;
+    /** Needed to stop the stream. */
+    sessionId?: string | null;
     ratingKey: string;
     grandparentRatingKey?: string | null;
     type: string;
@@ -913,6 +916,66 @@ export interface PlexNowPlaying {
     local: boolean;
     decision: "directplay" | "copy" | "transcode";
     bandwidthKbps?: number | null;
+}
+
+/** What deleting a Plex item would remove (`GET /api/metadata/{id}/deletion`). */
+export interface PlexDeletionPreview {
+    allowed: boolean;
+    title: string;
+    type: string;
+    fileCount: number;
+    totalSize: number;
+    files: { path: string; size: number }[];
+}
+
+export interface ArrQuality {
+    quality: { id: number; name: string; source?: string; resolution?: number };
+    revision?: { version: number; real: number; isRepack?: boolean };
+}
+
+/** One Sonarr or Radarr history event. */
+export interface ArrHistoryRecord {
+    id: number;
+    eventType: string;
+    date: string;
+    sourceTitle: string;
+    downloadId?: string;
+    quality?: ArrQuality;
+    data?: Record<string, string | undefined>;
+    seriesId?: number;
+    episodeId?: number;
+    movieId?: number;
+    series?: { id: number; title: string; images?: { coverType: string; url?: string; remoteUrl?: string }[] };
+    episode?: { seasonNumber: number; episodeNumber: number; title: string };
+    movie?: { id: number; title: string; year?: number; images?: { coverType: string; url?: string; remoteUrl?: string }[] };
+}
+
+/** A file Sonarr or Radarr can import by hand (`GET /api/{svc}/manualimport`). */
+export interface ArrManualImportItem {
+    id: number;
+    path: string;
+    relativePath?: string;
+    folderName?: string;
+    name?: string;
+    size: number;
+    series?: { id: number; title: string };
+    seasonNumber?: number;
+    episodes?: { id: number; seasonNumber: number; episodeNumber: number; title: string }[];
+    movie?: { id: number; title: string; year?: number };
+    releaseGroup?: string;
+    quality?: ArrQuality;
+    languages?: { id: number; name: string }[];
+    downloadId?: string;
+    indexerFlags?: number;
+    releaseType?: string;
+    rejections?: { reason: string; type: string }[];
+}
+
+export interface ArrQualityDefinition {
+    id: number;
+    title: string;
+    weight: number;
+    quality: { id: number; name: string; source?: string; resolution?: number };
 }
 
 export interface ArrTag {

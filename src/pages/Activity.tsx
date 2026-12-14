@@ -19,17 +19,20 @@ import {
     Switch,
     Tab,
     Tabs,
+    Input,
     Tooltip,
 } from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
-import {useArrQueue, useNowPlaying, useQueueActions, useWanted, useWantedSearch} from "../hooks/useArr.ts";
+import {useArrQueue, useNowPlaying, useQueueActions, useTerminateSession, useWanted, useWantedSearch} from "../hooks/useArr.ts";
+import {HistoryList} from "../components/arr/ArrHistory.tsx";
+import ManualImportModal from "../components/arr/ManualImportModal.tsx";
 import {useServiceUrls} from "../hooks/useDiscover.ts";
 import {ARR_NAME, type ArrService, arrPoster, type WantedList} from "../lib/arr.ts";
 import {formatFileSize, formatTimestamp, plexImage} from "../lib/utils.ts";
 import {useAuth} from "../providers/AuthProvider.tsx";
 import type {ArrQueueItem, PlexNowPlaying, RadarrWantedMovie, SonarrWantedEpisode} from "../lib/types.ts";
 
-type ActivityTab = "watching" | "queue" | WantedList;
+type ActivityTab = "watching" | "queue" | "history" | WantedList;
 type Source = "all" | ArrService;
 
 const episodeCode = (season?: number, episode?: number) =>
@@ -142,7 +145,7 @@ function RemoveQueueModal({entry, onClose}: { entry: QueueEntry; onClose: () => 
     );
 }
 
-function QueueRow({entry, canManage, serviceUrl, onRemove}: { entry: QueueEntry; canManage: boolean; serviceUrl?: string; onRemove: () => void }) {
+function QueueRow({entry, canManage, serviceUrl, onRemove, onManualImport}: { entry: QueueEntry; canManage: boolean; serviceUrl?: string; onRemove: () => void; onManualImport: () => void }) {
     const {item, svc} = entry;
     const {grab} = useQueueActions(svc);
     const {title, sub, poster} = queueTitle(entry);
@@ -198,15 +201,21 @@ function QueueRow({entry, canManage, serviceUrl, onRemove}: { entry: QueueEntry;
                                 if (key === "grab") grab.mutate({id: item.id, title});
                                 if (key === "remove") onRemove();
                                 if (key === "open" && serviceUrl) window.open(`${serviceUrl}/activity/queue`, "_blank");
+                                if (key === "import") onManualImport();
                             }}
                         >
                             <DropdownItem key="grab" startContent={<Icon icon="mdi:download" width="18"/>} description="Skip the delay profile and download now">
                                 Grab now
                             </DropdownItem>
+                            {item.downloadId ? (
+                                <DropdownItem key="import" startContent={<Icon icon="mdi:file-import-outline" width="18"/>}
+                                              description={stuck ? "Choose what each file is and import it" : "Import finished files by hand"}>
+                                    Manual import…
+                                </DropdownItem>
+                            ) : null}
                             {serviceUrl ? (
-                                <DropdownItem key="open" startContent={<Icon icon="mdi:open-in-new" width="18"/>}
-                                              description={stuck ? "Import it by hand from the queue" : undefined}>
-                                    {stuck ? `Manual import in ${ARR_NAME[svc]}` : `Open in ${ARR_NAME[svc]}`}
+                                <DropdownItem key="open" startContent={<Icon icon="mdi:open-in-new" width="18"/>}>
+                                    Open in {ARR_NAME[svc]}
                                 </DropdownItem>
                             ) : null}
                             <DropdownItem key="remove" className="text-danger" color="danger" startContent={<Icon icon="mdi:close-circle-outline" width="18"/>}>
@@ -234,6 +243,7 @@ function QueueTab({sources, source, canManage, urls}: { sources: ArrService[]; s
     const sonarr = useArrQueue("sonarr", sources.includes("sonarr"));
     const radarr = useArrQueue("radarr", sources.includes("radarr"));
     const [removing, setRemoving] = useState<QueueEntry | null>(null);
+    const [importing, setImporting] = useState<{ svc: ArrService; downloadId?: string; title?: string } | null>(null);
 
     const entries: QueueEntry[] = useMemo(() => [
         ...(source !== "radarr" ? (sonarr.data?.records ?? []).map(item => ({svc: "sonarr" as const, item})) : []),
@@ -245,6 +255,24 @@ function QueueTab({sources, source, canManage, urls}: { sources: ArrService[]; s
 
     return (
         <div className="flex flex-col gap-2">
+            {canManage && (
+                <div className="flex justify-end -mt-1 mb-1">
+                    <Dropdown placement="bottom-end">
+                        <DropdownTrigger>
+                            <Button size="sm" variant="flat" startContent={<Icon icon="mdi:folder-arrow-down-outline" width="16"/>}>
+                                Import from a folder
+                            </Button>
+                        </DropdownTrigger>
+                        <DropdownMenu aria-label="Import with" onAction={(k) => setImporting({svc: k as ArrService})}>
+                            {sources.map(svc => (
+                                <DropdownItem key={svc} startContent={<Icon icon={svc === "sonarr" ? "mdi:television" : "mdi:movie-open"} width="18"/>}>
+                                    {svc === "sonarr" ? "TV episodes with Sonarr" : "Movies with Radarr"}
+                                </DropdownItem>
+                            ))}
+                        </DropdownMenu>
+                    </Dropdown>
+                </div>
+            )}
             {failed.length > 0 && (
                 <p className="text-sm text-danger flex items-center gap-1.5">
                     <Icon icon="mdi:lan-disconnect" width="16"/>
@@ -262,9 +290,14 @@ function QueueTab({sources, source, canManage, urls}: { sources: ArrService[]; s
                     canManage={canManage}
                     serviceUrl={urls[entry.svc]}
                     onRemove={() => setRemoving(entry)}
+                    onManualImport={() => setImporting({svc: entry.svc, downloadId: entry.item.downloadId, title: entry.item.title})}
                 />
             ))}
             {removing && <RemoveQueueModal entry={removing} onClose={() => setRemoving(null)}/>}
+            {importing && (
+                <ManualImportModal svc={importing.svc} downloadId={importing.downloadId} title={importing.title}
+                                   onClose={() => setImporting(null)}/>
+            )}
         </div>
     );
 }
@@ -459,7 +492,38 @@ const DECISION: Record<PlexNowPlaying["decision"], { label: string; color: "succ
     transcode: {label: "Transcode", color: "warning"},
 };
 
+function StopStreamModal({s, onClose}: { s: PlexNowPlaying; onClose: () => void }) {
+    const terminate = useTerminateSession();
+    const [reason, setReason] = useState("The server owner stopped this stream.");
+    return (
+        <Modal isOpen onClose={onClose} size="md" backdrop="blur">
+            <ModalContent>
+                <ModalHeader className="flex flex-col gap-0.5">
+                    Stop {s.user}'s stream?
+                    <span className="text-sm font-normal text-default-500 truncate">
+                        {s.type === "episode" ? `${s.grandparentTitle} · ${s.title}` : s.title} on {s.player}
+                    </span>
+                </ModalHeader>
+                <ModalBody>
+                    <Input id="stop-stream-reason" label="Message shown to the viewer" labelPlacement="outside" value={reason}
+                           onValueChange={setReason} maxLength={200}/>
+                    <p className="text-xs text-default-500">Stopping streams needs Plex Pass on the server.</p>
+                </ModalBody>
+                <ModalFooter>
+                    <Button variant="light" onPress={onClose}>Cancel</Button>
+                    <Button color="danger" isLoading={terminate.isPending} isDisabled={!s.sessionId}
+                            startContent={terminate.isPending ? undefined : <Icon icon="mdi:stop" width="18"/>}
+                            onPress={() => s.sessionId && terminate.mutate({sessionId: s.sessionId, reason, user: s.user}, {onSuccess: onClose})}>
+                        Stop stream
+                    </Button>
+                </ModalFooter>
+            </ModalContent>
+        </Modal>
+    );
+}
+
 function SessionCard({s}: { s: PlexNowPlaying }) {
+    const [stopping, setStopping] = useState(false);
     const isEpisode = s.type === "episode";
     const title = isEpisode ? s.grandparentTitle ?? s.title : s.title;
     const sub = isEpisode
@@ -479,7 +543,17 @@ function SessionCard({s}: { s: PlexNowPlaying }) {
                 </div>
             </Link>
             <div className="flex-1 min-w-0 flex flex-col">
-                <Link to={`/detail/${s.ratingKey}`} className="font-semibold truncate hover:underline">{title}</Link>
+                <div className="flex items-start gap-2 min-w-0">
+                    <Link to={`/detail/${s.ratingKey}`} className="font-semibold truncate hover:underline flex-1 min-w-0">{title}</Link>
+                    {s.sessionId && (
+                        <Tooltip content="Stop stream" delay={300} closeDelay={0}>
+                            <Button isIconOnly size="sm" variant="light" radius="full" className="-mt-1 -mr-1 shrink-0"
+                                    aria-label={`Stop ${s.user}'s stream`} onPress={() => setStopping(true)}>
+                                <Icon icon="mdi:stop-circle-outline" width="20"/>
+                            </Button>
+                        </Tooltip>
+                    )}
+                </div>
                 <p className="text-sm text-default-500 truncate">{sub}</p>
                 <div className="flex items-center gap-2 mt-1.5 min-w-0 text-sm">
                     {s.userThumb
@@ -502,6 +576,7 @@ function SessionCard({s}: { s: PlexNowPlaying }) {
                     </span>
                 </div>
             </div>
+            {stopping && <StopStreamModal s={s} onClose={() => setStopping(false)}/>}
         </div>
     );
 }
@@ -529,7 +604,7 @@ export default function Activity() {
     const [params, setParams] = useSearchParams();
     const sources = ([urls?.sonarr_url && "sonarr", urls?.radarr_url && "radarr"].filter(Boolean)) as ArrService[];
 
-    const tabs: ActivityTab[] = isAdmin ? ["watching", "queue", "missing", "cutoff"] : ["queue", "missing", "cutoff"];
+    const tabs: ActivityTab[] = isAdmin ? ["watching", "queue", "history", "missing", "cutoff"] : ["queue", "history", "missing", "cutoff"];
     const tab = (tabs.includes(params.get("tab") as ActivityTab) ? params.get("tab") : tabs[0]) as ActivityTab;
     const arrTab = tab !== "watching";
     const rawSource = params.get("source") as Source | null;
@@ -566,7 +641,7 @@ export default function Activity() {
 
             <div className="flex flex-wrap items-end justify-between gap-3 mb-4">
                 <Tabs aria-label="Activity" variant="underlined" selectedKey={tab} onSelectionChange={(k) => update({tab: k as ActivityTab})}>
-                    {tabs.map(t => <Tab key={t} title={{watching: "Now playing", queue: "Queue", missing: "Missing", cutoff: "Cutoff unmet"}[t]}/>)}
+                    {tabs.map(t => <Tab key={t} title={{watching: "Now playing", queue: "Queue", history: "History", missing: "Missing", cutoff: "Cutoff unmet"}[t]}/>)}
                 </Tabs>
                 {arrTab && sourceOptions.length > 1 && (
                     <Tabs aria-label="Source" size="sm" radius="full" selectedKey={source} onSelectionChange={(k) => update({source: k as Source})}>
@@ -589,7 +664,9 @@ export default function Activity() {
                     {tab === "queue" ? (
                         <QueueTab sources={sources} source={source} canManage={isAdmin}
                                   urls={{sonarr: urls?.sonarr_url || undefined, radarr: urls?.radarr_url || undefined}}/>
-                    ) : source !== "all" && (
+                    ) : source === "all" ? null : tab === "history" ? (
+                        <HistoryList key={source} svc={source} canManage={isAdmin}/>
+                    ) : (
                         <WantedTab key={`${source}-${tab}`} svc={source} list={tab} canSearch={!isGuest} canSearchAll={isAdmin}/>
                     )}
                 </>

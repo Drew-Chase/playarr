@@ -1,5 +1,5 @@
 import { api } from "./api.ts";
-import type {PlexNowPlaying} from "./types.ts";
+import type {PlexDeletionPreview, PlexNowPlaying} from "./types.ts";
 import type {
     PlexPin,
     PinPollResult,
@@ -224,6 +224,16 @@ export const plexApi = {
 
     /** Streams playing on the server now (admin only). */
     nowPlaying: () => api.get<PlexNowPlaying[]>("/plex/sessions"),
+    terminateSession: (sessionId: string, reason: string) =>
+        api.post<{ success: boolean }>(`/plex/sessions/${encodeURIComponent(sessionId)}/terminate`, {reason}),
+
+    // Refresh, analyze and delete (admin only)
+    refreshItem: (id: string, force = false) => api.put<{ success: boolean }>(`/metadata/${id}/refresh?force=${force}`),
+    analyzeItem: (id: string) => api.put<{ success: boolean }>(`/metadata/${id}/analyze`),
+    deletionPreview: (id: string) => api.get<PlexDeletionPreview>(`/metadata/${id}/deletion`),
+    deleteItem: (id: string) => api.delete<{ success: boolean }>(`/metadata/${id}`),
+    refreshLibrary: (key: string, force = false) => api.put<{ success: boolean }>(`/libraries/${key}/refresh?force=${force}`),
+    analyzeLibrary: (key: string) => api.put<{ success: boolean }>(`/libraries/${key}/analyze`),
 
     // Fix match and advanced settings (admin only)
     searchMatches: (id: string, search: { title?: string; year?: number }) =>

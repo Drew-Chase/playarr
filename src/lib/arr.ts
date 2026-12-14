@@ -1,6 +1,9 @@
 import {api} from "./api.ts";
 import type {
+    ArrHistoryRecord,
+    ArrManualImportItem,
     ArrPage,
+    ArrQualityDefinition,
     ArrQueueItem,
     ArrTag,
     RadarrMovie,
@@ -11,6 +14,8 @@ import type {
 
 export type ArrService = "sonarr" | "radarr";
 export type WantedList = "missing" | "cutoff";
+export type HistoryFilter = "all" | "grabbed" | "imported" | "failed";
+export type ImportMode = "move" | "copy";
 
 export const ARR_NAME: Record<ArrService, string> = {sonarr: "Sonarr", radarr: "Radarr"};
 
@@ -52,6 +57,22 @@ export const arrApi = {
         api.delete<{ success: boolean }>(`/${svc}/${svc === "sonarr" ? "series" : "movie"}/${id}${query({...opts})}`),
 
     command: (svc: ArrService, body: Record<string, unknown>) => api.post<unknown>(`/${svc}/command`, body),
+
+    history: (svc: ArrService, page: number, pageSize: number, event: HistoryFilter, mediaId?: number) =>
+        api.get<ArrPage<ArrHistoryRecord>>(`/${svc}/history`, {
+            page: String(page), pageSize: String(pageSize), event,
+            ...(mediaId !== undefined ? {mediaId: String(mediaId)} : {}),
+        }),
+
+    markFailed: (svc: ArrService, historyId: number) => api.post<{ success: boolean }>(`/${svc}/history/failed/${historyId}`),
+
+    manualImportCandidates: (svc: ArrService, source: { downloadId?: string; folder?: string }) =>
+        api.get<ArrManualImportItem[]>(`/${svc}/manualimport`, source.downloadId ? {downloadId: source.downloadId} : {folder: source.folder ?? ""}),
+
+    manualImport: (svc: ArrService, files: Record<string, unknown>[], importMode: ImportMode) =>
+        api.post<unknown>(`/${svc}/manualimport`, {files, importMode}),
+
+    qualityDefinitions: (svc: ArrService) => api.get<ArrQualityDefinition[]>(`/${svc}/qualitydefinition`),
 };
 
 /** Search commands for the Wanted lists. */
@@ -64,5 +85,7 @@ export const SEARCH_COMMANDS: Record<ArrService, { items: string; idsKey: string
 export function arrPoster(images?: { coverType: string; url?: string; remoteUrl?: string }[]): string | undefined {
     const poster = images?.find(i => i.coverType === "poster");
     const url = poster?.remoteUrl || poster?.url;
-    return url && /^https?:\/\//.test(url) ? url : undefined;
+    if (!url || !/^https?:\/\//.test(url)) return undefined;
+    // TMDB serves "original" posters at full size; thumbnails only need a small one.
+    return url.replace("image.tmdb.org/t/p/original/", "image.tmdb.org/t/p/w185/");
 }

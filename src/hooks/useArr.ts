@@ -1,6 +1,6 @@
 import {keepPreviousData, useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
-import {ARR_NAME, arrApi, type ArrService, type QueueRemoval, SEARCH_COMMANDS, type WantedList} from "../lib/arr.ts";
+import {ARR_NAME, arrApi, type ArrService, type HistoryFilter, type ImportMode, type QueueRemoval, SEARCH_COMMANDS, type WantedList} from "../lib/arr.ts";
 import type {RadarrMovie, SonarrSeries} from "../lib/types.ts";
 import {plexApi} from "../lib/plex.ts";
 
@@ -128,4 +128,122 @@ export function useNowPlaying(enabled: boolean, refetchInterval = 10_000) {
         refetchIntervalInBackground: false,
         retry: false,
     });
+}
+
+/* History ─────────────────────────────────────────────────────────────── */
+
+export function useArrHistory(svc: ArrService, page: number, pageSize: number, event: HistoryFilter, mediaId?: number) {
+    return useQuery({
+        queryKey: [svc, "history", page, pageSize, event, mediaId ?? null],
+        queryFn: () => arrApi.history(svc, page, pageSize, event, mediaId),
+        placeholderData: keepPreviousData,
+        retry: false,
+    });
+}
+
+/** Blocklist a grabbed release and search for another. */
+export function useMarkFailed(svc: ArrService) {
+    const qc = useQueryClient();
+    return useMutation({
+        mutationFn: ({id}: { id: number; title: string }) => arrApi.markFailed(svc, id),
+        onSuccess: (_, {title}) => {
+            qc.invalidateQueries({queryKey: [svc, "history"]});
+            qc.invalidateQueries({queryKey: [svc, "queue"]});
+            toast.success(`Marked ${title} as failed`, {description: `${ARR_NAME[svc]} blocklisted the release and is searching for another.`});
+        },
+        onError: (err) => toast.error(`Could not mark it as failed: ${errorMessage(err)}`),
+    });
+}
+
+/* Manual import ─────────────────────────────────────────────────────────── */
+
+export function useManualImportCandidates(svc: ArrService, source: { downloadId?: string; folder?: string } | null) {
+    return useQuery({
+        queryKey: [svc, "manualimport", source?.downloadId ?? null, source?.folder ?? null],
+        queryFn: () => arrApi.manualImportCandidates(svc, source!),
+        enabled: !!source && !!(source.downloadId || source.folder),
+        retry: false,
+        staleTime: 0,
+    });
+}
+
+export function useQualityDefinitions(svc: ArrService) {
+    return useQuery({
+        queryKey: [svc, "qualitydefinition"],
+        queryFn: () => arrApi.qualityDefinitions(svc),
+        staleTime: 300_000,
+    });
+}
+
+export function useManualImport(svc: ArrService) {
+    const qc = useQueryClient();
+    return useMutation({
+        mutationFn: ({files, mode}: { files: Record<string, unknown>[]; mode: ImportMode }) => arrApi.manualImport(svc, files, mode),
+        onSuccess: (_, {files, mode}) => {
+            qc.invalidateQueries({queryKey: [svc, "queue"]});
+            qc.invalidateQueries({queryKey: [svc, "history"]});
+            qc.invalidateQueries({queryKey: [svc, "wanted"]});
+            toast.success(`${ARR_NAME[svc]} is importing ${files.length} ${files.length === 1 ? "file" : "files"}`, {
+                description: mode === "copy" ? "The originals stay where they are." : "The files are moved into your library.",
+            });
+        },
+        onError: (err) => toast.error(`Could not import: ${errorMessage(err)}`),
+    });
+}
+
+/* Plex: streams, refresh, analyze and delete ──────────────────────────── */
+
+export function useTerminateSession() {
+    const qc = useQueryClient();
+    return useMutation({
+        mutationFn: ({sessionId, reason}: { sessionId: string; reason: string; user: string }) => plexApi.terminateSession(sessionId, reason),
+        onSuccess: (_, {user}) => {
+            qc.invalidateQueries({queryKey: ["plex", "sessions"]});
+            toast.success(`Stopped ${user}'s stream`);
+        },
+        onError: (err) => toast.error(`Could not stop the stream: ${errorMessage(err)}`),
+    });
+}
+
+/** Refresh metadata or analyze one item. Plex works on it in the background. */
+export function useItemMaintenance(ratingKey: string, title: string) {
+    const qc = useQueryClient();
+    const refresh = useMutation({
+        mutationFn: (force: boolean) => plexApi.refreshItem(ratingKey, force),
+        onSuccess: () => {
+            toast.success(`Refreshing ${title}`, {description: "Plex updates the details in the background; reload in a minute to see them."});
+            setTimeout(() => qc.invalidateQueries({queryKey: ["plex", "metadata", ratingKey]}), 15_000);
+        },
+        onError: (err) => toast.error(`Could not refresh: ${errorMessage(err)}`),
+    });
+    const analyze = useMutation({
+        mutationFn: () => plexApi.analyzeItem(ratingKey),
+        onSuccess: () => toast.success(`Analyzing ${title}`, {description: "Plex reads the files' streams and bitrate in the background."}),
+        onError: (err) => toast.error(`Could not analyze: ${errorMessage(err)}`),
+    });
+    return {refresh, analyze};
+}
+
+export function useDeletionPreview(ratingKey: string, enabled: boolean) {
+    return useQuery({
+        queryKey: ["plex", "deletion", ratingKey],
+        queryFn: () => plexApi.deletionPreview(ratingKey),
+        enabled,
+        staleTime: 0,
+        retry: false,
+    });
+}
+
+export function useLibraryMaintenance(sectionKey: string, title: string) {
+    const refresh = useMutation({
+        mutationFn: (force: boolean) => plexApi.refreshLibrary(sectionKey, force),
+        onSuccess: (_, force) => toast.success(force ? `Refreshing all metadata in ${title}` : `Scanning ${title} for new files`, {description: "Plex works on it in the background."}),
+        onError: (err) => toast.error(`Could not start it: ${errorMessage(err)}`),
+    });
+    const analyze = useMutation({
+        mutationFn: () => plexApi.analyzeLibrary(sectionKey),
+        onSuccess: () => toast.success(`Analyzing ${title}`, {description: "Plex works through the library in the background; large libraries take a while."}),
+        onError: (err) => toast.error(`Could not start it: ${errorMessage(err)}`),
+    });
+    return {refresh, analyze};
 }
