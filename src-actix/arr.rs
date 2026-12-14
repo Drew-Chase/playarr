@@ -6,6 +6,7 @@
 //! limited to the Plex server owner.
 
 use actix_web::{HttpRequest, HttpResponse, guard, web};
+use log::info;
 use reqwest::Method;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -24,6 +25,16 @@ pub trait Arr: Send + Sync + 'static {
     const EXCLUSION_PARAM: &'static str;
     /// Extra query parameters for the Wanted lists.
     const WANTED_EXTRA: &'static [(&'static str, &'static str)];
+    /// Extra query parameters for history, so records carry their series,
+    /// episode or movie.
+    const HISTORY_EXTRA: &'static [(&'static str, &'static str)];
+    /// History's filter by series or movie (`seriesIds` or `movieIds`), and
+    /// manual import's (`seriesId` or `movieId`).
+    const HISTORY_MEDIA_PARAM: &'static str;
+    const IMPORT_MEDIA_PARAM: &'static str;
+    /// History event types counted as imports: Sonarr also has
+    /// SeriesFolderImported (2) beside DownloadFolderImported (3).
+    const IMPORTED_EVENTS: &'static [&'static str];
     fn request(&self, method: Method, path: &str) -> reqwest::RequestBuilder;
 }
 
@@ -31,7 +42,13 @@ impl Arr for SonarrClient {
     const NAME: &'static str = "Sonarr";
     const MEDIA: &'static str = "/series";
     const EXCLUSION_PARAM: &'static str = "addImportListExclusion";
-    const WANTED_EXTRA: &'static [(&'static str, &'static str)] = &[("includeSeries", "true"), ("includeEpisodeFile", "true")];
+    const WANTED_EXTRA: &'static [(&'static str, &'static str)] =
+        &[("includeSeries", "true"), ("includeEpisodeFile", "true")];
+    const HISTORY_EXTRA: &'static [(&'static str, &'static str)] =
+        &[("includeSeries", "true"), ("includeEpisode", "true")];
+    const HISTORY_MEDIA_PARAM: &'static str = "seriesIds";
+    const IMPORT_MEDIA_PARAM: &'static str = "seriesId";
+    const IMPORTED_EVENTS: &'static [&'static str] = &["2", "3"];
     fn request(&self, method: Method, path: &str) -> reqwest::RequestBuilder {
         SonarrClient::request(self, method, path)
     }
@@ -42,6 +59,10 @@ impl Arr for RadarrClient {
     const MEDIA: &'static str = "/movie";
     const EXCLUSION_PARAM: &'static str = "addImportExclusion";
     const WANTED_EXTRA: &'static [(&'static str, &'static str)] = &[];
+    const HISTORY_EXTRA: &'static [(&'static str, &'static str)] = &[("includeMovie", "true")];
+    const HISTORY_MEDIA_PARAM: &'static str = "movieIds";
+    const IMPORT_MEDIA_PARAM: &'static str = "movieId";
+    const IMPORTED_EVENTS: &'static [&'static str] = &["3"];
     fn request(&self, method: Method, path: &str) -> reqwest::RequestBuilder {
         RadarrClient::request(self, method, path)
     }
@@ -283,6 +304,179 @@ async fn delete_media<C: Arr>(
     forward::<C>(request).await
 }
 
+/* History ─────────────────────────────────────────────────────────────── */
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HistoryQuery {
+    page: Option<u32>,
+    page_size: Option<u32>,
+    /// grabbed, imported or failed; anything else lists every event.
+    event: Option<String>,
+    /// Only this series or movie.
+    media_id: Option<u64>,
+    /// Only this episode (Sonarr).
+    episode_id: Option<u64>,
+}
+
+/// The arr's numeric event types for a filter name. Grabbed (1),
+/// DownloadFolderImported (3) and DownloadFailed (4) are the same in both.
+fn event_types<C: Arr>(event: Option<&str>) -> Result<&'static [&'static str]> {
+    Ok(match event.unwrap_or("all") {
+        "all" | "" => &[],
+        "grabbed" => &["1"],
+        "imported" => C::IMPORTED_EVENTS,
+        "failed" => &["4"],
+        other => {
+            return Err(Error::BadRequest(format!(
+                "Unknown history filter {other:?}"
+            )));
+        }
+    })
+}
+
+/// Grabs, imports, failures, deletions and renames, newest first.
+async fn history<C: Arr>(
+    arr: web::Data<C>,
+    query: web::Query<HistoryQuery>,
+) -> Result<HttpResponse> {
+    let page = query.page.unwrap_or(1).max(1).to_string();
+    let page_size = query.page_size.unwrap_or(25).clamp(1, 200).to_string();
+    let media_id = query.media_id.map(|id| id.to_string());
+    let episode_id = query.episode_id.map(|id| id.to_string());
+    let mut params: Vec<(&str, &str)> = vec![
+        ("page", page.as_str()),
+        ("pageSize", page_size.as_str()),
+        ("sortKey", "date"),
+        ("sortDirection", "descending"),
+    ];
+    params.extend(
+        event_types::<C>(query.event.as_deref())?
+            .iter()
+            .map(|t| ("eventType", *t)),
+    );
+    if let Some(id) = media_id.as_deref() {
+        params.push((C::HISTORY_MEDIA_PARAM, id));
+    }
+    if let Some(id) = episode_id.as_deref() {
+        params.push(("episodeId", id));
+    }
+    params.extend_from_slice(C::HISTORY_EXTRA);
+    forward::<C>(arr.request(Method::GET, "/history").query(&params)).await
+}
+
+/// Mark a grab as failed: the release is blocklisted and the arr searches
+/// for another.
+async fn mark_failed<C: Arr>(
+    req: HttpRequest,
+    plex: web::Data<PlexClient>,
+    arr: web::Data<C>,
+    path: web::Path<u64>,
+) -> Result<HttpResponse> {
+    plex.require_admin(&req)?;
+    let id = path.into_inner();
+    info!("{}: history record {id} marked as failed", C::NAME);
+    forward::<C>(arr.request(Method::POST, &format!("/history/failed/{id}"))).await
+}
+
+/* Manual import ─────────────────────────────────────────────────────────── */
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ManualImportQuery {
+    download_id: Option<String>,
+    folder: Option<String>,
+    media_id: Option<u64>,
+}
+
+fn clean(value: &str, max: usize, what: &str) -> Result<()> {
+    if value.is_empty() || value.len() > max || value.chars().any(char::is_control) {
+        return Err(Error::BadRequest(format!("Invalid {what}")));
+    }
+    Ok(())
+}
+
+/// The files in a download or folder, with what the arr thinks each one is
+/// and why it would reject it. Lists paths on the server, so admin only.
+async fn manual_import_candidates<C: Arr>(
+    req: HttpRequest,
+    plex: web::Data<PlexClient>,
+    arr: web::Data<C>,
+    query: web::Query<ManualImportQuery>,
+) -> Result<HttpResponse> {
+    plex.require_admin(&req)?;
+    let media_id = query.media_id.map(|id| id.to_string());
+    let mut params: Vec<(&str, &str)> = vec![("filterExistingFiles", "true")];
+    match (query.download_id.as_deref(), query.folder.as_deref()) {
+        (Some(id), _) if !id.is_empty() => {
+            clean(id, 128, "download id")?;
+            params.push(("downloadId", id));
+        }
+        (_, Some(folder)) if !folder.trim().is_empty() => {
+            clean(folder.trim(), 1024, "folder")?;
+            params.push(("folder", folder.trim()));
+        }
+        _ => {
+            return Err(Error::BadRequest(
+                "Give a downloadId or a folder".to_string(),
+            ));
+        }
+    }
+    if let Some(id) = media_id.as_deref() {
+        params.push((C::IMPORT_MEDIA_PARAM, id));
+    }
+    forward::<C>(arr.request(Method::GET, "/manualimport").query(&params)).await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ManualImport {
+    files: Vec<Value>,
+    import_mode: Option<String>,
+}
+
+/// Import the chosen files with the arr's ManualImport command.
+async fn manual_import<C: Arr>(
+    req: HttpRequest,
+    plex: web::Data<PlexClient>,
+    arr: web::Data<C>,
+    body: web::Json<ManualImport>,
+) -> Result<HttpResponse> {
+    plex.require_admin(&req)?;
+    let ManualImport { files, import_mode } = body.into_inner();
+    let mode = import_mode.as_deref().unwrap_or("move");
+    if !matches!(mode, "move" | "copy" | "auto") {
+        return Err(Error::BadRequest(format!("Unknown import mode {mode:?}")));
+    }
+    if files.is_empty() || files.len() > 500 {
+        return Err(Error::BadRequest(
+            "Choose between 1 and 500 files".to_string(),
+        ));
+    }
+    if files
+        .iter()
+        .any(|f| f["path"].as_str().is_none_or(str::is_empty))
+    {
+        return Err(Error::BadRequest("Every file needs its path".to_string()));
+    }
+    info!(
+        "{}: manual import of {} file(s) ({mode})",
+        C::NAME,
+        files.len()
+    );
+    forward::<C>(arr.request(Method::POST, "/command").json(&json!({
+        "name": "ManualImport",
+        "files": files,
+        "importMode": mode,
+    })))
+    .await
+}
+
+/// Quality definitions, for choosing a file's quality on import.
+async fn quality_definitions<C: Arr>(arr: web::Data<C>) -> Result<HttpResponse> {
+    forward::<C>(arr.request(Method::GET, "/qualitydefinition")).await
+}
+
 /// Register the shared routes. Call it after the app's own `configure`, so
 /// `GET`/`PUT {MEDIA}/{id}` keep their handlers; each resource here is guarded
 /// by method so other methods fall through.
@@ -311,6 +505,26 @@ pub fn configure<C: Arr>(cfg: &mut web::ServiceConfig) {
         web::resource(format!("{}/{{id}}", C::MEDIA))
             .guard(guard::Delete())
             .to(delete_media::<C>),
+    )
+    .service(
+        web::resource("/history")
+            .guard(guard::Get())
+            .to(history::<C>),
+    )
+    .service(
+        web::resource("/history/failed/{id}")
+            .guard(guard::Post())
+            .to(mark_failed::<C>),
+    )
+    .service(
+        web::resource("/manualimport")
+            .route(web::get().to(manual_import_candidates::<C>))
+            .route(web::post().to(manual_import::<C>)),
+    )
+    .service(
+        web::resource("/qualitydefinition")
+            .guard(guard::Get())
+            .to(quality_definitions::<C>),
     );
 }
 

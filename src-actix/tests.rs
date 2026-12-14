@@ -2389,3 +2389,217 @@ async fn now_playing_is_admin_only_and_uses_the_admin_token() {
     assert_eq!(body[0]["state"], "paused");
     assert_eq!(body[1]["user"], "sam");
 }
+
+#[actix_rt::test]
+async fn maintenance_and_stream_actions_are_admin_only() {
+    let config = full_mock_config("http://plex.invalid:32400", "http://sonarr.invalid", "http://radarr.invalid");
+    let app = test_app!(config);
+    let requests = [
+        test::TestRequest::put().uri("/api/metadata/5/refresh"),
+        test::TestRequest::put().uri("/api/metadata/5/analyze"),
+        test::TestRequest::get().uri("/api/metadata/5/deletion"),
+        test::TestRequest::delete().uri("/api/metadata/5"),
+        test::TestRequest::put().uri("/api/libraries/1/refresh"),
+        test::TestRequest::put().uri("/api/libraries/1/analyze"),
+        test::TestRequest::post().uri("/api/plex/sessions/abc/terminate"),
+        test::TestRequest::post().uri("/api/sonarr/history/failed/3"),
+        test::TestRequest::get().uri("/api/radarr/manualimport?downloadId=X"),
+        test::TestRequest::post()
+            .uri("/api/sonarr/manualimport")
+            .set_json(json!({ "files": [{ "path": "/d/a.mkv" }] })),
+    ];
+    for req in requests {
+        let resp = test::call_service(&app, req.cookie(shared_user_cookie()).to_request()).await;
+        assert_eq!(resp.status(), 403);
+    }
+}
+
+fn media_deletion_prefs(allowed: bool) -> Value {
+    json!({ "MediaContainer": { "Setting": [
+        { "id": "FriendlyName", "value": "Plex" },
+        { "id": "allowMediaDeletion", "value": allowed }
+    ] } })
+}
+
+#[actix_rt::test]
+async fn deleting_media_needs_the_servers_permission() {
+    let mock_server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/:/prefs"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(media_deletion_prefs(false)))
+        .mount(&mock_server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/library/metadata/7"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(0)
+        .mount(&mock_server)
+        .await;
+
+    let app = test_app!(mock_config(&mock_server.uri(), "admin-token"));
+    let req = test::TestRequest::delete()
+        .cookie(admin_cookie())
+        .uri("/api/metadata/7")
+        .to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 400);
+}
+
+#[actix_rt::test]
+async fn deleting_media_removes_the_item_when_allowed() {
+    let mock_server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/:/prefs"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(media_deletion_prefs(true)))
+        .mount(&mock_server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/library/metadata/7"))
+        .and(header("X-Plex-Token", "admin-token"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+
+    let app = test_app!(mock_config(&mock_server.uri(), "admin-token"));
+    let req = test::TestRequest::delete()
+        .cookie(admin_cookie())
+        .uri("/api/metadata/7")
+        .to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 200);
+}
+
+#[actix_rt::test]
+async fn deletion_preview_totals_a_shows_episodes() {
+    let mock_server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/:/prefs"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(media_deletion_prefs(true)))
+        .mount(&mock_server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/library/metadata/30"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "MediaContainer": { "Metadata": [{ "ratingKey": "30", "type": "show", "title": "Severance" }] }
+        })))
+        .mount(&mock_server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/library/metadata/30/allLeaves"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "MediaContainer": { "Metadata": [
+                { "Media": [{ "Part": [{ "file": "/tv/Severance/S01E01.mkv", "size": 1000 }] }] },
+                { "Media": [{ "Part": [{ "file": "/tv/Severance/S01E02.mkv", "size": 2500 }] }] }
+            ] }
+        })))
+        .mount(&mock_server)
+        .await;
+
+    let app = test_app!(mock_config(&mock_server.uri(), "admin-token"));
+    let req = test::TestRequest::get()
+        .cookie(admin_cookie())
+        .uri("/api/metadata/30/deletion")
+        .to_request();
+    let body: Value = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(body["allowed"], true);
+    assert_eq!(body["type"], "show");
+    assert_eq!(body["fileCount"], 2);
+    assert_eq!(body["totalSize"], 3500);
+    assert_eq!(body["files"][1]["path"], "/tv/Severance/S01E02.mkv");
+}
+
+#[actix_rt::test]
+async fn terminating_a_stream_sends_the_reason() {
+    let mock_server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/status/sessions/terminate"))
+        .and(header("X-Plex-Token", "admin-token"))
+        .and(query_param("sessionId", "abc-123"))
+        .and(query_param("reason", "Server maintenance"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+
+    let app = test_app!(mock_config(&mock_server.uri(), "admin-token"));
+    let req = test::TestRequest::post()
+        .cookie(admin_cookie())
+        .uri("/api/plex/sessions/abc-123/terminate")
+        .set_json(json!({ "reason": "Server maintenance" }))
+        .to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 200);
+
+    let bad = test::TestRequest::post()
+        .cookie(admin_cookie())
+        .uri("/api/plex/sessions/abc;rm/terminate")
+        .to_request();
+    assert_eq!(test::call_service(&app, bad).await.status(), 400);
+}
+
+#[actix_rt::test]
+async fn history_maps_filters_onto_each_arr() {
+    let sonarr = MockServer::start().await;
+    let radarr = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/v3/history"))
+        .and(query_param("eventType", "2"))
+        .and(query_param("seriesIds", "9"))
+        .and(query_param("includeSeries", "true"))
+        .and(query_param("includeEpisode", "true"))
+        .and(query_param("sortKey", "date"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "page": 1, "totalRecords": 0, "records": [] })))
+        .expect(1)
+        .mount(&sonarr)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v3/history"))
+        .and(query_param("eventType", "4"))
+        .and(query_param("movieIds", "5"))
+        .and(query_param("includeMovie", "true"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "page": 1, "totalRecords": 0, "records": [] })))
+        .expect(1)
+        .mount(&radarr)
+        .await;
+
+    let app = test_app!(full_mock_config("http://plex.invalid:32400", &sonarr.uri(), &radarr.uri()));
+    for uri in ["/api/sonarr/history?event=imported&mediaId=9", "/api/radarr/history?event=failed&mediaId=5"] {
+        let req = test::TestRequest::get().cookie(shared_user_cookie()).uri(uri).to_request();
+        assert_eq!(test::call_service(&app, req).await.status(), 200, "{uri}");
+    }
+    let bad = test::TestRequest::get()
+        .cookie(shared_user_cookie())
+        .uri("/api/sonarr/history?event=everything")
+        .to_request();
+    assert_eq!(test::call_service(&app, bad).await.status(), 400);
+}
+
+#[actix_rt::test]
+async fn manual_import_sends_the_command() {
+    let radarr = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v3/command"))
+        .and(wiremock::matchers::body_partial_json(json!({
+            "name": "ManualImport",
+            "importMode": "copy",
+            "files": [{ "path": "/downloads/Heat.mkv", "movieId": 5 }]
+        })))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({ "id": 77, "name": "ManualImport" })))
+        .expect(1)
+        .mount(&radarr)
+        .await;
+
+    let app = test_app!(full_mock_config("http://plex.invalid:32400", "http://sonarr.invalid", &radarr.uri()));
+    let req = test::TestRequest::post()
+        .cookie(admin_cookie())
+        .uri("/api/radarr/manualimport")
+        .set_json(json!({ "importMode": "copy", "files": [{ "path": "/downloads/Heat.mkv", "movieId": 5 }] }))
+        .to_request();
+    let body: Value = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(body["id"], 77);
+
+    let bad = test::TestRequest::post()
+        .cookie(admin_cookie())
+        .uri("/api/radarr/manualimport")
+        .set_json(json!({ "importMode": "symlink", "files": [{ "path": "/downloads/Heat.mkv" }] }))
+        .to_request();
+    assert_eq!(test::call_service(&app, bad).await.status(), 400);
+}

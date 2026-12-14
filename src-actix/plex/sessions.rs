@@ -2,17 +2,21 @@
 //! navigation's now-watching badge. Sessions show every user's viewing, so the
 //! route is admin-only and runs with the admin token.
 
-use actix_web::{HttpRequest, Responder, get, web};
-use serde::Serialize;
+use actix_web::{HttpRequest, Responder, get, post, web};
+use log::info;
+use reqwest::Method;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::client::PlexClient;
-use crate::http_error::Result;
+use crate::http_error::{Error, Result};
 
 #[derive(Serialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct NowPlaying {
     session_key: String,
+    /// The id Plex needs to stop the stream.
+    session_id: Option<String>,
     rating_key: String,
     /// The show for an episode, so the client can link to it.
     grandparent_rating_key: Option<String>,
@@ -74,6 +78,7 @@ pub(crate) fn now_playing(m: &Value) -> Option<NowPlaying> {
         .unwrap_or("directplay");
     Some(NowPlaying {
         session_key: text(m, "sessionKey").or_else(|| text(session, "id"))?,
+        session_id: text(session, "id"),
         rating_key: text(m, "ratingKey")?,
         grandparent_rating_key: text(m, "grandparentRatingKey"),
         thumb: if kind == "episode" {
@@ -119,8 +124,69 @@ async fn list_sessions(req: HttpRequest, plex: web::Data<PlexClient>) -> Result<
     Ok(web::Json(sessions))
 }
 
+#[derive(Deserialize)]
+struct Terminate {
+    reason: Option<String>,
+}
+
+/// Plex session ids are short tokens of letters, digits and dashes.
+fn session_id(id: &str) -> Result<&str> {
+    if !id.is_empty()
+        && id.len() <= 64
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        Ok(id)
+    } else {
+        Err(Error::BadRequest("Invalid session id".to_string()))
+    }
+}
+
+/// Stop a stream, showing the reason to the viewer. Plex only allows this
+/// with Plex Pass.
+#[post("/{id}/terminate")]
+async fn terminate(
+    req: HttpRequest,
+    plex: web::Data<PlexClient>,
+    path: web::Path<String>,
+    body: Option<web::Json<Terminate>>,
+) -> Result<impl Responder> {
+    plex.require_admin(&req)?;
+    let id = session_id(&path)?;
+    let reason = body
+        .and_then(|b| b.into_inner().reason)
+        .map(|r| r.trim().to_string())
+        .filter(|r| !r.is_empty())
+        .unwrap_or_else(|| "The server owner stopped this stream.".to_string());
+    if reason.len() > 200 || reason.chars().any(char::is_control) {
+        return Err(Error::BadRequest(
+            "The message must be one line of up to 200 characters".to_string(),
+        ));
+    }
+    plex.send_admin(
+        Method::GET,
+        "/status/sessions/terminate",
+        &[("sessionId", id), ("reason", reason.as_str())],
+        None,
+    )
+    .await
+    .map_err(|e| match e {
+        Error::UpstreamError(m) if m.contains("HTTP 403") => Error::BadRequest(
+            "Plex refused: stopping streams needs Plex Pass on the server".to_string(),
+        ),
+        other => other,
+    })?;
+    info!("Plex session {id} stopped by the server owner");
+    Ok(web::Json(serde_json::json!({ "success": true })))
+}
+
 pub fn configure(cfg: &mut web::ServiceConfig) {
-    cfg.service(web::scope("/plex/sessions").service(list_sessions));
+    cfg.service(
+        web::scope("/plex/sessions")
+            .service(list_sessions)
+            .service(terminate),
+    );
 }
 
 #[cfg(test)]

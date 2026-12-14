@@ -164,7 +164,7 @@ async fn library_collections(
 
 pub fn configure(cfg: &mut web::ServiceConfig) {
     cfg.service(
-        web::scope("/libraries")
+        super::maintenance::register_libraries(web::scope("/libraries"))
             .service(list_libraries)
             .service(library_items)
             .service(library_recent)
