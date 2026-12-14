@@ -14,6 +14,7 @@ import Search from "./pages/Search.tsx";
 import TmdbDetail, {DiscoverRedirect} from "./pages/TmdbDetail.tsx";
 import TmdbSeason from "./pages/TmdbSeason.tsx";
 import Calendar from "./pages/Calendar.tsx";
+import Activity from "./pages/Activity.tsx";
 import Person, {PersonLookup} from "./pages/Person.tsx";
 import Playlist from "./pages/Playlist.tsx";
 import Playlists from "./pages/Playlists.tsx";
@@ -50,6 +51,7 @@ export function AppRoutes({playerElement}: { playerElement?: React.ReactNode }) 
                 <Route path="/person/lookup" element={<PersonLookup/>}/>
                 <Route path="/person/:personId" element={<Person/>}/>
                 <Route path="/calendar" element={<Calendar/>}/>
+                <Route path="/activity" element={<Activity/>}/>
                 <Route path="/playlists" element={<Playlists/>}/>
                 <Route path="/playlist/:id" element={<Playlist/>}/>
             </Route>

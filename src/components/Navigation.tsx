@@ -34,7 +34,7 @@ export default function Navigation()
     const [isMenuOpen, setIsMenuOpen] = React.useState(false);
     const navigate = useNavigate();
     const location = useLocation();
-    const {user, isAuthenticated, isAdmin, logout} = useAuth();
+    const {user, isAuthenticated, isAdmin, isGuest, logout} = useAuth();
     const watchParty = useWatchPartyContext();
     const {data: libraries} = useLibraries();
     const {isOpen: isSettingsOpen, onOpen: onSettingsOpen, onClose: onSettingsClose} = useDisclosure();
@@ -159,6 +159,16 @@ export default function Navigation()
                             Calendar
                         </Link>
                     </NavbarItem>
+                    {!isGuest ? (
+                        <NavbarItem>
+                            <Link
+                                to="/activity"
+                                className={pillClass(isActive("/activity"))}
+                            >
+                                Activity
+                            </Link>
+                        </NavbarItem>
+                    ) : null}
                 </NavbarContent>
 
                 <NavbarContent justify="end">
@@ -294,6 +304,20 @@ export default function Navigation()
                             Calendar
                         </Link>
                     </NavbarMenuItem>
+                    {!isGuest ? (
+                        <NavbarMenuItem>
+                            <Link
+                                to="/activity"
+                                className={`flex items-center gap-3 w-full px-3 py-2.5 rounded-xl hover:bg-white/5 font-medium ${
+                                    isActive("/activity") ? "text-primary" : "text-foreground"
+                                }`}
+                                onClick={() => setIsMenuOpen(false)}
+                            >
+                                <Icon icon="mdi:pulse" width="18"/>
+                                Activity
+                            </Link>
+                        </NavbarMenuItem>
+                    ) : null}
                     <NavbarMenuItem>
                         <Link
                             to="/search"

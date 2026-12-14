@@ -158,6 +158,8 @@ export interface PlexMediaItem {
     grandparentTitle?: string;
     parentIndex?: number;
     index?: number;
+    /** The agent match, e.g. "plex://movie/…"; "local://…" when unmatched. */
+    guid?: string;
     Guid?: Array<{ id: string }>;
     Image?: Array<{ type: string; url: string; alt?: string }>;
     grandparentRatingKey?: string;
@@ -695,6 +697,11 @@ export interface SonarrSeries {
     seasonFolder: boolean;
     path: string;
     added: string;
+    monitorNewItems?: "all" | "none";
+    tags?: number[];
+    year?: number;
+    images?: ArrImage[];
+    statistics?: { sizeOnDisk?: number; episodeFileCount?: number };
 }
 
 export interface SonarrEpisode {
@@ -723,6 +730,8 @@ export interface RadarrMovie {
     path: string;
     added: string;
     minimumAvailability: string;
+    tags?: number[];
+    sizeOnDisk?: number;
 }
 
 // Release types (manual search results)
@@ -854,4 +863,70 @@ export interface MetadataEdit {
     fields?: Record<string, string>;
     locks?: Record<string, boolean>;
     tags?: Record<string, string[]>;
+}
+
+/** One candidate from GET /api/metadata/{id}/matches (Plex's SearchResult). */
+export interface PlexMatchResult {
+    guid: string;
+    name: string;
+    year?: number;
+    score?: number;
+    thumb?: string;
+    matched?: boolean;
+    summary?: string;
+}
+
+/** One of Plex's per-item advanced settings (Edit → Advanced). */
+export interface PlexItemSetting {
+    id: string;
+    label: string;
+    summary?: string;
+    type: "bool" | "int" | "text" | string;
+    default?: string | number | boolean;
+    value?: string | number | boolean;
+    /** "value:Label|value:Label" for a choice. */
+    enumValues?: string;
+    advanced?: boolean;
+    group?: string;
+}
+
+// Sonarr/Radarr management
+export interface ArrTag {
+    id: number;
+    label: string;
+}
+
+export interface ArrStatusMessage {
+    title: string;
+    messages: string[];
+}
+
+export interface ArrQueueItem extends QueueItem {
+    statusMessages?: ArrStatusMessage[];
+    errorMessage?: string;
+    downloadId?: string;
+    added?: string;
+    series?: SonarrCalendarSeries;
+    episode?: SonarrEpisode;
+    movie?: RadarrMovie & { year?: number; images?: ArrImage[] };
+}
+
+export interface ArrPage<T> {
+    page: number;
+    pageSize: number;
+    totalRecords: number;
+    records: T[];
+}
+
+/** A record of Sonarr's Wanted lists (an episode with its series). */
+export interface SonarrWantedEpisode extends SonarrEpisode {
+    series?: SonarrCalendarSeries;
+    episodeFile?: { quality?: ReleaseQuality };
+}
+
+/** A record of Radarr's Wanted lists (a movie). */
+export interface RadarrWantedMovie extends RadarrMovie {
+    year?: number;
+    images?: ArrImage[];
+    movieFile?: { quality?: ReleaseQuality };
 }
