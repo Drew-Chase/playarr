@@ -1,0 +1,90 @@
+//! Versioned schema changes, applied in order at startup. The number of
+//! applied migrations is stored in SQLite's `user_version`.
+//!
+//! Never edit or reorder a migration that has shipped: add a new one.
+
+use rusqlite::Connection;
+
+const MIGRATIONS: &[&str] = &[
+    // 1: users, roles, permissions and the audit log.
+    r#"
+    CREATE TABLE settings (
+        key   TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    );
+
+    -- Custom roles. The preset roles (owner, admin, manager, user, guest) are
+    -- defined in code so new permissions reach them without a migration.
+    CREATE TABLE roles (
+        id          TEXT PRIMARY KEY,
+        name        TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        description TEXT NOT NULL DEFAULT '',
+        created_at  INTEGER NOT NULL
+    );
+
+    CREATE TABLE role_permissions (
+        role_id    TEXT NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+        permission TEXT NOT NULL,
+        PRIMARY KEY (role_id, permission)
+    );
+
+    -- Everyone who has signed in or was found on the Plex server. `id` is the
+    -- Plex account id.
+    CREATE TABLE users (
+        id         INTEGER PRIMARY KEY,
+        uuid       TEXT,
+        title      TEXT NOT NULL,
+        username   TEXT,
+        email      TEXT,
+        thumb      TEXT,
+        -- owner, home, shared or guest
+        kind       TEXT NOT NULL DEFAULT 'shared',
+        -- NULL: the default role for new users
+        role_id    TEXT,
+        disabled   INTEGER NOT NULL DEFAULT 0,
+        first_seen INTEGER,
+        last_seen  INTEGER
+    );
+
+    -- Per-user exceptions to the role: allowed = 1 grants, 0 denies.
+    CREATE TABLE user_permissions (
+        user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        permission TEXT NOT NULL,
+        allowed    INTEGER NOT NULL,
+        PRIMARY KEY (user_id, permission)
+    );
+
+    CREATE TABLE audit_log (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        at         INTEGER NOT NULL,
+        user_id    INTEGER,
+        user_title TEXT NOT NULL,
+        action     TEXT NOT NULL,
+        target     TEXT NOT NULL DEFAULT '',
+        detail     TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX audit_log_at ON audit_log (at DESC);
+    "#,
+];
+
+#[cfg(test)]
+pub fn count() -> usize {
+    MIGRATIONS.len()
+}
+
+/// Apply every migration newer than the database's `user_version`, each in its
+/// own transaction. Returns how many were applied.
+pub fn run(conn: &mut Connection) -> rusqlite::Result<usize> {
+    let current: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    let current = usize::try_from(current).unwrap_or(0);
+    let mut applied = 0;
+    for (index, sql) in MIGRATIONS.iter().enumerate().skip(current) {
+        let tx = conn.transaction()?;
+        tx.execute_batch(sql)?;
+        // PRAGMA takes no bound parameters; the value is our own index.
+        tx.execute_batch(&format!("PRAGMA user_version = {}", index + 1))?;
+        tx.commit()?;
+        applied += 1;
+    }
+    Ok(applied)
+}

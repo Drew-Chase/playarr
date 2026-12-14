@@ -10,6 +10,8 @@ use vite_actix::start_vite_server;
 use watch_party::websocket::WsMessage;
 
 mod asset_endpoint;
+#[allow(dead_code)]
+mod db;
 mod auth;
 pub mod config;
 mod discover;
@@ -21,6 +23,7 @@ mod arr;
 mod radarr;
 mod settings;
 mod sonarr;
+mod users;
 
 mod watch_party;
 
