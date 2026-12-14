@@ -10,6 +10,9 @@ import {plexImage, shuffleArray} from "../../lib/utils.ts";
 import {plexApi} from "../../lib/plex.ts";
 import {usePlayer} from "../../providers/PlayerProvider.tsx";
 import ResumePlaybackModal from "./ResumePlaybackModal.tsx";
+import {AddToCollectionModal, AddToPlaylistModal} from "./SaveToListModal.tsx";
+import EditMetadataModal from "./EditMetadataModal.tsx";
+import {useAuth} from "../../providers/AuthProvider.tsx";
 
 interface MediaCardProps
 {
@@ -134,6 +137,12 @@ const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAir
             ? item.title
             : item.year?.toString() || "";
 
+    const {isAdmin, isGuest} = useAuth();
+    // Which library dialog is open; each mounts only while open, so a grid of
+    // cards does not run their queries.
+    const [dialog, setDialog] = useState<"playlist" | "collection" | "edit" | null>(null);
+    const canCollect = isAdmin && (item.type === "movie" || item.type === "show");
+
     const cardMenu = useCardMenu();
 
     const queueMenu = (
@@ -149,6 +158,9 @@ const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAir
                     if (key === "play-next") handlePlayNext();
                     if (key === "add-to-queue") handleAddToQueue();
                     if (key === "shuffle-and-play") handleShuffleAndPlay();
+                    if (key === "add-to-playlist") setDialog("playlist");
+                    if (key === "add-to-collection") setDialog("collection");
+                    if (key === "edit") setDialog("edit");
                 }}>
                     <DropdownSection title="Playback">
                         <DropdownItem key="play" startContent={<Icon icon="mdi:play" width="16"/>}>
@@ -168,9 +180,35 @@ const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAir
                             </DropdownItem>
                         ) : null}
                     </DropdownSection>
+                    {!isGuest ? (
+                        <DropdownSection title="Library">
+                            <DropdownItem key="add-to-playlist" startContent={<Icon icon="mdi:playlist-plus" width="16"/>}>
+                                Add to Playlist…
+                            </DropdownItem>
+                            {canCollect ? (
+                                <DropdownItem key="add-to-collection" startContent={<Icon icon="mdi:folder-multiple-image" width="16"/>}>
+                                    Collections…
+                                </DropdownItem>
+                            ) : null}
+                            {isAdmin ? (
+                                <DropdownItem key="edit" startContent={<Icon icon="mdi:pencil" width="16"/>}>
+                                    Edit…
+                                </DropdownItem>
+                            ) : null}
+                        </DropdownSection>
+                    ) : null}
                 </DropdownMenu>
             </Dropdown>
         </div>
+    );
+
+    // Rendered beside the card (not inside it), so clicks in a dialog never reach the card's onClick.
+    const libraryDialogs = dialog && (
+        <>
+            {dialog === "playlist" && <AddToPlaylistModal isOpen onClose={() => setDialog(null)} items={[item]}/>}
+            {dialog === "collection" && <AddToCollectionModal isOpen onClose={() => setDialog(null)} items={[item]}/>}
+            {dialog === "edit" && <EditMetadataModal isOpen onClose={() => setDialog(null)} item={item}/>}
+        </>
     );
 
     if (variant === "landscape")
@@ -225,6 +263,7 @@ const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAir
                         )}
                     </div>
                 </div>
+                {libraryDialogs}
                 {resumeModal}
             </>
         );
@@ -234,7 +273,12 @@ const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAir
     const portraitKey = item.type === "episode" && item.grandparentRatingKey
         ? item.grandparentRatingKey
         : item.ratingKey;
-    const thumbUrl = item.thumb ? `/api/media/${portraitKey}/thumb` : "";
+    // The thumb path ends in a timestamp that changes when the artwork does; adding it
+    // to the URL keeps the day-long image cache from showing a replaced poster.
+    const thumbVersion = item.type === "episode" ? item.grandparentThumb : item.thumb;
+    const thumbUrl = item.thumb
+        ? `/api/media/${portraitKey}/thumb${thumbVersion ? `?v=${encodeURIComponent(thumbVersion)}` : ""}`
+        : "";
 
     return (
         <>
@@ -290,6 +334,7 @@ const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAir
                     )}
                 </div>
             </div>
+            {libraryDialogs}
             {resumeModal}
         </>
     );

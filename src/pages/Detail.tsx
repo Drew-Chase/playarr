@@ -14,11 +14,13 @@ import EpisodeList from "../components/media/EpisodeList.tsx";
 import ContentRow from "../components/layout/ContentRow.tsx";
 import MediaCard from "../components/media/MediaCard.tsx";
 import ResumePlaybackModal from "../components/media/ResumePlaybackModal.tsx";
+import {AddToCollectionModal, AddToPlaylistModal} from "../components/media/SaveToListModal.tsx";
+import EditMetadataModal from "../components/media/EditMetadataModal.tsx";
 import ManualSearchModal from "../components/discover/ManualSearchModal.tsx";
 import TrailerModal, {type TrailerSource} from "../components/media/TrailerModal.tsx";
 import {plexApi} from "../lib/plex.ts";
 import {api} from "../lib/api.ts";
-import {formatDuration, plexImage, shuffleArray} from "../lib/utils.ts";
+import {formatDuration, plexImage, plexThumb, shuffleArray} from "../lib/utils.ts";
 import {useAuth} from "../providers/AuthProvider.tsx";
 import {usePlayer} from "../providers/PlayerProvider.tsx";
 import {useQuery} from "@tanstack/react-query";
@@ -358,8 +360,10 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
 }) {
     const navigate = useNavigate();
     const location = useLocation();
-    const {isGuest} = useAuth();
+    const {isGuest, isAdmin} = useAuth();
     const {addToQueue, clearQueue, requestPlay} = usePlayer();
+    const [dialog, setDialog] = useState<"playlist" | "collection" | "edit" | null>(null);
+    const canCollect = isAdmin && (item.type === "movie" || item.type === "show");
     const [showResumeModal, setShowResumeModal] = useState(false);
     const [watchedOverride, setWatchedOverride] = useState<boolean | null>(null);
     const [trailerOpen, setTrailerOpen] = useState(false);
@@ -499,6 +503,9 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
                         if (key === "mark-unwatched") handleMarkUnwatched();
                         if (key === "open-plex" && plexUrl) window.open(plexUrl, "_blank");
                         if (key === "open-service" && serviceUrl) window.open(serviceUrl, "_blank");
+                        if (key === "add-to-playlist") setDialog("playlist");
+                        if (key === "add-to-collection") setDialog("collection");
+                        if (key === "edit") setDialog("edit");
                     }}>
                         {(onAutoSearch || onManualSearch) ? (
                             <DropdownSection title={serviceName || "Search"} showDivider>
@@ -515,6 +522,23 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
                                 {serviceUrl ? (
                                     <DropdownItem key="open-service" startContent={<Icon icon="mdi:open-in-new" width="18"/>}>
                                         Open in {serviceName}
+                                    </DropdownItem>
+                                ) : null}
+                            </DropdownSection>
+                        ) : null}
+                        {!isGuest ? (
+                            <DropdownSection title="Library" showDivider>
+                                <DropdownItem key="add-to-playlist" startContent={<Icon icon="mdi:playlist-plus" width="18"/>}>
+                                    Add to Playlist…
+                                </DropdownItem>
+                                {canCollect ? (
+                                    <DropdownItem key="add-to-collection" startContent={<Icon icon="mdi:folder-multiple-image" width="18"/>}>
+                                        Collections…
+                                    </DropdownItem>
+                                ) : null}
+                                {isAdmin ? (
+                                    <DropdownItem key="edit" startContent={<Icon icon="mdi:pencil" width="18"/>}>
+                                        Edit Details &amp; Artwork…
                                     </DropdownItem>
                                 ) : null}
                             </DropdownSection>
@@ -554,12 +578,15 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
                 title={`${item.title} · Trailer`}
                 source={trailerSource}
             />
+            {dialog === "playlist" && <AddToPlaylistModal isOpen onClose={() => setDialog(null)} items={[item]}/>}
+            {dialog === "collection" && <AddToCollectionModal isOpen onClose={() => setDialog(null)} items={[item]}/>}
+            {dialog === "edit" && <EditMetadataModal isOpen onClose={() => setDialog(null)} item={item}/>}
         </div>
     );
 }
 
 function EpisodeDetail({item, castContext, onAutoSearch, onManualSearch, serviceName, plexUrl, serviceUrl}: { item: PlexMediaItem; castContext?: CastContext; onAutoSearch?: () => void; onManualSearch?: () => void; serviceName?: "Sonarr" | "Radarr"; plexUrl?: string; serviceUrl?: string }) {
-    const thumbUrl = item.thumb ? `/api/media/${item.ratingKey}/thumb` : "";
+    const thumbUrl = plexThumb(item.ratingKey, item.thumb);
     const progress = item.viewOffset && item.duration
         ? (item.viewOffset / item.duration) * 100
         : 0;
@@ -740,7 +767,7 @@ export default function Detail() {
                         <div className="flex flex-col md:flex-row gap-6">
                             {/* Poster */}
                             <PlayablePoster
-                                src={item.thumb ? `/api/media/${item.ratingKey}/thumb` : ""}
+                                src={plexThumb(item.ratingKey, item.thumb)}
                                 alt={item.title}
                                 playTarget={onDeckEpisode ?? item}
                                 className="h-[600px] object-cover rounded-lg shadow-2xl"

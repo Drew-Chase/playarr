@@ -13,7 +13,7 @@ import {useQueryClient} from "@tanstack/react-query";
 import {api} from "../../lib/api.ts";
 import {toast} from "sonner";
 import type {PlexMediaItem, QueueItem, ServiceUrls, SonarrEpisode, TmdbEpisode} from "../../lib/types.ts";
-import {formatDuration, tmdbImage} from "../../lib/utils.ts";
+import {formatDuration, plexThumb, tmdbImage} from "../../lib/utils.ts";
 import {plexApi} from "../../lib/plex.ts";
 import {usePlayer} from "../../providers/PlayerProvider.tsx";
 import ResumePlaybackModal from "./ResumePlaybackModal.tsx";
@@ -47,7 +47,7 @@ function EpisodeCard({episode, index, downloadItem, sonarrEpisode, realtimeProgr
         : 0;
     const isWatched = watchedOverride !== null ? watchedOverride : !!episode.viewCount;
     const isInProgress = progress > 0 && !isWatched;
-    const thumbUrl = episode.thumb ? `/api/media/${episode.ratingKey}/thumb` : "";
+    const thumbUrl = plexThumb(episode.ratingKey, episode.thumb);
 
     // Download progress — prefer real-time from download client
     const downloadProgress = realtimeProgress

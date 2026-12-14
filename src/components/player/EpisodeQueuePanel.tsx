@@ -3,7 +3,7 @@ import {Accordion, AccordionItem, Button, Tab, Tabs} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {motion, AnimatePresence} from "framer-motion";
 import type {PlexMediaItem} from "../../lib/types.ts";
-import {formatDuration} from "../../lib/utils.ts";
+import {formatDuration, plexThumb} from "../../lib/utils.ts";
 import {usePlayer} from "../../providers/PlayerProvider.tsx";
 
 interface EpisodeQueuePanelProps {
@@ -126,7 +126,7 @@ export default function EpisodeQueuePanel({
                                     >
                                         {eps.map((episode) => {
                                             const isCurrent = episode.ratingKey === currentRatingKey;
-                                            const thumbUrl = episode.thumb ? `/api/media/${episode.ratingKey}/thumb` : "";
+                                            const thumbUrl = plexThumb(episode.ratingKey, episode.thumb);
 
                                             return (
                                                 <div
@@ -232,7 +232,7 @@ function QueueTabContent({
             {visibleItems.map((item, i) => {
                 const index = startIndex + i;
                 const isCurrent = index === queueIndex;
-                const thumbUrl = item.thumb ? `/api/media/${item.ratingKey}/thumb` : "";
+                const thumbUrl = plexThumb(item.ratingKey, item.thumb);
                 const isEpisode = item.type === "episode";
                 const title = isEpisode && item.grandparentTitle ? item.grandparentTitle : item.title;
                 const subtitle = isEpisode

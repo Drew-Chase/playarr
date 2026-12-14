@@ -1,4 +1,5 @@
 import {useState} from "react";
+import {plexThumb} from "../../lib/utils.ts";
 import PosterImage from "./PosterImage.tsx";
 import {useCardMenu} from "../../hooks/useCardMenu.ts";
 import {motion} from "framer-motion";
@@ -24,7 +25,7 @@ export default function SeasonCard({season, index, sonarrSeriesId, sonarrSeriesL
     const navigate = useNavigate();
     const [manualSearchOpen, setManualSearchOpen] = useState(false);
 
-    const thumbUrl = season.thumb ? `/api/media/${season.ratingKey}/thumb` : "";
+    const thumbUrl = plexThumb(season.ratingKey, season.thumb);
     const episodeCount = season.leafCount;
     const seasonNumber = season.index;
 

@@ -16,6 +16,9 @@ import type {
     GenreGroup,
     PlexCollection,
     PlexPlaylist,
+    PlexArtwork,
+    ArtworkKind,
+    MetadataEdit,
 } from "./types.ts";
 
 // Generate a unique session ID per browser tab so each tab gets its own
@@ -164,4 +167,55 @@ export const plexApi = {
             audio_stream_id: opts.audioStreamId,
         }),
 
+
+    // Playlist editing (runs as the signed-in user)
+    createPlaylist: (title: string, ratingKeys: string[]) =>
+        api.post<PlexPlaylist>("/playlists", {title, ratingKeys}),
+
+    editPlaylist: (id: string, changes: { title?: string; summary?: string }) =>
+        api.put<{ success: boolean }>(`/playlists/${id}`, changes),
+
+    deletePlaylist: (id: string) => api.delete<{ success: boolean }>(`/playlists/${id}`),
+
+    addToPlaylist: (id: string, ratingKeys: string[]) =>
+        api.put<{ success: boolean }>(`/playlists/${id}/items`, {ratingKeys}),
+
+    removeFromPlaylist: (id: string, playlistItemId: number) =>
+        api.delete<{ success: boolean }>(`/playlists/${id}/items/${playlistItemId}`),
+
+    /** Move an entry after another entry, or to the top when `after` is omitted. */
+    movePlaylistItem: (id: string, playlistItemId: number, after?: number) =>
+        api.put<{ success: boolean }>(`/playlists/${id}/items/${playlistItemId}/move`,
+            {after: after != null ? String(after) : undefined}),
+
+    // Collection editing (admin only)
+    createCollection: (data: { sectionId: string; title: string; itemType: "movie" | "show"; ratingKeys: string[] }) =>
+        api.post<PlexCollection>("/collections", data),
+
+    deleteCollection: (id: string) => api.delete<{ success: boolean }>(`/collections/${id}`),
+
+    addToCollection: (id: string, ratingKeys: string[]) =>
+        api.put<{ success: boolean }>(`/collections/${id}/items`, {ratingKeys}),
+
+    removeFromCollection: (id: string, ratingKey: string) =>
+        api.delete<{ success: boolean }>(`/collections/${id}/items/${ratingKey}`),
+
+    moveCollectionItem: (id: string, ratingKey: string, after?: string) =>
+        api.put<{ success: boolean }>(`/collections/${id}/items/${ratingKey}/move`, {after}),
+
+    // Metadata and artwork editing (admin only)
+    editMetadata: (id: string, edit: MetadataEdit) =>
+        api.put<PlexMediaItem>(`/metadata/${id}`, edit),
+
+    listArtwork: (id: string, kind: ArtworkKind) =>
+        api.get<PlexArtwork[]>(`/metadata/${id}/artwork/${kind}`),
+
+    selectArtwork: (id: string, kind: ArtworkKind, key: string) =>
+        api.put<{ success: boolean }>(`/metadata/${id}/artwork/${kind}`, {key}),
+
+    artworkFromUrl: (id: string, kind: ArtworkKind, url: string) =>
+        api.post<{ success: boolean }>(`/metadata/${id}/artwork/${kind}/url`, {url}),
+
+    uploadArtwork: (id: string, kind: ArtworkKind, file: File) =>
+        api.upload<{ success: boolean }>(`/metadata/${id}/artwork/${kind}/upload`, file),
 };

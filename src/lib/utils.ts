@@ -101,3 +101,13 @@ export function arrPosterUrl(images: { coverType: string; url?: string; remoteUr
     const poster = images.find(img => img.coverType === "poster");
     return poster?.remoteUrl || poster?.url || null;
 }
+
+/**
+ * URL of an item's poster through the backend. `thumb` is the item's Plex
+ * thumb path, which ends in a timestamp that changes when the artwork is
+ * replaced; it is added as a version so the day-long image cache is skipped.
+ */
+export function plexThumb(ratingKey: string, thumb: string | undefined): string {
+    if (!thumb) return "";
+    return `/api/media/${ratingKey}/thumb?v=${encodeURIComponent(thumb)}`;
+}

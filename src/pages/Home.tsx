@@ -175,6 +175,7 @@ function PlaylistCard({playlist}: { playlist: PlexPlaylist })
 export default function Home()
 {
     const {isGuest} = useAuth();
+    const navigate = useNavigate();
     const [cwView, setCwView] = useState<ViewMode>(() =>
         (localStorage.getItem("playarr-view-continue-watching-v2") as ViewMode) || "portrait"
     );
@@ -405,7 +406,7 @@ export default function Home()
                 {/* Playlists */}
                 {playlistsLoading && !playlists && <SkeletonRow title="Your Playlists"/>}
                 {playlists && playlists.length > 0 && (
-                    <ContentRow title="Your Playlists">
+                    <ContentRow title="Your Playlists" onSeeAll={() => navigate("/playlists")}>
                         {playlists.map((pl) => (
                             <PlaylistCard key={pl.ratingKey} playlist={pl}/>
                         ))}

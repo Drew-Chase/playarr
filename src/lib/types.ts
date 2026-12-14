@@ -161,6 +161,7 @@ export interface PlexMediaItem {
     Guid?: Array<{ id: string }>;
     Image?: Array<{ type: string; url: string; alt?: string }>;
     grandparentRatingKey?: string;
+    grandparentThumb?: string;
     parentRatingKey?: string;
     leafCount?: number;
     childCount?: number;
@@ -169,6 +170,16 @@ export interface PlexMediaItem {
     Director?: PlexTag[];
     Writer?: PlexTag[];
     Genre?: PlexTag[];
+    Label?: PlexTag[];
+    Collection?: PlexTag[];
+    Producer?: PlexTag[];
+    Country?: PlexTag[];
+    originalTitle?: string;
+    librarySectionID?: number;
+    /** Fields locked against metadata refreshes. */
+    Field?: Array<{ name: string; locked: boolean }>;
+    /** Position of this entry in a playlist (only on playlist items). */
+    playlistItemID?: number;
     Review?: PlexReview[];
     Marker?: PlexMarker[];
     Chapter?: PlexChapter[];
@@ -479,6 +490,9 @@ export interface PlexPlaylist {
     ratingKey: string;
     key: string;
     title: string;
+    summary?: string;
+    /** Smart playlists are built from a filter; their items cannot be edited. */
+    smart?: boolean;
     type: string;
     playlistType?: string;
     thumb?: string;
@@ -822,4 +836,22 @@ export interface CalendarEvent {
     isSeriesPremiere?: boolean;
     sonarrEpisode?: SonarrCalendarEpisode;
     radarrMovie?: RadarrCalendarMovie;
+}
+
+/** One artwork option for an item, from Plex's poster/art/logo/theme lists. */
+export interface PlexArtwork {
+    key: string;
+    ratingKey?: string;
+    thumb?: string;
+    selected?: boolean;
+    provider?: string;
+}
+
+export type ArtworkKind = "poster" | "art" | "logo" | "theme";
+
+/** Body of PUT /api/metadata/{id}. Tags are complete desired lists. */
+export interface MetadataEdit {
+    fields?: Record<string, string>;
+    locks?: Record<string, boolean>;
+    tags?: Record<string, string[]>;
 }

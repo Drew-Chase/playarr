@@ -1,4 +1,5 @@
 import {Input, Spinner} from "@heroui/react";
+import {plexThumb} from "../lib/utils.ts";
 import {Icon} from "@iconify-icon/react";
 import {useEffect, useMemo, useRef, useState} from "react";
 import {useNavigate, useSearchParams} from "react-router-dom";
@@ -64,7 +65,7 @@ function FilterChip({label, count, active, onPress}: { label: string; count: num
 function EpisodeResult({episode}: { episode: PlexMediaItem })
 {
     const navigate = useNavigate();
-    const thumbUrl = episode.thumb ? `/api/media/${episode.ratingKey}/thumb` : "";
+    const thumbUrl = plexThumb(episode.ratingKey, episode.thumb);
     const season = episode.parentIndex?.toString().padStart(2, "0");
     const number = episode.index?.toString().padStart(2, "0");
     const airDate = episode.originallyAvailableAt

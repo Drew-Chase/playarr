@@ -52,4 +52,12 @@ export const api = {
 
     delete: <T>(path: string, headers?: Record<string, string>) =>
         request<T>(path, { method: "DELETE", headers }),
+
+    /** POST a file as the raw request body, with the file's own content type. */
+    upload: <T>(path: string, file: Blob) =>
+        request<T>(path, {
+            method: "POST",
+            body: file,
+            headers: {"Content-Type": file.type || "application/octet-stream"},
+        }),
 };
