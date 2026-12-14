@@ -20,6 +20,9 @@ import FixMatchModal from "../components/media/FixMatchModal.tsx";
 import AdvancedSettingsModal from "../components/media/AdvancedSettingsModal.tsx";
 import {DeleteArrModal, EditArrModal} from "../components/arr/ArrManageModals.tsx";
 import type {ArrService} from "../lib/arr.ts";
+import DeleteMediaModal from "../components/media/DeleteMediaModal.tsx";
+import {HistoryModal} from "../components/arr/ArrHistory.tsx";
+import {useItemMaintenance} from "../hooks/useArr.ts";
 import ManualSearchModal from "../components/discover/ManualSearchModal.tsx";
 import TrailerModal, {type TrailerSource} from "../components/media/TrailerModal.tsx";
 import {plexApi} from "../lib/plex.ts";
@@ -368,11 +371,18 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
     const location = useLocation();
     const {isGuest, isAdmin} = useAuth();
     const {addToQueue, clearQueue, requestPlay} = usePlayer();
-    const [dialog, setDialog] = useState<"playlist" | "collection" | "edit" | "match" | "advanced" | "arr-edit" | "arr-delete" | null>(null);
+    const [dialog, setDialog] = useState<"playlist" | "collection" | "edit" | "match" | "advanced" | "arr-edit" | "arr-delete" | "arr-history" | "delete-files" | null>(null);
+    const maintenance = useItemMaintenance(item.ratingKey, item.title);
     const canCollect = isAdmin && (item.type === "movie" || item.type === "show");
     // Plex matches and advanced settings belong to movies and shows, not seasons or episodes.
     const canMatch = canCollect;
     const canManageArr = isAdmin && !!arr && (item.type === "movie" || item.type === "show");
+    const canSeeHistory = !isGuest && !!arr;
+    // Where to go once the item is deleted: its parent, or its library.
+    const afterDelete = () => {
+        const parent = item.type === "episode" ? item.parentRatingKey : item.type === "season" ? item.parentRatingKey : undefined;
+        navigate(parent ? `/detail/${parent}` : item.librarySectionID ? `/library/${item.librarySectionID}` : "/", {replace: true});
+    };
     const [showResumeModal, setShowResumeModal] = useState(false);
     const [watchedOverride, setWatchedOverride] = useState<boolean | null>(null);
     const [trailerOpen, setTrailerOpen] = useState(false);
@@ -519,8 +529,13 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
                         if (key === "advanced") setDialog("advanced");
                         if (key === "arr-edit") setDialog("arr-edit");
                         if (key === "arr-delete") setDialog("arr-delete");
+                        if (key === "arr-history") setDialog("arr-history");
+                        if (key === "refresh") maintenance.refresh.mutate(false);
+                        if (key === "refresh-all") maintenance.refresh.mutate(true);
+                        if (key === "analyze") maintenance.analyze.mutate();
+                        if (key === "delete-files") setDialog("delete-files");
                     }}>
-                        {(onAutoSearch || onManualSearch || canManageArr) ? (
+                        {(onAutoSearch || onManualSearch || canManageArr || canSeeHistory) ? (
                             <DropdownSection title={serviceName || "Search"} showDivider>
                                 {onAutoSearch ? (
                                     <DropdownItem key="auto-search" startContent={<Icon icon="mdi:magnify" width="18"/>}>
@@ -530,6 +545,11 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
                                 {onManualSearch ? (
                                     <DropdownItem key="manual-search" startContent={<Icon icon="mdi:text-search" width="18"/>}>
                                         Manual Search
+                                    </DropdownItem>
+                                ) : null}
+                                {canSeeHistory ? (
+                                    <DropdownItem key="arr-history" startContent={<Icon icon="mdi:history" width="18"/>}>
+                                        History…
                                     </DropdownItem>
                                 ) : null}
                                 {canManageArr ? (
@@ -577,7 +597,7 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
                             </DropdownSection>
                         ) : null}
                         {!isGuest ? (
-                            <DropdownSection title="Plex">
+                            <DropdownSection title="Plex" showDivider={isAdmin}>
                                 {isCollectionType || !isWatched ? (
                                     <DropdownItem key="mark-watched" startContent={<Icon icon="mdi:eye" width="18"/>}>
                                         Mark Watched
@@ -593,6 +613,26 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
                                         Open in Plex
                                     </DropdownItem>
                                 ) : null}
+                            </DropdownSection>
+                        ) : null}
+                        {isAdmin ? (
+                            <DropdownSection title="Manage" showDivider={false}>
+                                <DropdownItem key="refresh" startContent={<Icon icon="mdi:refresh" width="18"/>}
+                                              description="Fill in missing details and artwork">
+                                    Refresh Metadata
+                                </DropdownItem>
+                                <DropdownItem key="refresh-all" startContent={<Icon icon="mdi:database-refresh-outline" width="18"/>}
+                                              description="Replace all details that aren't locked">
+                                    Refresh All Metadata
+                                </DropdownItem>
+                                <DropdownItem key="analyze" startContent={<Icon icon="mdi:chart-timeline-variant" width="18"/>}
+                                              description="Read the files' streams and bitrate">
+                                    Analyze Media
+                                </DropdownItem>
+                                <DropdownItem key="delete-files" className="text-danger" color="danger"
+                                              startContent={<Icon icon="mdi:delete-forever-outline" width="18"/>}>
+                                    Delete from Disk…
+                                </DropdownItem>
                             </DropdownSection>
                         ) : null}
                     </DropdownMenu>
@@ -618,11 +658,17 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
             {dialog === "advanced" && <AdvancedSettingsModal item={item} onClose={() => setDialog(null)}/>}
             {dialog === "arr-edit" && arr && <EditArrModal svc={arr.svc} media={arr.media} onClose={() => setDialog(null)}/>}
             {dialog === "arr-delete" && arr && <DeleteArrModal svc={arr.svc} media={arr.media} onClose={() => setDialog(null)}/>}
+            {dialog === "arr-history" && arr && (
+                <HistoryModal svc={arr.svc} mediaId={arr.media.id} title={arr.media.title} canManage={isAdmin} onClose={() => setDialog(null)}/>
+            )}
+            {dialog === "delete-files" && (
+                <DeleteMediaModal item={item} arr={arr} onClose={() => setDialog(null)} onDeleted={afterDelete}/>
+            )}
         </div>
     );
 }
 
-function EpisodeDetail({item, castContext, onAutoSearch, onManualSearch, serviceName, plexUrl, serviceUrl}: { item: PlexMediaItem; castContext?: CastContext; onAutoSearch?: () => void; onManualSearch?: () => void; serviceName?: "Sonarr" | "Radarr"; plexUrl?: string; serviceUrl?: string }) {
+function EpisodeDetail({item, castContext, onAutoSearch, onManualSearch, serviceName, plexUrl, serviceUrl, arr}: { item: PlexMediaItem; castContext?: CastContext; onAutoSearch?: () => void; onManualSearch?: () => void; serviceName?: "Sonarr" | "Radarr"; plexUrl?: string; serviceUrl?: string; arr?: { svc: ArrService; media: SonarrSeries | RadarrMovie } }) {
     const thumbUrl = plexThumb(item.ratingKey, item.thumb);
     const progress = item.viewOffset && item.duration
         ? (item.viewOffset / item.duration) * 100
@@ -647,7 +693,7 @@ function EpisodeDetail({item, castContext, onAutoSearch, onManualSearch, service
                     <MetadataInfo item={item}/>
                     <CrewInfo item={item}/>
                     <MediaInfo item={item}/>
-                    <ActionButtons item={item} progress={progress} onAutoSearch={onAutoSearch} onManualSearch={onManualSearch} serviceName={serviceName} plexUrl={plexUrl} serviceUrl={serviceUrl}/>
+                    <ActionButtons item={item} progress={progress} onAutoSearch={onAutoSearch} onManualSearch={onManualSearch} serviceName={serviceName} plexUrl={plexUrl} serviceUrl={serviceUrl} arr={arr}/>
                 </div>
             </div>
 
@@ -799,7 +845,7 @@ export default function Detail() {
                 <DetailBreadcrumbs item={item}/>
 
                 {item.type === "episode" ? (
-                    <EpisodeDetail item={item} castContext={castContext} onAutoSearch={canSearch ? handleAutoSearch : undefined} onManualSearch={canSearch ? () => setSearchModalOpen(true) : undefined} serviceName={searchService} plexUrl={plexExternalUrl} serviceUrl={serviceExternalUrl}/>
+                    <EpisodeDetail item={item} castContext={castContext} onAutoSearch={canSearch ? handleAutoSearch : undefined} onManualSearch={canSearch ? () => setSearchModalOpen(true) : undefined} serviceName={searchService} plexUrl={plexExternalUrl} serviceUrl={serviceExternalUrl} arr={arrEntry}/>
                 ) : (
                     /* Movie / Show / Season — poster + metadata layout */
                     <div>

@@ -15,6 +15,42 @@ import {useQuery, keepPreviousData} from "@tanstack/react-query";
 import {plexApi} from "../lib/plex.ts";
 import {useLibraries} from "../hooks/usePlex.ts";
 import MediaCard from "../components/media/MediaCard.tsx";
+import {useLibraryMaintenance} from "../hooks/useArr.ts";
+import {useAuth} from "../providers/AuthProvider.tsx";
+
+/** Scan, refresh and analyze a whole library (owner only). */
+function LibraryManageMenu({sectionKey, title}: { sectionKey: string; title: string }) {
+    const {refresh, analyze} = useLibraryMaintenance(sectionKey, title);
+    return (
+        <Dropdown placement="bottom-end">
+            <DropdownTrigger>
+                <Button size="sm" radius="full" variant="flat" className="h-9 px-4 bg-content2/80 ring-1 ring-white/5 font-semibold"
+                        startContent={<Icon icon="mdi:cog-outline" width="16" className="text-default-500"/>}
+                        isLoading={refresh.isPending || analyze.isPending}>
+                    Manage
+                </Button>
+            </DropdownTrigger>
+            <DropdownMenu aria-label="Manage library" onAction={(k) => {
+                if (k === "scan") refresh.mutate(false);
+                if (k === "refresh") refresh.mutate(true);
+                if (k === "analyze") analyze.mutate();
+            }}>
+                <DropdownItem key="scan" startContent={<Icon icon="mdi:folder-search-outline" width="18"/>}
+                              description="Find new and removed files">
+                    Scan Library Files
+                </DropdownItem>
+                <DropdownItem key="refresh" startContent={<Icon icon="mdi:database-refresh-outline" width="18"/>}
+                              description="Replace details that aren't locked; slow on big libraries">
+                    Refresh All Metadata
+                </DropdownItem>
+                <DropdownItem key="analyze" startContent={<Icon icon="mdi:chart-timeline-variant" width="18"/>}
+                              description="Read every file's streams and bitrate">
+                    Analyze Library
+                </DropdownItem>
+            </DropdownMenu>
+        </Dropdown>
+    );
+}
 
 const SORT_OPTIONS = [
     {key: "titleSort", label: "Title", defaultDir: "asc" as const},
@@ -41,6 +77,7 @@ const ALPHABET = ["#", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("")];
 
 export default function Library() {
     const {key} = useParams<{ key: string }>();
+    const {isAdmin} = useAuth();
     const {data: libraries} = useLibraries();
     const library = libraries?.find(l => l.key === key);
 
@@ -180,6 +217,7 @@ export default function Library() {
                             </p>
                         </div>
                     </div>
+                    {isAdmin && key && <LibraryManageMenu sectionKey={key} title={library?.title ?? "the library"}/>}
                 </div>
 
                 {/* Toolbar — sticks under the navbar */}
