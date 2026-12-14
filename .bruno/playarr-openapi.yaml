@@ -1600,6 +1600,16 @@ paths:
       responses:
         '200':
           description: ''
+  /api/plex/sessions:
+    get:
+      summary: List streams playing now
+      operationId: List streams playing now
+      description: ''
+      tags:
+        - plex
+      responses:
+        '200':
+          description: ''
   /api/subtitles/search:
     get:
       summary: Search OpenSubtitles

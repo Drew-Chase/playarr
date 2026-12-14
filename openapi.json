@@ -1747,6 +1747,18 @@
         }
       }
     },
+    "/plex/sessions": {
+      "get": {
+        "tags": ["Media"],
+        "operationId": "nowPlaying",
+        "summary": "List the streams playing on the Plex server now (admin only)",
+        "description": "Every user's current sessions from Plex's /status/sessions, longest-running first. Drives the Activity page and the navigation's now-watching count.",
+        "responses": {
+          "200": { "description": "Current sessions", "content": { "application/json": { "schema": { "type": "array", "items": { "type": "object", "properties": { "sessionKey": { "type": "string" }, "ratingKey": { "type": "string" }, "grandparentRatingKey": { "type": ["string", "null"] }, "type": { "type": "string" }, "title": { "type": "string" }, "grandparentTitle": { "type": ["string", "null"] }, "parentIndex": { "type": ["integer", "null"] }, "index": { "type": ["integer", "null"] }, "year": { "type": ["integer", "null"] }, "thumb": { "type": ["string", "null"], "description": "Plex image path; the show's poster for an episode" }, "duration": { "type": "integer" }, "viewOffset": { "type": "integer" }, "state": { "type": "string", "enum": ["playing", "paused", "buffering"] }, "user": { "type": "string" }, "userThumb": { "type": ["string", "null"] }, "player": { "type": "string" }, "product": { "type": ["string", "null"] }, "local": { "type": "boolean" }, "decision": { "type": "string", "enum": ["directplay", "copy", "transcode"] }, "bandwidthKbps": { "type": ["integer", "null"] } } } } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
     "/metadata/{id}": {
       "put": {
         "tags": ["Metadata"],
