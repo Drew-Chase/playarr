@@ -90,6 +90,7 @@ macro_rules! test_app {
                         .configure(crate::plex::playlists::configure)
                         .configure(crate::plex::collections::configure)
                         .configure(crate::plex::metadata::configure)
+                        .configure(crate::plex::sessions::configure)
                         .configure(|cfg: &mut web::ServiceConfig| {
                             cfg.service(
                                 web::scope("/sonarr")
@@ -2351,4 +2352,40 @@ async fn wanted_lists_page_and_include_series() {
     assert_eq!(test::call_service(&app, missing).await.status(), 404);
     let unknown = test::TestRequest::get().cookie(admin_cookie()).uri("/api/sonarr/wanted/everything").to_request();
     assert_eq!(test::call_service(&app, unknown).await.status(), 404);
+}
+
+#[actix_rt::test]
+async fn now_playing_is_admin_only_and_uses_the_admin_token() {
+    let mock_server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/status/sessions"))
+        .and(header("X-Plex-Token", "admin-token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "MediaContainer": { "size": 2, "Metadata": [
+                { "sessionKey": "1", "ratingKey": "10", "type": "movie", "title": "Heat", "viewOffset": 1000,
+                  "User": { "title": "sam" }, "Player": { "title": "TV", "state": "playing" } },
+                { "sessionKey": "2", "ratingKey": "20", "type": "movie", "title": "Ronin", "viewOffset": 9000,
+                  "User": { "title": "alex" }, "Player": { "title": "Phone", "state": "paused" } }
+            ] }
+        })))
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+
+    let app = test_app!(mock_config(&mock_server.uri(), "admin-token"));
+    let denied = test::TestRequest::get()
+        .cookie(shared_user_cookie())
+        .uri("/api/plex/sessions")
+        .to_request();
+    assert_eq!(test::call_service(&app, denied).await.status(), 403);
+
+    let req = test::TestRequest::get()
+        .cookie(admin_cookie())
+        .uri("/api/plex/sessions")
+        .to_request();
+    let body: Value = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(body.as_array().unwrap().len(), 2);
+    assert_eq!(body[0]["title"], "Ronin", "longest-running session first");
+    assert_eq!(body[0]["state"], "paused");
+    assert_eq!(body[1]["user"], "sam");
 }

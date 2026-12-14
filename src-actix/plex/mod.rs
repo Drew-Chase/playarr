@@ -7,6 +7,7 @@ pub mod metadata;
 pub mod matching;
 pub mod playlists;
 pub mod search;
+pub mod sessions;
 pub mod timeline;
 pub mod users;
 

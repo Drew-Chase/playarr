@@ -204,7 +204,8 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
                     .configure(downloads::configure)
 
                     .configure(watch_party::configure)
-                    .configure(plex::users::configure),
+                    .configure(plex::users::configure)
+                    .configure(plex::sessions::configure),
             )
             .configure_frontend_routes()
     })
