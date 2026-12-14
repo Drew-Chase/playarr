@@ -397,6 +397,150 @@ impl PlexClient {
             .header("Accept", "application/json"))
     }
 
+    /// Fail with 403 unless the signed-in user is the configured Plex admin.
+    /// Library-wide edits (collections, metadata, artwork) run with the admin
+    /// token, so every route that does one must call this first.
+    pub fn require_admin(&self, req: &HttpRequest) -> http_error::Result<()> {
+        let (user_id, _) = Self::user_from_request(req)
+            .ok_or_else(|| http_error::Error::Unauthorized("Not signed in".to_string()))?;
+        let admin_id = self
+            .config
+            .read()
+            .map_err(|e| color_eyre::eyre::eyre!("Lock error: {}", e))?
+            .plex
+            .admin_user_id;
+        if user_id != admin_id {
+            return Err(http_error::Error::Forbidden(
+                "Only the Plex server owner can do this".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Read a Plex mutation response. Plex answers many PUT/POST/DELETE calls
+    /// with an empty body, so an empty or non-JSON body becomes `null`.
+    async fn read_mutation_response(
+        resp: reqwest::Response,
+    ) -> http_error::Result<serde_json::Value> {
+        let status = resp.status();
+        if status == reqwest::StatusCode::UNAUTHORIZED {
+            return Err(http_error::Error::Unauthorized(
+                "Plex rejected the auth token. Please sign in again.".to_string(),
+            ));
+        }
+        if status == reqwest::StatusCode::NOT_FOUND {
+            return Err(http_error::Error::NotFound(
+                "Plex could not find that item".to_string(),
+            ));
+        }
+        let body = resp
+            .text()
+            .await
+            .map_err(|e| color_eyre::eyre::eyre!("Failed to read Plex response: {}", e))?;
+        if !status.is_success() {
+            return Err(http_error::Error::UpstreamError(format!(
+                "Plex returned HTTP {}: {}",
+                status.as_u16(),
+                &body[..body.len().min(200)]
+            )));
+        }
+        Ok(serde_json::from_str(&body).unwrap_or(serde_json::Value::Null))
+    }
+
+    /// Send a PUT/POST/DELETE to the PMS as the signed-in user. On 401 it
+    /// retries once with the user's resolved server token, like
+    /// `get_json_as_user`, and never falls back to the admin token.
+    pub async fn send_as_user_method(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        user_token: &str,
+        query: &[(&str, &str)],
+    ) -> http_error::Result<serde_json::Value> {
+        let token = Self::require_user_token(user_token)?;
+        let url = format!("{}{}", self.base_url()?, path);
+        let client_id = self.client_id();
+        let build = |token: &str| {
+            self.http
+                .request(method.clone(), &url)
+                .header("X-Plex-Token", token)
+                .header("X-Plex-Product", PLEX_PRODUCT)
+                .header("X-Plex-Client-Identifier", &client_id)
+                .header("Accept", "application/json")
+                .query(query)
+        };
+
+        let resp = build(&token)
+            .send()
+            .await
+            .map_err(|e| color_eyre::eyre::eyre!("Plex request failed: {}", e))?;
+        if resp.status() == reqwest::StatusCode::UNAUTHORIZED
+            && let Some(server_token) = self.get_or_resolve_server_token(&token).await
+            && server_token != token
+        {
+            debug!(
+                "Resolved server access token, retrying {} {} as user",
+                method, path
+            );
+            let resp = build(&server_token)
+                .send()
+                .await
+                .map_err(|e| color_eyre::eyre::eyre!("Plex request failed: {}", e))?;
+            return Self::read_mutation_response(resp).await;
+        }
+        Self::read_mutation_response(resp).await
+    }
+
+    /// Send a request to the PMS with the admin token. Callers must have
+    /// checked `require_admin` first. `body` is raw bytes with a content type,
+    /// used for artwork uploads.
+    pub async fn send_admin(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        query: &[(&str, &str)],
+        body: Option<(Vec<u8>, String)>,
+    ) -> http_error::Result<serde_json::Value> {
+        let token = self.token();
+        if token.is_empty() {
+            return Err(http_error::Error::Unauthorized(
+                "Not authenticated with Plex. Please sign in first.".to_string(),
+            ));
+        }
+        let url = format!("{}{}", self.base_url()?, path);
+        let mut req = self
+            .http
+            .request(method, &url)
+            .header("X-Plex-Token", &token)
+            .header("X-Plex-Product", PLEX_PRODUCT)
+            .header("X-Plex-Client-Identifier", self.client_id())
+            .header("Accept", "application/json")
+            .query(query);
+        if let Some((bytes, content_type)) = body {
+            req = req.header("Content-Type", content_type).body(bytes);
+        }
+        let resp = req
+            .send()
+            .await
+            .map_err(|e| color_eyre::eyre::eyre!("Plex request failed: {}", e))?;
+        Self::read_mutation_response(resp).await
+    }
+
+    /// Build the `server://` URI Plex uses to reference library items when
+    /// creating or adding to playlists and collections.
+    pub async fn library_items_uri(&self, rating_keys: &[String]) -> http_error::Result<String> {
+        let machine_id = self.get_server_machine_id().await.ok_or_else(|| {
+            http_error::Error::ServiceUnavailable(
+                "Could not read the Plex server's identifier".to_string(),
+            )
+        })?;
+        Ok(format!(
+            "server://{}/com.plexapp.plugins.library/library/metadata/{}",
+            machine_id,
+            rating_keys.join(",")
+        ))
+    }
+
     /// Build a request to plex.tv (for auth).
     pub fn plex_tv_post(&self, path: &str) -> reqwest::RequestBuilder {
         let url = format!("https://plex.tv{}", path);

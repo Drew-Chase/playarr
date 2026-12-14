@@ -1,0 +1,24 @@
+info:
+  name: Upload artwork (raw image or audio body)
+  type: http
+  seq: 5
+
+http:
+  method: POST
+  url: "{{baseUrl}}/metadata/:id/artwork/:kind/upload"
+  params:
+    - name: id
+      value: ""
+      type: path
+      description: Plex rating key
+    - name: kind
+      value: ""
+      type: path
+      description: poster, art, logo or theme
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

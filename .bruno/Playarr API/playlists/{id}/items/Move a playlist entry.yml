@@ -1,0 +1,30 @@
+info:
+  name: Move a playlist entry
+  type: http
+  seq: 3
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/playlists/:id/items/:itemId/move"
+  params:
+    - name: id
+      value: ""
+      type: path
+      description: Playlist rating key
+    - name: itemId
+      value: ""
+      type: path
+      description: playlistItemID of the entry to move
+  body:
+    type: json
+    data: |-
+      {
+        "after": ""
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

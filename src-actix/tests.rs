@@ -87,6 +87,9 @@ macro_rules! test_app {
                         .configure(crate::plex::hub::configure)
                         .configure(crate::plex::search::configure)
                         .configure(crate::plex::timeline::configure)
+                        .configure(crate::plex::playlists::configure)
+                        .configure(crate::plex::collections::configure)
+                        .configure(crate::plex::metadata::configure)
                         .configure(|cfg: &mut web::ServiceConfig| {
                             cfg.service(
                                 web::scope("/sonarr")
@@ -1896,6 +1899,239 @@ async fn live_plex_transcode_resolution_changes() {
             Sessions 480p: {:?}",
             sessions_480
         );
+    }
+}
+
+// ─── Playlist, collection and metadata editing ───────────────────────────────
+
+/// A signed session for a shared (non-admin) Plex user.
+fn shared_user_cookie() -> Cookie<'static> {
+    crate::auth::session::session_cookie(&test_session_key(), 42, "user-token", "user-token")
+}
+
+/// Mount the PMS root, which reports the machineIdentifier used in item URIs.
+async fn mount_machine_id(server: &MockServer) {
+    Mock::given(method("GET"))
+        .and(path("/"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "MediaContainer": { "machineIdentifier": "mid123" }
+        })))
+        .mount(server)
+        .await;
+}
+
+#[actix_rt::test]
+async fn playlist_create_uses_the_users_token_and_item_uri() {
+    let mock_server = MockServer::start().await;
+    mount_machine_id(&mock_server).await;
+    Mock::given(method("POST"))
+        .and(path("/playlists"))
+        .and(header("X-Plex-Token", "user-token"))
+        .and(query_param("title", "Road trip"))
+        .and(query_param("type", "video"))
+        .and(query_param(
+            "uri",
+            "server://mid123/com.plexapp.plugins.library/library/metadata/10,11",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "MediaContainer": { "Metadata": [{ "ratingKey": "900", "title": "Road trip" }] }
+        })))
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+
+    let app = test_app!(mock_config(&mock_server.uri(), "admin-token"));
+    let req = test::TestRequest::post()
+        .cookie(shared_user_cookie())
+        .uri("/api/playlists")
+        .set_json(json!({ "title": "  Road trip ", "ratingKeys": ["10", "11"] }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["ratingKey"], "900");
+}
+
+#[actix_rt::test]
+async fn playlist_routes_reject_non_numeric_ids() {
+    let app = test_app!(mock_config("http://plex.invalid:32400", "admin-token"));
+    let req = test::TestRequest::delete()
+        .cookie(admin_cookie())
+        .uri("/api/playlists/1%2F..%2Fsections")
+        .to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 400);
+
+    let req = test::TestRequest::put()
+        .cookie(admin_cookie())
+        .uri("/api/playlists/5/items/7/move")
+        .set_json(json!({ "after": "1&x=y" }))
+        .to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 400);
+}
+
+#[actix_rt::test]
+async fn playlist_move_item_passes_after() {
+    let mock_server = MockServer::start().await;
+    Mock::given(method("PUT"))
+        .and(path("/playlists/5/items/7/move"))
+        .and(query_param("after", "3"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+
+    let app = test_app!(mock_config(&mock_server.uri(), "admin-token"));
+    let req = test::TestRequest::put()
+        .cookie(admin_cookie())
+        .uri("/api/playlists/5/items/7/move")
+        .set_json(json!({ "after": "3" }))
+        .to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 200);
+}
+
+#[actix_rt::test]
+async fn collections_and_metadata_are_admin_only() {
+    let app = test_app!(mock_config("http://plex.invalid:32400", "admin-token"));
+    let requests = [
+        test::TestRequest::post().uri("/api/collections").set_json(
+            json!({ "sectionId": "1", "title": "X", "itemType": "movie", "ratingKeys": ["1"] }),
+        ),
+        test::TestRequest::delete().uri("/api/collections/5"),
+        test::TestRequest::put()
+            .uri("/api/metadata/5")
+            .set_json(json!({ "fields": { "title": "X" } })),
+        test::TestRequest::get().uri("/api/metadata/5/artwork/poster"),
+    ];
+    for req in requests {
+        let resp = test::call_service(&app, req.cookie(shared_user_cookie()).to_request()).await;
+        assert_eq!(resp.status(), 403);
+    }
+}
+
+#[actix_rt::test]
+async fn collection_create_uses_admin_token_and_section() {
+    let mock_server = MockServer::start().await;
+    mount_machine_id(&mock_server).await;
+    Mock::given(method("POST"))
+        .and(path("/library/collections"))
+        .and(header("X-Plex-Token", "admin-token"))
+        .and(query_param("type", "1"))
+        .and(query_param("sectionId", "3"))
+        .and(query_param("title", "Heists"))
+        .and(query_param(
+            "uri",
+            "server://mid123/com.plexapp.plugins.library/library/metadata/10",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "MediaContainer": { "Metadata": [{ "ratingKey": "77", "title": "Heists" }] }
+        })))
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+
+    let app = test_app!(mock_config(&mock_server.uri(), "admin-token"));
+    let req = test::TestRequest::post()
+        .cookie(admin_cookie())
+        .uri("/api/collections")
+        .set_json(json!({ "sectionId": "3", "title": "Heists", "itemType": "movie", "ratingKeys": ["10"] }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["ratingKey"], "77");
+}
+
+#[actix_rt::test]
+async fn metadata_edit_goes_through_the_section_bulk_edit() {
+    let mock_server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/library/metadata/55"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "MediaContainer": { "Metadata": [{
+                "ratingKey": "55", "type": "movie", "librarySectionID": 3, "title": "Old",
+                "Genre": [{ "tag": "Drama" }]
+            }] }
+        })))
+        .mount(&mock_server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/library/sections/3/all"))
+        .and(query_param("type", "1"))
+        .and(query_param("id", "55"))
+        .and(query_param("title.value", "New"))
+        .and(query_param("title.locked", "1"))
+        .and(query_param("genre[0].tag.tag", "Heist"))
+        .and(query_param("genre[].tag.tag-", "Drama"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+
+    let app = test_app!(mock_config(&mock_server.uri(), "admin-token"));
+    let req = test::TestRequest::put()
+        .cookie(admin_cookie())
+        .uri("/api/metadata/55")
+        .set_json(json!({
+            "fields": { "title": "New" },
+            "locks": { "title": true },
+            "tags": { "genre": ["Heist"] }
+        }))
+        .to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 200);
+}
+
+#[actix_rt::test]
+async fn artwork_upload_checks_type_and_forwards_bytes() {
+    let mock_server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/library/metadata/55/posters"))
+        .and(header("Content-Type", "image/png"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/library/metadata/55"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "MediaContainer": { "Metadata": [{ "ratingKey": "55", "type": "movie", "librarySectionID": 3 }] }
+        })))
+        .mount(&mock_server).await;
+    Mock::given(method("PUT"))
+        .and(path("/library/sections/3/all"))
+        .and(query_param("thumb.locked", "1"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+
+    let app = test_app!(mock_config(&mock_server.uri(), "admin-token"));
+    let req = test::TestRequest::post()
+        .cookie(admin_cookie())
+        .uri("/api/metadata/55/artwork/poster/upload")
+        .insert_header(("Content-Type", "text/html"))
+        .set_payload("<html>")
+        .to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 400);
+
+    let req = test::TestRequest::post()
+        .cookie(admin_cookie())
+        .uri("/api/metadata/55/artwork/poster/upload")
+        .insert_header(("Content-Type", "image/png"))
+        .set_payload(vec![0x89, b'P', b'N', b'G'])
+        .to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 200);
+}
+
+#[actix_rt::test]
+async fn artwork_from_url_only_accepts_web_addresses() {
+    let app = test_app!(mock_config("http://plex.invalid:32400", "admin-token"));
+    for url in ["file:///etc/passwd", "not a url", "ftp://example.com/a.jpg"] {
+        let req = test::TestRequest::post()
+            .cookie(admin_cookie())
+            .uri("/api/metadata/55/artwork/poster/url")
+            .set_json(json!({ "url": url }))
+            .to_request();
+        assert_eq!(test::call_service(&app, req).await.status(), 400, "{url}");
     }
 }
 

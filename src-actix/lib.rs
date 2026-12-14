@@ -170,6 +170,9 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
                     .configure(plex::hub::configure)
                     .configure(plex::search::configure)
                     .configure(plex::timeline::configure)
+                    .configure(plex::playlists::configure)
+                    .configure(plex::collections::configure)
+                    .configure(plex::metadata::configure)
                     .configure(|cfg: &mut web::ServiceConfig| {
                         cfg.service(
                             web::scope("/sonarr")

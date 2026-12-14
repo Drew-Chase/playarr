@@ -3,6 +3,314 @@ info:
   title: playarr-openapi
   version: 1.0.0
 paths:
+  /api/playlists:
+    post:
+      summary: Create a playlist
+      operationId: Create a playlist
+      description: ''
+      tags:
+        - playlists
+      responses:
+        '200':
+          description: ''
+  /api/playlists/:id:
+    put:
+      summary: Rename a playlist or edit its description
+      operationId: Rename a playlist or edit its description
+      description: ''
+      tags:
+        - playlists
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+    delete:
+      summary: Delete a playlist
+      operationId: Delete a playlist
+      description: ''
+      tags:
+        - playlists
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/playlists/:id/items:
+    put:
+      summary: Add items to a playlist
+      operationId: Add items to a playlist
+      description: ''
+      tags:
+        - playlists
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/playlists/:id/items/:itemId:
+    delete:
+      summary: Remove an entry from a playlist
+      operationId: Remove an entry from a playlist
+      description: ''
+      tags:
+        - playlists
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+        - name: itemId
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/playlists/:id/items/:itemId/move:
+    put:
+      summary: Move a playlist entry
+      operationId: Move a playlist entry
+      description: ''
+      tags:
+        - playlists
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+        - name: itemId
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/collections:
+    post:
+      summary: Create a collection
+      operationId: Create a collection
+      description: ''
+      tags:
+        - collections
+      responses:
+        '200':
+          description: ''
+  /api/collections/:id:
+    delete:
+      summary: Delete a collection
+      operationId: Delete a collection
+      description: ''
+      tags:
+        - collections
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/collections/:id/items:
+    put:
+      summary: Add items to a collection
+      operationId: Add items to a collection
+      description: ''
+      tags:
+        - collections
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/collections/:id/items/:ratingKey:
+    delete:
+      summary: Remove an item from a collection
+      operationId: Remove an item from a collection
+      description: ''
+      tags:
+        - collections
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+        - name: ratingKey
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/collections/:id/items/:ratingKey/move:
+    put:
+      summary: Move an item within a collection
+      operationId: Move an item within a collection
+      description: ''
+      tags:
+        - collections
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+        - name: ratingKey
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/metadata/:id:
+    put:
+      summary: Edit fields, tags and locks
+      operationId: Edit fields, tags and locks
+      description: ''
+      tags:
+        - metadata
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/metadata/:id/artwork/:kind:
+    get:
+      summary: List artwork options
+      operationId: List artwork options
+      description: ''
+      tags:
+        - metadata
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+        - name: kind
+          in: query
+          description: ''
+          required: true
+          example: ''
+    put:
+      summary: Select an artwork option
+      operationId: Select an artwork option
+      description: ''
+      tags:
+        - metadata
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+        - name: kind
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/metadata/:id/artwork/:kind/preview:
+    get:
+      summary: Preview an artwork option
+      operationId: Preview an artwork option
+      description: ''
+      tags:
+        - metadata
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+        - name: kind
+          in: query
+          description: ''
+          required: true
+          example: ''
+        - name: key
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/metadata/:id/artwork/:kind/url:
+    post:
+      summary: Set artwork from a web address
+      operationId: Set artwork from a web address
+      description: ''
+      tags:
+        - metadata
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+        - name: kind
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/metadata/:id/artwork/:kind/upload:
+    post:
+      summary: Upload artwork (raw image or audio body)
+      operationId: Upload artwork (raw image or audio body)
+      description: ''
+      tags:
+        - metadata
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+        - name: kind
+          in: query
+          description: ''
+          required: true
+          example: ''
   /api/health:
     get:
       summary: Liveness probe

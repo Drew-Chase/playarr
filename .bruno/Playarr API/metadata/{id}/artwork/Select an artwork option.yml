@@ -1,0 +1,30 @@
+info:
+  name: Select an artwork option
+  type: http
+  seq: 2
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/metadata/:id/artwork/:kind"
+  params:
+    - name: id
+      value: ""
+      type: path
+      description: Plex rating key
+    - name: kind
+      value: ""
+      type: path
+      description: poster, art, logo or theme
+  body:
+    type: json
+    data: |-
+      {
+        "key": ""
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

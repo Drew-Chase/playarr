@@ -1,0 +1,30 @@
+info:
+  name: Set artwork from a web address
+  type: http
+  seq: 4
+
+http:
+  method: POST
+  url: "{{baseUrl}}/metadata/:id/artwork/:kind/url"
+  params:
+    - name: id
+      value: ""
+      type: path
+      description: Plex rating key
+    - name: kind
+      value: ""
+      type: path
+      description: poster, art, logo or theme
+  body:
+    type: json
+    data: |-
+      {
+        "url": "https://"
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

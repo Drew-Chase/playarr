@@ -1,0 +1,27 @@
+info:
+  name: Rename a playlist or edit its description
+  type: http
+  seq: 1
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/playlists/:id"
+  params:
+    - name: id
+      value: ""
+      type: path
+      description: Playlist rating key
+  body:
+    type: json
+    data: |-
+      {
+        "title": "",
+        "summary": ""
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

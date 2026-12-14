@@ -1,0 +1,35 @@
+info:
+  name: Edit fields, tags and locks
+  type: http
+  seq: 1
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/metadata/:id"
+  params:
+    - name: id
+      value: ""
+      type: path
+      description: Plex rating key
+  body:
+    type: json
+    data: |-
+      {
+        "fields": {
+          "title": "",
+          "summary": ""
+        },
+        "tags": {
+          "genre": [""]
+        },
+        "locks": {
+          "title": true
+        }
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

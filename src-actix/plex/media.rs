@@ -467,7 +467,7 @@ async fn get_image(
     proxy_image(&plex, &plex_path).await
 }
 
-async fn proxy_image(plex: &PlexClient, path: &str) -> Result<HttpResponse> {
+pub(crate) async fn proxy_image(plex: &PlexClient, path: &str) -> Result<HttpResponse> {
     let req = plex.get_image(path)?;
     let resp = req.send().await
         .map_err(|e| color_eyre::eyre::eyre!("Plex image request failed: {}", e))?;

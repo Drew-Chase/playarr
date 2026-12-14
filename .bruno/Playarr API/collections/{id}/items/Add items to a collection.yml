@@ -1,0 +1,26 @@
+info:
+  name: Add items to a collection
+  type: http
+  seq: 1
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/collections/:id/items"
+  params:
+    - name: id
+      value: ""
+      type: path
+      description: Collection rating key
+  body:
+    type: json
+    data: |-
+      {
+        "ratingKeys": [""]
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

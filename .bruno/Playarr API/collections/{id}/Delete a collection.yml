@@ -1,0 +1,20 @@
+info:
+  name: Delete a collection
+  type: http
+  seq: 1
+
+http:
+  method: DELETE
+  url: "{{baseUrl}}/collections/:id"
+  params:
+    - name: id
+      value: ""
+      type: path
+      description: Collection rating key
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

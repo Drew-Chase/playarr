@@ -16,6 +16,9 @@
     { "name": "Libraries", "description": "Plex library browsing" },
     { "name": "Media", "description": "Plex media metadata and streaming" },
     { "name": "Hubs", "description": "Plex content hubs (continue watching, on deck, etc.)" },
+    { "name": "Playlists", "description": "Create and edit the signed-in user's playlists" },
+    { "name": "Collections", "description": "Create and edit library collections (admin only)" },
+    { "name": "Metadata", "description": "Edit item details, tags and artwork (admin only)" },
     { "name": "Search", "description": "Plex search" },
     { "name": "Player", "description": "Playback timeline reporting and scrobble" },
     { "name": "Sonarr", "description": "Sonarr TV series management" },
@@ -1338,10 +1341,374 @@
           "500": { "$ref": "#/components/responses/InternalError" }
         }
       }
+    },
+    "/playlists": {
+      "post": {
+        "tags": ["Playlists"],
+        "operationId": "createPlaylist",
+        "summary": "Create a video playlist seeded with items",
+        "description": "Runs with the signed-in user's Plex token: the playlist belongs to that user. Plex needs at least one item to create a non-smart playlist; a show or season adds its episodes.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+                  "ratingKeys": { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+                },
+                "required": ["title", "ratingKeys"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "The new playlist (Plex playlist metadata)", "content": { "application/json": { "schema": { "type": "object" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/playlists/{id}": {
+      "put": {
+        "tags": ["Playlists"],
+        "operationId": "editPlaylist",
+        "summary": "Rename a playlist or change its description",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "description": "Playlist rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+                  "summary": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Updated", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "delete": {
+        "tags": ["Playlists"],
+        "operationId": "deletePlaylist",
+        "summary": "Delete a playlist (its items stay in the library)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "description": "Playlist rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } }],
+        "responses": {
+          "200": { "description": "Deleted", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/playlists/{id}/items": {
+      "put": {
+        "tags": ["Playlists"],
+        "operationId": "addPlaylistItems",
+        "summary": "Add items to the end of a playlist",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "description": "Playlist rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RatingKeys" } } } },
+        "responses": {
+          "200": { "description": "Added", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" }
+        }
+      }
+    },
+    "/playlists/{id}/items/{itemId}": {
+      "delete": {
+        "tags": ["Playlists"],
+        "operationId": "removePlaylistItem",
+        "summary": "Remove one entry from a playlist",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Playlist rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } },
+          { "name": "itemId", "in": "path", "required": true, "description": "The entry's playlistItemID (not its rating key)", "schema": { "type": "string", "pattern": "^[0-9]+$" } }
+        ],
+        "responses": {
+          "200": { "description": "Removed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" }
+        }
+      }
+    },
+    "/playlists/{id}/items/{itemId}/move": {
+      "put": {
+        "tags": ["Playlists"],
+        "operationId": "movePlaylistItem",
+        "summary": "Move an entry after another entry, or to the top",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Playlist rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } },
+          { "name": "itemId", "in": "path", "required": true, "description": "playlistItemID of the entry to move", "schema": { "type": "string", "pattern": "^[0-9]+$" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "type": "object", "properties": { "after": { "type": "string", "description": "playlistItemID to place it after; omit to move to the top" } } } } }
+        },
+        "responses": {
+          "200": { "description": "Moved", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" }
+        }
+      }
+    },
+    "/collections": {
+      "post": {
+        "tags": ["Collections"],
+        "operationId": "createCollection",
+        "summary": "Create a collection in a library (admin only)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sectionId": { "type": "string", "description": "Library section key" },
+                  "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+                  "itemType": { "type": "string", "enum": ["movie", "show"] },
+                  "ratingKeys": { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+                },
+                "required": ["sectionId", "title", "itemType", "ratingKeys"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "The new collection (Plex metadata)", "content": { "application/json": { "schema": { "type": "object" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/collections/{id}": {
+      "delete": {
+        "tags": ["Collections"],
+        "operationId": "deleteCollection",
+        "summary": "Delete a collection (admin only; its items stay in the library)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "description": "Collection rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } }],
+        "responses": {
+          "200": { "description": "Deleted", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/collections/{id}/items": {
+      "put": {
+        "tags": ["Collections"],
+        "operationId": "addCollectionItems",
+        "summary": "Add items to a collection (admin only)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "description": "Collection rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RatingKeys" } } } },
+        "responses": {
+          "200": { "description": "Added", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/collections/{id}/items/{ratingKey}": {
+      "delete": {
+        "tags": ["Collections"],
+        "operationId": "removeCollectionItem",
+        "summary": "Remove an item from a collection (admin only)",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Collection rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } },
+          { "name": "ratingKey", "in": "path", "required": true, "description": "The item's rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } }
+        ],
+        "responses": {
+          "200": { "description": "Removed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/collections/{id}/items/{ratingKey}/move": {
+      "put": {
+        "tags": ["Collections"],
+        "operationId": "moveCollectionItem",
+        "summary": "Move an item within a collection (admin only)",
+        "description": "Switches the collection's sort to custom first, since Plex ignores manual order otherwise.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Collection rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } },
+          { "name": "ratingKey", "in": "path", "required": true, "description": "Rating key of the item to move", "schema": { "type": "string", "pattern": "^[0-9]+$" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "type": "object", "properties": { "after": { "type": "string", "description": "Rating key to place it after; omit to move to the top" } } } } }
+        },
+        "responses": {
+          "200": { "description": "Moved", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/metadata/{id}": {
+      "put": {
+        "tags": ["Metadata"],
+        "operationId": "editMetadata",
+        "summary": "Edit an item's fields and tags, and lock or unlock them (admin only)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "description": "Plex rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MetadataEdit" } } } },
+        "responses": {
+          "200": { "description": "The item's metadata after the edit", "content": { "application/json": { "schema": { "type": "object" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/metadata/{id}/artwork/{kind}": {
+      "get": {
+        "tags": ["Metadata"],
+        "operationId": "listArtwork",
+        "summary": "List artwork options Plex has for an item (admin only)",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Plex rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } },
+          { "$ref": "#/components/parameters/ArtworkKind" }
+        ],
+        "responses": {
+          "200": { "description": "Artwork options", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/PlexArtwork" } } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      },
+      "put": {
+        "tags": ["Metadata"],
+        "operationId": "selectArtwork",
+        "summary": "Select one of the listed options and lock it (admin only)",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Plex rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } },
+          { "$ref": "#/components/parameters/ArtworkKind" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "type": "object", "properties": { "key": { "type": "string", "description": "The option's key from the list" } }, "required": ["key"] } } }
+        },
+        "responses": {
+          "200": { "description": "Selected", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/metadata/{id}/artwork/{kind}/preview": {
+      "get": {
+        "tags": ["Metadata"],
+        "operationId": "previewArtwork",
+        "summary": "Resized image of one artwork option (admin only; not for themes)",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Plex rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } },
+          { "$ref": "#/components/parameters/ArtworkKind" },
+          { "name": "key", "in": "query", "required": true, "description": "The option's thumb or key: a path under /library/metadata/{id}/, or an http(s), metadata:// or upload:// address", "schema": { "type": "string" } },
+          { "name": "width", "in": "query", "required": false, "schema": { "type": "integer", "maximum": 1920, "default": 300 } },
+          { "name": "height", "in": "query", "required": false, "schema": { "type": "integer", "maximum": 1920, "default": 450 } }
+        ],
+        "responses": {
+          "200": { "description": "Image", "content": { "image/*": { "schema": { "type": "string", "format": "binary" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/metadata/{id}/artwork/{kind}/url": {
+      "post": {
+        "tags": ["Metadata"],
+        "operationId": "artworkFromUrl",
+        "summary": "Have Plex download artwork from a web address and select it (admin only)",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Plex rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } },
+          { "$ref": "#/components/parameters/ArtworkKind" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "type": "object", "properties": { "url": { "type": "string", "format": "uri", "description": "http or https address" } }, "required": ["url"] } } }
+        },
+        "responses": {
+          "200": { "description": "Added and selected", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/metadata/{id}/artwork/{kind}/upload": {
+      "post": {
+        "tags": ["Metadata"],
+        "operationId": "uploadArtwork",
+        "summary": "Upload an image (or, for theme, an audio file) and select it (admin only)",
+        "description": "The file is the raw request body, up to 20 MiB, with its own Content-Type (image/* or, for theme, audio/*).",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Plex rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } },
+          { "$ref": "#/components/parameters/ArtworkKind" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/*": { "schema": { "type": "string", "format": "binary" } },
+            "audio/*": { "schema": { "type": "string", "format": "binary" } }
+          }
+        },
+        "responses": {
+          "200": { "description": "Uploaded and selected", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "413": { "description": "File larger than 20 MiB" }
+        }
+      }
     }
+
   },
   "components": {
+    "parameters": {
+      "ArtworkKind": {
+        "name": "kind",
+        "in": "path",
+        "required": true,
+        "description": "poster, art (background), logo, or theme (music)",
+        "schema": { "type": "string", "enum": ["poster", "art", "logo", "theme"] }
+      }
+    },
     "schemas": {
+      "RatingKeys": {
+        "type": "object",
+        "properties": {
+          "ratingKeys": { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+        },
+        "required": ["ratingKeys"]
+      },
+      "MetadataEdit": {
+        "type": "object",
+        "description": "Only the listed field names are accepted; anything else is a 400.",
+        "properties": {
+          "fields": {
+            "type": "object",
+            "description": "New values. Keys: title, titleSort, originalTitle, summary, tagline, originallyAvailableAt (YYYY-MM-DD), year, contentRating, studio. An empty string clears the field.",
+            "additionalProperties": { "type": "string" }
+          },
+          "tags": {
+            "type": "object",
+            "description": "The complete desired list per tag field (genre, label, collection, director, writer, producer, country). The server adds and removes the difference.",
+            "additionalProperties": { "type": "array", "items": { "type": "string" } }
+          },
+          "locks": {
+            "type": "object",
+            "description": "Lock (true) or unlock (false) a text field, a tag field, thumb or art.",
+            "additionalProperties": { "type": "boolean" }
+          }
+        }
+      },
+      "PlexArtwork": {
+        "type": "object",
+        "properties": {
+          "key": { "type": "string" },
+          "ratingKey": { "type": "string" },
+          "thumb": { "type": "string" },
+          "selected": { "type": "boolean" },
+          "provider": { "type": "string" }
+        },
+        "required": ["key"]
+      },
       "PinResponse": {
         "type": "object",
         "properties": {
@@ -1872,6 +2239,14 @@
       },
       "BadRequest": {
         "description": "Bad request",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "Only the Plex server owner can do this",
         "content": {
           "application/json": {
             "schema": { "$ref": "#/components/schemas/ErrorResponse" }

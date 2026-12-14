@@ -1,0 +1,24 @@
+info:
+  name: Remove an item from a collection
+  type: http
+  seq: 2
+
+http:
+  method: DELETE
+  url: "{{baseUrl}}/collections/:id/items/:ratingKey"
+  params:
+    - name: id
+      value: ""
+      type: path
+      description: Collection rating key
+    - name: ratingKey
+      value: ""
+      type: path
+      description: The item's rating key
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

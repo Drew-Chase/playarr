@@ -1,0 +1,22 @@
+info:
+  name: Create a playlist
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: "{{baseUrl}}/playlists"
+  body:
+    type: json
+    data: |-
+      {
+        "title": "",
+        "ratingKeys": [""]
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

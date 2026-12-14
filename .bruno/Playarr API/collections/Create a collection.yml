@@ -1,0 +1,24 @@
+info:
+  name: Create a collection
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: "{{baseUrl}}/collections"
+  body:
+    type: json
+    data: |-
+      {
+        "sectionId": "",
+        "title": "",
+        "itemType": "movie",
+        "ratingKeys": [""]
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

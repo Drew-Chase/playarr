@@ -1,0 +1,24 @@
+info:
+  name: Remove an entry from a playlist
+  type: http
+  seq: 2
+
+http:
+  method: DELETE
+  url: "{{baseUrl}}/playlists/:id/items/:itemId"
+  params:
+    - name: id
+      value: ""
+      type: path
+      description: Playlist rating key
+    - name: itemId
+      value: ""
+      type: path
+      description: The entry's playlistItemID
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
