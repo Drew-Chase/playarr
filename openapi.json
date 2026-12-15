@@ -4871,6 +4871,48 @@
         }
       }
     },
+    "/plex/users": {
+      "get": {
+        "tags": [
+          "Watch Party"
+        ],
+        "operationId": "listWatchPartyUsers",
+        "summary": "People to invite to a watch party (any signed-in user)",
+        "description": "Everyone Playarr knows from the Plex user sync (Plex Home members and the people the server is shared with), except disabled users and the requester, sorted by name. Returns id, username, title and thumb; no email addresses.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "integer"
+                      },
+                      "username": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "thumb": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in"
+          }
+        }
+      }
+    },
     "/plex/maintenance/activities/{uuid}": {
       "delete": {
         "tags": [
