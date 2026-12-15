@@ -19,6 +19,7 @@ import {useLibraryMaintenance} from "../hooks/useArr.ts";
 import {useAuth} from "../providers/AuthProvider.tsx";
 import CollectionsGrid from "../components/media/CollectionsGrid.tsx";
 import SmartListModal from "../components/media/SmartListModal.tsx";
+import SelectionBar, {SelectOverlay, useSelection} from "../components/media/SelectionBar.tsx";
 
 /** Scan, refresh and analyze a whole library (owner only). */
 function LibraryManageMenu({sectionKey, title}: { sectionKey: string; title: string }) {
@@ -79,7 +80,7 @@ const ALPHABET = ["#", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("")];
 
 export default function Library() {
     const {key} = useParams<{ key: string }>();
-    const {can} = useAuth();
+    const {can, isGuest} = useAuth();
     const {data: libraries} = useLibraries();
     const library = libraries?.find(l => l.key === key);
     const [params, setParams] = useSearchParams();
@@ -132,6 +133,10 @@ export default function Library() {
                 return data.items;
         }
     }, [data?.items, filter]);
+
+    const selection = useSelection(filteredItems);
+    const {exit: exitSelection} = selection;
+    useEffect(() => exitSelection(), [key, view, exitSelection]);
 
     // Build letter → first item ratingKey map for alphabet sidebar
     const letterMap = useMemo(() => {
@@ -269,6 +274,14 @@ export default function Library() {
                         </Tabs>
 
                         <div className="ml-auto flex items-center gap-2">
+                            {!isGuest && !selection.active && filteredItems.length > 0 && (
+                                <Button size="sm" radius="full" variant="flat"
+                                        startContent={<Icon icon="mdi:checkbox-multiple-marked-outline" width="16" className="text-default-500"/>}
+                                        className="h-9 px-4 bg-content2/80 ring-1 ring-white/5 font-semibold"
+                                        onPress={selection.start}>
+                                    Select
+                                </Button>
+                            )}
                             <Dropdown>
                                 <DropdownTrigger>
                                     <Button
@@ -328,7 +341,7 @@ export default function Library() {
                     </div>
                 ) : filteredItems.length > 0 ? (
                     <div className="grid-posters">
-                        {filteredItems.map((item) => {
+                        {filteredItems.map((item, index) => {
                             let anchor: string | undefined;
                             if (letterMap) {
                                 const ch = (item.titleSort || item.title).charAt(0).toUpperCase();
@@ -342,9 +355,10 @@ export default function Library() {
                                     key={item.ratingKey}
                                     ref={anchor ? (el) => registerAnchor(anchor, el) : undefined}
                                     data-letter={anchor || undefined}
-                                    className="pb-8"
+                                    className="pb-8 relative"
                                 >
                                     <MediaCard item={item} variant={"portrait"} showProgress lazy/>
+                                    <SelectOverlay selection={selection} index={index} item={item}/>
                                 </div>
                             );
                         })}
@@ -366,6 +380,7 @@ export default function Library() {
                 </>}
             </div>
 
+            {view === "library" && <SelectionBar selection={selection} total={filteredItems.length}/>}
             {newSmart && key && <SmartListModal kind="collection" sectionId={key} onClose={() => setNewSmart(false)}/>}
 
             {/* Alphabet sidebar */}
