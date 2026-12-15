@@ -36,6 +36,8 @@ pub struct Db {
 
 struct Inner {
     writer: Mutex<mpsc::Sender<Job>>,
+    /// The writer thread, joined when the last handle goes away.
+    writer_thread: Mutex<Option<std::thread::JoinHandle<()>>>,
     readers: Mutex<Vec<Connection>>,
     path: PathBuf,
     /// Delete the files when the last handle goes away (tests only).
@@ -44,6 +46,24 @@ struct Inner {
 
 impl Drop for Inner {
     fn drop(&mut self) {
+        // Close every connection before touching the files: Windows can't
+        // delete a file that is still open. Readers go first, then the
+        // writer: swapping in a dead sender ends its channel, so the thread
+        // finishes the writes already queued and closes the connection.
+        if let Ok(mut readers) = self.readers.lock() {
+            readers.clear();
+        }
+        if let Ok(mut writer) = self.writer.lock() {
+            *writer = mpsc::channel().0;
+        }
+        let thread = self.writer_thread.lock().ok().and_then(|mut t| t.take());
+        // The last handle can be dropped by a write job on the writer thread
+        // itself; joining there would wait forever.
+        if let Some(thread) = thread
+            && thread.thread().id() != std::thread::current().id()
+        {
+            let _ = thread.join();
+        }
         if self.temporary {
             for suffix in ["", "-wal", "-shm"] {
                 let mut name = self.path.clone().into_os_string();
@@ -98,7 +118,7 @@ impl Db {
         }
 
         let (tx, rx) = mpsc::channel::<Job>();
-        std::thread::Builder::new()
+        let writer_thread = std::thread::Builder::new()
             .name("playarr-db-writer".to_string())
             .spawn(move || {
                 // Ends when every sender (every Db handle) is dropped.
@@ -111,6 +131,7 @@ impl Db {
         Ok(Self {
             inner: Arc::new(Inner {
                 writer: Mutex::new(tx),
+                writer_thread: Mutex::new(Some(writer_thread)),
                 readers: Mutex::new(Vec::new()),
                 path: path.to_path_buf(),
                 temporary,
