@@ -1,0 +1,36 @@
+info:
+  name: Preview a smart filter
+  type: http
+  seq: 5
+
+http:
+  method: POST
+  url: "{{baseUrl}}/libraries/:key/filter-preview"
+  params:
+    - name: key
+      value: ""
+      type: path
+  body:
+    type: json
+    data: |-
+      {
+        "sectionId": "1",
+        "itemType": "movie",
+        "rules": [
+          {
+            "field": "year",
+            "op": ">>=",
+            "value": "1990"
+          }
+        ],
+        "matchAny": false,
+        "sort": "year:desc",
+        "limit": 20
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

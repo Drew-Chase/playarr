@@ -2570,6 +2570,214 @@ paths:
           example: ''
 servers:
   - url: http://127.0.0.1:8080
+  /api/libraries/:key/filter-catalog:
+    get:
+      summary: Smart filter catalog
+      operationId: Smart filter catalog
+      description: ''
+      tags:
+        - libraries
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: key
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/libraries/:key/filter-values:
+    get:
+      summary: Smart filter values
+      operationId: Smart filter values
+      description: ''
+      tags:
+        - libraries
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: key
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/libraries/:key/filter-preview:
+    post:
+      summary: Preview a smart filter
+      operationId: Preview a smart filter
+      description: ''
+      tags:
+        - libraries
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: key
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/playlists/smart:
+    post:
+      summary: Create a smart playlist
+      operationId: Create a smart playlist
+      description: ''
+      tags:
+        - playlists
+      responses:
+        '200':
+          description: ''
+  /api/playlists/:id/filter:
+    put:
+      summary: Change a smart playlist's rules
+      operationId: Change a smart playlist's rules
+      description: ''
+      tags:
+        - playlists
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/collections/smart:
+    post:
+      summary: Create a smart collection
+      operationId: Create a smart collection
+      description: ''
+      tags:
+        - collections
+      responses:
+        '200':
+          description: ''
+  /api/collections/:id/filter:
+    put:
+      summary: Change a smart collection's rules
+      operationId: Change a smart collection's rules
+      description: ''
+      tags:
+        - collections
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/collections/:id/settings:
+    get:
+      summary: Read collection settings
+      operationId: Read collection settings
+      description: ''
+      tags:
+        - collections
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+    put:
+      summary: Change collection settings
+      operationId: Change collection settings
+      description: ''
+      tags:
+        - collections
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/plex/libraries/options:
+    get:
+      summary: Library options
+      operationId: Library options
+      description: ''
+      tags:
+        - libraries
+      responses:
+        '200':
+          description: ''
+  /api/plex/libraries/browse:
+    get:
+      summary: Browse Plex server folders
+      operationId: Browse Plex server folders
+      description: ''
+      tags:
+        - libraries
+      responses:
+        '200':
+          description: ''
+  /api/plex/libraries/:id/details:
+    get:
+      summary: Read a library's setup
+      operationId: Read a library's setup
+      description: ''
+      tags:
+        - libraries
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/plex/libraries:
+    post:
+      summary: Add a library
+      operationId: Add a library
+      description: ''
+      tags:
+        - libraries
+      responses:
+        '200':
+          description: ''
+  /api/plex/libraries/:id:
+    put:
+      summary: Change a library
+      operationId: Change a library
+      description: ''
+      tags:
+        - libraries
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+    delete:
+      summary: Delete a library
+      operationId: Delete a library
+      description: ''
+      tags:
+        - libraries
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
 components:
   schemas:
     status_response:

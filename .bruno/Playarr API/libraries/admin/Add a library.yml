@@ -1,0 +1,27 @@
+info:
+  name: Add a library
+  type: http
+  seq: 4
+
+http:
+  method: POST
+  url: "{{baseUrl}}/plex/libraries"
+  body:
+    type: json
+    data: |-
+      {
+        "name": "Movies",
+        "type": "movie",
+        "language": "en-US",
+        "locations": [
+          "/media/movies"
+        ],
+        "settings": {}
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

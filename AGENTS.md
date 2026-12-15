@@ -125,7 +125,11 @@ Module → routes, as registered in `lib.rs::run()`:
 
 - `auth/`: Plex PIN-based OAuth flow and first-run setup
 - `plex/`: libraries, media metadata, hubs (on deck / recent), search
-  (including TMDB-id lookups), timeline, users, image proxy
+  (including TMDB-id lookups), timeline, users, image proxy; smart
+  playlists and collections, the filter catalog and collection settings
+  (`plex/smart.rs`, which builds Plex filter queries from checked rules);
+  library create, edit and delete with a Plex-side folder browser
+  (`plex/library_admin.rs`, `/plex/libraries`, `libraries.edit`)
 - `sonarr/`, `radarr/`: series/movies, episodes, calendar, queue, quality
   profiles, commands, manual-search releases (proxied)
 - `discover/`: TMDB search, trending, upcoming, recent, by-genre, logos,
@@ -158,7 +162,7 @@ Routes: `/` (Home), `/library/:key`, `/detail/:id` (Plex),
 `/detail/tmdb/:mediaType/:tmdbId` and
 `/detail/tmdb/tv/:tmdbId/season/:season` (titles not in Plex),
 `/person/:personId` and `/person/lookup` (cast profiles), `/search`,
-`/calendar`, `/playlist/:id`, `/player/:id`, and the Server area at
+`/calendar`, `/playlists`, `/playlist/:id`, `/collection/:id`, `/player/:id`, and the Server area at
 `/server/:section` (Status, Downloads, Users, Settings and This browser
 groups in a sidebar; `/activity?tab=` and `/users?tab=` redirect into it). The legacy
 `/discover/:mediaType/:tmdbId` redirects to the TMDB detail route.

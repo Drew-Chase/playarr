@@ -1,0 +1,33 @@
+info:
+  name: Create a smart collection
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: "{{baseUrl}}/collections/smart"
+  body:
+    type: json
+    data: |-
+      {
+        "title": "4K",
+        "filter": {
+          "sectionId": "1",
+          "itemType": "movie",
+          "rules": [
+            {
+              "field": "resolution",
+              "op": "=",
+              "value": "4k"
+            }
+          ],
+          "matchAny": false
+        }
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

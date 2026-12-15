@@ -2620,7 +2620,724 @@
         }
       }
     }
-
+,
+    "/libraries/{key}/filter-catalog": {
+      "get": {
+        "tags": [
+          "Libraries"
+        ],
+        "operationId": "filterCatalog",
+        "summary": "Fields, operators and sorts a library offers for smart filters",
+        "description": "From Plex's includeMeta. Operators are limited to the ones Playarr accepts.",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "description": "Library section id",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            }
+          },
+          {
+            "name": "itemType",
+            "in": "query",
+            "required": true,
+            "description": "movie, show, season, episode, artist, album or track",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Catalog",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilterCatalog"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/libraries/{key}/filter-values": {
+      "get": {
+        "tags": [
+          "Libraries"
+        ],
+        "operationId": "filterValues",
+        "summary": "Values of a tag field (genres, actors, collections and so on)",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "description": "Library section id",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            }
+          },
+          {
+            "name": "itemType",
+            "in": "query",
+            "required": true,
+            "description": "Item type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "field",
+            "in": "query",
+            "required": true,
+            "description": "Field key from the catalog",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/libraries/{key}/filter-preview": {
+      "post": {
+        "tags": [
+          "Libraries"
+        ],
+        "operationId": "filterPreview",
+        "summary": "Count what a smart filter matches, with the first 12 items",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "description": "Library section id",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SmartFilter"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Preview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "total": {
+                      "type": "integer"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/playlists/smart": {
+      "post": {
+        "tags": [
+          "Playlists"
+        ],
+        "operationId": "createSmartPlaylist",
+        "summary": "Create a smart playlist for the signed-in user",
+        "description": "Plex fills it from the filter and keeps it up to date.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "title",
+                  "filter"
+                ],
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "filter": {
+                    "$ref": "#/components/schemas/SmartFilter"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The new playlist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/playlists/{id}/filter": {
+      "put": {
+        "tags": [
+          "Playlists"
+        ],
+        "operationId": "editSmartPlaylist",
+        "summary": "Replace a smart playlist's filter",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Playlist rating key",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SmartFilter"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/collections/smart": {
+      "post": {
+        "tags": [
+          "Collections"
+        ],
+        "operationId": "createSmartCollection",
+        "summary": "Create a smart collection (needs the collections.manage permission)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "title",
+                  "filter"
+                ],
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "filter": {
+                    "$ref": "#/components/schemas/SmartFilter"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The new collection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/collections/{id}/filter": {
+      "put": {
+        "tags": [
+          "Collections"
+        ],
+        "operationId": "editSmartCollection",
+        "summary": "Replace a smart collection's filter (needs the collections.manage permission)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Collection rating key",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SmartFilter"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/collections/{id}/settings": {
+      "get": {
+        "tags": [
+          "Collections"
+        ],
+        "operationId": "collectionSettings",
+        "summary": "A collection's display mode, sort and where Plex features it (needs the collections.manage permission)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Collection rating key",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionSettings"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Collections"
+        ],
+        "operationId": "saveCollectionSettings",
+        "summary": "Change a collection's settings (needs the collections.manage permission)",
+        "description": "Only the fields given change.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Collection rating key",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectionSettings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/plex/libraries/options": {
+      "get": {
+        "tags": [
+          "Libraries"
+        ],
+        "operationId": "libraryOptions",
+        "summary": "Agents, scanners, languages and settings for a library type (needs the libraries.edit permission)",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "query",
+            "required": true,
+            "description": "movie, show, artist or photo",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "agent",
+            "in": "query",
+            "required": false,
+            "description": "Agent identifier; the type's default when left out",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Options",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/plex/libraries/browse": {
+      "get": {
+        "tags": [
+          "Libraries"
+        ],
+        "operationId": "browseServerFolders",
+        "summary": "Folders on the Plex server, one level at a time (needs the libraries.edit permission)",
+        "description": "Walks the Plex server's file system, not Playarr's. Pass a key from an earlier result to go into that folder.",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "query",
+            "required": false,
+            "description": "A key from an earlier result; none for the top level",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Folders",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/plex/libraries/{id}/details": {
+      "get": {
+        "tags": [
+          "Libraries"
+        ],
+        "operationId": "libraryDetails",
+        "summary": "A library's name, type, agent, scanner, language, folders and settings (needs the libraries.edit permission)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Library section id",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/plex/libraries": {
+      "post": {
+        "tags": [
+          "Libraries"
+        ],
+        "operationId": "createLibrary",
+        "summary": "Add a library to the Plex server (needs the libraries.edit permission)",
+        "description": "Plex starts scanning its folders straight away.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The new library",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/plex/libraries/{id}": {
+      "put": {
+        "tags": [
+          "Libraries"
+        ],
+        "operationId": "editLibrary",
+        "summary": "Change a library's name, folders, agent, language and settings (needs the libraries.edit permission)",
+        "description": "The type and scanner stay as they are.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Library section id",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Libraries"
+        ],
+        "operationId": "deleteLibrary",
+        "summary": "Delete a library (needs the libraries.edit permission)",
+        "description": "Files stay on disk; Plex forgets the library and its history.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Library section id",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    }
   },
   "components": {
     "parameters": {
@@ -2633,6 +3350,10 @@
       }
     },
     "schemas": {
+      "SmartFilter": {"type":"object","required":["sectionId","itemType"],"properties":{"sectionId":{"type":"string"},"itemType":{"type":"string","enum":["movie","show","season","episode","artist","album","track"]},"rules":{"type":"array","maxItems":30,"items":{"type":"object","properties":{"field":{"type":"string"},"op":{"type":"string","enum":["=","!=","==","!==","<=",">=",">>=","<<="]},"value":{"type":"string","maxLength":200}}}},"matchAny":{"type":"boolean"},"sort":{"type":"string","description":"Sort key with direction, like year:desc, or random"},"limit":{"type":"integer","minimum":1,"maximum":10000}}},
+      "FilterCatalog": {"type":"object","properties":{"fields":{"type":"array","items":{"type":"object"}},"sorts":{"type":"array","items":{"type":"object"}},"operators":{"type":"object","additionalProperties":{"type":"array","items":{"type":"object"}}}}},
+      "CollectionSettings": {"type":"object","properties":{"collectionMode":{"type":"integer","enum":[-1,0,1,2],"description":"-1 library default, 0 hide the collection, 1 hide its items, 2 show both"},"collectionSort":{"type":"integer","enum":[0,1,2],"description":"0 release date, 1 alphabetical, 2 custom"},"promotedToRecommended":{"type":"boolean"},"promotedToOwnHome":{"type":"boolean"},"promotedToSharedHome":{"type":"boolean"}}},
+      "LibraryBody": {"type":"object","required":["name","locations"],"properties":{"name":{"type":"string"},"type":{"type":"string","enum":["movie","show","artist","photo"],"description":"Needed when adding"},"agent":{"type":"string"},"scanner":{"type":"string"},"language":{"type":"string"},"locations":{"type":"array","minItems":1,"maxItems":50,"items":{"type":"string"}},"settings":{"type":"object","additionalProperties":{}}}},
       "RatingKeys": {
         "type": "object",
         "properties": {
@@ -3176,7 +3897,7 @@
         },
         "required": ["success", "message"]
       },
-      "Permission": { "type": "string", "enum": ["metadata.edit", "collections.manage", "libraries.manage", "media.delete", "arr.request", "arr.manage", "downloads.manage", "activity.view", "dashboard.view", "streams.terminate", "settings.manage", "users.manage"] },
+      "Permission": { "type": "string", "enum": ["metadata.edit", "collections.manage", "libraries.manage", "libraries.edit", "media.delete", "arr.request", "arr.manage", "downloads.manage", "activity.view", "dashboard.view", "streams.terminate", "settings.manage", "users.manage"] },
     "BandwidthShare": { "type": "object", "properties": { "name": { "type": "string" }, "platform": { "type": ["string", "null"] }, "local": { "type": "integer" }, "remote": { "type": "integer" } } },
     "PlayarrUser": { "type": "object", "properties": { "id": { "type": "integer" }, "title": { "type": "string" }, "username": { "type": ["string", "null"] }, "email": { "type": ["string", "null"] }, "thumb": { "type": ["string", "null"] }, "kind": { "type": "string", "enum": ["owner", "home", "shared", "guest"] }, "assignedRoleId": { "type": ["string", "null"], "description": "null: the default role" }, "roleId": { "type": "string" }, "roleName": { "type": "string" }, "disabled": { "type": "boolean" }, "firstSeen": { "type": ["integer", "null"] }, "lastSeen": { "type": ["integer", "null"] }, "overrides": { "type": "object", "additionalProperties": { "type": "boolean" } }, "permissions": { "type": "array", "items": { "$ref": "#/components/schemas/Permission" } } } },
     "ErrorResponse": {

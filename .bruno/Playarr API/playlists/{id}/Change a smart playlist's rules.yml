@@ -1,0 +1,28 @@
+info:
+  name: Change a smart playlist's rules
+  type: http
+  seq: 3
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/playlists/:id/filter"
+  params:
+    - name: id
+      value: ""
+      type: path
+  body:
+    type: json
+    data: |-
+      {
+        "sectionId": "1",
+        "itemType": "movie",
+        "rules": [],
+        "matchAny": false
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

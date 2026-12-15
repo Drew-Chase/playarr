@@ -1,0 +1,33 @@
+info:
+  name: Create a smart playlist
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: "{{baseUrl}}/playlists/smart"
+  body:
+    type: json
+    data: |-
+      {
+        "title": "Unwatched 90s",
+        "filter": {
+          "sectionId": "1",
+          "itemType": "movie",
+          "rules": [
+            {
+              "field": "unwatched",
+              "op": "=",
+              "value": "1"
+            }
+          ],
+          "matchAny": false
+        }
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

@@ -1,0 +1,25 @@
+info:
+  name: Smart filter values
+  type: http
+  seq: 4
+
+http:
+  method: GET
+  url: "{{baseUrl}}/libraries/:key/filter-values?itemType=movie&field=genre"
+  params:
+    - name: key
+      value: ""
+      type: path
+    - name: itemType
+      value: "movie"
+      type: query
+    - name: field
+      value: "genre"
+      type: query
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
