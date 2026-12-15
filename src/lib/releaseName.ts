@@ -13,6 +13,8 @@ export interface ParsedRelease
     year?: string;
     quality?: string;
     source?: string;
+    /** The release group after the last dash ("…x264-GRP" → "GRP"). */
+    group?: string;
 }
 
 const QUALITY = /\b(2160p|4k|1080p|1080i|720p|576p|480p)\b/i;
@@ -31,6 +33,14 @@ function clean(s: string): string
 }
 
 export function parseReleaseName(raw: string): ParsedRelease
+{
+    const parsed = parseParts(raw);
+    const group = raw.replace(/\.(mkv|mp4|avi|nzb|torrent)$/i, "").match(/-([A-Za-z0-9]+)(?:\[[^\]]*\])?$/)?.[1];
+    // "WEB-DL" at the very end is a source, not a group
+    return group && !/^(dl|rip)$/i.test(group) ? {...parsed, group} : parsed;
+}
+
+function parseParts(raw: string): ParsedRelease
 {
     // Drop a trailing file extension if the client reports a file name
     const name = raw.replace(/\.(mkv|mp4|avi|nzb|torrent)$/i, "");

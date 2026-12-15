@@ -143,6 +143,7 @@ function ResultRow({r, canGrab, downloader}: { r: Row; canGrab: boolean; downloa
                     {r.parsed.quality && <Chip size="sm" variant="flat" className="h-5 text-[10px] font-bold">{r.parsed.quality}</Chip>}
                     {r.parsed.source && <Chip size="sm" variant="flat" className="h-5 text-[10px]">{r.parsed.source}</Chip>}
                     {r.language !== "English" && <Chip size="sm" variant="flat" color="secondary" className="h-5 text-[10px]">{r.language}</Chip>}
+                    {r.parsed.group && <span className="text-[11px] text-default-400">{r.parsed.group}</span>}
                     {r.password && <Tooltip content="Password protected"><Icon icon="mdi:lock-outline" width="14" className="text-warning"/></Tooltip>}
                 </div>
                 <Tooltip content={r.title} delay={600} closeDelay={0} placement="top-start" classNames={{content: "max-w-md break-all text-xs"}}>
