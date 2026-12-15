@@ -290,25 +290,6 @@ pub(super) async fn run_sync(users: &Users, plex: &PlexClient) -> Result<SyncRes
         Ok(xml) => found.extend(shared_users(&xml, machine_id.as_deref())),
         Err(e) => warnings.push(format!("Couldn't read who the server is shared with: {e}")),
     }
-    match plex.fetch_friends().await {
-        Ok(friends) => {
-            let known: BTreeSet<i64> = found.iter().map(|u| u.id).collect();
-            // Friends only count when they share a server; the list above
-            // has them already when it worked.
-            found.extend(
-                friends
-                    .iter()
-                    .filter(|f| {
-                        f.get("sharedServers")
-                            .and_then(Value::as_array)
-                            .is_some_and(|s| !s.is_empty())
-                    })
-                    .filter_map(|f| plex_user(f, "shared"))
-                    .filter(|u| !known.contains(&u.id)),
-            );
-        }
-        Err(e) => warnings.push(format!("Couldn't read the owner's Plex friends: {e}")),
-    }
     for w in &warnings {
         warn!("User sync: {w}");
     }

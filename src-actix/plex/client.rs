@@ -666,23 +666,4 @@ impl PlexClient {
 
         None
     }
-
-    /// Fetch Plex friends list using the admin token.
-    pub async fn fetch_friends(&self) -> http_error::Result<Vec<serde_json::Value>> {
-        let token = self.token();
-        let resp = self.plex_tv_get("/api/v2/friends")
-            .header("X-Plex-Token", &token)
-            .send()
-            .await
-            .map_err(|e| color_eyre::eyre::eyre!("Failed to fetch Plex friends: {}", e))?;
-
-        if !resp.status().is_success() {
-            return Err(color_eyre::eyre::eyre!("Plex friends API returned {}", resp.status()).into());
-        }
-
-        let body: Vec<serde_json::Value> = resp.json().await
-            .map_err(|e| color_eyre::eyre::eyre!("Failed to parse friends response: {}", e))?;
-
-        Ok(body)
-    }
 }

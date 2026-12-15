@@ -108,6 +108,7 @@ macro_rules! test_app {
                         .configure(crate::plex::library_admin::configure)
                         .configure(crate::plex::server_maintenance::configure)
                         .configure(crate::plex::history::configure)
+                        .configure(crate::plex::users::configure)
                         .configure(|cfg: &mut web::ServiceConfig| {
                             cfg.service(
                                 web::scope("/sonarr")
@@ -3488,6 +3489,48 @@ async fn users_with_profile(config: &SharedConfig) -> crate::users::Users {
         .await
         .unwrap();
     users
+}
+
+#[actix_rt::test]
+async fn watch_party_user_picker_lists_known_users() {
+    let config = mock_config("http://127.0.0.1:9", "admin-token");
+    let users = users_with_profile(&config).await;
+    let person = |id: i64, title: &str, username: Option<&str>| crate::users::PlexUser {
+        id,
+        title: title.to_string(),
+        username: username.map(str::to_string),
+        email: Some(format!("{title}@example.com")),
+        kind: Some("shared"),
+        ..Default::default()
+    };
+    users
+        .record(vec![person(0, "Owner", Some("owner")), person(7, "Alex", None), person(8, "Gone", Some("gone"))], false)
+        .await
+        .unwrap();
+    users.db.write(|c| c.execute("UPDATE users SET disabled = 1 WHERE id = 8", [])).await.unwrap();
+    let app = test_app!(config, users);
+
+    // A shared user (no users.manage) sees everyone else, sorted, without
+    // emails, and never themselves or disabled users.
+    let req = test::TestRequest::get().cookie(shared_user_cookie()).uri("/api/plex/users").to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(
+        body,
+        json!([
+            { "id": 7, "username": "Alex", "title": "Alex", "thumb": "" },
+            { "id": 0, "username": "owner", "title": "Owner", "thumb": "" },
+        ])
+    );
+
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/plex/users").to_request();
+    let body: Value = test::call_and_read_body_json(&app, req).await;
+    let ids: Vec<i64> = body.as_array().unwrap().iter().map(|u| u["id"].as_i64().unwrap()).collect();
+    assert_eq!(ids, vec![7, 42]);
+
+    let req = test::TestRequest::get().uri("/api/plex/users").to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 401);
 }
 
 #[actix_rt::test]

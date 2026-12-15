@@ -1,27 +1,39 @@
-use actix_web::{get, web, HttpRequest, HttpResponse, Responder};
 use crate::http_error::Result;
-use super::client::PlexClient;
+use crate::users::Users;
+use actix_web::{HttpRequest, HttpResponse, Responder, get, web};
 
+/// People the signed-in user can invite to a watch party: everyone Playarr
+/// knows from the Plex user sync (Plex Home members and the people the
+/// server is shared with), minus disabled users and the requester.
+///
+/// Any signed-in user may list them, since anyone can create a party. Email
+/// addresses are left out; the picker only needs names and avatars.
 #[get("")]
-async fn list_plex_users(
-    req: HttpRequest,
-    plex: web::Data<PlexClient>,
-) -> Result<impl Responder> {
-    crate::users::require(&req, crate::users::Permission::UsersManage).await?;
-
-    let friends = plex.fetch_friends().await?;
-
-    let users: Vec<serde_json::Value> = friends.iter().map(|f| {
-        serde_json::json!({
-            "id": f["id"],
-            "username": f["username"].as_str().or(f["title"].as_str()).unwrap_or(""),
-            "title": f["title"].as_str().unwrap_or(""),
-            "email": f["email"].as_str().unwrap_or(""),
-            "thumb": f["thumb"].as_str().unwrap_or(""),
+async fn list_plex_users(req: HttpRequest, users: web::Data<Users>) -> Result<impl Responder> {
+    let me = crate::users::current(&req).await?.user_id;
+    let list = users
+        .db
+        .read(move |c| {
+            let mut stmt = c.prepare(
+                "SELECT id, title, username, thumb FROM users
+                 WHERE disabled = 0 AND id != ?1
+                 ORDER BY lower(COALESCE(NULLIF(title, ''), username))",
+            )?;
+            let rows = stmt.query_map([me], |r| {
+                let text = |i: usize| r.get::<_, Option<String>>(i).map(Option::unwrap_or_default);
+                let title = text(1)?;
+                let username = text(2)?;
+                Ok(serde_json::json!({
+                    "id": r.get::<_, i64>(0)?,
+                    "username": if username.is_empty() { title.clone() } else { username },
+                    "title": title,
+                    "thumb": text(3)?,
+                }))
+            })?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()
         })
-    }).collect();
-
-    Ok(HttpResponse::Ok().json(users))
+        .await?;
+    Ok(HttpResponse::Ok().json(list))
 }
 
 pub fn configure(cfg: &mut web::ServiceConfig) {
