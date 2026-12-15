@@ -1,0 +1,26 @@
+info:
+  name: Test a news server
+  type: http
+  seq: 5
+
+http:
+  method: POST
+  url: "{{baseUrl}}/usenet/servers/test"
+  body:
+    type: json
+    data: |-
+      {
+        "id": "",
+        "host": "news.example.com",
+        "port": 563,
+        "tls": true,
+        "username": "me",
+        "password": "secret"
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

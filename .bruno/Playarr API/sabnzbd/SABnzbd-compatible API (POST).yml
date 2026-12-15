@@ -1,0 +1,15 @@
+info:
+  name: SABnzbd-compatible API (POST)
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: "{{baseUrl}}/../sabnzbd/api?mode=addurl&output=json&apikey={{sabApiKey}}&name=https%3A%2F%2Findexer.example%2Fnzb"
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

@@ -1,0 +1,15 @@
+info:
+  name: Get finished jobs
+  type: http
+  seq: 16
+
+http:
+  method: GET
+  url: "{{baseUrl}}/usenet/history"
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

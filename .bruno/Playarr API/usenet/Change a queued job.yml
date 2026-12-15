@@ -1,0 +1,22 @@
+info:
+  name: Change a queued job
+  type: http
+  seq: 12
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/usenet/jobs/:id"
+  body:
+    type: json
+    data: |-
+      {
+        "priority": "high",
+        "category": "movies"
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

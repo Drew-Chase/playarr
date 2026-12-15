@@ -1,0 +1,49 @@
+info:
+  name: Save the downloader settings
+  type: http
+  seq: 2
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/usenet/settings"
+  body:
+    type: json
+    data: |-
+      {
+        "enabled": true,
+        "servers": [
+          {
+            "id": "",
+            "name": "Primary",
+            "host": "news.example.com",
+            "port": 563,
+            "tls": true,
+            "username": "me",
+            "password": "",
+            "connections": 20,
+            "priority": 0,
+            "retention_days": 0,
+            "optional": false,
+            "enabled": true,
+            "pipelining": 2
+          }
+        ],
+        "categories": [
+          {
+            "name": "tv",
+            "priority": "normal",
+            "folder": "",
+            "script": ""
+          }
+        ],
+        "incomplete_dir": "",
+        "complete_dir": "/downloads/complete",
+        "watch_dir": ""
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

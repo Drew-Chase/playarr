@@ -28,7 +28,9 @@
     { "name": "Watch Party", "description": "Synchronized group viewing rooms" },
     { "name": "Users", "description": "Users, roles, permissions and the audit log (users.manage)" },
     { "name": "Settings", "description": "Application configuration" },
-    { "name": "Status", "description": "Health and service status" }
+    { "name": "Status", "description": "Health and service status" },
+    { "name": "Usenet", "description": "The built-in Usenet downloader: news servers, queue, history and statistics" },
+    { "name": "SABnzbd API", "description": "SABnzbd-compatible API for Sonarr, Radarr and Prowlarr, at /sabnzbd/api (API key, no session)" }
   ],
   "paths": {
     "/health": {
@@ -3398,6 +3400,857 @@
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
+          }
+        }
+      }
+    },
+    "/usenet/settings": {
+      "get": {
+        "tags": [
+          "Usenet"
+        ],
+        "operationId": "getUsenetSettings",
+        "summary": "Get the downloader settings (needs the settings.manage permission)",
+        "description": "News servers, categories, folders and post-processing. Passwords are replaced by has_password and the API key by has_api_key.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Usenet"
+        ],
+        "operationId": "updateUsenetSettings",
+        "summary": "Save the downloader settings (needs the settings.manage permission)",
+        "description": "Replaces the whole [usenet] config. An empty server password keeps the saved one (matched by server id). Turning the downloader on generates an API key if there is none.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/usenet/settings/api-key": {
+      "get": {
+        "tags": [
+          "Usenet"
+        ],
+        "operationId": "getUsenetApiKey",
+        "summary": "Show the SABnzbd API key (needs the settings.manage permission)",
+        "description": "The key Sonarr and Radarr use with /sabnzbd/api. Created on first request.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Usenet"
+        ],
+        "operationId": "regenerateUsenetApiKey",
+        "summary": "Make a new SABnzbd API key (needs the settings.manage permission)",
+        "description": "The old key stops working at once.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/usenet/servers/test": {
+      "post": {
+        "tags": [
+          "Usenet"
+        ],
+        "operationId": "testNewsServer",
+        "summary": "Test a news server (needs the settings.manage permission)",
+        "description": "Connects, signs in and runs DATE. An empty password uses the saved password of the server with the same id. Returns { success, message }.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/usenet/servers/status": {
+      "get": {
+        "tags": [
+          "Usenet"
+        ],
+        "operationId": "newsServerStatus",
+        "summary": "News server connections and counters (needs the activity.view permission)",
+        "description": "Active and idle connections, bytes, articles, missing articles, errors and back-off for each enabled server.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/usenet/queue": {
+      "get": {
+        "tags": [
+          "Usenet"
+        ],
+        "operationId": "getUsenetQueue",
+        "summary": "Get the download queue (needs the activity.view permission)",
+        "description": "{ enabled, paused, speed, jobs[] } in queue order, with progress, ETA, priority, category and status.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/usenet/queue/{action}": {
+      "post": {
+        "tags": [
+          "Usenet"
+        ],
+        "operationId": "pauseUsenetQueue",
+        "summary": "Pause or resume the queue (needs the downloads.manage permission)",
+        "description": "action is pause or resume. Force-priority jobs keep downloading while paused.",
+        "parameters": [
+          {
+            "name": "action",
+            "in": "path",
+            "required": true,
+            "description": "pause or resume",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/usenet/jobs/upload": {
+      "post": {
+        "tags": [
+          "Usenet"
+        ],
+        "operationId": "uploadNzb",
+        "summary": "Upload NZB files (needs the downloads.manage permission)",
+        "description": "multipart/form-data with one or more file fields, and optional category, priority (low, normal, high, force), name, password and paused fields. Returns { ids, errors }.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "category": {
+                    "type": "string"
+                  },
+                  "priority": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/usenet/jobs/url": {
+      "post": {
+        "tags": [
+          "Usenet"
+        ],
+        "operationId": "addNzbUrl",
+        "summary": "Add an NZB by URL (needs the downloads.manage permission)",
+        "description": "The server downloads the NZB. Duplicates of queued or completed jobs (same message ids or name) are refused.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/usenet/jobs/{id}": {
+      "get": {
+        "tags": [
+          "Usenet"
+        ],
+        "operationId": "getUsenetJob",
+        "summary": "Get a queued job (needs the activity.view permission)",
+        "description": "The job with its files (segments done and missing, CRC errors, deferred par2 volumes), post-processing log and par2 progress.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Job id (SABnzbd_nzo_...)",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Usenet"
+        ],
+        "operationId": "updateUsenetJob",
+        "summary": "Change a queued job (needs the downloads.manage permission)",
+        "description": "Any of priority, category, name and password.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Job id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Usenet"
+        ],
+        "operationId": "deleteUsenetJob",
+        "summary": "Remove a queued job (needs the downloads.manage permission)",
+        "description": "With delete_files=true its downloaded files are deleted too. Jobs being post-processed can't be removed.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Job id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "delete_files",
+            "in": "query",
+            "required": false,
+            "description": "Also delete downloaded files",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/usenet/jobs/{id}/{action}": {
+      "post": {
+        "tags": [
+          "Usenet"
+        ],
+        "operationId": "pauseUsenetJob",
+        "summary": "Pause or resume a job (needs the downloads.manage permission)",
+        "description": "action is pause or resume.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Job id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "action",
+            "in": "path",
+            "required": true,
+            "description": "pause or resume",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/usenet/jobs/{id}/move": {
+      "post": {
+        "tags": [
+          "Usenet"
+        ],
+        "operationId": "moveUsenetJob",
+        "summary": "Move a job in the queue (needs the downloads.manage permission)",
+        "description": "index 0 is the top. Moving across a priority boundary takes the neighbouring job's priority. Returns the new index.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Job id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/usenet/history": {
+      "get": {
+        "tags": [
+          "Usenet"
+        ],
+        "operationId": "getUsenetHistory",
+        "summary": "Get finished jobs (needs the activity.view permission)",
+        "description": "Newest first: status, size, times, storage folder, failure reason and post-processing steps. Returns { items, total }.",
+        "parameters": [
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "failed",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/usenet/history/{id}": {
+      "delete": {
+        "tags": [
+          "Usenet"
+        ],
+        "operationId": "deleteUsenetHistory",
+        "summary": "Remove a finished job (needs the downloads.manage permission)",
+        "description": "With delete_files=true the job's files are deleted too (only inside the completed folder).",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Job id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "delete_files",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/usenet/history/{id}/retry": {
+      "post": {
+        "tags": [
+          "Usenet"
+        ],
+        "operationId": "retryUsenetJob",
+        "summary": "Retry a failed job (needs the downloads.manage permission)",
+        "description": "Queues the failed job's stored NZB again. Returns the new job id.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Job id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/usenet/categories": {
+      "get": {
+        "tags": [
+          "Usenet"
+        ],
+        "operationId": "getUsenetCategories",
+        "summary": "List downloader categories (needs the activity.view permission)",
+        "description": "Name, priority, folder and script of each category.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/usenet/stats": {
+      "get": {
+        "tags": [
+          "Usenet"
+        ],
+        "operationId": "getUsenetStats",
+        "summary": "Downloader statistics (needs the activity.view permission)",
+        "description": "Current speed, the last five minutes of speed samples, article cache use, live server counters and stored per-server totals (today, 7 days, 30 days, all time).",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/sabnzbd/api": {
+      "servers": [
+        {
+          "url": "http://localhost:8080",
+          "description": "Outside /api; authenticated by apikey"
+        }
+      ],
+      "get": {
+        "tags": [
+          "SABnzbd API"
+        ],
+        "operationId": "sabnzbdApi",
+        "summary": "SABnzbd-compatible API",
+        "description": "For Sonarr, Radarr and Prowlarr: add Playarr as a SABnzbd client with URL base /sabnzbd and the downloader's API key. Supported modes: version (no key), auth, get_config, get_cats, fullstatus, warnings, server_stats, addfile (POST multipart, NZB in the name or nzbfile field), addurl (name=URL), queue (list; name=delete|pause|resume|priority|rename with value[,value2]), history (list; name=delete with value=id|all|failed|completed, del_files=1), retry, pause, resume, change_cat, switch. Parameters: cat, priority (-100 category default, -2 paused, -1 low, 0 normal, 1 high, 2 force), nzbname, password, start, limit, search, nzo_ids. Errors are { status: false, error }.",
+        "parameters": [
+          {
+            "name": "mode",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "apikey",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "output",
+            "in": "query",
+            "required": false,
+            "description": "json",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "value",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "value2",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cat",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "priority",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "SABnzbd API"
+        ],
+        "operationId": "sabnzbdApiPost",
+        "summary": "SABnzbd-compatible API (POST)",
+        "description": "The same modes as GET; parameters may also come in a urlencoded or multipart body. addfile sends the NZB as a multipart file.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
           }
         }
       }
