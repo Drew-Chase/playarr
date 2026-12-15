@@ -1079,6 +1079,67 @@ export interface BandwidthSummary {
     totalRemote: number;
 }
 
+/** One play from Plex's watch history (`GET /api/plex/history`). */
+export interface WatchHistoryEntry {
+    id: string;
+    rating_key: string | null;
+    /** The show for an episode, the artist for a track; else the item itself. */
+    group_key: string | null;
+    group_title: string;
+    title: string;
+    subtitle: string | null;
+    kind: string;
+    thumb: string | null;
+    /** Unix seconds. */
+    viewed_at: number;
+    account_id: number | null;
+    user: string;
+    device: string | null;
+    platform: string | null;
+    library_key: string | null;
+}
+
+export interface WatchHistoryPage {
+    total: number;
+    items: WatchHistoryEntry[];
+}
+
+export interface WatchHistoryFilters {
+    account?: number;
+    library?: string;
+    days?: number;
+}
+
+export interface DayValue {
+    /** YYYY-MM-DD */
+    day: string;
+    value: number;
+}
+
+export interface PlayCount {
+    key: string;
+    label: string;
+    plays: number;
+}
+
+/** Viewing statistics (`GET /api/plex/history/stats`). */
+export interface WatchStats {
+    plays: number;
+    users: number;
+    titles: number;
+    /** The period had more plays than Playarr read. */
+    truncated: boolean;
+    by_day: DayValue[];
+    by_hour: number[];
+    /** Monday first. */
+    by_weekday: number[];
+    by_platform: PlayCount[];
+    top_titles: { key: string | null; title: string; kind: string; thumb: string | null; plays: number; users: number }[];
+    top_users: PlayCount[];
+    peak_streams: DayValue[];
+    library_sizes: { key: string; title: string; kind: string; points: DayValue[] }[];
+}
+
 /** What deleting a Plex item would remove (`GET /api/metadata/{id}/deletion`). */
 export interface PlexDeletionPreview {
     allowed: boolean;

@@ -1,5 +1,5 @@
 import { api } from "./api.ts";
-import type {BandwidthRange, BandwidthSummary, ResourcePoint, WatchPartyRoomSummary, PlexDeletionPreview, PlexNowPlaying} from "./types.ts";
+import type {BandwidthRange, BandwidthSummary, ResourcePoint, WatchPartyRoomSummary, PlexDeletionPreview, PlexNowPlaying, WatchHistoryFilters, WatchHistoryPage, WatchStats} from "./types.ts";
 import type {
     PlexPin,
     PinPollResult,
@@ -39,6 +39,12 @@ export const playbackSessionId = getPlaybackSessionId();
 const sessionHeaders = { "X-Playarr-Session": playbackSessionId };
 
 // Status
+function historyParams(values: Record<string, string | number | undefined>): string {
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(values)) if (v !== undefined && v !== "") params.set(k, String(v));
+    return params.toString();
+}
+
 /** Something the Plex server is doing in the background, with progress. */
 export interface PlexActivity {
     uuid: string;
@@ -242,6 +248,11 @@ export const plexApi = {
     nowPlaying: () => api.get<PlexNowPlaying[]>("/plex/sessions"),
     watchPartyRooms: () => api.get<WatchPartyRoomSummary[]>("/plex/sessions/rooms"),
     serverResources: () => api.get<ResourcePoint[]>("/plex/statistics/resources"),
+    watchHistory: (filters: WatchHistoryFilters, start: number, size: number) =>
+        api.get<WatchHistoryPage>(`/plex/history?${historyParams({...filters, start, size})}`),
+    watchStats: (filters: WatchHistoryFilters) =>
+        api.get<WatchStats>(`/plex/history/stats?${historyParams({...filters, tz: -new Date().getTimezoneOffset()})}`),
+    plexAccounts: () => api.get<{ id: number; name: string }[]>("/plex/history/accounts"),
     bandwidth: (range: BandwidthRange) => api.get<BandwidthSummary>(`/plex/statistics/bandwidth?range=${range}`),
     terminateSession: (sessionId: string, reason: string) =>
         api.post<{ success: boolean }>(`/plex/sessions/${encodeURIComponent(sessionId)}/terminate`, {reason}),

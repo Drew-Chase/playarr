@@ -1,5 +1,5 @@
-import {keepPreviousData, useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
-import type {BandwidthRange} from "../lib/types.ts";
+import {keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
+import type {BandwidthRange, WatchHistoryFilters} from "../lib/types.ts";
 import {toast} from "sonner";
 import {ARR_NAME, arrApi, type ArrService, type HistoryFilter, type ImportMode, type QueueRemoval, SEARCH_COMMANDS, type WantedList} from "../lib/arr.ts";
 import type {RadarrMovie, SonarrSeries} from "../lib/types.ts";
@@ -323,4 +323,42 @@ export function useLibraryMaintenance(sectionKey: string, title: string) {
         onError: (err) => toast.error(`Could not empty the trash: ${errorMessage(err)}`),
     });
     return {refresh, analyze, emptyTrash};
+}
+
+const HISTORY_PAGE = 50;
+
+/** Plex's watch history, newest first, a page at a time. */
+export function useWatchHistory(filters: WatchHistoryFilters) {
+    return useInfiniteQuery({
+        queryKey: ["plex", "history", filters],
+        queryFn: ({pageParam}) => plexApi.watchHistory(filters, pageParam, HISTORY_PAGE),
+        initialPageParam: 0,
+        getNextPageParam: (last, pages) => {
+            const loaded = pages.reduce((n, p) => n + p.items.length, 0);
+            return last.items.length > 0 && loaded < last.total ? loaded : undefined;
+        },
+        retry: false,
+    });
+}
+
+/** Plays by day, hour and platform, top titles and users, and recorded peaks. */
+export function useWatchStats(filters: WatchHistoryFilters, enabled = true) {
+    return useQuery({
+        queryKey: ["plex", "history", "stats", filters],
+        queryFn: () => plexApi.watchStats(filters),
+        placeholderData: keepPreviousData,
+        staleTime: 60_000,
+        enabled,
+        retry: false,
+    });
+}
+
+/** The Plex server's local accounts, for filtering history by user. */
+export function usePlexAccounts() {
+    return useQuery({
+        queryKey: ["plex", "history", "accounts"],
+        queryFn: plexApi.plexAccounts,
+        staleTime: 5 * 60_000,
+        retry: false,
+    });
 }

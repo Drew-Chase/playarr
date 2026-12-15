@@ -8,13 +8,13 @@ import {formatFileSize} from "../../lib/utils.ts";
 
 /* Two categorical series, validated for colour-blind separation in both
  * themes (dataviz reference palette slots 1 and 2). */
-const SERIES = "[--s1:#257de0] [--s2:#f47230] dark:[--s1:#338ced] dark:[--s2:#e76624]";
-const S1 = "var(--s1)";
-const S2 = "var(--s2)";
+export const SERIES = "[--s1:#257de0] [--s2:#f47230] dark:[--s1:#338ced] dark:[--s2:#e76624]";
+export const S1 = "var(--s1)";
+export const S2 = "var(--s2)";
 
-type Series = { name: string; color: string; values: number[] };
+export type Series = { name: string; color: string; values: number[] };
 
-function useWidth<T extends HTMLElement>() {
+export function useWidth<T extends HTMLElement>() {
     const ref = useRef<T>(null);
     const [width, setWidth] = useState(0);
     useEffect(() => {
@@ -31,7 +31,7 @@ const clock = (at: number, withDate = false) => new Date(at * 1000).toLocaleStri
     ? {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"}
     : {hour: "numeric", minute: "2-digit", second: "2-digit"});
 
-function LineKey({color, dashed}: { color: string; dashed?: boolean }) {
+export function LineKey({color, dashed}: { color: string; dashed?: boolean }) {
     return (
         <svg width="16" height="8" aria-hidden className="shrink-0">
             <line x1="1" y1="4" x2="15" y2="4" stroke={color} strokeWidth="2" strokeLinecap="round" strokeDasharray={dashed ? "3 3" : undefined}/>
@@ -39,7 +39,7 @@ function LineKey({color, dashed}: { color: string; dashed?: boolean }) {
     );
 }
 
-function Tooltip({x, width, children}: { x: number; width: number; children: ReactNode }) {
+export function Tooltip({x, width, children}: { x: number; width: number; children: ReactNode }) {
     const left = Math.min(Math.max(x + 12, 0), Math.max(width - 180, 0));
     return (
         <div className="pointer-events-none absolute top-2 z-10 w-[168px] rounded-medium bg-content2/95 backdrop-blur ring-1 ring-white/10 shadow-lg px-2.5 py-2 text-xs"
@@ -53,9 +53,11 @@ const percent = (v: number) => `${v.toFixed(1)}%`;
 const mbps = (v: number) => `${v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2)} Mbps`;
 
 /** A line chart with a crosshair readout. Percent by default; give `max`
- *  and `format` for other units (the axis then scales to the data). */
-function LineChart({times, series, label, max: fixedMax, format = percent}: {
+ *  and `format` for other units (the axis then scales to the data), and
+ *  `timeLabel` to label the time axis other than as a clock time. */
+export function LineChart({times, series, label, max: fixedMax, format = percent, timeLabel = (t: number) => clock(t)}: {
     times: number[]; series: Series[]; label: string; max?: number; format?: (v: number) => string;
+    timeLabel?: (t: number) => string;
 }) {
     const [ref, width] = useWidth<HTMLDivElement>();
     const [hover, setHover] = useState<number | null>(null);
@@ -91,8 +93,8 @@ function LineChart({times, series, label, max: fixedMax, format = percent}: {
                     ))}
                     {n > 1 && (
                         <>
-                            <text x={pad.left} y={height - 6} className="fill-default-500 text-[10px]">{clock(times[0])}</text>
-                            <text x={pad.left + plotW} y={height - 6} textAnchor="end" className="fill-default-500 text-[10px]">{clock(times[n - 1])}</text>
+                            <text x={pad.left} y={height - 6} className="fill-default-500 text-[10px]">{timeLabel(times[0])}</text>
+                            <text x={pad.left + plotW} y={height - 6} textAnchor="end" className="fill-default-500 text-[10px]">{timeLabel(times[n - 1])}</text>
                         </>
                     )}
                     {series.map(s => (
@@ -112,7 +114,7 @@ function LineChart({times, series, label, max: fixedMax, format = percent}: {
             )}
             {hover != null && (
                 <Tooltip x={x(hover)} width={width}>
-                    <p className="text-default-500 mb-1">{clock(times[hover])}</p>
+                    <p className="text-default-500 mb-1">{timeLabel(times[hover])}</p>
                     {series.map(s => (
                         <p key={s.name} className="flex items-center gap-1.5">
                             <LineKey color={s.color}/>
@@ -126,7 +128,7 @@ function LineChart({times, series, label, max: fixedMax, format = percent}: {
     );
 }
 
-function Card({title, children, aside}: { title: string; children: ReactNode; aside?: ReactNode }) {
+export function Card({title, children, aside}: { title: string; children: ReactNode; aside?: ReactNode }) {
     return (
         <section className="rounded-large bg-content1/60 ring-1 ring-white/5 p-4 min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
