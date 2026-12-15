@@ -1,0 +1,39 @@
+info:
+  name: Watch history
+  type: http
+  seq: 1
+
+http:
+  method: GET
+  url: "{{baseUrl}}/plex/history"
+  body:
+    type: json
+    data: |-
+      {
+        "total": 31,
+        "items": [
+          {
+            "id": "5",
+            "rating_key": "500",
+            "group_key": "40",
+            "group_title": "The Show",
+            "title": "Pilot",
+            "subtitle": "S1 · E1",
+            "kind": "episode",
+            "thumb": "/library/metadata/40/thumb/1",
+            "viewed_at": 1765800000,
+            "account_id": 7,
+            "user": "sam",
+            "device": "Living room",
+            "platform": "Roku",
+            "library_key": "2"
+          }
+        ]
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

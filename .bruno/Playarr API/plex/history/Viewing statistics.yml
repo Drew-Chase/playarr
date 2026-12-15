@@ -1,0 +1,108 @@
+info:
+  name: Viewing statistics
+  type: http
+  seq: 2
+
+http:
+  method: GET
+  url: "{{baseUrl}}/plex/history/stats"
+  body:
+    type: json
+    data: |-
+      {
+        "plays": 120,
+        "users": 4,
+        "titles": 37,
+        "truncated": false,
+        "by_day": [
+          {
+            "day": "2026-12-14",
+            "value": 6
+          }
+        ],
+        "by_hour": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          9,
+          14,
+          22,
+          18,
+          9,
+          2
+        ],
+        "by_weekday": [
+          12,
+          15,
+          14,
+          16,
+          20,
+          24,
+          19
+        ],
+        "by_platform": [
+          {
+            "key": "Roku",
+            "label": "Roku",
+            "plays": 70
+          }
+        ],
+        "top_titles": [
+          {
+            "key": "40",
+            "title": "The Show",
+            "kind": "show",
+            "thumb": "/library/metadata/40/thumb/1",
+            "plays": 22,
+            "users": 3
+          }
+        ],
+        "top_users": [
+          {
+            "key": "7",
+            "label": "sam",
+            "plays": 48
+          }
+        ],
+        "peak_streams": [
+          {
+            "day": "2026-12-14",
+            "value": 3
+          }
+        ],
+        "library_sizes": [
+          {
+            "key": "1",
+            "title": "Movies",
+            "kind": "movie",
+            "points": [
+              {
+                "day": "2026-12-14",
+                "value": 1794
+              }
+            ]
+          }
+        ]
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

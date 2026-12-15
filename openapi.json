@@ -4703,6 +4703,172 @@
           }
         }
       }
+    },
+    "/plex/history": {
+      "get": {
+        "tags": [
+          "Media"
+        ],
+        "operationId": "watchHistory",
+        "summary": "Watch history (needs the dashboard.view permission)",
+        "description": "Plays on the Plex server, newest first, with each viewer's name and device. Episodes and tracks carry their show or artist in group_key and group_title.",
+        "parameters": [
+          {
+            "name": "account",
+            "in": "query",
+            "required": false,
+            "description": "Only this Plex local account id",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "library",
+            "in": "query",
+            "required": false,
+            "description": "Only this library section key",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "description": "Only plays from the last this many days (1 to 3660)",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "required": false,
+            "description": "Offset of the first play",
+            "schema": {
+              "type": "integer",
+              "default": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "description": "Plays per page, at most 200",
+            "schema": {
+              "type": "integer",
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/plex/history/stats": {
+      "get": {
+        "tags": [
+          "Media"
+        ],
+        "operationId": "watchStats",
+        "summary": "Viewing statistics (needs the dashboard.view permission)",
+        "description": "Plays over a period by day, hour, weekday and platform, the most watched titles and most active viewers (from up to 20,000 plays; truncated says when there were more), plus what Playarr records itself every minute: the most streams playing at once per day and each library's size per day.",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "description": "Length of the period, 1 to 366; 30 by default",
+            "schema": {
+              "type": "integer",
+              "default": 30
+            }
+          },
+          {
+            "name": "account",
+            "in": "query",
+            "required": false,
+            "description": "Only this Plex local account id",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "library",
+            "in": "query",
+            "required": false,
+            "description": "Only this library section key",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            }
+          },
+          {
+            "name": "tz",
+            "in": "query",
+            "required": false,
+            "description": "The browser's offset from UTC in minutes, east positive; days and hours are counted in it",
+            "schema": {
+              "type": "integer",
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/plex/history/accounts": {
+      "get": {
+        "tags": [
+          "Media"
+        ],
+        "operationId": "plexAccounts",
+        "summary": "Plex accounts (needs the dashboard.view permission)",
+        "description": "The Plex server's local accounts (id and name), for filtering the history by viewer.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
     }
   },
   "components": {
