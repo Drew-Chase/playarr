@@ -2566,6 +2566,37 @@ async fn maintenance_and_stream_actions_are_admin_only() {
 }
 
 #[actix_rt::test]
+async fn remote_access_settings_can_be_saved_but_the_token_cannot() {
+    let mock_server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/:/prefs"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Setting": [
+            { "id": "WanPerStreamMaxUploadRate", "type": "int", "value": 0, "hidden": true, "enumValues": "0:Original|8000:8 Mbps" },
+            { "id": "PlexOnlineToken", "type": "text", "value": "secret", "hidden": true }
+        ] } })))
+        .mount(&mock_server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/:/prefs"))
+        .and(query_param("WanPerStreamMaxUploadRate", "8000"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+
+    let app = test_app!(mock_config(&mock_server.uri(), "admin-token"));
+    let req = test::TestRequest::put().cookie(admin_cookie()).uri("/api/plex/settings")
+        .set_json(json!({ "WanPerStreamMaxUploadRate": 8000 })).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 200);
+    let req = test::TestRequest::put().cookie(admin_cookie()).uri("/api/plex/settings")
+        .set_json(json!({ "PlexOnlineToken": "x" })).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 400);
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/plex/settings").to_request();
+    let body = test::call_and_read_body(&app, req).await;
+    assert!(!String::from_utf8_lossy(&body).contains("secret"));
+}
+
+#[actix_rt::test]
 async fn activities_and_butler_tasks_reach_plex() {
     let mock_server = MockServer::start().await;
     Mock::given(method("DELETE"))

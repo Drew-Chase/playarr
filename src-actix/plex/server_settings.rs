@@ -4,7 +4,9 @@
 //!
 //! Hidden settings and anything holding a token, password, certificate or
 //! identifier never leave the server, and only settings that are listed can
-//! be changed.
+//! be changed. A few hidden settings Plex Web edits on its Remote Access page
+//! are let through ([`SHOWN_HIDDEN`]), and `/remote-access` reports whether
+//! the server is reachable from outside.
 
 use std::collections::BTreeMap;
 
@@ -39,6 +41,48 @@ pub(crate) struct SettingOption {
     pub(crate) value: String,
     label: String,
 }
+
+/// Hidden settings that hold no secret and that Plex Web lets owners change
+/// on its Remote Access and Transcoder pages: id, group to show them in, and
+/// the label and summary to use when Plex sends none.
+const SHOWN_HIDDEN: &[(&str, &str, &str, &str)] = &[
+    (
+        "PublishServerOnPlexOnlineKey",
+        "remote",
+        "Enable remote access",
+        "Let players outside your network reach this server",
+    ),
+    (
+        "ManualPortMappingMode",
+        "remote",
+        "Manually specify public port",
+        "Use the port below instead of letting Plex map one automatically",
+    ),
+    (
+        "ManualPortMappingPort",
+        "remote",
+        "Public port",
+        "The port forwarded to this server on your router",
+    ),
+    (
+        "WanTotalMaxUploadRate",
+        "remote",
+        "Internet upload speed (kbps)",
+        "Total upload bandwidth remote streams may use",
+    ),
+    (
+        "WanPerStreamMaxUploadRate",
+        "remote",
+        "Limit remote stream bitrate",
+        "The highest bitrate one remote stream may use",
+    ),
+    (
+        "TranscodeCountLimit",
+        "transcoder",
+        "Maximum simultaneous video transcodes",
+        "How many videos the server transcodes at once; 0 means no limit",
+    ),
+];
 
 fn sensitive(id: &str) -> bool {
     let id = id.to_ascii_lowercase();
@@ -81,17 +125,29 @@ pub(crate) fn settings(body: &Value) -> Vec<ServerSetting> {
         .iter()
         .filter_map(|s| {
             let id = s["id"].as_str()?;
-            if s["hidden"].as_bool().unwrap_or(false) || sensitive(id) {
+            let shown = SHOWN_HIDDEN.iter().find(|(known, ..)| *known == id);
+            if shown.is_none() && (s["hidden"].as_bool().unwrap_or(false) || sensitive(id)) {
                 return None;
             }
+            let group = match shown {
+                Some((_, group, ..)) => (*group).to_string(),
+                None => s["group"].as_str().unwrap_or_default().to_string(),
+            };
+            let given = |key: &str| s[key].as_str().filter(|v| !v.is_empty());
             Some(ServerSetting {
                 id: id.to_string(),
-                label: s["label"].as_str().unwrap_or(id).to_string(),
-                summary: s["summary"].as_str().unwrap_or_default().to_string(),
+                label: given("label")
+                    .or(shown.map(|k| k.2))
+                    .unwrap_or(id)
+                    .to_string(),
+                summary: given("summary")
+                    .or(shown.map(|k| k.3))
+                    .unwrap_or_default()
+                    .to_string(),
                 kind: s["type"].as_str().unwrap_or("text").to_string(),
                 value: s["value"].clone(),
                 default: s["default"].clone(),
-                group: s["group"].as_str().unwrap_or_default().to_string(),
+                group,
                 advanced: s["advanced"].as_bool().unwrap_or(false),
                 options: s["enumValues"].as_str().map(options).unwrap_or_default(),
             })
@@ -169,8 +225,67 @@ async fn update(
     Ok(HttpResponse::Ok().json(serde_json::json!({ "success": true })))
 }
 
+/// Whether players outside the network can reach the server.
+#[derive(Serialize, Debug, PartialEq, Default)]
+struct RemoteAccess {
+    /// The server is signed in to a Plex account.
+    signed_in: bool,
+    /// Plex's word for it: `mapped`, `unknown`, `failed`, `waiting`…
+    mapping_state: String,
+    mapping_error: Option<String>,
+    public_address: Option<String>,
+    public_port: Option<u16>,
+    private_address: Option<String>,
+    private_port: Option<u16>,
+}
+
+/// Only the mapping fields of `/myplex/account`; its token never leaves.
+fn remote_access(body: &Value) -> RemoteAccess {
+    let a = body
+        .get("MyPlex")
+        .or_else(|| body.get("MediaContainer"))
+        .unwrap_or(&Value::Null);
+    let text = |key: &str| {
+        a.get(key)
+            .and_then(|v| match v {
+                Value::String(s) => Some(s.clone()),
+                Value::Number(n) => Some(n.to_string()),
+                _ => None,
+            })
+            .filter(|s| !s.is_empty())
+    };
+    let port = |key: &str| text(key).and_then(|p| p.parse().ok()).filter(|p| *p > 0);
+    RemoteAccess {
+        signed_in: text("signInState").as_deref() == Some("ok"),
+        mapping_state: text("mappingState").unwrap_or_else(|| "unknown".to_string()),
+        mapping_error: text("mappingError"),
+        public_address: text("publicAddress"),
+        public_port: port("publicPort"),
+        private_address: text("privateAddress"),
+        private_port: port("privatePort"),
+    }
+}
+
+/// Whether the server is reachable from outside, and on which address.
+#[get("/remote-access")]
+async fn remote_access_status(
+    req: HttpRequest,
+    plex: web::Data<PlexClient>,
+) -> Result<HttpResponse> {
+    require(&req, Permission::SettingsManage).await?;
+    let body = plex
+        .send_admin(Method::GET, "/myplex/account", &[], None)
+        .await?;
+    Ok(HttpResponse::Ok().json(remote_access(&body)))
+}
+
 pub fn configure(cfg: &mut web::ServiceConfig) {
-    cfg.service(web::scope("/plex/settings").service(list).service(update));
+    cfg.service(
+        web::scope("/plex/settings")
+            .service(remote_access_status)
+            .service(list)
+            .service(update),
+    );
 }
 
 #[cfg(test)]
@@ -193,6 +308,30 @@ mod tests {
         );
         assert_eq!(found[1].options.len(), 3);
         assert_eq!(found[1].options[2].label, "Prefer higher quality encoding");
+    }
+
+    #[test]
+    fn remote_access_settings_are_shown_and_its_status_keeps_no_token() {
+        let body = json!({"MediaContainer": {"Setting": [
+            {"id": "PublishServerOnPlexOnlineKey", "label": "Enable remote access", "type": "bool", "value": true, "hidden": true, "group": ""},
+            {"id": "WanPerStreamMaxUploadRate", "label": "Limit remote stream bitrate", "type": "int", "value": 0, "hidden": true, "group": "",
+             "enumValues": "0:Original|8000:8 Mbps"},
+            {"id": "PlexOnlineToken", "type": "text", "value": "secret", "hidden": true}
+        ]}});
+        let found = settings(&body);
+        assert_eq!(found.len(), 2);
+        assert!(found.iter().all(|s| s.group == "remote"));
+        assert_eq!(found[0].label, "Enable remote access");
+
+        let status = remote_access(&json!({"MyPlex": {
+            "authToken": "secret", "signInState": "ok", "mappingState": "mapped", "mappingError": "",
+            "publicAddress": "203.0.113.5", "publicPort": "32400", "privateAddress": "192.168.1.5", "privatePort": 32400
+        }}));
+        assert!(status.signed_in);
+        assert_eq!(status.mapping_state, "mapped");
+        assert_eq!(status.mapping_error, None);
+        assert_eq!(status.public_port, Some(32400));
+        assert!(!serde_json::to_string(&status).unwrap().contains("secret"));
     }
 
     #[test]
