@@ -2566,6 +2566,62 @@ async fn maintenance_and_stream_actions_are_admin_only() {
 }
 
 #[actix_rt::test]
+async fn activities_and_butler_tasks_reach_plex() {
+    let mock_server = MockServer::start().await;
+    Mock::given(method("DELETE"))
+        .and(path("/activities/0f6c-1a8e"))
+        .and(header("X-Plex-Token", "admin-token"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/butler/BackupDatabase"))
+        .and(header("X-Plex-Token", "admin-token"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/butler"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "ButlerTasks": { "ButlerTask": [
+            { "name": "BackupDatabase", "title": "Backup Database", "enabled": true, "interval": 3 }
+        ] } })))
+        .mount(&mock_server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/:/prefs"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Setting": [
+            { "id": "ButlerStartHour", "value": 2 }, { "id": "ButlerEndHour", "value": 5 }
+        ] } })))
+        .mount(&mock_server)
+        .await;
+
+    let app = test_app!(mock_config(&mock_server.uri(), "admin-token"));
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/plex/maintenance/butler").to_request();
+    let body: Value = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(body["tasks"][0]["name"], "BackupDatabase");
+    assert_eq!((body["start_hour"].as_i64(), body["end_hour"].as_i64()), (Some(2), Some(5)));
+    for req in [
+        test::TestRequest::delete().uri("/api/plex/maintenance/activities/0f6c-1a8e"),
+        test::TestRequest::post().uri("/api/plex/maintenance/butler/BackupDatabase"),
+    ] {
+        let resp = test::call_service(&app, req.cookie(admin_cookie()).to_request()).await;
+        assert_eq!(resp.status(), 200);
+    }
+    let req = test::TestRequest::delete().cookie(admin_cookie()).uri("/api/plex/maintenance/activities/zz-not-hex").to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 400);
+    for req in [
+        test::TestRequest::get().uri("/api/plex/maintenance/butler"),
+        test::TestRequest::post().uri("/api/plex/maintenance/butler/BackupDatabase"),
+        test::TestRequest::delete().uri("/api/plex/maintenance/activities/0f6c-1a8e"),
+    ] {
+        let resp = test::call_service(&app, req.cookie(shared_user_cookie()).to_request()).await;
+        assert_eq!(resp.status(), 403);
+    }
+}
+
+#[actix_rt::test]
 async fn library_maintenance_reaches_plex_with_the_admin_token() {
     let mock_server = MockServer::start().await;
     for (verb, route) in [
