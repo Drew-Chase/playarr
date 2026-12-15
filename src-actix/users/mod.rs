@@ -224,6 +224,32 @@ impl Users {
             .await
     }
 
+    /// The profile Playarr stored for a user (from their last sign-in or user
+    /// sync), shaped like plex.tv's `/api/v2/user`. Used when plex.tv can't
+    /// be reached, so a slow plex.tv doesn't sign people out.
+    pub async fn profile(&self, user_id: i64) -> Result<Option<serde_json::Value>> {
+        self.db
+            .read(move |c| {
+                c.query_row(
+                    "SELECT uuid, title, username, email, thumb FROM users WHERE id = ?1",
+                    [user_id],
+                    |r| {
+                        let text = |i: usize| r.get::<_, Option<String>>(i).map(Option::unwrap_or_default);
+                        Ok(serde_json::json!({
+                            "id": user_id,
+                            "uuid": text(0)?,
+                            "title": text(1)?,
+                            "username": text(2)?,
+                            "email": text(3)?,
+                            "thumb": text(4)?,
+                        }))
+                    },
+                )
+                .optional()
+            })
+            .await
+    }
+
     /// Note that a signed-in user is using Playarr. Writes at most every few
     /// minutes per user, in the background.
     pub fn touch(&self, user_id: i64) {

@@ -3150,3 +3150,64 @@ async fn arr_settings_hide_secrets_and_keep_them_on_save() {
     .await;
     assert_eq!(saved["fields"][1]["value"], crate::arr::settings::MASK);
 }
+
+// ─── Staying signed in ──────────────────────────────────────────────────────
+
+/// A signed-in shared user whose profile Playarr already stored.
+async fn users_with_profile(config: &SharedConfig) -> crate::users::Users {
+    let users = crate::users::Users::new(crate::db::Db::open_temporary().unwrap(), config.clone());
+    users
+        .record(
+            vec![crate::users::PlexUser {
+                id: 42,
+                title: "Sam".to_string(),
+                username: Some("sam".to_string()),
+                kind: Some("shared"),
+                ..Default::default()
+            }],
+            true,
+        )
+        .await
+        .unwrap();
+    users
+}
+
+#[actix_rt::test]
+async fn current_user_survives_plex_tv_failures() {
+    let plex_tv = MockServer::start().await;
+    crate::plex::client::PLEX_TV_URL.with(|u| *u.borrow_mut() = Some(plex_tv.uri()));
+    Mock::given(method("GET"))
+        .and(path("/api/v2/user"))
+        .respond_with(ResponseTemplate::new(503).set_body_string("<html>busy</html>"))
+        .mount(&plex_tv)
+        .await;
+
+    let config = mock_config("http://plex.invalid:32400", "admin-token");
+    let users = users_with_profile(&config).await;
+    let app = test_app!(config, users);
+    let req = test::TestRequest::get().cookie(shared_user_cookie()).uri("/api/auth/user").to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200, "a plex.tv outage must not sign the user out");
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["title"], "Sam");
+    assert_eq!(body["isGuest"], false);
+    crate::plex::client::PLEX_TV_URL.with(|u| *u.borrow_mut() = None);
+}
+
+#[actix_rt::test]
+async fn current_user_is_signed_out_when_plex_rejects_the_token() {
+    let plex_tv = MockServer::start().await;
+    crate::plex::client::PLEX_TV_URL.with(|u| *u.borrow_mut() = Some(plex_tv.uri()));
+    Mock::given(method("GET"))
+        .and(path("/api/v2/user"))
+        .respond_with(ResponseTemplate::new(401))
+        .mount(&plex_tv)
+        .await;
+
+    let config = mock_config("http://plex.invalid:32400", "admin-token");
+    let users = users_with_profile(&config).await;
+    let app = test_app!(config, users);
+    let req = test::TestRequest::get().cookie(shared_user_cookie()).uri("/api/auth/user").to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 401);
+    crate::plex::client::PLEX_TV_URL.with(|u| *u.borrow_mut() = None);
+}

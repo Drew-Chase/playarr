@@ -17,6 +17,22 @@ pub struct PlexUserInfo {
     pub thumb: String,
 }
 
+#[cfg(test)]
+thread_local! {
+    // Tests point plex.tv requests at a mock server. Actix test services run
+    // on the test's own thread, so a thread-local keeps tests apart.
+    pub static PLEX_TV_URL: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Where plex.tv requests go.
+fn plex_tv_base() -> String {
+    #[cfg(test)]
+    if let Some(url) = PLEX_TV_URL.with(|u| u.borrow().clone()) {
+        return url;
+    }
+    "https://plex.tv".to_string()
+}
+
 /// Shared Plex HTTP client that adds standard headers to all requests.
 pub struct PlexClient {
     pub http: Client,
@@ -523,7 +539,7 @@ impl PlexClient {
 
     /// Build a request to plex.tv (for auth).
     pub fn plex_tv_post(&self, path: &str) -> reqwest::RequestBuilder {
-        let url = format!("https://plex.tv{}", path);
+        let url = format!("{}{}", plex_tv_base(), path);
         self.http
             .post(&url)
             .header("X-Plex-Product", PLEX_PRODUCT)
@@ -533,7 +549,7 @@ impl PlexClient {
 
     /// Build a GET request to plex.tv (for auth polling).
     pub fn plex_tv_get(&self, path: &str) -> reqwest::RequestBuilder {
-        let url = format!("https://plex.tv{}", path);
+        let url = format!("{}{}", plex_tv_base(), path);
         self.http
             .get(&url)
             .header("X-Plex-Product", PLEX_PRODUCT)

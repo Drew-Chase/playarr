@@ -357,25 +357,47 @@ async fn get_user(
                 }
             }
 
-    // Admin or regular shared user — fetch info from plex.tv
-    let resp = plex
+    // Admin or regular shared user — fetch info from plex.tv. Only a 401
+    // from plex.tv means the session is over; when plex.tv is slow, down or
+    // rate limiting, answer from the profile Playarr stored instead of
+    // signing the user out.
+    let fetched = plex
         .plex_tv_get("/api/v2/user")
         .header("X-Plex-Token", &token)
+        .timeout(std::time::Duration::from_secs(8))
         .send()
-        .await
-        .map_err(|e| color_eyre::eyre::eyre!("Failed to get user info: {}", e))?;
-
-    let status = resp.status();
-    if status == reqwest::StatusCode::UNAUTHORIZED {
-        return Err(crate::http_error::Error::Unauthorized(
-            "Plex token expired. Please sign in again.".to_string(),
-        ));
-    }
-
-    let mut body: serde_json::Value = resp
-        .json()
-        .await
-        .map_err(|e| color_eyre::eyre::eyre!("Failed to parse user response: {}", e))?;
+        .await;
+    let fresh = match fetched {
+        Ok(resp) if resp.status() == reqwest::StatusCode::UNAUTHORIZED => {
+            return Err(crate::http_error::Error::Unauthorized(
+                "Plex token expired. Please sign in again.".to_string(),
+            ));
+        }
+        Ok(resp) if resp.status().is_success() => resp
+            .json::<serde_json::Value>()
+            .await
+            .map_err(|e| warn!("Could not read plex.tv user {user_id}: {e}"))
+            .ok()
+            .filter(serde_json::Value::is_object),
+        Ok(resp) => {
+            warn!("plex.tv answered HTTP {} for user {user_id}; using the stored profile", resp.status());
+            None
+        }
+        Err(e) => {
+            warn!("Could not reach plex.tv for user {user_id}: {e}; using the stored profile");
+            None
+        }
+    };
+    let mut body = match fresh {
+        Some(body) => body,
+        None => {
+            let stored = match req.app_data::<web::Data<crate::users::Users>>() {
+                Some(users) => users.profile(user_id).await.ok().flatten(),
+                None => None,
+            };
+            stored.unwrap_or_else(|| serde_json::json!({ "id": user_id, "title": "Plex user", "username": "" }))
+        }
+    };
 
     body["isAdmin"] = serde_json::json!(is_admin);
     body["isGuest"] = serde_json::json!(false);
