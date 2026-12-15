@@ -3631,3 +3631,38 @@ async fn titles_the_viewer_cannot_see_do_not_stream() {
     let req = test::TestRequest::get().cookie(shared_user_cookie()).uri("/api/media/9/stream").to_request();
     assert!(!test::call_service(&app, req).await.status().is_success());
 }
+
+#[actix_rt::test]
+async fn online_extras_play_through_the_proxy() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/services/iva/assets/5/video.mp4"))
+        .and(query_param("fmt", "4"))
+        .and(query_param("bitrate", "5000"))
+        .and(header("Range", "bytes=0-3"))
+        .respond_with(ResponseTemplate::new(206).insert_header("content-range", "bytes 0-3/9").set_body_string("clip"))
+        .mount(&server)
+        .await;
+    let app = test_app!(mock_config(&server.uri(), "admin-token"));
+    let get = |uri: &str| {
+        test::TestRequest::get()
+            .cookie(shared_user_cookie())
+            .insert_header(("Range", "bytes=0-3"))
+            .uri(uri)
+            .to_request()
+    };
+    let resp = test::call_service(
+        &app,
+        get("/api/media/stream-proxy/services/iva/assets/5/video.mp4?fmt=4&bitrate=5000&X-Plex-Token=nope"),
+    )
+    .await;
+    assert_eq!(resp.status(), 206);
+    assert_eq!(test::read_body(resp).await, "clip");
+
+    for uri in [
+        "/api/media/stream-proxy/services/other",
+        "/api/media/stream-proxy/services/iva/assets/%2e%2e/%2e%2e/%2e%2e/accounts",
+    ] {
+        assert_eq!(test::call_service(&app, get(uri)).await.status(), 400, "{uri}");
+    }
+}

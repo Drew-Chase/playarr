@@ -36,6 +36,8 @@ fn plex_tv_base() -> String {
 /// Shared Plex HTTP client that adds standard headers to all requests.
 pub struct PlexClient {
     pub http: Client,
+    /// Like `http`, but hands redirects back instead of following them.
+    http_no_redirect: Client,
     pub config: SharedConfig,
     /// Cache: user plex.tv token → resolved server access token.
     server_token_cache: RwLock<HashMap<String, String>>,
@@ -49,8 +51,14 @@ impl PlexClient {
             .timeout(std::time::Duration::from_secs(30))
             .build()
             .expect("Failed to create HTTP client");
+        let http_no_redirect = Client::builder()
+            .timeout(std::time::Duration::from_secs(30))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .expect("Failed to create HTTP client");
         Self {
             http,
+            http_no_redirect,
             config,
             server_token_cache: RwLock::new(HashMap::new()),
             machine_id_cache: RwLock::new(None),
@@ -185,6 +193,16 @@ impl PlexClient {
 
     /// Build a GET request for binary content (images, etc.) — no Accept: application/json.
     pub fn get_image(&self, path: &str) -> http_error::Result<reqwest::RequestBuilder> {
+        self.get_binary(&self.http, path)
+    }
+
+    /// Like `get_image`, without following redirects: reqwest would pass the
+    /// owner's token header on to wherever the redirect points.
+    pub fn get_image_no_redirect(&self, path: &str) -> http_error::Result<reqwest::RequestBuilder> {
+        self.get_binary(&self.http_no_redirect, path)
+    }
+
+    fn get_binary(&self, client: &Client, path: &str) -> http_error::Result<reqwest::RequestBuilder> {
         let token = self.token();
         if token.is_empty() {
             return Err(http_error::Error::Unauthorized(
@@ -192,7 +210,7 @@ impl PlexClient {
             ));
         }
         let url = format!("{}{}", self.base_url()?, path);
-        Ok(self.http
+        Ok(client
             .get(&url)
             .header("X-Plex-Token", &token)
             .header("X-Plex-Product", PLEX_PRODUCT)

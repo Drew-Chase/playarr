@@ -501,6 +501,9 @@ pub(crate) async fn proxy_image(plex: &PlexClient, path: &str) -> Result<HttpRes
         .body(bytes))
 }
 
+/// Where Plex serves the online trailers and clips it lists as extras.
+const ONLINE_EXTRAS: &str = "/services/iva/assets/";
+
 /// Proxy direct-play streams from Plex, with HTTP range request support.
 /// This prevents the local Plex server IP from being exposed to remote clients.
 #[get("/stream-proxy/{path:.*}")]
@@ -511,22 +514,49 @@ async fn stream_proxy(
 ) -> Result<HttpResponse> {
     let plex_path = format!("/{}", path.into_inner());
 
-    // Only media part files (what get_stream_url hands out), with no way to
-    // climb out of that prefix to other admin-token endpoints.
-    if !plex_path.starts_with("/library/parts/") || !is_safe_proxy_path(&plex_path) {
+    // Only what get_stream_url hands out: media part files, and the online
+    // trailers and clips Plex serves through its own service path. No way to
+    // climb out of those prefixes to other admin-token endpoints.
+    let online_extra = plex_path.starts_with(ONLINE_EXTRAS);
+    if !(plex_path.starts_with("/library/parts/") || online_extra) || !is_safe_proxy_path(&plex_path) {
         return Err(crate::http_error::Error::BadRequest("Invalid proxy path".to_string()));
     }
 
-    let mut plex_req = plex.get_image(&plex_path)?;
-
     // Forward Range header for seeking support
-    if let Some(range) = req.headers().get("Range")
-        && let Ok(range_str) = range.to_str() {
-            plex_req = plex_req.header("Range", range_str);
-        }
+    let range = req.headers().get("Range").and_then(|r| r.to_str().ok());
+    let ranged = |r: reqwest::RequestBuilder| match range {
+        Some(range) => r.header("Range", range),
+        None => r,
+    };
 
-    let resp = plex_req.send().await
-        .map_err(|e| color_eyre::eyre::eyre!("Plex stream proxy failed: {}", e))?;
+    let resp = if online_extra {
+        // Plex picks the file by these two; nothing else is passed on.
+        let wanted = web::Query::<Vec<(String, String)>>::from_query(req.query_string())
+            .map(web::Query::into_inner)
+            .unwrap_or_default();
+        let params: Vec<_> = wanted
+            .into_iter()
+            .filter(|(k, v)| matches!(k.as_str(), "fmt" | "bitrate") && v.bytes().all(|b| b.is_ascii_digit()))
+            .collect();
+        let resp = ranged(plex.get_image_no_redirect(&plex_path)?.query(&params)).send().await;
+        match resp {
+            // Plex sends players on to a CDN. Follow it ourselves, without the token.
+            Ok(r) if r.status().is_redirection() => {
+                let target = r
+                    .headers()
+                    .get("location")
+                    .and_then(|l| l.to_str().ok())
+                    .and_then(|l| r.url().join(l).ok())
+                    .filter(|u| u.scheme() == "https")
+                    .ok_or_else(|| color_eyre::eyre::eyre!("Plex sent the clip to an unusable address"))?;
+                ranged(plex.http.get(target)).send().await
+            }
+            other => other,
+        }
+    } else {
+        ranged(plex.get_image(&plex_path)?).send().await
+    }
+    .map_err(|e| color_eyre::eyre::eyre!("Plex stream proxy failed: {}", e.without_url()))?;
 
     let status = resp.status();
     let mut builder = if status == reqwest::StatusCode::PARTIAL_CONTENT {
