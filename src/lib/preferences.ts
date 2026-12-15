@@ -1,3 +1,4 @@
+import {useCallback, useEffect, useRef, useState} from "react";
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
 import {api} from "./api.ts";
@@ -111,4 +112,25 @@ export const HOME_ROWS: { id: string; title: string; discover?: boolean }[] = [
 /** Home row ids to show, in the user's order. */
 export function homeRows(prefs: HomePrefs): string[] {
     return arrange(HOME_ROWS, r => r.id, prefs.order).map(r => r.id).filter(id => !prefs.hidden.includes(id));
+}
+
+/**
+ * A local copy of a saved order to drag around; it follows the saved order
+ * whenever that changes. `ref` always holds the latest order, for drop
+ * handlers that run before React re-renders.
+ */
+export function useDraftOrder(saved: string[]) {
+    const [order, setOrderState] = useState(saved);
+    const ref = useRef(saved);
+    const key = saved.join("\n");
+    useEffect(() => {
+        ref.current = saved;
+        setOrderState(saved);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [key]);
+    const setOrder = useCallback((next: string[]) => {
+        ref.current = next;
+        setOrderState(next);
+    }, []);
+    return {order, setOrder, ref};
 }

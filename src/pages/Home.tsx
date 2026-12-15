@@ -6,7 +6,7 @@ import {useQuery} from "@tanstack/react-query";
 import {useCollectionItems, useContinueWatching, useLibraries, useLibraryByGenre, useLibraryCollections, useLibraryGenres, useOnDeck, usePlaylists, useRecentlyAdded, useRecentlyAired, useRecentlyReleasedMovies, useRecommendations} from "../hooks/usePlex.ts";
 import {useRadarrMovies} from "../hooks/useDiscover.ts";
 import {useAuth} from "../providers/AuthProvider.tsx";
-import {Link, useNavigate} from "react-router-dom";
+import {useNavigate, useSearchParams} from "react-router-dom";
 import {HOME_ROWS, homeRows, usePreferences} from "../lib/preferences.ts";
 import {api} from "../lib/api.ts";
 import type {DiscoverResults, PlexCollection, PlexLibrary, PlexMediaItem, PlexPlaylist, TmdbGenreGroup} from "../lib/types.ts";
@@ -17,6 +17,7 @@ import MediaCard from "../components/media/MediaCard.tsx";
 import HeroCarousel from "../components/media/HeroCarousel.tsx";
 import DiscoverCard from "../components/media/DiscoverCard.tsx";
 import ViewToggle, {type ViewMode} from "../components/layout/ViewToggle.tsx";
+import HomeEditor from "../components/home/HomeEditor.tsx";
 
 /** Skeleton placeholder matching portrait MediaCard dimensions */
 function SkeletonCard({width = 250, landscape}: { width?: number; landscape?: boolean })
@@ -180,6 +181,13 @@ export default function Home()
     const {isGuest} = useAuth();
     const navigate = useNavigate();
     const {home: homePrefs} = usePreferences();
+    const [params, setParams] = useSearchParams();
+    const editing = params.get("edit") === "1";
+    const setEditing = (on: boolean) =>
+    {
+        setParams(on ? {edit: "1"} : {});
+        window.scrollTo({top: 0});
+    };
     const [cwView, setCwView] = useState<ViewMode>(() =>
         (localStorage.getItem("playarr-view-continue-watching-v2") as ViewMode) || "portrait"
     );
@@ -526,6 +534,8 @@ export default function Home()
     };
     let discoverHeading = false;
 
+    if (editing) return <HomeEditor rows={rows} onDone={() => setEditing(false)}/>;
+
     return (
         <div>
             {featured.length > 0 && <HeroCarousel items={featured}/>}
@@ -544,7 +554,7 @@ export default function Home()
                 })}
 
                 <div className="flex justify-center mt-16 mb-8">
-                    <Button as={Link} to="/server/customize" variant="flat" radius="full" size="sm"
+                    <Button variant="flat" radius="full" size="sm" onPress={() => setEditing(true)}
                             startContent={<Icon icon="mdi:view-dashboard-edit-outline" width="16"/>}>
                         Customize Home
                     </Button>

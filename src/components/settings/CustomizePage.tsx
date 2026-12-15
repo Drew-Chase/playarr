@@ -1,10 +1,11 @@
 import {Button, Chip, Switch, Tooltip} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {Reorder, useDragControls} from "framer-motion";
-import {useEffect, useState} from "react";
 import type {ReactNode} from "react";
+import {Link} from "react-router-dom";
 import {useLibraries} from "../../hooks/usePlex.ts";
-import {arrange, HOME_ROWS, useSavePreference, usePreferences} from "../../lib/preferences.ts";
+import {useEdgeAutoScroll} from "../../hooks/useEdgeAutoScroll.ts";
+import {arrange, HOME_ROWS, useDraftOrder, useSavePreference, usePreferences} from "../../lib/preferences.ts";
 import {Loading, SettingsCard} from "./SettingsKit.tsx";
 
 const LIBRARY_ICON: Record<string, string> = {
@@ -19,16 +20,21 @@ function Row({id, icon, title, hint, dimmed, children, onDrop}: {
     id: string; icon: string; title: string; hint?: ReactNode; dimmed?: boolean; children: ReactNode; onDrop: () => void;
 }) {
     const controls = useDragControls();
+    // Scroll the page while the row is held near the top (below the nav bar) or bottom
+    const autoScroll = useEdgeAutoScroll({insetTop: 64});
     return (
         <Reorder.Item value={id} dragListener={false} dragControls={controls} onDragEnd={onDrop}
                       className="list-none rounded-medium bg-content1"
                       whileDrag={{scale: 1.02, zIndex: 20, boxShadow: "0 16px 32px -12px rgba(0,0,0,0.8), 0 0 0 1px rgba(28,231,131,0.45)"}}>
             <div className="flex items-center gap-3 px-2 py-2">
-                <button type="button" aria-label={`Drag to reorder ${title}`} onPointerDown={e => controls.start(e)}
+                <button type="button" aria-label={`Drag to reorder ${title}`} onPointerDown={e => {
+                            controls.start(e);
+                            autoScroll.start(e);
+                        }}
                         className="w-6 self-stretch flex items-center justify-center rounded-md text-default-400 hover:text-foreground hover:bg-white/5 cursor-grab active:cursor-grabbing touch-none">
-                    <Icon icon="mdi:drag-vertical" width="20"/>
+                    <Icon noobserver icon="mdi:drag-vertical" width="20"/>
                 </button>
-                <Icon icon={icon} width="20" className={dimmed ? "text-default-400" : "text-default-600"}/>
+                <Icon noobserver icon={icon} width="20" className={dimmed ? "text-default-400" : "text-default-600"}/>
                 <div className={`flex-1 min-w-0 ${dimmed ? "opacity-50" : ""}`}>
                     <p className="text-sm font-medium truncate">{title}</p>
                     {hint && <p className="text-xs text-default-500 truncate">{hint}</p>}
@@ -39,23 +45,14 @@ function Row({id, icon, title, hint, dimmed, children, onDrop}: {
     );
 }
 
-/** Keep a local order while dragging; reset it when the saved one changes. */
-function useOrder(saved: string[]) {
-    const [order, setOrder] = useState(saved);
-    const key = saved.join("\n");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    useEffect(() => setOrder(saved), [key]);
-    return [order, setOrder] as const;
-}
-
 function NavigationCard() {
     const {data: libraries, isLoading} = useLibraries();
     const {navigation, hasNavigation} = usePreferences();
     const save = useSavePreference("navigation");
     const saved = arrange(libraries ?? [], l => l.key, navigation.order).map(l => l.key);
-    const [order, setOrder] = useOrder(saved);
+    const {order, setOrder, ref} = useDraftOrder(saved);
     const byKey = new Map((libraries ?? []).map(l => [l.key, l]));
-    const persist = (next: Partial<typeof navigation>) => save.mutate({...navigation, order, ...next});
+    const persist = (next: Partial<typeof navigation>) => save.mutate({...navigation, order: ref.current, ...next});
     const toggle = (list: string[], key: string, on: boolean) => on ? [...new Set([...list, key])] : list.filter(k => k !== key);
 
     return (
@@ -80,7 +77,7 @@ function NavigationCard() {
                                             aria-label={pinned ? `Unpin ${lib.title}` : `Pin ${lib.title}`} aria-pressed={pinned}
                                             className={pinned ? "text-primary" : "text-default-500"}
                                             onPress={() => persist({pinned: toggle(navigation.pinned, key, !pinned)})}>
-                                        <Icon icon={pinned ? "mdi:pin" : "mdi:pin-outline"} width="18"/>
+                                        <Icon noobserver icon={pinned ? "mdi:pin" : "mdi:pin-outline"} width="18"/>
                                     </Button>
                                 </Tooltip>
                                 <Switch size="sm" aria-label={`Show ${lib.title}`} isSelected={!hidden}
@@ -98,14 +95,17 @@ function HomeCard() {
     const {home, hasHome} = usePreferences();
     const save = useSavePreference("home");
     const saved = arrange(HOME_ROWS, r => r.id, home.order).map(r => r.id);
-    const [order, setOrder] = useOrder(saved);
+    const {order, setOrder, ref} = useDraftOrder(saved);
     const byId = new Map(HOME_ROWS.map(r => [r.id, r]));
-    const persist = (hidden = home.hidden) => save.mutate({order, hidden});
+    const persist = (hidden = home.hidden) => save.mutate({order: ref.current, hidden});
 
     return (
         <SettingsCard id="home" title="Home rows"
-                      description="Drag to reorder the rows on Home, and switch off the ones you don't want."
-                      actions={<Button size="sm" variant="light" isDisabled={!hasHome} onPress={() => save.mutate(null)}>Reset</Button>}>
+                      description={<>Drag to reorder the rows on Home, and switch off the ones you don't want. You can also <Link to="/?edit=1" className="text-primary hover:underline">customize Home in place</Link>, with a preview of each row.</>}
+                      actions={<div className="flex gap-1">
+                          <Button as={Link} to="/?edit=1" size="sm" variant="flat" startContent={<Icon noobserver icon="mdi:view-dashboard-edit-outline" width="16"/>}>Edit on Home</Button>
+                          <Button size="sm" variant="light" isDisabled={!hasHome} onPress={() => save.mutate(null)}>Reset</Button>
+                      </div>}>
             <Reorder.Group axis="y" values={order} onReorder={setOrder} className="flex flex-col gap-1 -mx-2">
                 {order.map(id => {
                     const row = byId.get(id);
