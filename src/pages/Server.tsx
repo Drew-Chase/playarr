@@ -1,4 +1,4 @@
-import {Chip, Select, SelectItem, SelectSection, Spinner} from "@heroui/react";
+import {Select, SelectItem, SelectSection, Spinner} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useQuery} from "@tanstack/react-query";
 import {Navigate, NavLink, useNavigate, useParams} from "react-router-dom";
@@ -130,7 +130,10 @@ function SidebarLink({section, count}: { section: Section; count?: number }) {
                     {isActive && <span className="absolute left-0 top-2 bottom-2 w-0.5 rounded-full bg-primary"/>}
                     <Icon icon={section.icon} width="18" className={isActive ? "text-primary" : undefined}/>
                     <span className="flex-1 truncate">{section.label}</span>
-                    {!!count && <Chip size="sm" color="primary" variant="flat" className="h-5 min-w-5 px-0 tabular-nums">{count}</Chip>}
+                    {!!count && (
+                        <span className="inline-flex items-center justify-center h-5 min-w-5 px-1.5 rounded-full bg-primary/15 text-primary text-xs font-semibold leading-none tabular-nums"
+                              aria-label={`${count} watching`}>{count}</span>
+                    )}
                 </>
             )}
         </NavLink>

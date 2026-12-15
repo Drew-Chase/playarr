@@ -205,7 +205,12 @@ function Resources() {
         {name: "Whole host", color: S2, values: points.map(p => p.hostMemory)},
     ];
     return (
-        <div className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            <div className="lg:col-span-2">
+                <Card title="Bandwidth now" aside={<span className="text-xs text-default-500">Last 5 minutes</span>}>
+                    <LiveBandwidth/>
+                </Card>
+            </div>
             <Card title="CPU" aside={<span className="text-xs text-default-500">Last few minutes · every 6 s</span>}>
                 <Readout series={cpu}/>
                 <LineChart max={100} times={times} series={cpu} label="CPU use of Plex Media Server and the whole host, in percent"/>
@@ -213,9 +218,6 @@ function Resources() {
             <Card title="Memory" aside={<span className="text-xs text-default-500">Share of the host's memory</span>}>
                 <Readout series={memory}/>
                 <LineChart max={100} times={times} series={memory} label="Memory use of Plex Media Server and the whole host, in percent"/>
-            </Card>
-            <Card title="Bandwidth now" aside={<span className="text-xs text-default-500">Last 5 minutes</span>}>
-                <LiveBandwidth/>
             </Card>
         </div>
     );
