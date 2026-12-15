@@ -1,6 +1,6 @@
-import {type ReactNode, useEffect, useMemo, useRef, useState} from "react";
+import {type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useMemo, useRef, useState} from "react";
 import {useAuth} from "../../providers/AuthProvider.tsx";
-import {motion, Reorder, useDragControls} from "framer-motion";
+import {motion, MotionConfig, Reorder, useDragControls} from "framer-motion";
 import {Button, Input, Modal, ModalBody, ModalContent, Skeleton, Tab, Tabs, Tooltip} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useQueryClient} from "@tanstack/react-query";
@@ -8,6 +8,7 @@ import {formatDistanceToNowStrict} from "date-fns";
 import {toast} from "sonner";
 import {api} from "../../lib/api.ts";
 import {useDownloads} from "../../hooks/useDownloads.ts";
+import {useEdgeAutoScroll} from "../../hooks/useEdgeAutoScroll.ts";
 import {formatFileSize, formatSpeed} from "../../lib/utils.ts";
 import {parseReleaseName} from "../../lib/releaseName.ts";
 import type {DownloadHistoryItem, DownloadItem} from "../../lib/types.ts";
@@ -66,7 +67,7 @@ function ClientBadge({type, name}: { type: string; name: string })
     const usenet = type === "sabnzbd" || type === "nzbget" || type === "playarr";
     return (
         <span className="inline-flex items-center gap-1">
-            <Icon icon={usenet ? "mdi:newspaper-variant-outline" : "mdi:magnet"} width="13" className="opacity-70"/>
+            <Icon noobserver icon={usenet ? "mdi:newspaper-variant-outline" : "mdi:magnet"} width="13" className="opacity-70"/>
             {name || capitalize(type)}
         </span>
     );
@@ -105,7 +106,7 @@ function QueueRow({item, handle}: { item: DownloadItem; handle?: ReactNode })
         <div className={`flex gap-3.5 items-start p-3.5 rounded-2xl bg-content1 ring-1 ring-white/[0.07] transition-colors hover:bg-content2 ${handle ? "pl-1.5" : ""} ${tone === "paused" || tone === "waiting" ? "opacity-80" : ""}`}>
             {handle}
             <div className={`relative w-10 h-10 shrink-0 rounded-xl ring-1 flex items-center justify-center ${s.tile}`}>
-                <Icon icon={s.icon} width="20" className={tone === "active" ? "animate-[download-bob_1.6s_ease-in-out_infinite]" : tone === "processing" ? "animate-spin [animation-duration:3s]" : ""}/>
+                <Icon noobserver icon={s.icon} width="20" className={tone === "active" ? "animate-[download-bob_1.6s_ease-in-out_infinite]" : tone === "processing" ? "animate-spin [animation-duration:3s]" : ""}/>
             </div>
             <div className="flex-1 min-w-0">
                 <div className="flex items-start gap-3">
@@ -122,13 +123,13 @@ function QueueRow({item, handle}: { item: DownloadItem; handle?: ReactNode })
                     <span className="tabular-nums">{formatFileSize(item.downloaded)} / {formatFileSize(item.size)}</span>
                     {item.speed > 0 && (
                         <span className="inline-flex items-center gap-1 tabular-nums text-foreground/80">
-                            <Icon icon="mdi:speedometer" width="13" className="opacity-70"/>
+                            <Icon noobserver icon="mdi:speedometer" width="13" className="opacity-70"/>
                             {formatSpeed(item.speed)}
                         </span>
                     )}
                     {item.eta && tone === "active" && (
                         <span className="inline-flex items-center gap-1 tabular-nums">
-                            <Icon icon="mdi:timer-sand" width="13" className="opacity-70"/>
+                            <Icon noobserver icon="mdi:timer-sand" width="13" className="opacity-70"/>
                             {item.eta} left
                         </span>
                     )}
@@ -147,7 +148,9 @@ interface MoveRequest
     order: string[];
 }
 
-function DraggableQueueRow({item, onDragEnd}: { item: DownloadItem; onDragEnd: () => void })
+// Icons in draggable rows use `noobserver`: iconify-icon's lazy rendering can
+// leave an icon blank after it scrolls away and back during a drag.
+function DraggableQueueRow({item, onDragEnd, onGrab}: { item: DownloadItem; onDragEnd: () => void; onGrab: (e: ReactPointerEvent) => void })
 {
     const controls = useDragControls();
     return (
@@ -165,10 +168,14 @@ function DraggableQueueRow({item, onDragEnd}: { item: DownloadItem; onDragEnd: (
                     <button
                         type="button"
                         aria-label={`Drag to reorder ${item.name}`}
-                        onPointerDown={(e) => controls.start(e)}
+                        onPointerDown={(e) =>
+                        {
+                            controls.start(e);
+                            onGrab(e);
+                        }}
                         className="self-stretch -my-1 w-6 shrink-0 flex items-center justify-center rounded-lg text-default-400 hover:text-foreground hover:bg-white/5 cursor-grab active:cursor-grabbing touch-none"
                     >
-                        <Icon icon="mdi:drag-vertical" width="20"/>
+                        <Icon noobserver icon="mdi:drag-vertical" width="20"/>
                     </button>
                 }
             />
@@ -181,7 +188,7 @@ function DraggableQueueRow({item, onDragEnd}: { item: DownloadItem; onDragEnd: (
  * order is kept on screen (the 2s poll would otherwise snap it back) until the
  * client reports the same order, the move fails, or a timeout passes.
  */
-function ClientQueue({items, onMove}: { items: DownloadItem[]; onMove: (req: MoveRequest) => Promise<void> })
+function ClientQueue({items, onMove, onGrab}: { items: DownloadItem[]; onMove: (req: MoveRequest) => Promise<void>; onGrab: (e: ReactPointerEvent) => void })
 {
     const serverIds = useMemo(() => items.map(i => i.id), [items]);
     const byId = useMemo(() => new Map(items.map(i => [i.id, i])), [items]);
@@ -233,7 +240,7 @@ function ClientQueue({items, onMove}: { items: DownloadItem[]; onMove: (req: Mov
             {order.map(id =>
             {
                 const item = byId.get(id);
-                return item ? <DraggableQueueRow key={id} item={item} onDragEnd={() => handleDragEnd(id)}/> : null;
+                return item ? <DraggableQueueRow key={id} item={item} onDragEnd={() => handleDragEnd(id)} onGrab={onGrab}/> : null;
             })}
         </Reorder.Group>
     );
@@ -247,7 +254,7 @@ function HistoryRow({item}: { item: DownloadHistoryItem })
     return (
         <div className="flex gap-3.5 items-center px-3.5 py-3 rounded-2xl hover:bg-content1 transition-colors">
             <div className={`w-8 h-8 shrink-0 rounded-lg ring-1 flex items-center justify-center ${s.tile}`}>
-                <Icon icon={s.icon} width="16"/>
+                <Icon noobserver icon={s.icon} width="16"/>
             </div>
             <div className="flex-1 min-w-0"><ReleaseTitle name={item.name}/></div>
             <div className="shrink-0 text-right text-xs text-default-500 space-y-0.5">
@@ -263,7 +270,7 @@ export function Stat({icon, label, value, accent}: { icon: string; label: string
     return (
         <div className="flex-1 min-w-[120px] rounded-2xl bg-content1 ring-1 ring-white/[0.07] px-4 py-3">
             <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-default-500">
-                <Icon icon={icon} width="13"/>
+                <Icon noobserver icon={icon} width="13"/>
                 {label}
             </p>
             <p className={`mt-1 text-lg font-extrabold tabular-nums truncate ${accent ? "text-primary" : ""}`}>{value}</p>
@@ -276,7 +283,7 @@ export function EmptyState({icon, title, body}: { icon: string; title: string; b
     return (
         <div className="flex flex-col items-center text-center py-14 gap-2.5">
             <div className="w-14 h-14 rounded-2xl bg-content1 ring-1 ring-white/5 flex items-center justify-center">
-                <Icon icon={icon} width="28" className="text-default-400"/>
+                <Icon noobserver icon={icon} width="28" className="text-default-400"/>
             </div>
             <p className="font-semibold">{title}</p>
             <p className="text-sm text-default-500 max-w-xs">{body}</p>
@@ -292,6 +299,9 @@ export default function DownloadsModal({isOpen, onClose}: DownloadsModalProps)
     const [pauseLoading, setPauseLoading] = useState(false);
     const [tab, setTab] = useState<"queue" | "history">("queue");
     const [search, setSearch] = useState("");
+    // The list scrolls inside the modal: scroll it while a dragged row sits near its top or bottom
+    const scrollRef = useRef<HTMLDivElement>(null);
+    const autoScroll = useEdgeAutoScroll({container: scrollRef, zone: 72, maxSpeed: 16});
 
     const queue = useMemo(() =>
     {
@@ -391,7 +401,7 @@ export default function DownloadsModal({isOpen, onClose}: DownloadsModalProps)
                 <div className="px-5 md:px-6 pt-5 pb-4 border-b border-white/[0.06] bg-content1/60">
                     <div className="flex items-start gap-3.5">
                         <div className="w-11 h-11 rounded-2xl bg-primary/15 text-primary ring-1 ring-primary/30 flex items-center justify-center shrink-0">
-                            <Icon icon="mdi:tray-arrow-down" width="22"/>
+                            <Icon noobserver icon="mdi:tray-arrow-down" width="22"/>
                         </div>
                         <div className="min-w-0 flex-1">
                             <h2 className="text-lg md:text-xl font-extrabold">Downloads</h2>
@@ -409,14 +419,14 @@ export default function DownloadsModal({isOpen, onClose}: DownloadsModalProps)
                                 variant="flat"
                                 onPress={handlePauseResume}
                                 isLoading={pauseLoading}
-                                startContent={!pauseLoading && <Icon icon={data.paused ? "mdi:play" : "mdi:pause"} width="16"/>}
+                                startContent={!pauseLoading && <Icon noobserver icon={data.paused ? "mdi:play" : "mdi:pause"} width="16"/>}
                                 className={`h-9 px-4 font-semibold ${data.paused ? "bg-primary text-black" : "bg-content2 ring-1 ring-white/10"}`}
                             >
                                 {data.paused ? "Resume all" : "Pause all"}
                             </Button>
                         )}
                         <Button isIconOnly radius="full" variant="light" size="sm" onPress={onClose} aria-label="Close">
-                            <Icon icon="mdi:close" width="20"/>
+                            <Icon noobserver icon="mdi:close" width="20"/>
                         </Button>
                     </div>
 
@@ -472,7 +482,7 @@ export default function DownloadsModal({isOpen, onClose}: DownloadsModalProps)
                             onValueChange={setSearch}
                             isClearable
                             onClear={() => setSearch("")}
-                            startContent={<Icon icon="mdi:magnify" width="17" className="text-default-400"/>}
+                            startContent={<Icon noobserver icon="mdi:magnify" width="17" className="text-default-400"/>}
                             classNames={{
                                 base: "flex-1 min-w-[180px]",
                                 inputWrapper: "h-10 bg-content2 ring-1 ring-white/10 data-[hover=true]:bg-content3 group-data-[focus=true]:bg-content2",
@@ -482,7 +492,8 @@ export default function DownloadsModal({isOpen, onClose}: DownloadsModalProps)
                 </div>
 
                 <ModalBody className="p-0 gap-0 overflow-hidden min-h-0">
-                    <motion.div layoutScroll className="flex-1 min-h-0 overflow-y-auto px-3 md:px-4 py-3 flex flex-col gap-2">
+                    <MotionConfig transformPagePoint={autoScroll.transformPagePoint}>
+                    <motion.div ref={scrollRef} layoutScroll className="flex-1 min-h-0 overflow-y-auto px-3 md:px-4 py-3 flex flex-col gap-2">
                     {isLoading ? (
                         Array.from({length: 4}).map((_, i) => <Skeleton key={i} className="h-[92px] rounded-2xl"/>)
                     ) : tab === "queue" ? (
@@ -499,7 +510,7 @@ export default function DownloadsModal({isOpen, onClose}: DownloadsModalProps)
                                             </h3>
                                         )}
                                         {canManage && items.length > 1 && items.every(i => i.id)
-                                            ? <ClientQueue items={items} onMove={(req) => moveItem(clientName, req)}/>
+                                            ? <ClientQueue items={items} onMove={(req) => moveItem(clientName, req)} onGrab={autoScroll.start}/>
                                             : items.map((item, i) => <QueueRow key={`${item.id || item.name}-${i}`} item={item}/>)}
                                     </section>
                                 ))
@@ -514,6 +525,7 @@ export default function DownloadsModal({isOpen, onClose}: DownloadsModalProps)
                                 : <EmptyState icon="mdi:history" title="No history yet" body="Completed and failed downloads will be listed here."/>
                     )}
                     </motion.div>
+                    </MotionConfig>
                 </ModalBody>
             </ModalContent>
         </Modal>

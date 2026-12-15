@@ -17,6 +17,7 @@ import {
 } from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {Reorder, useDragControls} from "framer-motion";
+import {useEdgeAutoScroll} from "../hooks/useEdgeAutoScroll.ts";
 import {toast} from "sonner";
 import {usePlaylistItems, usePlaylistMetadata} from "../hooks/usePlex.ts";
 import {usePlaylistEdits} from "../hooks/useLibraryEdits.ts";
@@ -142,7 +143,7 @@ function PlaylistRow({item, position, handle, actions, onOpen, onPlay}: {
             >
                 {art && <img src={plexImage(art, 288, 162)} alt="" loading="lazy" className="w-full h-full object-cover"/>}
                 <span className="absolute inset-0 flex items-center justify-center bg-black/0 group-hover:bg-black/40 transition-colors">
-                    <Icon icon="mdi:play-circle" width="32" className="text-white opacity-0 group-hover:opacity-100 transition-opacity"/>
+                    <Icon noobserver icon="mdi:play-circle" width="32" className="text-white opacity-0 group-hover:opacity-100 transition-opacity"/>
                 </span>
                 {progress > 0 && (
                     <span className="absolute bottom-0 left-0 h-1 bg-primary" style={{width: `${progress}%`}}/>
@@ -151,7 +152,7 @@ function PlaylistRow({item, position, handle, actions, onOpen, onPlay}: {
             <button type="button" onClick={onOpen} className="flex-1 min-w-0 text-left focus-visible:outline-2 focus-visible:outline-primary rounded">
                 <span className="flex items-center gap-1.5">
                     <span className="block truncate font-semibold">{title}</span>
-                    {!!item.viewCount && !progress && <Icon icon="mdi:check-circle" width="16" className="text-primary shrink-0" aria-label="Watched"/>}
+                    {!!item.viewCount && !progress && <Icon noobserver icon="mdi:check-circle" width="16" className="text-primary shrink-0" aria-label="Watched"/>}
                 </span>
                 <span className="block truncate text-sm text-default-500">{sub}</span>
             </button>
@@ -169,6 +170,8 @@ function DraggableRow({item, onDragEnd, children}: {
     children: (handle: ReactNode) => ReactNode;
 }) {
     const controls = useDragControls();
+    // Scroll the page while the row is held near the top (below the nav bar) or bottom
+    const autoScroll = useEdgeAutoScroll({insetTop: 64});
     const {title} = rowText(item);
     return (
         <Reorder.Item
@@ -183,10 +186,13 @@ function DraggableRow({item, onDragEnd, children}: {
                 <button
                     type="button"
                     aria-label={`Drag to reorder ${title}`}
-                    onPointerDown={(e) => controls.start(e)}
+                    onPointerDown={(e) => {
+                        controls.start(e);
+                        autoScroll.start(e);
+                    }}
                     className="self-stretch w-6 shrink-0 flex items-center justify-center rounded-lg text-default-400 hover:text-foreground hover:bg-white/5 cursor-grab active:cursor-grabbing touch-none"
                 >
-                    <Icon icon="mdi:drag-vertical" width="20"/>
+                    <Icon noobserver icon="mdi:drag-vertical" width="20"/>
                 </button>,
             )}
         </Reorder.Item>
@@ -250,7 +256,7 @@ export default function Playlist() {
         <Dropdown placement="bottom-end">
             <DropdownTrigger>
                 <Button isIconOnly variant="light" radius="full" size="sm" aria-label={`Options for ${rowText(item).title}`} className="shrink-0">
-                    <Icon icon="mdi:dots-vertical" width="20"/>
+                    <Icon noobserver icon="mdi:dots-vertical" width="20"/>
                 </Button>
             </DropdownTrigger>
             <DropdownMenu

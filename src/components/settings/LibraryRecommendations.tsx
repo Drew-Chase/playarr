@@ -7,6 +7,7 @@ import {toast} from "sonner";
 import {useLibraries} from "../../hooks/usePlex.ts";
 import {libraryAdminApi, type ManagedHub} from "../../lib/smart.ts";
 import {Loading, Problem, SettingsCard} from "./SettingsKit.tsx";
+import {useEdgeAutoScroll} from "../../hooks/useEdgeAutoScroll.ts";
 
 const errText = (e: unknown) => e instanceof Error ? e.message : String(e);
 
@@ -20,14 +21,18 @@ function HubRow({hub, onToggle, onDrop}: {
     hub: ManagedHub; onToggle: (place: typeof PLACES[number]["key"], on: boolean) => void; onDrop: () => void;
 }) {
     const controls = useDragControls();
+    const autoScroll = useEdgeAutoScroll({insetTop: 64});
     return (
         <Reorder.Item value={hub.identifier} dragListener={false} dragControls={controls} onDragEnd={onDrop}
                       className="list-none rounded-medium bg-content1"
                       whileDrag={{scale: 1.02, zIndex: 20, boxShadow: "0 16px 32px -12px rgba(0,0,0,0.8), 0 0 0 1px rgba(28,231,131,0.45)"}}>
             <div className="flex items-center gap-3 px-2 py-2">
-                <button type="button" aria-label={`Drag to reorder ${hub.title}`} onPointerDown={e => controls.start(e)}
+                <button type="button" aria-label={`Drag to reorder ${hub.title}`} onPointerDown={e => {
+                            controls.start(e);
+                            autoScroll.start(e);
+                        }}
                         className="w-6 self-stretch flex items-center justify-center rounded-md text-default-400 hover:text-foreground hover:bg-white/5 cursor-grab active:cursor-grabbing touch-none">
-                    <Icon icon="mdi:drag-vertical" width="20"/>
+                    <Icon noobserver icon="mdi:drag-vertical" width="20"/>
                 </button>
                 <p className="flex-1 min-w-0 text-sm font-medium truncate">{hub.title}</p>
                 {PLACES.map(p => (
