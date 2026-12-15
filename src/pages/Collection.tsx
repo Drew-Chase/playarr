@@ -162,7 +162,12 @@ export default function Collection() {
                 <div className="absolute inset-0 bg-gradient-to-b from-background/30 via-background/70 to-background"/>
             </div>
 
-            <div className="relative px-4 md:px-12 lg:px-16 pt-24 pb-12">
+            <div className="relative px-4 md:px-12 lg:px-16 pt-20 pb-12">
+                <Button size="sm" variant="light" radius="full" className="-ml-2 mb-4 text-default-600"
+                        startContent={<Icon icon="mdi:arrow-left" width="18"/>}
+                        onPress={() => navigate(sectionId ? `/library/${sectionId}?tab=collections` : "/")}>
+                    {collection.librarySectionTitle ? `${collection.librarySectionTitle} collections` : "Collections"}
+                </Button>
                 <div className="flex flex-col md:flex-row gap-6 md:gap-8 items-start mb-10">
                     <div className="w-40 md:w-52 shrink-0 aspect-[2/3] rounded-xl overflow-hidden bg-content2 shadow-card ring-1 ring-white/10">
                         {poster ? <img src={poster} alt="" className="w-full h-full object-cover"/> : (
