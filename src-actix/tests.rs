@@ -106,6 +106,7 @@ macro_rules! test_app {
                         .configure(crate::plex::statistics::configure)
                         .configure(crate::plex::server_settings::configure)
                         .configure(crate::plex::library_admin::configure)
+                        .configure(crate::plex::server_maintenance::configure)
                         .configure(|cfg: &mut web::ServiceConfig| {
                             cfg.service(
                                 web::scope("/sonarr")
@@ -2546,6 +2547,10 @@ async fn maintenance_and_stream_actions_are_admin_only() {
         test::TestRequest::delete().uri("/api/metadata/5"),
         test::TestRequest::put().uri("/api/libraries/1/refresh"),
         test::TestRequest::put().uri("/api/libraries/1/analyze"),
+        test::TestRequest::put().uri("/api/libraries/1/empty-trash"),
+        test::TestRequest::post().uri("/api/plex/maintenance/clean-bundles"),
+        test::TestRequest::post().uri("/api/plex/maintenance/optimize"),
+        test::TestRequest::get().uri("/api/plex/maintenance/activities"),
         test::TestRequest::post().uri("/api/plex/sessions/abc/terminate"),
         test::TestRequest::post().uri("/api/sonarr/history/failed/3"),
         test::TestRequest::get().uri("/api/radarr/manualimport?downloadId=X"),
@@ -2557,6 +2562,46 @@ async fn maintenance_and_stream_actions_are_admin_only() {
         let resp = test::call_service(&app, req.cookie(shared_user_cookie()).to_request()).await;
         assert_eq!(resp.status(), 403);
     }
+}
+
+#[actix_rt::test]
+async fn library_maintenance_reaches_plex_with_the_admin_token() {
+    let mock_server = MockServer::start().await;
+    for (verb, route) in [
+        ("PUT", "/library/sections/2/emptyTrash"),
+        ("PUT", "/library/clean/bundles"),
+        ("PUT", "/library/optimize"),
+    ] {
+        Mock::given(method(verb))
+            .and(path(route))
+            .and(header("X-Plex-Token", "admin-token"))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(1)
+            .mount(&mock_server)
+            .await;
+    }
+    Mock::given(method("GET"))
+        .and(path("/activities"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "size": 1, "Activity": [
+            { "uuid": "u1", "type": "library.update.section", "title": "Scanning Movies", "subtitle": "", "progress": 12,
+              "cancellable": false, "Context": { "librarySectionID": "2" } }
+        ] } })))
+        .mount(&mock_server)
+        .await;
+
+    let app = test_app!(mock_config(&mock_server.uri(), "admin-token"));
+    for req in [
+        test::TestRequest::put().uri("/api/libraries/2/empty-trash"),
+        test::TestRequest::post().uri("/api/plex/maintenance/clean-bundles"),
+        test::TestRequest::post().uri("/api/plex/maintenance/optimize"),
+    ] {
+        let resp = test::call_service(&app, req.cookie(admin_cookie()).to_request()).await;
+        assert_eq!(resp.status(), 200);
+    }
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/plex/maintenance/activities").to_request();
+    let body: Value = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(body[0]["library_key"], "2");
+    assert_eq!(body[0]["progress"], 12);
 }
 
 fn media_deletion_prefs(allowed: bool) -> Value {

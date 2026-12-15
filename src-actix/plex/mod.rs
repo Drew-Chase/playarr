@@ -13,6 +13,7 @@ pub mod sessions;
 pub mod smart;
 pub mod statistics;
 pub mod server_settings;
+pub mod server_maintenance;
 pub mod timeline;
 pub mod users;
 

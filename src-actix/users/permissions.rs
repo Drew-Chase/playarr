@@ -106,7 +106,7 @@ impl Permission {
                 "Fix matches, edit details, choose posters and change a title's advanced settings."
             }
             CollectionsManage => "Create and delete collections and change what is in them.",
-            LibrariesManage => "Scan library folders, refresh all metadata and analyze libraries.",
+            LibrariesManage => "Scan, refresh, analyze and empty the trash of libraries, clean bundles and optimize the Plex database.",
             LibrariesEdit => {
                 "Create libraries, change their folders, agent and options, and delete them."
             }

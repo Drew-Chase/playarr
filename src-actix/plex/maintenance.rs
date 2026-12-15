@@ -233,6 +233,25 @@ async fn analyze_library(
     Ok(web::Json(json!({ "success": true })))
 }
 
+/// Delete the items Plex keeps for files that are gone from a library.
+#[put("/{key}/empty-trash")]
+async fn empty_trash(
+    req: HttpRequest,
+    plex: web::Data<PlexClient>,
+    path: web::Path<String>,
+) -> Result<impl Responder> {
+    crate::users::require(&req, crate::users::Permission::LibrariesManage).await?;
+    let key = plex_id(&path)?;
+    plex.send_admin(
+        Method::PUT,
+        &format!("/library/sections/{key}/emptyTrash"),
+        &[],
+        None,
+    )
+    .await?;
+    Ok(web::Json(json!({ "success": true })))
+}
+
 pub(crate) fn register_items(scope: Scope) -> Scope {
     scope
         .service(refresh_item)
@@ -242,7 +261,10 @@ pub(crate) fn register_items(scope: Scope) -> Scope {
 }
 
 pub(crate) fn register_libraries(scope: Scope) -> Scope {
-    scope.service(refresh_library).service(analyze_library)
+    scope
+        .service(refresh_library)
+        .service(analyze_library)
+        .service(empty_trash)
 }
 
 #[cfg(test)]
