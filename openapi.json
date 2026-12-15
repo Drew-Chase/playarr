@@ -1890,6 +1890,17 @@
       }
     },
     "/collections/{id}/items": {
+      "get": {
+        "tags": ["Collections"],
+        "operationId": "collectionItems",
+        "summary": "A collection's items, in its own order",
+        "description": "Read from Plex's collection endpoint with the signed-in user's token, so smart collections list what their rules match. An empty collection is an empty list.",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "description": "Collection rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } }],
+        "responses": {
+          "200": { "description": "Items", "content": { "application/json": { "schema": { "type": "array", "items": { "type": "object" } } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" }
+        }
+      },
       "put": {
         "tags": ["Collections"],
         "operationId": "addCollectionItems",

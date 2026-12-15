@@ -2,7 +2,7 @@ import {useEffect, useLayoutEffect, useMemo, useRef, useState} from "react";
 import {Chip, Skeleton} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useQuery} from "@tanstack/react-query";
-import {useChildren, useContinueWatching, useLibraries, useLibraryByGenre, useLibraryCollections, useLibraryGenres, useOnDeck, usePlaylists, useRecentlyAdded, useRecentlyAired, useRecentlyReleasedMovies, useRecommendations} from "../hooks/usePlex.ts";
+import {useCollectionItems, useContinueWatching, useLibraries, useLibraryByGenre, useLibraryCollections, useLibraryGenres, useOnDeck, usePlaylists, useRecentlyAdded, useRecentlyAired, useRecentlyReleasedMovies, useRecommendations} from "../hooks/usePlex.ts";
 import {useRadarrMovies} from "../hooks/useDiscover.ts";
 import {useAuth} from "../providers/AuthProvider.tsx";
 import {useNavigate} from "react-router-dom";
@@ -109,7 +109,7 @@ function GenreRows({library}: { library: PlexLibrary })
 function CollectionRow({collection}: { collection: PlexCollection })
 {
     const navigate = useNavigate();
-    const {data: items, isLoading} = useChildren(collection.ratingKey);
+    const {data: items, isLoading} = useCollectionItems(collection.ratingKey);
 
     if (isLoading) return <SkeletonRow title={collection.title}/>;
     if (!items || items.length === 0) return null;

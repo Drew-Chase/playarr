@@ -278,7 +278,9 @@ fn is_artwork_key(id: &str, key: &str) -> bool {
         return false;
     }
     if key.starts_with('/') {
-        return key.starts_with(&format!("/library/metadata/{id}/"));
+        // A collection's generated poster lives under /library/collections.
+        return key.starts_with(&format!("/library/metadata/{id}/"))
+            || key.starts_with(&format!("/library/collections/{id}/composite/"));
     }
     reqwest::Url::parse(key)
         .map(|u| matches!(u.scheme(), "https" | "http" | "metadata" | "upload"))
@@ -475,6 +477,8 @@ mod tests {
         ));
         assert!(!is_artwork_key("55", "/library/metadata/56/file?url=x"));
         assert!(!is_artwork_key("55", "/:/prefs"));
+        assert!(is_artwork_key("55", "/library/collections/55/composite/1700000000"));
+        assert!(!is_artwork_key("55", "/library/collections/56/composite/1"));
         assert!(!is_artwork_key("55", "file:///etc/passwd"));
         assert!(!is_artwork_key("55", ""));
     }

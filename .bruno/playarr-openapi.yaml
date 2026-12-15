@@ -2778,6 +2778,22 @@ servers:
           description: ''
           required: true
           example: ''
+  /api/collections/:id/items:
+    get:
+      summary: List collection items
+      operationId: List collection items
+      description: ''
+      tags:
+        - collections
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
 components:
   schemas:
     status_response:

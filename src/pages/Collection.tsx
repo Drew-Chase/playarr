@@ -19,7 +19,7 @@ import {
 import {Icon} from "@iconify-icon/react";
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
-import {useChildren, useMetadata} from "../hooks/usePlex.ts";
+import {useCollectionItems, useMetadata} from "../hooks/usePlex.ts";
 import {useCollectionEdits} from "../hooks/useLibraryEdits.ts";
 import MediaCard from "../components/media/MediaCard.tsx";
 import EditMetadataModal from "../components/media/EditMetadataModal.tsx";
@@ -116,7 +116,7 @@ export default function Collection() {
     const {can} = useAuth();
     const {addToQueue, clearQueue} = usePlayer();
     const {data: meta, isLoading} = useMetadata(id);
-    const {data: items, isLoading: itemsLoading} = useChildren(id);
+    const {data: items, isLoading: itemsLoading} = useCollectionItems(id);
     const {remove} = useCollectionEdits();
     const [dialog, setDialog] = useState<"edit" | "artwork" | "settings" | "rules" | "delete" | null>(null);
 

@@ -2113,6 +2113,34 @@ async fn smart_collection_is_built_from_checked_rules() {
 }
 
 #[actix_rt::test]
+async fn collection_items_come_from_the_collection_endpoint() {
+    let mock_server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/library/collections/78/children"))
+        .and(header("X-Plex-Token", "user-token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "MediaContainer": { "Metadata": [{ "ratingKey": "5", "title": "Gotham" }] }
+        })))
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/library/collections/79/children"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "size": 0 } })))
+        .mount(&mock_server)
+        .await;
+
+    let app = test_app!(mock_config(&mock_server.uri(), "admin-token"));
+    let req = test::TestRequest::get().cookie(shared_user_cookie()).uri("/api/collections/78/items").to_request();
+    let body: Value = test::read_body_json(test::call_service(&app, req).await).await;
+    assert_eq!(body[0]["title"], "Gotham");
+    // An empty collection is an empty list, not null.
+    let req = test::TestRequest::get().cookie(shared_user_cookie()).uri("/api/collections/79/items").to_request();
+    let body: Value = test::read_body_json(test::call_service(&app, req).await).await;
+    assert_eq!(body, json!([]));
+}
+
+#[actix_rt::test]
 async fn library_create_sends_every_folder_and_checked_settings() {
     let mock_server = MockServer::start().await;
     Mock::given(method("GET"))

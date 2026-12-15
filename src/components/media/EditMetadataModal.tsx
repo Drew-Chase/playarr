@@ -17,7 +17,7 @@ import {
 import {Icon} from "@iconify-icon/react";
 import {useMetadata} from "../../hooks/usePlex.ts";
 import {type ArtworkChange, useArtworkOptions, useItemSave} from "../../hooks/useLibraryEdits.ts";
-import {plexThumb} from "../../lib/utils.ts";
+import {plexThumb, plexImage} from "../../lib/utils.ts";
 import type {ArtworkKind, MetadataEdit, PlexArtwork, PlexMediaItem, PlexTag} from "../../lib/types.ts";
 
 /** Collections share the editor for their title, summary and artwork. */
@@ -681,7 +681,10 @@ export default function EditMetadataModal({isOpen, onClose, item, initialTab = "
     const pendingPoster = pendingArt.poster;
     const sidebarSrc = pendingPoster
         ? pendingSrc(item, "poster", pendingPoster, posterShape.w * 2, posterShape.h * 2)
-        : source.thumb ? plexThumb(item.ratingKey, source.thumb) : "";
+        : !source.thumb ? ""
+            // Collections without a chosen poster show one Plex generates from their items.
+            : source.thumb.startsWith("/library/metadata/") ? plexThumb(item.ratingKey, source.thumb)
+                : plexImage(source.thumb, posterShape.w * 2, posterShape.h * 2);
 
     return (
         <Modal isOpen={isOpen} onClose={onClose} size="4xl" backdrop="blur" scrollBehavior="normal" isDismissable={!hasChanges}>

@@ -45,6 +45,16 @@ export function useIntroDb(id: string, enabled: boolean) {
     });
 }
 
+/** A collection's items. Shares the children cache key, so collection edits refresh it. */
+export function useCollectionItems(id: string) {
+    return useQuery({
+        queryKey: ["plex", "children", id],
+        queryFn: () => plexApi.getCollectionItems(id),
+        enabled: !!id,
+        refetchInterval: 120_000,
+    });
+}
+
 export function useChildren(id: string) {
     return useQuery({
         queryKey: ["plex", "children", id],

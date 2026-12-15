@@ -3,7 +3,7 @@
 //! are read through `/media/{id}/children`, and a library's collections
 //! through `/libraries/{key}/collections`.
 
-use actix_web::{HttpRequest, HttpResponse, Responder, delete, post, put, web};
+use actix_web::{HttpRequest, HttpResponse, Responder, delete, get, post, put, web};
 use reqwest::Method;
 use serde::Deserialize;
 
@@ -20,6 +20,25 @@ fn collection_item_type(kind: &str) -> Result<&'static str> {
             "Collections can hold movies or shows".to_string(),
         )),
     }
+}
+
+/// A collection's items, in the collection's own order. Plex evaluates a
+/// smart collection's filter here; `/library/metadata/{id}/children` is
+/// empty for those. Read with the signed-in user's token, so it shows only
+/// what they can see.
+#[get("/{id}/items")]
+async fn list_items(
+    req: HttpRequest,
+    plex: web::Data<PlexClient>,
+    path: web::Path<String>,
+) -> Result<impl Responder> {
+    let id = plex_id(&path)?;
+    let token = PlexClient::user_token_from_request(&req).unwrap_or_default();
+    let body = plex
+        .get_json_as_user(&format!("/library/collections/{id}/children"), &token, &[])
+        .await?;
+    let items = &body["MediaContainer"]["Metadata"];
+    Ok(HttpResponse::Ok().json(if items.is_array() { items.clone() } else { serde_json::json!([]) }))
 }
 
 #[derive(Deserialize)]
@@ -174,6 +193,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
     cfg.service(
         super::smart::register_collections(web::scope("/collections"))
             .service(create_collection)
+            .service(list_items)
             .service(add_items)
             .service(remove_item)
             .service(move_item)

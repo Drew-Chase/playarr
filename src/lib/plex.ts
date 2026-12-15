@@ -76,6 +76,8 @@ export const plexApi = {
     getIntroDb: (id: string) => api.get<IntroDbData>(`/introdb/${id}`),
 
     getChildren: (id: string) => api.get<PlexMediaItem[]>(`/media/${id}/children`),
+    /** A collection's items; works for smart collections, which have no children. */
+    getCollectionItems: (id: string) => api.get<PlexMediaItem[]>(`/collections/${id}/items`),
 
     getAllEpisodes: (showId: string) => api.get<PlexMediaItem[]>(`/media/${showId}/allLeaves`),
 
