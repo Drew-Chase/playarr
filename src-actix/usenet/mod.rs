@@ -10,6 +10,7 @@
 
 pub mod endpoints;
 pub mod engine;
+pub mod failure;
 pub mod jobs;
 pub mod nntp;
 pub mod nzb;

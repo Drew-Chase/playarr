@@ -144,10 +144,38 @@ impl Usenet {
     fn tick_jobs(&self) {
         let mut ready = Vec::new();
         let mut direct = Vec::new();
+        let mut checks = Vec::new();
+        let mut slices = Vec::new();
+        let mut failed = Vec::new();
         let post = self.usenet_config().post;
         if let Ok(mut q) = self.queue.lock() {
+            let paused = q.paused;
             for job in q.jobs.iter_mut() {
-                if post.unpack && post.direct_unpack && job.status == JobStatus::Downloading {
+                if job.needs_check
+                    && job.status == JobStatus::Queued
+                    && (!paused || job.priority == UsenetPriority::Force)
+                {
+                    job.status = JobStatus::Checking;
+                    checks.push(job.id.clone());
+                }
+                if post.abort_unrecoverable
+                    && job.status == JobStatus::Downloading
+                    && let Some(reason) = super::failure::unrecoverable(job)
+                {
+                    // Stop picking its articles now; finish() records it.
+                    job.status = JobStatus::Failed;
+                    failed.push((job.id.clone(), reason));
+                    continue;
+                }
+                // Read the par2 block size once the index is in, for the
+                // missing-data check.
+                if job.par2_slice.is_none()
+                    && let Some(f) = job.files.iter().find(|f| f.kind == super::queue::FileKind::Par2Index && f.is_complete() && f.inflight.count() == 0)
+                {
+                    job.par2_slice = Some(0);
+                    slices.push((job.id.clone(), job.work_dir.join(&f.name)));
+                }
+                if post.unpack && post.direct_unpack && job.status == JobStatus::Downloading && !job.download_complete() {
                     let names: Vec<String> = job.files.iter().map(|f| f.name.clone()).collect();
                     for set in super::unpack::archive_sets(&names) {
                         if job.unpacked_sets.contains(&set.key) || job.direct_tried.contains(&set.key) {
@@ -183,6 +211,27 @@ impl Usenet {
                     _ => {}
                 }
             }
+        }
+        for (id, path) in slices {
+            let this = self.clone();
+            actix_web::rt::spawn(async move {
+                let slice = tokio::task::spawn_blocking(move || super::par2::parse(&path).map(|s| s.slice_size).unwrap_or(0))
+                    .await
+                    .unwrap_or(0);
+                if let Ok(mut q) = this.queue.lock()
+                    && let Some(job) = q.get_mut(&id)
+                {
+                    job.par2_slice = (slice > 0).then_some(slice);
+                }
+            });
+        }
+        for id in checks {
+            let this = self.clone();
+            actix_web::rt::spawn(async move { this.check_availability(id).await });
+        }
+        for (id, reason) in failed {
+            let this = self.clone();
+            actix_web::rt::spawn(async move { this.finish(&id, JobStatus::Failed, Some(reason), None).await });
         }
         for (id, set, dir) in direct {
             let this = self.clone();
@@ -282,6 +331,7 @@ impl Usenet {
         let paused = q.paused;
         for job in q.jobs.iter_mut() {
             if !matches!(job.status, JobStatus::Queued | JobStatus::Downloading)
+                || job.needs_check
                 || (paused && job.priority != UsenetPriority::Force)
             {
                 continue;

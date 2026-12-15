@@ -240,3 +240,48 @@ async fn downloads_unpacks_and_cleans_up_a_password_protected_split_archive() {
     let left = super::unpack::list_files(&storage);
     assert_eq!(left, vec!["episode.mkv".to_string()], "archives removed");
 }
+
+#[actix_web::test]
+async fn availability_check_fails_jobs_whose_articles_are_gone() {
+    let data = vec![1u8; 20_000];
+    let parts = articles("gone.bin", &data, 1000, "g");
+    // Only 5 of 20 articles survive, and there is no par2.
+    let kept: HashMap<_, _> = parts.iter().take(5).cloned().collect();
+    let srv = test_server::start(kept, None).await;
+    let h = harness(vec![test_server::config(srv.port)], |c| c.post.check_availability = true).await;
+    let segs: Vec<(&str, u64)> = parts.iter().map(|(id, b)| (id.as_str(), b.len() as u64)).collect();
+    let id = h
+        .usenet
+        .add_job(NewJob { data: nzb::build(&[("gone.bin", segs)], None), filename: Some("Gone.nzb".into()), ..Default::default() })
+        .await
+        .unwrap();
+    let done = wait_finished(&h.usenet, &id, 20).await;
+    assert_eq!(done.status, JobStatus::Failed);
+    assert!(done.fail_message.as_deref().unwrap().contains("Not enough articles"), "{:?}", done.fail_message);
+    assert_eq!(srv.bodies_served.load(std::sync::atomic::Ordering::SeqCst), 0, "nothing downloaded");
+    assert!(done.can_retry);
+    assert!(!h.base.join("incomplete").join("Gone").exists(), "failed files removed");
+
+    // A retry queues it again from the stored NZB.
+    let again = h.usenet.retry_job(&id).await.unwrap();
+    assert!(h.usenet.job_detail(&again).is_ok());
+}
+
+#[actix_web::test]
+async fn downloads_stop_once_missing_data_exceeds_the_recovery_data() {
+    let data = vec![3u8; 40_000];
+    let parts = articles("big.bin", &data, 1000, "b");
+    // The first articles are gone; the rest exist. No par2.
+    let kept: HashMap<_, _> = parts.iter().skip(4).cloned().collect();
+    let srv = test_server::start(kept, None).await;
+    let h = harness(vec![test_server::config(srv.port)], |_| {}).await;
+    let segs: Vec<(&str, u64)> = parts.iter().map(|(id, b)| (id.as_str(), b.len() as u64)).collect();
+    let id = h
+        .usenet
+        .add_job(NewJob { data: nzb::build(&[("big.bin", segs)], None), filename: Some("Big.nzb".into()), ..Default::default() })
+        .await
+        .unwrap();
+    let done = wait_finished(&h.usenet, &id, 20).await;
+    assert_eq!(done.status, JobStatus::Failed);
+    assert!(done.fail_message.as_deref().unwrap().contains("missing"), "{:?}", done.fail_message);
+}

@@ -152,6 +152,8 @@ impl Usenet {
         if !cfg.post.unpack {
             return Ok(());
         }
+        // Let a direct unpack that is still running finish first.
+        let _direct = self.engine.direct_lock.lock().await;
         let tools = unpack::Tools::find(&cfg.post.sevenzip_path, &cfg.post.unrar_path);
         let passwords = self.passwords(id, cfg);
         let mut done: std::collections::HashSet<String> =

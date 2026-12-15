@@ -282,6 +282,10 @@ pub struct Job {
     pub unpacked_sets: HashSet<String>,
     /// Archive sets a direct unpack was started for (not stored).
     pub direct_tried: HashSet<String>,
+    /// par2 block size, once the index has been read (not stored).
+    pub par2_slice: Option<u64>,
+    /// Check article availability before downloading (not stored).
+    pub needs_check: bool,
     /// File progress changed since it was last written.
     pub dirty: bool,
 }
@@ -507,6 +511,8 @@ impl Queue {
             fail_message: None,
             unpacked_sets: HashSet::new(),
             direct_tried: HashSet::new(),
+            needs_check: cfg.post.check_availability,
+            par2_slice: None,
             dirty: true,
         };
         // Without any par2 index, fetch the volumes too: they are the only
@@ -520,6 +526,7 @@ impl Queue {
         {
             smallest.deferred = false;
         }
+        order_files(&mut job.files);
         // Two files with one name would overwrite each other.
         let mut seen = HashSet::new();
         for f in job.files.iter_mut() {
@@ -545,6 +552,12 @@ impl Queue {
         }
         Ok(dir)
     }
+}
+
+/// Download order: par2 indexes first (they are tiny and tell how much can
+/// be repaired), then the NZB order. Stable, so a reloaded job matches.
+fn order_files(files: &mut [JobFile]) {
+    files.sort_by_key(|f| f.kind != FileKind::Par2Index);
 }
 
 /// `incomplete_dir`, or `incomplete` inside `complete_dir` when it is unset.
@@ -736,6 +749,8 @@ pub fn load_active(c: &rusqlite::Connection) -> rusqlite::Result<Vec<Job>> {
             continue;
         };
         let mut files: Vec<JobFile> = parsed.files.into_iter().map(JobFile::new).collect();
+        // Same order as when the job was created, so stored rows line up.
+        order_files(&mut files);
         let mut fstmt = c.prepare_cached(
             "SELECT idx, name, done, missing, deferred, crc_errors FROM usenet_files WHERE job_id = ?1",
         )?;
@@ -787,6 +802,8 @@ pub fn load_active(c: &rusqlite::Connection) -> rusqlite::Result<Vec<Job>> {
             fail_message: fail,
             unpacked_sets: HashSet::new(),
             direct_tried: HashSet::new(),
+            needs_check: false,
+            par2_slice: None,
             dirty: false,
         });
     }
@@ -905,7 +922,7 @@ mod tests {
     fn new(name: &str, ids: &[&str]) -> NewJob {
         let files: Vec<(&str, Vec<(&str, u64)>)> = vec![
             ("a.rar", ids.iter().map(|i| (*i, 100)).collect()),
-            ("a.par2", vec![("idx@x", 10)]),
+            ("z.par2", vec![("idx@x", 10)]),
             ("a.vol0+1.par2", vec![("vol@x", 50)]),
         ];
         NewJob { data: nzb::build(&files, None), filename: Some(format!("{name}.nzb")), source: "upload".into(), ..Default::default() }
