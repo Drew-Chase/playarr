@@ -12,20 +12,23 @@ use vite_actix::vite_app_factory::ViteAppFactory;
 static WWWROOT: Dir = include_dir!("target/wwwroot");
 
 
-// Handles the request for the index.html file.
-//
-// This function serves the `index.html` file from the embedded directory
-// if it exists, and returns an internal server error if the file is not found.
-//
-// # Arguments
-//
-// * `_req` - The HTTP request object.
-//
-// # Returns
-//
-// An `impl Responder` which can either be a successful HTTP response containing
-// the `index.html` file, or an internal server error.
-pub async fn index(_req: HttpRequest) -> color_eyre::eyre::Result<impl Responder, Error> {
+/// Content type for an embedded file, from its extension.
+fn mime_for(path: &std::path::Path) -> actix_web::http::header::ContentType {
+	actix_web::http::header::ContentType(file_extension_to_mime(path.extension().and_then(|e| e.to_str()).unwrap_or("")))
+}
+
+// Serves files Vite copied from `public/` (like `/favicon.svg`) from the
+// embedded directory, and `index.html` for every other path so the SPA's
+// router can handle it.
+pub async fn index(req: HttpRequest) -> color_eyre::eyre::Result<impl Responder, Error> {
+	let path = req.path().trim_start_matches('/');
+	if !path.is_empty()
+		&& path != "index.html"
+		&& !path.starts_with("api/")
+		&& let Some(file) = WWWROOT.get_file(path)
+	{
+		return Ok(HttpResponse::Ok().content_type(mime_for(file.path())).body(file.contents()));
+	}
 	if let Some(file) = WWWROOT.get_file("index.html") {
 		let body = file.contents();
 		return Ok(HttpResponse::Ok().content_type("text/html").body(body));
@@ -38,12 +41,10 @@ async fn assets(file: web::Path<String>) -> impl Responder {
 	if let Some(file) = WWWROOT.get_file(format!("assets/{}", file.as_str())) {
 		let body = file.contents();
 		return Ok(HttpResponse::Ok()
-			.content_type(file_extension_to_mime(
-				file.path().extension().unwrap().to_str().unwrap(),
-			))
+			.content_type(mime_for(file.path()))
 			.body(body));
 	}
-	Err(ErrorInternalServerError(format!("Failed to find {}", file)))
+	Err(actix_web::error::ErrorNotFound(format!("Failed to find {}", file)))
 }
 
 pub trait AssetsAppConfig {
