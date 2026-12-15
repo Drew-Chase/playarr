@@ -96,6 +96,8 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
     let database = db::Db::open(&db::database_path())?;
     let usenet = web::Data::new(usenet::Usenet::new(shared_config.clone(), database.clone()));
     let indexers = web::Data::new(indexers::Indexers::new(shared_config.clone(), database.clone()));
+    // Samples Plex every minute for the statistics Plex doesn't keep.
+    actix_web::rt::spawn(plex::history::run_recorder(plex_client.clone(), database.clone()));
     let users = web::Data::new(users::Users::new(database, shared_config.clone()));
     usenet.start().await?;
 
@@ -227,6 +229,7 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
                     .configure(plex::server_settings::configure)
                     .configure(plex::library_admin::configure)
                     .configure(plex::server_maintenance::configure)
+                    .configure(plex::history::configure)
                     .configure(users::endpoints::configure),
             )
             // Sonarr and Radarr reach the built-in downloader here, by API key, not session.

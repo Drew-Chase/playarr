@@ -150,6 +150,25 @@ const MIGRATIONS: &[&str] = &[
         last_success_at INTEGER
     );
     "#,
+    // 4: viewing statistics Plex doesn't keep (plex/history.rs).
+    r#"
+    -- Most streams playing at once in each hour; hour is the Unix time it starts.
+    CREATE TABLE stream_peaks (
+        hour INTEGER PRIMARY KEY,
+        peak INTEGER NOT NULL
+    );
+
+    -- Items in each Plex library, sampled once a day.
+    CREATE TABLE library_sizes (
+        -- YYYY-MM-DD, UTC
+        day         TEXT NOT NULL,
+        section_key TEXT NOT NULL,
+        title       TEXT NOT NULL,
+        kind        TEXT NOT NULL,
+        items       INTEGER NOT NULL,
+        PRIMARY KEY (day, section_key)
+    );
+    "#,
 ];
 
 #[cfg(test)]

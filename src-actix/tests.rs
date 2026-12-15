@@ -107,6 +107,7 @@ macro_rules! test_app {
                         .configure(crate::plex::server_settings::configure)
                         .configure(crate::plex::library_admin::configure)
                         .configure(crate::plex::server_maintenance::configure)
+                        .configure(crate::plex::history::configure)
                         .configure(|cfg: &mut web::ServiceConfig| {
                             cfg.service(
                                 web::scope("/sonarr")
@@ -2602,6 +2603,104 @@ async fn library_maintenance_reaches_plex_with_the_admin_token() {
     let body: Value = test::call_and_read_body_json(&app, req).await;
     assert_eq!(body[0]["library_key"], "2");
     assert_eq!(body[0]["progress"], 12);
+}
+
+async fn mount_history(mock_server: &MockServer) {
+    Mock::given(method("GET"))
+        .and(path("/status/sessions/history/all"))
+        .and(header("X-Plex-Token", "admin-token"))
+        .and(query_param("accountID", "7"))
+        .and(query_param("librarySectionID", "2"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "size": 1, "totalSize": 31, "Metadata": [
+            { "historyKey": "/status/sessions/history/5", "ratingKey": "500", "type": "episode", "title": "Pilot",
+              "grandparentTitle": "The Show", "grandparentKey": "/library/metadata/40", "parentIndex": 1, "index": 1,
+              "viewedAt": chrono::Utc::now().timestamp() - 600, "accountID": 7, "deviceID": 3, "librarySectionID": "2" }
+        ] } })))
+        .mount(mock_server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/accounts"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Account": [{ "id": 7, "name": "sam" }] } })))
+        .mount(mock_server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/devices"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Device": [{ "id": 3, "name": "TV", "platform": "Roku" }] } })))
+        .mount(mock_server)
+        .await;
+}
+
+#[actix_rt::test]
+async fn watch_history_names_users_and_devices() {
+    let mock_server = MockServer::start().await;
+    mount_history(&mock_server).await;
+    let app = test_app!(mock_config(&mock_server.uri(), "admin-token"));
+
+    let req = test::TestRequest::get().cookie(admin_cookie())
+        .uri("/api/plex/history?account=7&library=2&size=10").to_request();
+    let body: Value = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(body["total"], 31);
+    assert_eq!(body["items"][0]["user"], "sam");
+    assert_eq!(body["items"][0]["platform"], "Roku");
+    assert_eq!(body["items"][0]["group_title"], "The Show");
+
+    let req = test::TestRequest::get().cookie(admin_cookie())
+        .uri("/api/plex/history/stats?account=7&library=2&days=7&tz=0").to_request();
+    let body: Value = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(body["plays"], 1);
+    assert_eq!(body["truncated"], true);
+    assert_eq!(body["by_day"].as_array().unwrap().len(), 7);
+    assert_eq!(body["top_titles"][0]["title"], "The Show");
+    assert_eq!(body["top_titles"][0]["kind"], "show");
+
+    let req = test::TestRequest::get().cookie(admin_cookie())
+        .uri("/api/plex/history?library=../x").to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 400);
+    for uri in ["/api/plex/history", "/api/plex/history/stats"] {
+        let req = test::TestRequest::get().cookie(shared_user_cookie()).uri(uri).to_request();
+        assert_eq!(test::call_service(&app, req).await.status(), 403);
+    }
+}
+
+#[actix_rt::test]
+async fn the_recorder_keeps_peak_streams_and_library_sizes() {
+    let mock_server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/status/sessions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "size": 3 } })))
+        .mount(&mock_server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/library/sections"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Directory": [
+            { "key": "1", "title": "Movies", "type": "movie" }
+        ] } })))
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/library/sections/1/all"))
+        .and(query_param("X-Plex-Container-Size", "0"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "size": 0, "totalSize": 1794 } })))
+        .mount(&mock_server)
+        .await;
+
+    let plex = PlexClient::new(mock_config(&mock_server.uri(), "admin-token"));
+    let db = crate::db::Db::open_temporary().unwrap();
+    let now = 1_765_800_000;
+    let mut last_day = None;
+    crate::plex::history::record_once(&plex, &db, now, &mut last_day).await;
+    // A second pass the same day only samples the streams.
+    crate::plex::history::record_once(&plex, &db, now + 60, &mut last_day).await;
+    let (peak, items): (i64, i64) = db
+        .read(|c| {
+            let peak = c.query_row("SELECT max(peak) FROM stream_peaks", [], |r| r.get(0))?;
+            let items = c.query_row("SELECT items FROM library_sizes WHERE section_key = '1'", [], |r| r.get(0))?;
+            Ok((peak, items))
+        })
+        .await
+        .unwrap();
+    assert_eq!((peak, items), (3, 1794));
 }
 
 fn media_deletion_prefs(allowed: bool) -> Value {

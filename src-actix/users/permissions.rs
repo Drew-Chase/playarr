@@ -120,7 +120,7 @@ impl Permission {
             }
             IndexersSearch => "Search the Usenet indexers and see their results.",
             ActivityView => "See the download queue, history and wanted lists.",
-            DashboardView => "See who is watching, server load and bandwidth.",
+            DashboardView => "See who is watching, watch history and statistics, server load and bandwidth.",
             StreamsTerminate => "Stop a stream on the Plex server, with a message to the viewer.",
             SettingsManage => "Change server connections and Playarr's settings.",
             UsersManage => "Change users' roles and access, edit roles and read the audit log.",
