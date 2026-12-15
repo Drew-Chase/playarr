@@ -4,7 +4,7 @@ import Server from "./pages/Server.tsx";
 import ReactDOM from "react-dom/client";
 import {QueryClient, QueryClientProvider} from "@tanstack/react-query";
 import {Toaster} from "sonner";
-import {useEffect} from "react";
+import {useEffect, useLayoutEffect} from "react";
 
 import "./css/index.css";
 import Home from "./pages/Home.tsx";
@@ -31,7 +31,8 @@ import {ReactScanComponent} from "./components/ReactScanComponent.tsx";
 
 function ScrollToTop() {
     const {pathname} = useLocation();
-    useEffect(() => {
+    // Before paint, and before the new page works out which rows are on screen
+    useLayoutEffect(() => {
         window.scrollTo(0, 0);
     }, [pathname]);
     return null;

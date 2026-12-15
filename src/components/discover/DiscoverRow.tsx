@@ -14,7 +14,7 @@ export default function DiscoverRow({title, items, mediaType}: DiscoverRowProps)
     if (!items || items.length === 0) return null;
 
     return (
-        <ContentRow title={title}>
+        <ContentRow title={title} itemWidth={150}>
             {items.map((item) => {
                 const itemTitle = item.title || item.name || "Unknown";
                 return (

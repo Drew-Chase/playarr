@@ -138,7 +138,7 @@ export default function Person() {
 
             {inLibrary.length > 0 && (
                 <section className="mt-12">
-                    <ContentRow title="In Your Library">
+                    <ContentRow title="In Your Library" itemWidth={185}>
                         {inLibrary.map((credit, index) => (
                             <CreditCard
                                 key={creditKey(credit)}

@@ -205,6 +205,17 @@ video::-webkit-media-controls {
   scroll-snap-align: start;
 }
 
+/* Cards fading into a content row */
+@keyframes card-in {
+  from { opacity: 0; transform: scale(0.95); }
+}
+.animate-card-in {
+  animation: card-in 0.3s ease-out backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-card-in { animation: none; }
+}
+
 /* Skip intro auto-skip progress bar */
 @keyframes skip-progress {
   from { width: 0%; }
