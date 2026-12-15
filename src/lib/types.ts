@@ -424,11 +424,11 @@ export interface WatchRoom {
     created_at: string;
 }
 
+/** Someone a watch party can be limited to (`GET /plex/users`). */
 export interface PlexServerUser {
     id: number;
     username: string;
     title: string;
-    email: string;
     thumb: string;
 }
 
