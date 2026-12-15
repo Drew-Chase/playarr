@@ -13,6 +13,209 @@ pub struct AppConfig {
     /// Server-only secrets. Never included in API responses.
     #[serde(default)]
     pub security: SecurityConfig,
+    /// The built-in Usenet downloader.
+    #[serde(default)]
+    pub usenet: UsenetConfig,
+}
+
+/// The built-in Usenet downloader: news servers, categories, folders and
+/// post-processing. Passwords and the API key are secrets.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UsenetConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub servers: Vec<NewsServerConfig>,
+    #[serde(default)]
+    pub categories: Vec<UsenetCategory>,
+    /// Where jobs download to before post-processing.
+    #[serde(default)]
+    pub incomplete_dir: String,
+    /// Where finished jobs go (in a category folder when the category has one).
+    #[serde(default)]
+    pub complete_dir: String,
+    /// NZB files dropped here are added to the queue and the file removed.
+    #[serde(default)]
+    pub watch_dir: String,
+    /// Key for the SABnzbd-compatible API that Sonarr and Radarr use.
+    #[serde(default)]
+    pub api_key: String,
+    /// Decoded articles waiting to be written, in MiB.
+    #[serde(default = "default_article_cache_mb")]
+    pub article_cache_mb: u64,
+    #[serde(default)]
+    pub post: PostProcessingConfig,
+}
+
+impl Default for UsenetConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            servers: Vec::new(),
+            categories: Vec::new(),
+            incomplete_dir: String::new(),
+            complete_dir: String::new(),
+            watch_dir: String::new(),
+            api_key: String::new(),
+            article_cache_mb: default_article_cache_mb(),
+            post: PostProcessingConfig::default(),
+        }
+    }
+}
+
+fn default_article_cache_mb() -> u64 {
+    128
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct NewsServerConfig {
+    /// Stable id, so a saved password survives renaming the server.
+    #[serde(default = "generate_client_id")]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    pub host: String,
+    #[serde(default = "default_nntp_port")]
+    pub port: u16,
+    #[serde(default = "default_true")]
+    pub tls: bool,
+    #[serde(default)]
+    pub username: String,
+    #[serde(default)]
+    pub password: String,
+    #[serde(default = "default_connections")]
+    pub connections: u32,
+    /// 0 is the primary; higher numbers are fill servers, asked only for
+    /// articles the servers before them don't have.
+    #[serde(default)]
+    pub priority: u32,
+    /// Days of retention; 0 means unknown/unlimited.
+    #[serde(default)]
+    pub retention_days: u32,
+    /// Optional servers are skipped while they are down; required servers are
+    /// waited for.
+    #[serde(default)]
+    pub optional: bool,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// Commands sent before reading the first reply (1 turns pipelining off).
+    #[serde(default = "default_pipeline")]
+    pub pipelining: u32,
+}
+
+fn default_nntp_port() -> u16 {
+    563
+}
+fn default_connections() -> u32 {
+    8
+}
+fn default_pipeline() -> u32 {
+    2
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum UsenetPriority {
+    Low,
+    #[default]
+    Normal,
+    High,
+    Force,
+}
+
+impl UsenetPriority {
+    /// SABnzbd's numbers: -1 low, 0 normal, 1 high, 2 force.
+    pub fn sab_value(self) -> i64 {
+        match self {
+            Self::Low => -1,
+            Self::Normal => 0,
+            Self::High => 1,
+            Self::Force => 2,
+        }
+    }
+
+    pub fn from_sab(value: i64) -> Option<Self> {
+        match value {
+            -1 => Some(Self::Low),
+            0 => Some(Self::Normal),
+            1 => Some(Self::High),
+            2 => Some(Self::Force),
+            _ => None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Low => "Low",
+            Self::Normal => "Normal",
+            Self::High => "High",
+            Self::Force => "Force",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UsenetCategory {
+    pub name: String,
+    #[serde(default)]
+    pub priority: UsenetPriority,
+    /// Folder under `complete_dir`, or an absolute path. Empty: the category name.
+    #[serde(default)]
+    pub folder: String,
+    /// Program run after a job in this category finishes, with the job folder
+    /// as its first argument. Empty: none.
+    #[serde(default)]
+    pub script: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PostProcessingConfig {
+    /// `par2` (par2cmdline or par2cmdline-turbo) used to repair. Empty: look on PATH.
+    #[serde(default)]
+    pub par2_path: String,
+    /// `7z` used to extract 7z, ZIP and (without unrar) RAR. Empty: look on PATH.
+    #[serde(default)]
+    pub sevenzip_path: String,
+    /// `unrar`, preferred for RAR when present. Empty: look on PATH.
+    #[serde(default)]
+    pub unrar_path: String,
+    /// Passwords tried, in order, on encrypted archives.
+    #[serde(default)]
+    pub passwords: Vec<String>,
+    #[serde(default = "default_true")]
+    pub unpack: bool,
+    /// Extract an archive set as soon as all of its volumes are downloaded.
+    #[serde(default = "default_true")]
+    pub direct_unpack: bool,
+    /// Delete archives and par2 files after a successful unpack.
+    #[serde(default = "default_true")]
+    pub delete_archives: bool,
+    /// Fail a job early when more articles are missing than par2 can repair.
+    #[serde(default = "default_true")]
+    pub abort_unrecoverable: bool,
+    /// Check that a sample of articles exists before downloading a job.
+    #[serde(default = "default_true")]
+    pub check_availability: bool,
+    /// Keep the files of failed jobs (otherwise they are deleted).
+    #[serde(default)]
+    pub keep_failed_files: bool,
+}
+
+impl Default for PostProcessingConfig {
+    fn default() -> Self {
+        Self {
+            par2_path: String::new(),
+            sevenzip_path: String::new(),
+            unrar_path: String::new(),
+            passwords: Vec::new(),
+            unpack: true,
+            direct_unpack: true,
+            delete_archives: true,
+            abort_unrecoverable: true,
+            check_availability: true,
+            keep_failed_files: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

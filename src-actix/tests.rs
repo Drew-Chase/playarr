@@ -35,6 +35,7 @@ fn mock_config(plex_url: &str, plex_token: &str) -> SharedConfig {
         radarr: RadarrConfig::default(),
         download_clients: vec![],
         security: SecurityConfig::default(),
+        ..Default::default()
     }))
 }
 
@@ -56,6 +57,7 @@ fn full_mock_config(plex_url: &str, sonarr_url: &str, radarr_url: &str) -> Share
         },
         download_clients: vec![],
         security: SecurityConfig::default(),
+        ..Default::default()
     }))
 }
 

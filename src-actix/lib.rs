@@ -23,6 +23,7 @@ mod radarr;
 mod settings;
 mod sonarr;
 mod users;
+mod usenet;
 
 mod watch_party;
 
@@ -92,6 +93,7 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
     };
     let health_state = web::Data::new(status_endpoints::new_health_state());
     let database = db::Db::open(&db::database_path())?;
+    let usenet = web::Data::new(usenet::Usenet::new(shared_config.clone(), database.clone()));
     let users = web::Data::new(users::Users::new(database, shared_config.clone()));
 
     // Spawn download watcher: asks Sonarr/Radarr to import finished downloads promptly
@@ -163,6 +165,7 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
             .app_data(health_state.clone())
             .app_data(session_key.clone())
             .app_data(users.clone())
+            .app_data(usenet.clone())
             .service(
                 web::scope("api")
                     // Every /api route needs a signed session except sign-in, setup and status.
@@ -209,6 +212,7 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
                     .configure(discover::tmdb::configure)
                     .configure(introdb::configure)
                     .configure(downloads::configure)
+                    .configure(usenet::configure)
 
                     .configure(watch_party::configure)
                     .configure(plex::users::configure)
