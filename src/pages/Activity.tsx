@@ -1,4 +1,7 @@
 import {useMemo, useState} from "react";
+import SessionDetails from "../components/activity/SessionDetails.tsx";
+import ServerStats from "../components/activity/ServerStats.tsx";
+import WatchPartyRooms from "../components/activity/WatchPartyRooms.tsx";
 import {Link, useSearchParams} from "react-router-dom";
 import {
     Button,
@@ -23,7 +26,7 @@ import {
     Tooltip,
 } from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
-import {useArrQueue, useNowPlaying, useQueueActions, useTerminateSession, useWanted, useWantedSearch} from "../hooks/useArr.ts";
+import {useArrQueue, useNowPlaying, useWatchPartyRooms, useQueueActions, useTerminateSession, useWanted, useWantedSearch} from "../hooks/useArr.ts";
 import {HistoryList} from "../components/arr/ArrHistory.tsx";
 import ManualImportModal from "../components/arr/ManualImportModal.tsx";
 import {useServiceUrls} from "../hooks/useDiscover.ts";
@@ -32,7 +35,7 @@ import {formatFileSize, formatTimestamp, plexImage} from "../lib/utils.ts";
 import {useAuth} from "../providers/AuthProvider.tsx";
 import type {ArrQueueItem, PlexNowPlaying, RadarrWantedMovie, SonarrWantedEpisode} from "../lib/types.ts";
 
-type ActivityTab = "watching" | "queue" | "history" | WantedList;
+export type ActivityTab = "watching" | "server" | "queue" | "history" | WantedList;
 type Source = "all" | ArrService;
 
 const episodeCode = (season?: number, episode?: number) =>
@@ -522,8 +525,9 @@ function StopStreamModal({s, onClose}: { s: PlexNowPlaying; onClose: () => void 
     );
 }
 
-function SessionCard({s}: { s: PlexNowPlaying }) {
+function SessionCard({s, canStop}: { s: PlexNowPlaying; canStop: boolean }) {
     const [stopping, setStopping] = useState(false);
+    const [expanded, setExpanded] = useState(false);
     const isEpisode = s.type === "episode";
     const title = isEpisode ? s.grandparentTitle ?? s.title : s.title;
     const sub = isEpisode
@@ -534,7 +538,8 @@ function SessionCard({s}: { s: PlexNowPlaying }) {
     const stateIcon = s.state === "paused" ? "mdi:pause" : s.state === "buffering" ? "mdi:loading" : "mdi:play";
 
     return (
-        <div className="flex gap-3 rounded-large bg-content1/60 ring-1 ring-white/5 p-3 min-w-0">
+        <div className="rounded-large bg-content1/60 ring-1 ring-white/5 min-w-0 self-start">
+        <div className="flex gap-3 p-3 min-w-0">
             <Link to={`/detail/${s.ratingKey}`} className="shrink-0">
                 <div className="w-16 aspect-[2/3] rounded-medium overflow-hidden bg-content2 flex items-center justify-center">
                     {s.thumb
@@ -545,7 +550,7 @@ function SessionCard({s}: { s: PlexNowPlaying }) {
             <div className="flex-1 min-w-0 flex flex-col">
                 <div className="flex items-start gap-2 min-w-0">
                     <Link to={`/detail/${s.ratingKey}`} className="font-semibold truncate hover:underline flex-1 min-w-0">{title}</Link>
-                    {s.sessionId && (
+                    {canStop && s.sessionId && (
                         <Tooltip content="Stop stream" delay={300} closeDelay={0}>
                             <Button isIconOnly size="sm" variant="light" radius="full" className="-mt-1 -mr-1 shrink-0"
                                     aria-label={`Stop ${s.user}'s stream`} onPress={() => setStopping(true)}>
@@ -576,46 +581,63 @@ function SessionCard({s}: { s: PlexNowPlaying }) {
                     </span>
                 </div>
             </div>
+        </div>
+            <button type="button" onClick={() => setExpanded(e => !e)} aria-expanded={expanded}
+                    aria-controls={`session-${s.sessionKey}-details`}
+                    className="w-full flex items-center justify-between gap-2 px-3 py-2 border-t border-white/5 text-xs font-medium text-default-500 hover:text-foreground hover:bg-white/[0.03] rounded-b-large focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+                <span>{expanded ? "Less info" : "More info"}</span>
+                <Icon icon="mdi:chevron-down" width="18" className={`transition-transform motion-reduce:transition-none ${expanded ? "rotate-180" : ""}`}/>
+            </button>
+            {expanded && (
+                <div id={`session-${s.sessionKey}-details`} className="px-3 pb-3 pt-1">
+                    <SessionDetails s={s}/>
+                </div>
+            )}
             {stopping && <StopStreamModal s={s} onClose={() => setStopping(false)}/>}
         </div>
     );
 }
 
-function NowPlayingTab() {
+function NowPlayingTab({canStop}: { canStop: boolean }) {
     const {data: sessions = [], isLoading, isError} = useNowPlaying(true, 5000);
+    const {data: rooms = []} = useWatchPartyRooms();
     if (isLoading) return <div className="flex justify-center py-16"><Spinner/></div>;
     if (isError) return <EmptyState icon="mdi:lan-disconnect" title="Could not reach Plex"/>;
-    if (sessions.length === 0) {
-        return <EmptyState icon="mdi:television-off" title="Nobody is watching" text="Streams on your Plex server show up here as they start."/>;
-    }
     return (
-        <div className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-3">
-            {sessions.map(s => <SessionCard key={s.sessionKey} s={s}/>)}
+        <div className="flex flex-col gap-8">
+            {sessions.length === 0 ? (
+                <EmptyState icon="mdi:television-off" title="Nobody is watching" text="Streams on your Plex server show up here as they start."/>
+            ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-3 items-start">
+                    {sessions.map(s => <SessionCard key={s.sessionKey} s={s} canStop={canStop}/>)}
+                </div>
+            )}
+            {rooms.length > 0 && <WatchPartyRooms rooms={rooms}/>}
         </div>
     );
 }
 
 /* Page ──────────────────────────────────────────────────────────────────── */
 
-/** Sonarr and Radarr activity: the download queue and the Wanted lists. */
-export default function Activity() {
-    const {isAdmin, isGuest} = useAuth();
+/** One Activity section of the Server area: now playing, server resources,
+ *  the download queue, history or a Wanted list. The Server page checks the
+ *  permission for the section before showing it. */
+export default function Activity({tab}: { tab: ActivityTab }) {
+    const {can} = useAuth();
+    const canManageArr = can("arr.manage");
     const {data: urls, isLoading} = useServiceUrls();
     const [params, setParams] = useSearchParams();
     const sources = ([urls?.sonarr_url && "sonarr", urls?.radarr_url && "radarr"].filter(Boolean)) as ArrService[];
 
-    const tabs: ActivityTab[] = isAdmin ? ["watching", "queue", "history", "missing", "cutoff"] : ["queue", "history", "missing", "cutoff"];
-    const tab = (tabs.includes(params.get("tab") as ActivityTab) ? params.get("tab") : tabs[0]) as ActivityTab;
-    const arrTab = tab !== "watching";
+    const arrTab = tab !== "watching" && tab !== "server";
     const rawSource = params.get("source") as Source | null;
     // The Wanted lists come from one arr at a time; the queue can show both.
     const source: Source = tab === "queue"
         ? (rawSource && (rawSource === "all" || sources.includes(rawSource)) ? rawSource : "all")
         : (rawSource && rawSource !== "all" && sources.includes(rawSource) ? rawSource : sources[0] ?? "sonarr");
-    const update = (next: { tab?: ActivityTab; source?: Source }) => {
+    const setSource = (next: Source) => {
         const p = new URLSearchParams(params);
-        if (next.tab) p.set("tab", next.tab);
-        if (next.source) p.set("source", next.source);
+        p.set("source", next);
         setParams(p, {replace: true});
     };
 
@@ -625,56 +647,33 @@ export default function Activity() {
         ...(sources.includes("radarr") ? [{key: "radarr" as const, label: "Movies", icon: "mdi:movie-open"}] : []),
     ];
 
+    if (tab === "watching") return <NowPlayingTab canStop={can("streams.terminate")}/>;
+    if (tab === "server") return <ServerStats/>;
+    if (isLoading) return <div className="flex justify-center py-16"><Spinner/></div>;
+    if (sources.length === 0) {
+        return <EmptyState icon="mdi:connection" title="Sonarr and Radarr aren't set up"
+                           text={can("settings.manage") ? "Add them under Settings to see their downloads here." : "The server owner hasn't connected Sonarr or Radarr yet."}/>;
+    }
     return (
-        <div className="w-full max-w-[1600px] mx-auto px-6 md:px-10 pt-24 pb-12">
-            <div className="flex items-center gap-3 mb-6">
-                <span className="w-11 h-11 rounded-xl bg-primary/15 text-primary flex items-center justify-center">
-                    <Icon icon="mdi:pulse" width="26"/>
-                </span>
-                <div>
-                    <h1 className="text-2xl font-bold">Activity</h1>
-                    <p className="text-sm text-default-500">{isAdmin
-                        ? "Who's watching, what's downloading, and what Sonarr and Radarr are still looking for"
-                        : "Downloads in progress and what Sonarr and Radarr are still looking for"}</p>
-                </div>
-            </div>
-
-            <div className="flex flex-wrap items-end justify-between gap-3 mb-4">
-                <Tabs aria-label="Activity" variant="underlined" selectedKey={tab} onSelectionChange={(k) => update({tab: k as ActivityTab})}>
-                    {tabs.map(t => <Tab key={t} title={{watching: "Now playing", queue: "Queue", history: "History", missing: "Missing", cutoff: "Cutoff unmet"}[t]}/>)}
+        <>
+            {arrTab && sourceOptions.length > 1 && (
+                <Tabs aria-label="Source" size="sm" radius="full" className="mb-4" selectedKey={source} onSelectionChange={(k) => setSource(k as Source)}>
+                    {sourceOptions.map(o => (
+                        <Tab key={o.key} title={<span className="flex items-center gap-1.5"><Icon icon={o.icon} width="16"/>{o.label}</span>}/>
+                    ))}
                 </Tabs>
-                {arrTab && sourceOptions.length > 1 && (
-                    <Tabs aria-label="Source" size="sm" radius="full" selectedKey={source} onSelectionChange={(k) => update({source: k as Source})}>
-                        {sourceOptions.map(o => (
-                            <Tab key={o.key} title={<span className="flex items-center gap-1.5"><Icon icon={o.icon} width="16"/>{o.label}</span>}/>
-                        ))}
-                    </Tabs>
-                )}
-            </div>
-
-            {tab === "watching" ? (
-                <NowPlayingTab/>
-            ) : isLoading ? (
-                <div className="flex justify-center py-16"><Spinner/></div>
-            ) : sources.length === 0 ? (
-                <EmptyState icon="mdi:connection" title="Sonarr and Radarr aren't set up"
-                            text="Add them in Settings to see their download queue and Wanted lists here."/>
+            )}
+            {tab === "queue" ? (
+                <QueueTab sources={sources} source={source} canManage={canManageArr}
+                          urls={{sonarr: urls?.sonarr_url || undefined, radarr: urls?.radarr_url || undefined}}/>
+            ) : source === "all" ? null : tab === "history" ? (
+                <HistoryList key={source} svc={source} canManage={canManageArr}/>
             ) : (
-                <>
-                    {tab === "queue" ? (
-                        <QueueTab sources={sources} source={source} canManage={isAdmin}
-                                  urls={{sonarr: urls?.sonarr_url || undefined, radarr: urls?.radarr_url || undefined}}/>
-                    ) : source === "all" ? null : tab === "history" ? (
-                        <HistoryList key={source} svc={source} canManage={isAdmin}/>
-                    ) : (
-                        <WantedTab key={`${source}-${tab}`} svc={source} list={tab} canSearch={!isGuest} canSearchAll={isAdmin}/>
-                    )}
-                </>
+                <WantedTab key={`${source}-${tab}`} svc={source} list={tab} canSearch={canManageArr} canSearchAll={canManageArr}/>
             )}
-
-            {!isAdmin && !isGuest && tab === "queue" && sources.length > 0 && (
-                <p className="text-xs text-default-500 mt-4">Only the server owner can remove or grab downloads. <Link to="/calendar" className="text-primary">See what's coming up</Link></p>
+            {!canManageArr && tab === "queue" && (
+                <p className="text-xs text-default-500 mt-4">Your role can't remove or grab downloads. <Link to="/calendar" className="text-primary">See what's coming up</Link></p>
             )}
-        </div>
+        </>
     );
 }

@@ -1,0 +1,194 @@
+import {Chip, Select, SelectItem, SelectSection, Spinner} from "@heroui/react";
+import {Icon} from "@iconify-icon/react";
+import {useQuery} from "@tanstack/react-query";
+import {Navigate, NavLink, useNavigate, useParams} from "react-router-dom";
+import {useNowPlaying} from "../hooks/useArr.ts";
+import {api} from "../lib/api.ts";
+import type {Permission, RedactedSettings} from "../lib/types.ts";
+import {useAuth} from "../providers/AuthProvider.tsx";
+import Activity, {type ActivityTab} from "./Activity.tsx";
+import Users from "./Users.tsx";
+import PlexServerSettings from "../components/settings/PlexServerSettings.tsx";
+import ArrSettingsPage from "../components/settings/ArrSettingsPage.tsx";
+import DownloadClientsPage from "../components/settings/DownloadClientsPage.tsx";
+import PlaybackSettings from "../components/settings/PlaybackSettings.tsx";
+
+type Section = {
+    key: string;
+    label: string;
+    icon: string;
+    description: string;
+    /** Needed to see the section; none means everyone. */
+    permission?: Permission;
+};
+
+type Group = { title: string; sections: Section[] };
+
+/** The sidebar, top to bottom. Section keys are the last part of the URL. */
+const GROUPS: Group[] = [
+    {
+        title: "Status",
+        sections: [
+            {key: "now-playing", label: "Now playing", icon: "mdi:play-circle-outline", permission: "dashboard.view",
+                description: "Streams on your Plex server and Playarr's watch parties"},
+            {key: "resources", label: "Resources", icon: "mdi:chart-line", permission: "dashboard.view",
+                description: "CPU, memory and bandwidth of the Plex server"},
+        ],
+    },
+    {
+        title: "Downloads",
+        sections: [
+            {key: "queue", label: "Queue", icon: "mdi:download-outline", permission: "activity.view",
+                description: "What Sonarr and Radarr are downloading now"},
+            {key: "history", label: "History", icon: "mdi:history", permission: "activity.view",
+                description: "Grabs, imports and failures, newest first"},
+            {key: "missing", label: "Missing", icon: "mdi:file-question-outline", permission: "activity.view",
+                description: "Monitored episodes and movies that aren't downloaded yet"},
+            {key: "cutoff", label: "Cutoff unmet", icon: "mdi:arrow-up-bold-circle-outline", permission: "activity.view",
+                description: "Downloads below the quality their profile wants"},
+        ],
+    },
+    {
+        title: "Users",
+        sections: [
+            {key: "users", label: "Users", icon: "mdi:account-multiple-outline", permission: "users.manage",
+                description: "Who can use Playarr, their role and their access. The server owner can always do everything."},
+            {key: "roles", label: "Roles", icon: "mdi:shield-account-outline", permission: "users.manage",
+                description: "What each role may do"},
+            {key: "audit", label: "Audit log", icon: "mdi:clipboard-text-clock-outline", permission: "users.manage",
+                description: "Every change made in Playarr, newest first"},
+        ],
+    },
+    {
+        title: "Settings",
+        sections: [
+            {key: "plex", label: "Plex", icon: "mdi:plex", permission: "settings.manage",
+                description: "The connection to Plex and the Plex Media Server's own settings"},
+            {key: "sonarr", label: "Sonarr", icon: "mdi:television-classic", permission: "settings.manage",
+                description: "Sonarr's connection and settings: media management, profiles, indexers, clients and more"},
+            {key: "radarr", label: "Radarr", icon: "mdi:movie-open-outline", permission: "settings.manage",
+                description: "Radarr's connection and settings: media management, profiles, indexers, clients and more"},
+            {key: "download-clients", label: "Download clients", icon: "mdi:download-network-outline", permission: "settings.manage",
+                description: "SABnzbd, NZBGet, qBittorrent and Transmission, and each client's own settings"},
+        ],
+    },
+    {
+        title: "This browser",
+        sections: [
+            {key: "playback", label: "Playback", icon: "mdi:play-speed",
+                description: "Player preferences, saved in this browser only"},
+        ],
+    },
+];
+
+const ACTIVITY: Record<string, ActivityTab> = {
+    "now-playing": "watching", resources: "server", queue: "queue", history: "history", missing: "missing", cutoff: "cutoff",
+};
+
+/** The sections a user may open, grouped, leaving out empty groups. */
+function useSections(): Group[] {
+    const {can} = useAuth();
+    return GROUPS
+        .map(g => ({...g, sections: g.sections.filter(s => !s.permission || can(s.permission))}))
+        .filter(g => g.sections.length > 0);
+}
+
+/** Path of the first section the user can open, for links into the area. */
+export function useServerHome(): string {
+    const groups = useSections();
+    return `/server/${groups[0]?.sections[0]?.key ?? "playback"}`;
+}
+
+function ServiceSettings({service}: { service: string }) {
+    const {data: settings, isLoading, refetch} = useQuery({
+        queryKey: ["settings"],
+        queryFn: () => api.get<RedactedSettings>("/settings"),
+    });
+    if (isLoading) return <div className="flex justify-center py-16"><Spinner/></div>;
+    const onSaved = () => void refetch();
+    if (service === "plex") return <PlexServerSettings connection={settings?.plex} onSaved={onSaved}/>;
+    if (service === "sonarr" || service === "radarr") {
+        return <ArrSettingsPage key={service} svc={service} connection={settings?.[service]} onSaved={onSaved}/>;
+    }
+    return <DownloadClientsPage clients={settings?.download_clients} onSaved={onSaved}/>;
+}
+
+function SectionContent({section}: { section: string }) {
+    if (ACTIVITY[section]) return <Activity tab={ACTIVITY[section]}/>;
+    if (section === "users" || section === "roles" || section === "audit") return <Users tab={section}/>;
+    if (section === "playback") return <div className="max-w-2xl"><PlaybackSettings/></div>;
+    return <ServiceSettings key={section} service={section}/>;
+}
+
+function SidebarLink({section, count}: { section: Section; count?: number }) {
+    return (
+        <NavLink to={`/server/${section.key}`} replace
+                 className={({isActive}) => `relative flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors ${
+                     isActive ? "bg-white/10 text-foreground font-medium" : "text-default-500 hover:text-foreground hover:bg-white/5"}`}>
+            {({isActive}) => (
+                <>
+                    {isActive && <span className="absolute left-0 top-2 bottom-2 w-0.5 rounded-full bg-primary"/>}
+                    <Icon icon={section.icon} width="18" className={isActive ? "text-primary" : undefined}/>
+                    <span className="flex-1 truncate">{section.label}</span>
+                    {!!count && <Chip size="sm" color="primary" variant="flat" className="h-5 min-w-5 px-0 tabular-nums">{count}</Chip>}
+                </>
+            )}
+        </NavLink>
+    );
+}
+
+/**
+ * The Server area, laid out like Plex's server settings: a sidebar of
+ * sections grouped under headers, and the open section beside it. Each
+ * section shows only to users whose role allows it.
+ */
+export default function Server() {
+    const {section} = useParams();
+    const navigate = useNavigate();
+    const {can, isLoading} = useAuth();
+    const groups = useSections();
+    const {data: sessions} = useNowPlaying(can("dashboard.view"));
+    const watching = sessions?.length ?? 0;
+
+    if (isLoading) return <div className="flex justify-center pt-40"><Spinner/></div>;
+    const all = groups.flatMap(g => g.sections);
+    const current = all.find(s => s.key === section);
+    if (!current) return <Navigate to={`/server/${all[0]?.key ?? "playback"}`} replace/>;
+
+    return (
+        <div className="w-full max-w-[1600px] mx-auto px-6 md:px-10 pt-24 pb-12 flex gap-8">
+            <aside className="hidden md:block w-56 shrink-0">
+                <nav aria-label="Server" className="sticky top-24 flex flex-col gap-5">
+                    {groups.map(g => (
+                        <div key={g.title}>
+                            <p className="px-3 mb-1 text-xs font-semibold uppercase tracking-wider text-default-400">{g.title}</p>
+                            <div className="flex flex-col gap-0.5">
+                                {g.sections.map(s => <SidebarLink key={s.key} section={s} count={s.key === "now-playing" ? watching : undefined}/>)}
+                            </div>
+                        </div>
+                    ))}
+                </nav>
+            </aside>
+
+            <main className="flex-1 min-w-0">
+                <Select aria-label="Section" className="md:hidden mb-5" size="sm" selectedKeys={[current.key]}
+                        startContent={<Icon icon={current.icon} width="18"/>}
+                        onSelectionChange={keys => {
+                            const next = Array.from(keys)[0];
+                            if (next) navigate(`/server/${next}`, {replace: true});
+                        }}>
+                    {groups.map(g => (
+                        <SelectSection key={g.title} title={g.title}>
+                            {g.sections.map(s => <SelectItem key={s.key} startContent={<Icon icon={s.icon} width="18"/>}>{s.label}</SelectItem>)}
+                        </SelectSection>
+                    ))}
+                </Select>
+                <div className="mb-6">
+                    <h1 className="text-2xl font-bold">{current.label}</h1>
+                    <p className="text-sm text-default-500 mt-0.5">{current.description}</p>
+                </div>
+                <SectionContent key={current.key} section={current.key}/>
+            </main>
+        </div>
+    );
+}

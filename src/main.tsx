@@ -1,5 +1,6 @@
 import React from "react";
-import {BrowserRouter, Route, Routes, useLocation, useNavigate} from "react-router-dom";
+import {BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, useSearchParams} from "react-router-dom";
+import Server from "./pages/Server.tsx";
 import ReactDOM from "react-dom/client";
 import {QueryClient, QueryClientProvider} from "@tanstack/react-query";
 import {Toaster} from "sonner";
@@ -14,7 +15,6 @@ import Search from "./pages/Search.tsx";
 import TmdbDetail, {DiscoverRedirect} from "./pages/TmdbDetail.tsx";
 import TmdbSeason from "./pages/TmdbSeason.tsx";
 import Calendar from "./pages/Calendar.tsx";
-import Activity from "./pages/Activity.tsx";
 import Person, {PersonLookup} from "./pages/Person.tsx";
 import Playlist from "./pages/Playlist.tsx";
 import Playlists from "./pages/Playlists.tsx";
@@ -36,6 +36,18 @@ function ScrollToTop() {
     return null;
 }
 
+/** Sends the old /activity?tab= and /users?tab= links to their Server section. */
+function LegacyServerRedirect() {
+    const [params] = useSearchParams();
+    const {pathname} = useLocation();
+    const tab = params.get("tab");
+    const section = pathname === "/users"
+        ? (tab === "roles" || tab === "audit" ? tab : "users")
+        : ({watching: "now-playing", server: "resources"} as Record<string, string>)[tab ?? ""] ?? tab ?? "";
+    const source = params.get("source");
+    return <Navigate to={`/server/${section}${source ? `?source=${encodeURIComponent(source)}` : ""}`} replace/>;
+}
+
 export function AppRoutes({playerElement}: { playerElement?: React.ReactNode }) {
     return (
         <Routes>
@@ -51,7 +63,9 @@ export function AppRoutes({playerElement}: { playerElement?: React.ReactNode }) 
                 <Route path="/person/lookup" element={<PersonLookup/>}/>
                 <Route path="/person/:personId" element={<Person/>}/>
                 <Route path="/calendar" element={<Calendar/>}/>
-                <Route path="/activity" element={<Activity/>}/>
+                <Route path="/server/:section?" element={<Server/>}/>
+                <Route path="/activity" element={<LegacyServerRedirect/>}/>
+                <Route path="/users" element={<LegacyServerRedirect/>}/>
                 <Route path="/playlists" element={<Playlists/>}/>
                 <Route path="/playlist/:id" element={<Playlist/>}/>
             </Route>
