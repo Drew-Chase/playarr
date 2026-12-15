@@ -18,6 +18,7 @@ import DownloaderSettingsPage from "../components/usenet/DownloaderSettingsPage.
 import IndexersSettingsPage from "../components/usenet/IndexersSettingsPage.tsx";
 import IndexerSearch from "../components/usenet/IndexerSearch.tsx";
 import WatchHistory from "../components/activity/WatchHistory.tsx";
+import PlexTasks from "../components/activity/PlexTasks.tsx";
 import WatchStats from "../components/activity/WatchStats.tsx";
 
 type Section = {
@@ -40,6 +41,8 @@ const GROUPS: Group[] = [
                 description: "Streams on your Plex server and Playarr's watch parties"},
             {key: "resources", label: "Resources", icon: "mdi:chart-line", permission: "dashboard.view",
                 description: "CPU, memory and bandwidth of the Plex server"},
+            {key: "tasks", label: "Background tasks", icon: "mdi:cog-sync-outline", permission: "libraries.manage",
+                description: "What Plex is doing in the background, and its scheduled maintenance"},
             {key: "watch-history", label: "Watch history", icon: "mdi:play-box-multiple-outline", permission: "dashboard.view",
                 description: "Who watched what, when and on which device"},
             {key: "statistics", label: "Statistics", icon: "mdi:chart-box-outline", permission: "dashboard.view",
@@ -140,6 +143,7 @@ function SectionContent({section}: { section: string }) {
     if (section === "playback") return <div className="max-w-2xl"><PlaybackSettings/></div>;
     if (section === "libraries") return <LibrariesPage/>;
     if (section === "watch-history") return <WatchHistory/>;
+    if (section === "tasks") return <PlexTasks/>;
     if (section === "statistics") return <WatchStats/>;
     if (section === "downloader") return <DownloaderPage/>;
     if (section === "indexer-search") return <IndexerSearch/>;

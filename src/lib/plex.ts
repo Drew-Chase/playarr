@@ -57,6 +57,14 @@ export interface PlexActivity {
     library_key: string | null;
 }
 
+/** Plex's scheduled maintenance tasks (`GET /api/plex/maintenance/butler`). */
+export interface PlexButler {
+    tasks: { name: string; title: string; description: string; enabled: boolean; interval: number; randomized: boolean }[];
+    /** Hours (0 to 23, server time) of the window Plex runs them in. */
+    start_hour: number | null;
+    end_hour: number | null;
+}
+
 export const plexApi = {
     getStatus: () => api.get<{ setup_complete: boolean; version: string; debug: boolean }>("/status"),
 
@@ -268,6 +276,9 @@ export const plexApi = {
     cleanBundles: () => api.post<{ success: boolean }>("/plex/maintenance/clean-bundles"),
     optimizeDatabase: () => api.post<{ success: boolean }>("/plex/maintenance/optimize"),
     activities: () => api.get<PlexActivity[]>("/plex/maintenance/activities"),
+    cancelActivity: (uuid: string) => api.delete<{ success: boolean }>(`/plex/maintenance/activities/${encodeURIComponent(uuid)}`),
+    butler: () => api.get<PlexButler>("/plex/maintenance/butler"),
+    runButlerTask: (name: string) => api.post<{ success: boolean }>(`/plex/maintenance/butler/${encodeURIComponent(name)}`),
 
     // Fix match and advanced settings (admin only)
     searchMatches: (id: string, search: { title?: string; year?: number }) =>

@@ -362,3 +362,34 @@ export function usePlexAccounts() {
         retry: false,
     });
 }
+
+/** Cancel a Plex background activity that allows it. */
+export function useCancelActivity() {
+    const qc = useQueryClient();
+    return useMutation({
+        mutationFn: (a: PlexActivity) => plexApi.cancelActivity(a.uuid),
+        onSuccess: (_, a) => {
+            toast.success(`Cancelled ${a.title}`);
+            void qc.invalidateQueries({queryKey: ["plex", "activities"]});
+        },
+        onError: (err) => toast.error(`Could not cancel: ${errorMessage(err)}`),
+    });
+}
+
+/** Plex's scheduled Butler tasks and their window. */
+export function useButler() {
+    return useQuery({queryKey: ["plex", "butler"], queryFn: plexApi.butler, retry: false});
+}
+
+/** Run a Butler task now. */
+export function useRunButlerTask() {
+    const qc = useQueryClient();
+    return useMutation({
+        mutationFn: (t: { name: string; title: string }) => plexApi.runButlerTask(t.name),
+        onSuccess: (_, t) => {
+            toast.success(`Started ${t.title}`, {description: "Plex runs it in the background."});
+            void qc.invalidateQueries({queryKey: ["plex", "activities"]});
+        },
+        onError: (err) => toast.error(`Could not start the task: ${errorMessage(err)}`),
+    });
+}
