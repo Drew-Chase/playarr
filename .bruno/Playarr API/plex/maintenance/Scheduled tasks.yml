@@ -1,0 +1,32 @@
+info:
+  name: Scheduled tasks
+  type: http
+  seq: 5
+
+http:
+  method: GET
+  url: "{{baseUrl}}/plex/maintenance/butler"
+  body:
+    type: json
+    data: |-
+      {
+        "tasks": [
+          {
+            "name": "BackupDatabase",
+            "title": "Backup Database",
+            "description": "Create a backup of the database",
+            "enabled": true,
+            "interval": 3,
+            "randomized": false
+          }
+        ],
+        "start_hour": 2,
+        "end_hour": 5
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

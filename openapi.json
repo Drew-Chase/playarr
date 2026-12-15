@@ -4869,6 +4869,105 @@
           }
         }
       }
+    },
+    "/plex/maintenance/activities/{uuid}": {
+      "delete": {
+        "tags": [
+          "Libraries"
+        ],
+        "operationId": "cancelPlexActivity",
+        "summary": "Cancel a background activity (needs the libraries.manage permission)",
+        "description": "Stops an activity Plex marked as cancellable (see GET /plex/maintenance/activities).",
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "description": "The activity's uuid",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F-]{1,64}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/plex/maintenance/butler": {
+      "get": {
+        "tags": [
+          "Libraries"
+        ],
+        "operationId": "plexButlerTasks",
+        "summary": "Scheduled tasks (needs the libraries.manage permission)",
+        "description": "Plex's Butler tasks (backups, optimizing, refreshing and more), how often each runs, and the hours of the window Plex runs them in.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/plex/maintenance/butler/{task}": {
+      "post": {
+        "tags": [
+          "Libraries"
+        ],
+        "operationId": "runPlexButlerTask",
+        "summary": "Run a scheduled task now (needs the libraries.manage permission)",
+        "description": "Starts a Butler task now instead of in its window. Plex runs it in the background.",
+        "parameters": [
+          {
+            "name": "task",
+            "in": "path",
+            "required": true,
+            "description": "The task's name, e.g. BackupDatabase",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9]{1,64}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
     }
   },
   "components": {
