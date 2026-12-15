@@ -28,7 +28,7 @@ export default function PlexSettings({current, onSaved}: PlexSettingsProps) {
     };
 
     return (
-        <div className="max-w-lg space-y-4">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
             <Input
                 label="Plex Server URL"
                 value={url}
@@ -44,7 +44,7 @@ export default function PlexSettings({current, onSaved}: PlexSettingsProps) {
                 description="Required for library access. Found in Plex server XML settings."
                 autoComplete={"one-time-code"}
             />
-            <div className="flex gap-2">
+            <div className="flex gap-2 lg:col-span-2">
                 <Button color="primary" onPress={handleSave} isLoading={saving}>Save</Button>
                 <ConnectionTest service="plex" params={{url, token}}/>
             </div>

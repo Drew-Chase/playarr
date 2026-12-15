@@ -28,7 +28,7 @@ export default function SonarrSettings({current, onSaved}: SonarrSettingsProps) 
     };
 
     return (
-        <div className="max-w-lg space-y-4">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
             <Input
                 label="Sonarr URL"
                 value={url}
@@ -43,7 +43,7 @@ export default function SonarrSettings({current, onSaved}: SonarrSettingsProps) 
                 placeholder={current?.has_api_key ? "••••••••" : "Enter Sonarr API key"}
                 autoComplete={"one-time-code"}
             />
-            <div className="flex gap-2">
+            <div className="flex gap-2 lg:col-span-2">
                 <Button color="primary" onPress={handleSave} isLoading={saving}>Save</Button>
                 <ConnectionTest service="sonarr" params={{url, api_key: apiKey}}/>
             </div>

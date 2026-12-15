@@ -8,7 +8,6 @@ export default function PlaybackSettings() {
     return (
         <Card className="bg-content2">
             <CardBody className="space-y-3">
-                <h3 className="text-sm font-semibold">Playback</h3>
                 <div className="flex items-center justify-between gap-4">
                     <div>
                         <p className="text-sm">Auto-skip intro</p>
