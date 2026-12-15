@@ -16,6 +16,78 @@ pub struct AppConfig {
     /// The built-in Usenet downloader.
     #[serde(default)]
     pub usenet: UsenetConfig,
+    /// Newznab indexers searched from Playarr.
+    #[serde(default)]
+    pub indexers: Vec<IndexerConfig>,
+}
+
+/// A Newznab indexer. The API key is a secret.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct IndexerConfig {
+    #[serde(default = "generate_client_id")]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    pub url: String,
+    #[serde(default = "default_api_path")]
+    pub api_path: String,
+    #[serde(default)]
+    pub api_key: String,
+    /// Newznab categories searched when a search names none.
+    #[serde(default)]
+    pub categories: Vec<u32>,
+    /// 1 is searched and preferred first; ties keep list order.
+    #[serde(default = "default_indexer_priority")]
+    pub priority: u32,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_true")]
+    pub enable_rss: bool,
+    /// Used by searches started from Playarr's search page.
+    #[serde(default = "default_true")]
+    pub enable_interactive: bool,
+    /// Used by searches Playarr starts on its own.
+    #[serde(default = "default_true")]
+    pub enable_automatic: bool,
+    /// Requests per day (UTC); none means unlimited.
+    #[serde(default)]
+    pub api_limit: Option<u32>,
+    /// NZB downloads per day (UTC); none means unlimited.
+    #[serde(default)]
+    pub grab_limit: Option<u32>,
+    #[serde(default = "default_indexer_timeout")]
+    pub timeout_secs: u32,
+}
+
+impl Default for IndexerConfig {
+    fn default() -> Self {
+        Self {
+            id: generate_client_id(),
+            name: String::new(),
+            url: String::new(),
+            api_path: default_api_path(),
+            api_key: String::new(),
+            categories: Vec::new(),
+            priority: default_indexer_priority(),
+            enabled: true,
+            enable_rss: true,
+            enable_interactive: true,
+            enable_automatic: true,
+            api_limit: None,
+            grab_limit: None,
+            timeout_secs: default_indexer_timeout(),
+        }
+    }
+}
+
+fn default_api_path() -> String {
+    "/api".into()
+}
+fn default_indexer_priority() -> u32 {
+    25
+}
+fn default_indexer_timeout() -> u32 {
+    30
 }
 
 /// The built-in Usenet downloader: news servers, categories, folders and

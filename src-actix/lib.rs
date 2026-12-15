@@ -23,6 +23,7 @@ mod radarr;
 mod settings;
 mod sonarr;
 mod users;
+mod indexers;
 mod usenet;
 
 mod watch_party;
@@ -94,6 +95,7 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
     let health_state = web::Data::new(status_endpoints::new_health_state());
     let database = db::Db::open(&db::database_path())?;
     let usenet = web::Data::new(usenet::Usenet::new(shared_config.clone(), database.clone()));
+    let indexers = web::Data::new(indexers::Indexers::new(shared_config.clone(), database.clone()));
     let users = web::Data::new(users::Users::new(database, shared_config.clone()));
     usenet.start().await?;
 
@@ -167,6 +169,7 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
             .app_data(session_key.clone())
             .app_data(users.clone())
             .app_data(usenet.clone())
+            .app_data(indexers.clone())
             .service(
                 web::scope("api")
                     // Every /api route needs a signed session except sign-in, setup and status.
@@ -214,6 +217,7 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
                     .configure(introdb::configure)
                     .configure(downloads::configure)
                     .configure(usenet::configure)
+                    .configure(indexers::configure)
 
                     .configure(watch_party::configure)
                     .configure(plex::users::configure)

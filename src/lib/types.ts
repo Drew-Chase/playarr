@@ -296,6 +296,7 @@ export type Permission =
     | "arr.request"
     | "arr.manage"
     | "downloads.manage"
+    | "indexers.search"
     | "activity.view"
     | "dashboard.view"
     | "streams.terminate"

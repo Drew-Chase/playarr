@@ -22,6 +22,8 @@ pub enum Permission {
     ArrManage,
     #[serde(rename = "downloads.manage")]
     DownloadsManage,
+    #[serde(rename = "indexers.search")]
+    IndexersSearch,
     #[serde(rename = "activity.view")]
     ActivityView,
     #[serde(rename = "dashboard.view")]
@@ -46,6 +48,7 @@ pub const ALL: &[Permission] = &[
     ArrRequest,
     ArrManage,
     DownloadsManage,
+    IndexersSearch,
     ActivityView,
     DashboardView,
     StreamsTerminate,
@@ -64,6 +67,7 @@ impl Permission {
             ArrRequest => "arr.request",
             ArrManage => "arr.manage",
             DownloadsManage => "downloads.manage",
+            IndexersSearch => "indexers.search",
             ActivityView => "activity.view",
             DashboardView => "dashboard.view",
             StreamsTerminate => "streams.terminate",
@@ -87,6 +91,7 @@ impl Permission {
             ArrRequest => "Add titles to Sonarr and Radarr",
             ArrManage => "Manage Sonarr and Radarr",
             DownloadsManage => "Manage downloads",
+            IndexersSearch => "Search indexers",
             ActivityView => "View downloads and history",
             DashboardView => "View the server dashboard",
             StreamsTerminate => "Stop other people's streams",
@@ -110,7 +115,10 @@ impl Permission {
             ArrManage => {
                 "Edit, monitor, search for, import and remove series and movies, and manage the queue."
             }
-            DownloadsManage => "Pause, resume and reorder downloads in the download clients.",
+            DownloadsManage => {
+                "Pause, resume, reorder and add downloads, in the download clients and Playarr's downloader."
+            }
+            IndexersSearch => "Search the Usenet indexers and see their results.",
             ActivityView => "See the download queue, history and wanted lists.",
             DashboardView => "See who is watching, server load and bandwidth.",
             StreamsTerminate => "Stop a stream on the Plex server, with a message to the viewer.",
@@ -125,7 +133,7 @@ impl Permission {
             MetadataEdit | CollectionsManage | LibrariesManage | LibrariesEdit | MediaDelete => {
                 "Library"
             },
-            ArrRequest | ArrManage | DownloadsManage | ActivityView => "Downloads",
+            ArrRequest | ArrManage | DownloadsManage | IndexersSearch | ActivityView => "Downloads",
             DashboardView | StreamsTerminate => "Server",
             SettingsManage | UsersManage => "Administration",
         }
@@ -168,6 +176,7 @@ pub const PRESETS: &[Preset] = &[
             ArrRequest,
             ArrManage,
             DownloadsManage,
+            IndexersSearch,
             ActivityView,
             DashboardView,
         ],

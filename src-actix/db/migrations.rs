@@ -121,6 +121,35 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (server_id, day)
     );
     "#,
+    // 3: Newznab indexers: their capabilities, daily use and health.
+    r#"
+    CREATE TABLE indexer_caps (
+        indexer_id TEXT PRIMARY KEY,
+        -- JSON of what t=caps returned
+        caps       TEXT NOT NULL,
+        fetched_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE indexer_usage (
+        indexer_id TEXT NOT NULL,
+        -- YYYY-MM-DD, UTC
+        day        TEXT NOT NULL,
+        queries    INTEGER NOT NULL DEFAULT 0,
+        grabs      INTEGER NOT NULL DEFAULT 0,
+        failures   INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (indexer_id, day)
+    );
+
+    -- Consecutive failures and the back-off they caused.
+    CREATE TABLE indexer_health (
+        indexer_id      TEXT PRIMARY KEY,
+        failures        INTEGER NOT NULL DEFAULT 0,
+        disabled_until  INTEGER,
+        last_error      TEXT,
+        last_failure_at INTEGER,
+        last_success_at INTEGER
+    );
+    "#,
 ];
 
 #[cfg(test)]
