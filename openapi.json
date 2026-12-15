@@ -4968,6 +4968,31 @@
           }
         }
       }
+    },
+    "/plex/settings/remote-access": {
+      "get": {
+        "tags": [
+          "Settings"
+        ],
+        "operationId": "plexRemoteAccess",
+        "summary": "Plex remote access status (needs the settings.manage permission)",
+        "description": "Whether players outside the network can reach the Plex server: Plex's mapping state (mapped, failed, waiting, unknown), its error, and the public and private address and port. The account token Plex returns with it is never passed on. The remote access settings themselves (PublishServerOnPlexOnlineKey, ManualPortMappingMode, ManualPortMappingPort, WanTotalMaxUploadRate, WanPerStreamMaxUploadRate) are listed and changed with /plex/settings in the group remote.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
     }
   },
   "components": {
