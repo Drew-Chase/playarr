@@ -1,0 +1,19 @@
+info:
+  name: Empty a library's trash
+  type: http
+  seq: 6
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/libraries/:key/empty-trash"
+  params:
+    - name: key
+      value: ""
+      type: path
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

@@ -4591,6 +4591,118 @@
           }
         }
       }
+    },
+    "/libraries/{key}/empty-trash": {
+      "put": {
+        "tags": [
+          "Libraries"
+        ],
+        "operationId": "emptyLibraryTrash",
+        "summary": "Empty a library's trash (needs the libraries.manage permission)",
+        "description": "Plex removes the items whose files are gone. It runs in the background; the work shows up in /plex/maintenance/activities.",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "description": "Library section key",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/plex/maintenance/activities": {
+      "get": {
+        "tags": [
+          "Libraries"
+        ],
+        "operationId": "plexActivities",
+        "summary": "What Plex is working on (needs the libraries.manage permission)",
+        "description": "Plex's background activities (scans, refreshes, analysis, optimizing). progress runs 0 to 100 and is -1 when Plex doesn't know; library_key is set when the work belongs to one library.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/plex/maintenance/clean-bundles": {
+      "post": {
+        "tags": [
+          "Libraries"
+        ],
+        "operationId": "cleanBundles",
+        "summary": "Clean bundles (needs the libraries.manage permission)",
+        "description": "Plex deletes artwork and metadata bundles that no item uses any more. Runs in the background.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/plex/maintenance/optimize": {
+      "post": {
+        "tags": [
+          "Libraries"
+        ],
+        "operationId": "optimizePlexDatabase",
+        "summary": "Optimize the Plex database (needs the libraries.manage permission)",
+        "description": "Plex compacts and reindexes its database in the background. Plex may answer slowly until it finishes.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
     }
   },
   "components": {

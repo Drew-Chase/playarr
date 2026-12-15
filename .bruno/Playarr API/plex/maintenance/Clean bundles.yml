@@ -1,0 +1,15 @@
+info:
+  name: Clean bundles
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: "{{baseUrl}}/plex/maintenance/clean-bundles"
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

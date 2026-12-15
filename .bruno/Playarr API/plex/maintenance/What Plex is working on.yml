@@ -1,0 +1,29 @@
+info:
+  name: What Plex is working on
+  type: http
+  seq: 1
+
+http:
+  method: GET
+  url: "{{baseUrl}}/plex/maintenance/activities"
+  body:
+    type: json
+    data: |-
+      [
+        {
+          "uuid": "6f1c…",
+          "type": "library.update.section",
+          "title": "Scanning Movies",
+          "subtitle": "Inception",
+          "progress": 42,
+          "cancellable": true,
+          "library_key": "1"
+        }
+      ]
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
