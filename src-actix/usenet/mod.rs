@@ -2,17 +2,24 @@
 //!
 //! - `nntp`, `pool`: talking to news servers
 //! - `nzb`, `queue`, `jobs`: NZBs, the job queue and history (SQLite)
+//! - `engine`, `yenc`: fetching, decoding and writing articles
+//! - `postproc`: verify, repair, unpack and move finished jobs
 //! - `settings`: servers, categories, folders and post-processing (in
 //!   `config.toml`, secrets redacted)
 //! - `endpoints`: `/api/usenet/...` for the UI
 
 pub mod endpoints;
+pub mod engine;
 pub mod jobs;
 pub mod nntp;
 pub mod nzb;
 pub mod pool;
+pub mod postproc;
 pub mod queue;
 pub mod settings;
+#[cfg(test)]
+mod tests;
+pub mod yenc;
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -94,11 +101,14 @@ pub struct Usenet {
     persist: Arc<Notify>,
     pub(crate) speed: Arc<SpeedMeter>,
     pub(crate) http: reqwest::Client,
+    pub(crate) engine: Arc<engine::Engine>,
 }
 
 impl Usenet {
     pub fn new(config: SharedConfig, db: Db) -> Self {
+        let cache_mb = config.read().map(|c| c.usenet.article_cache_mb).unwrap_or(128);
         let usenet = Self {
+            engine: Arc::new(engine::Engine::new(cache_mb)),
             config,
             db,
             servers: Arc::new(RwLock::new(Arc::new(Vec::new()))),
@@ -135,6 +145,7 @@ impl Usenet {
         });
         let this = self.clone();
         actix_web::rt::spawn(jobs::watch_folder(this));
+        self.start_engine();
         Ok(())
     }
 
@@ -227,6 +238,12 @@ impl Usenet {
         next.truncate(64);
         if let Ok(mut servers) = self.servers.write() {
             *servers = Arc::new(next);
+        }
+        // Retry lists record servers by position, which may have changed.
+        if let Ok(mut q) = self.queue.lock() {
+            for job in q.jobs.iter_mut() {
+                job.retry.iter_mut().for_each(|r| r.tried = 0);
+            }
         }
         self.wake();
     }

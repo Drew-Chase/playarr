@@ -1,0 +1,551 @@
+//! The download engine: one worker per server connection fetches articles,
+//! the blocking pool decodes them, and one writer thread puts each decoded
+//! part at its offset in its file.
+//!
+//! Servers are tried by priority. New articles go to the primary servers
+//! (the lowest priority number that is up); an article a server doesn't have
+//! (430) goes back on the job's retry list for the next server, and is marked
+//! missing once every server has been asked.
+
+use std::collections::{HashMap, HashSet};
+use std::fs::File;
+use std::io::{Seek, SeekFrom, Write};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
+
+use log::{debug, error, warn};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
+
+use super::Usenet;
+use super::pool::ServerPool;
+use super::queue::{JobStatus, Retry};
+use super::yenc;
+use crate::config::models::UsenetPriority;
+
+/// One article to fetch.
+#[derive(Debug, Clone)]
+pub struct Work {
+    pub job_id: String,
+    pub file: usize,
+    pub segment: usize,
+    pub message_id: String,
+    /// Servers that already said they don't have it.
+    pub tried: u64,
+}
+
+enum WriterMsg {
+    Write {
+        work: Work,
+        path: PathBuf,
+        decoded: yenc::Decoded,
+        _permit: OwnedSemaphorePermit,
+    },
+    /// Close every open file, then reply (post-processing moves files, which
+    /// Windows refuses while they are open).
+    Flush(oneshot::Sender<()>),
+}
+
+/// Engine state shared by the workers, the writer and post-processing.
+pub struct Engine {
+    writer: Mutex<Option<mpsc::Sender<WriterMsg>>>,
+    /// Decoded articles not yet written, in KiB.
+    cache: Arc<Semaphore>,
+    cache_kib: AtomicU32,
+    /// Workers running per server pool (by pool address).
+    workers: Mutex<HashMap<usize, u32>>,
+    /// Jobs whose post-processing has started.
+    pub(crate) post_running: Mutex<HashSet<String>>,
+    /// Post-processing runs one job at a time.
+    pub(crate) post_lock: tokio::sync::Mutex<()>,
+}
+
+impl Engine {
+    pub fn new(cache_mb: u64) -> Self {
+        let kib = (cache_mb.clamp(16, 4096) * 1024) as u32;
+        Self {
+            writer: Mutex::new(None),
+            cache: Arc::new(Semaphore::new(kib as usize)),
+            cache_kib: AtomicU32::new(kib),
+            workers: Mutex::new(HashMap::new()),
+            post_running: Mutex::new(HashSet::new()),
+            post_lock: tokio::sync::Mutex::new(()),
+        }
+    }
+
+    /// Decoded data waiting to be written, in bytes.
+    pub fn cache_used(&self) -> u64 {
+        let total = self.cache_kib.load(Ordering::Relaxed) as u64;
+        total.saturating_sub(self.cache.available_permits() as u64) * 1024
+    }
+}
+
+fn pool_key(pool: &Arc<ServerPool>) -> usize {
+    Arc::as_ptr(pool) as usize
+}
+
+impl Usenet {
+    /// Start the writer thread and the supervisor that keeps one worker per
+    /// server connection and moves finished jobs on to post-processing.
+    pub fn start_engine(&self) {
+        let (tx, rx) = mpsc::channel::<WriterMsg>();
+        if let Ok(mut w) = self.engine.writer.lock() {
+            *w = Some(tx);
+        }
+        let this = self.clone();
+        if let Err(e) = std::thread::Builder::new()
+            .name("usenet-writer".into())
+            .spawn(move || this.writer_thread(rx))
+        {
+            error!("Could not start the Usenet writer: {e}");
+            return;
+        }
+        let this = self.clone();
+        actix_web::rt::spawn(async move { this.supervise().await });
+    }
+
+    async fn supervise(&self) {
+        let mut tick = tokio::time::interval(Duration::from_secs(1));
+        let mut flushed: HashMap<String, (u64, u64)> = HashMap::new();
+        let mut since_stats = 0u32;
+        loop {
+            tick.tick().await;
+            let enabled = self.usenet_config().enabled;
+            if enabled {
+                for pool in self.servers().iter() {
+                    let want = pool.config.connections.clamp(1, 100);
+                    let key = pool_key(pool);
+                    let running = self.engine.workers.lock().map(|w| *w.get(&key).unwrap_or(&0)).unwrap_or(want);
+                    for _ in running..want {
+                        if let Ok(mut w) = self.engine.workers.lock() {
+                            *w.entry(key).or_insert(0) += 1;
+                        }
+                        let this = self.clone();
+                        let pool = pool.clone();
+                        actix_web::rt::spawn(async move { this.worker(pool).await });
+                    }
+                }
+            }
+            self.tick_jobs();
+            since_stats += 1;
+            if since_stats >= 60 {
+                since_stats = 0;
+                self.save_server_stats(&mut flushed).await;
+            }
+        }
+    }
+
+    /// Count download time and hand finished downloads to post-processing.
+    fn tick_jobs(&self) {
+        let mut ready = Vec::new();
+        if let Ok(mut q) = self.queue.lock() {
+            for job in q.jobs.iter_mut() {
+                let inflight = job.files.iter().any(|f| f.inflight.count() > 0);
+                match job.status {
+                    JobStatus::Downloading if !inflight && job.download_complete() => {
+                        job.status = JobStatus::Verifying;
+                        job.dirty = true;
+                        ready.push(job.id.clone());
+                    }
+                    JobStatus::Queued if !inflight && job.download_complete() => {
+                        job.status = JobStatus::Verifying;
+                        job.dirty = true;
+                        ready.push(job.id.clone());
+                    }
+                    JobStatus::Downloading => {
+                        job.download_secs += 1;
+                    }
+                    s if s.is_post_processing() => ready.push(job.id.clone()),
+                    _ => {}
+                }
+            }
+        }
+        for id in ready {
+            let started = self.engine.post_running.lock().map(|mut r| r.insert(id.clone())).unwrap_or(false);
+            if started {
+                let this = self.clone();
+                actix_web::rt::spawn(async move { this.post_process(id).await });
+            }
+        }
+    }
+
+    async fn worker(&self, pool: Arc<ServerPool>) {
+        let key = pool_key(&pool);
+        loop {
+            let servers = self.servers();
+            let Some(index) = servers.iter().position(|p| Arc::ptr_eq(p, &pool)) else { break };
+            if !self.usenet_config().enabled {
+                break;
+            }
+            let wakeup = self.work.notified();
+            let batch = self.pick(&servers, index, pool.config.pipelining.clamp(1, 16) as usize);
+            if batch.is_empty() {
+                tokio::select! {
+                    _ = wakeup => {}
+                    _ = tokio::time::sleep(Duration::from_secs(2)) => {}
+                }
+                continue;
+            }
+            let mut conn = match pool.get().await {
+                Ok(c) => c,
+                Err(_) => {
+                    // Down: an optional server is skipped for these articles;
+                    // a required one is waited for.
+                    for w in batch {
+                        self.release(w, if pool.config.optional { Some(index) } else { None });
+                    }
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                    continue;
+                }
+            };
+            let ids: Vec<&str> = batch.iter().map(|w| w.message_id.as_str()).collect();
+            match conn.get().bodies(&ids).await {
+                Ok(bodies) => {
+                    drop(conn);
+                    for (work, body) in batch.into_iter().zip(bodies) {
+                        match body {
+                            Some(raw) => self.received(&pool, work, raw).await,
+                            None => self.article_missing(&servers, &pool, work, index),
+                        }
+                    }
+                }
+                Err(e) => {
+                    debug!("{}: {e}", pool.config.name);
+                    conn.discard();
+                    pool.counters.errors.fetch_add(1, Ordering::Relaxed);
+                    for w in batch {
+                        self.release(w, None);
+                    }
+                }
+            }
+        }
+        if let Ok(mut w) = self.engine.workers.lock()
+            && let Some(n) = w.get_mut(&key)
+        {
+            *n = n.saturating_sub(1);
+        }
+    }
+
+    /// Choose up to `max` articles for server `s`.
+    pub(crate) fn pick(&self, servers: &[Arc<ServerPool>], s: usize, max: usize) -> Vec<Work> {
+        let me = &servers[s];
+        let available: Vec<bool> = servers.iter().map(|p| !(p.backing_off() && p.config.optional)).collect();
+        let primary = servers
+            .iter()
+            .zip(&available)
+            .filter(|(_, a)| **a)
+            .map(|(p, _)| p.config.priority)
+            .min();
+        let my_priority = me.config.priority;
+        let bit = 1u64 << s;
+        let all_bits: u64 = available.iter().enumerate().filter(|(_, a)| **a).map(|(i, _)| 1u64 << i).sum();
+        let exhausted = |tried: u64| tried & all_bits == all_bits;
+        let my_turn = |tried: u64| {
+            servers
+                .iter()
+                .enumerate()
+                .all(|(i, p)| p.config.priority >= my_priority || tried & (1 << i) != 0 || !available[i])
+        };
+        let retention = (me.config.retention_days > 0).then(|| me.config.retention_days as i64 * 86_400);
+        let now = chrono::Utc::now().timestamp();
+
+        let mut out = Vec::new();
+        let Ok(mut q) = self.queue.lock() else { return out };
+        let paused = q.paused;
+        for job in q.jobs.iter_mut() {
+            if !matches!(job.status, JobStatus::Queued | JobStatus::Downloading)
+                || (paused && job.priority != UsenetPriority::Force)
+            {
+                continue;
+            }
+            // Articles other servers didn't have.
+            let mut k = 0;
+            while k < job.retry.len() && out.len() < max {
+                let r = job.retry[k];
+                if exhausted(r.tried) {
+                    job.retry.remove(k);
+                    let f = &mut job.files[r.file];
+                    f.missing.set(r.segment, true);
+                    job.dirty = true;
+                } else if r.tried & bit == 0 && my_turn(r.tried) {
+                    job.retry.remove(k);
+                    let f = &mut job.files[r.file];
+                    f.inflight.set(r.segment, true);
+                    out.push(Work {
+                        job_id: job.id.clone(),
+                        file: r.file,
+                        segment: r.segment,
+                        message_id: f.nzb.segments[r.segment].message_id.clone(),
+                        tried: r.tried,
+                    });
+                } else {
+                    k += 1;
+                }
+            }
+            // New articles go to the primary servers.
+            if primary == Some(my_priority) {
+                for (fi, f) in job.files.iter_mut().enumerate() {
+                    if f.deferred {
+                        continue;
+                    }
+                    let too_old = retention.is_some_and(|r| f.nzb.date > 0 && now - f.nzb.date > r);
+                    while f.cursor < f.segments() && out.len() < max {
+                        let si = f.cursor;
+                        f.cursor += 1;
+                        if f.done.get(si) || f.missing.get(si) || f.inflight.get(si) {
+                            continue;
+                        }
+                        if too_old {
+                            // Past this server's retention: straight to the next server.
+                            job.retry.push_back(Retry { file: fi, segment: si, tried: bit });
+                            continue;
+                        }
+                        f.inflight.set(si, true);
+                        out.push(Work {
+                            job_id: job.id.clone(),
+                            file: fi,
+                            segment: si,
+                            message_id: f.nzb.segments[si].message_id.clone(),
+                            tried: 0,
+                        });
+                    }
+                    if out.len() >= max {
+                        break;
+                    }
+                }
+            }
+            if !out.is_empty() {
+                if job.status == JobStatus::Queued {
+                    job.status = JobStatus::Downloading;
+                    job.started_at.get_or_insert(now);
+                    job.dirty = true;
+                }
+                break;
+            }
+        }
+        out
+    }
+
+    /// Put an article back for another try; `skip` marks a server that
+    /// shouldn't be asked again.
+    fn release(&self, work: Work, skip: Option<usize>) {
+        if let Ok(mut q) = self.queue.lock()
+            && let Some(job) = q.get_mut(&work.job_id)
+            && let Some(f) = job.files.get_mut(work.file)
+        {
+            f.inflight.set(work.segment, false);
+            let tried = work.tried | skip.map_or(0, |s| 1 << s);
+            job.retry.push_front(Retry { file: work.file, segment: work.segment, tried });
+        }
+        self.wake();
+    }
+
+    fn article_missing(&self, servers: &[Arc<ServerPool>], pool: &ServerPool, work: Work, s: usize) {
+        pool.counters.missing.fetch_add(1, Ordering::Relaxed);
+        let tried = work.tried | (1 << s);
+        let all = servers.iter().enumerate().fold(0u64, |acc, (i, _)| acc | 1 << i);
+        if let Ok(mut q) = self.queue.lock()
+            && let Some(job) = q.get_mut(&work.job_id)
+            && let Some(f) = job.files.get_mut(work.file)
+        {
+            f.inflight.set(work.segment, false);
+            if tried & all == all {
+                f.missing.set(work.segment, true);
+                job.dirty = true;
+            } else {
+                job.retry.push_back(Retry { file: work.file, segment: work.segment, tried });
+            }
+        }
+        self.wake();
+    }
+
+    /// Decode a fetched article off the async threads and queue it for writing.
+    async fn received(&self, pool: &ServerPool, work: Work, raw: Vec<u8>) {
+        let len = raw.len() as u64;
+        pool.counters.bytes.fetch_add(len, Ordering::Relaxed);
+        pool.counters.articles.fetch_add(1, Ordering::Relaxed);
+        self.speed.total.fetch_add(len, Ordering::Relaxed);
+        let decoded = match tokio::task::spawn_blocking(move || yenc::decode(&raw)).await {
+            Ok(Ok(d)) => d,
+            Ok(Err(e)) => {
+                // Not yEnc (or truncated): treat it like a damaged article.
+                warn!("Article {} could not be decoded: {e}", work.message_id);
+                self.article_failed(work);
+                return;
+            }
+            Err(_) => {
+                self.release(work, None);
+                return;
+            }
+        };
+        let kib = (decoded.data.len() as u32).div_ceil(1024).max(1);
+        let total = self.engine.cache_kib.load(Ordering::Relaxed);
+        let Ok(permit) = self.engine.cache.clone().acquire_many_owned(kib.min(total)).await else {
+            self.release(work, None);
+            return;
+        };
+        let path = {
+            let Ok(q) = self.queue.lock() else { return };
+            let Some(job) = q.get(&work.job_id) else { return };
+            let Some(f) = job.files.get(work.file) else { return };
+            job.work_dir.join(&f.name)
+        };
+        let sent = self
+            .engine
+            .writer
+            .lock()
+            .ok()
+            .and_then(|w| w.as_ref().map(|tx| tx.send(WriterMsg::Write { work: work.clone(), path, decoded, _permit: permit })));
+        if !matches!(sent, Some(Ok(()))) {
+            self.release(work, None);
+        }
+    }
+
+    /// An article that arrived but can't be used: count it as a CRC error and
+    /// leave the gap for par2.
+    fn article_failed(&self, work: Work) {
+        if let Ok(mut q) = self.queue.lock()
+            && let Some(job) = q.get_mut(&work.job_id)
+            && let Some(f) = job.files.get_mut(work.file)
+        {
+            f.inflight.set(work.segment, false);
+            f.missing.set(work.segment, true);
+            f.crc_errors += 1;
+            job.dirty = true;
+        }
+    }
+
+    fn writer_thread(&self, rx: mpsc::Receiver<WriterMsg>) {
+        let mut open: HashMap<PathBuf, File> = HashMap::new();
+        for msg in rx {
+            match msg {
+                WriterMsg::Flush(done) => {
+                    for (_, f) in open.drain() {
+                        let _ = f.sync_all();
+                    }
+                    let _ = done.send(());
+                }
+                WriterMsg::Write { work, path, decoded, _permit } => {
+                    let still_queued = self
+                        .queue
+                        .lock()
+                        .map(|q| q.get(&work.job_id).is_some_and(|j| !j.status.is_finished()))
+                        .unwrap_or(false);
+                    if !still_queued {
+                        continue;
+                    }
+                    if open.len() >= 64 {
+                        open.clear();
+                    }
+                    let result = (|| -> std::io::Result<()> {
+                        if !open.contains_key(&path) {
+                            if let Some(parent) = path.parent() {
+                                std::fs::create_dir_all(parent)?;
+                            }
+                            let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path)?;
+                            open.insert(path.clone(), f);
+                        }
+                        let f = open.get_mut(&path).expect("just opened");
+                        f.seek(SeekFrom::Start(decoded.offset))?;
+                        f.write_all(&decoded.data)
+                    })();
+                    match result {
+                        Ok(()) => self.article_written(work, decoded.crc_ok),
+                        Err(e) => {
+                            error!("Writing {} failed: {e}", path.display());
+                            open.remove(&path);
+                            self.write_failed(work, e.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn article_written(&self, work: Work, crc_ok: bool) {
+        if let Ok(mut q) = self.queue.lock()
+            && let Some(job) = q.get_mut(&work.job_id)
+            && let Some(f) = job.files.get_mut(work.file)
+        {
+            f.inflight.set(work.segment, false);
+            if !f.done.get(work.segment) {
+                f.done.set(work.segment, true);
+                f.bytes_done += f.nzb.segments[work.segment].bytes;
+            }
+            if !crc_ok {
+                f.crc_errors += 1;
+            }
+            job.dirty = true;
+        }
+    }
+
+    /// The disk refused a write (full, or no permission): pause the job so
+    /// it doesn't burn through the rest of the download.
+    fn write_failed(&self, work: Work, error: String) {
+        if let Ok(mut q) = self.queue.lock()
+            && let Some(job) = q.get_mut(&work.job_id)
+        {
+            if let Some(f) = job.files.get_mut(work.file) {
+                f.inflight.set(work.segment, false);
+            }
+            job.retry.push_front(Retry { file: work.file, segment: work.segment, tried: work.tried });
+            job.status = JobStatus::Paused;
+            job.log("download", format!("Paused: writing to disk failed ({error})"), false);
+            job.dirty = true;
+        }
+        self.persist_soon();
+    }
+
+    /// Close the writer's open files and wait until it has.
+    pub(crate) async fn flush_writer(&self) {
+        let (tx, rx) = oneshot::channel();
+        let sent = self
+            .engine
+            .writer
+            .lock()
+            .ok()
+            .and_then(|w| w.as_ref().map(|w| w.send(WriterMsg::Flush(tx)).is_ok()))
+            .unwrap_or(false);
+        if sent {
+            let _ = tokio::time::timeout(Duration::from_secs(30), rx).await;
+        }
+    }
+
+    /// Add each server's transfer since the last save to today's totals.
+    async fn save_server_stats(&self, flushed: &mut HashMap<String, (u64, u64)>) {
+        let day = chrono::Utc::now().format("%Y-%m-%d").to_string();
+        let mut rows = Vec::new();
+        for pool in self.servers().iter() {
+            let bytes = pool.counters.bytes.load(Ordering::Relaxed);
+            let articles = pool.counters.articles.load(Ordering::Relaxed);
+            let (pb, pa) = flushed.get(&pool.config.id).copied().unwrap_or((0, 0));
+            // Counters restart with a new pool after a settings change.
+            let (db, da) = if bytes < pb { (bytes, articles) } else { (bytes - pb, articles.saturating_sub(pa)) };
+            flushed.insert(pool.config.id.clone(), (bytes, articles));
+            if db > 0 {
+                rows.push((pool.config.id.clone(), db as i64, da as i64));
+            }
+        }
+        if rows.is_empty() {
+            return;
+        }
+        let result = self
+            .db
+            .write(move |c| {
+                let tx = c.transaction()?;
+                for (id, bytes, articles) in rows {
+                    tx.execute(
+                        "INSERT INTO usenet_server_stats (server_id, day, bytes, articles) VALUES (?1, ?2, ?3, ?4)
+                         ON CONFLICT (server_id, day) DO UPDATE SET bytes = bytes + ?3, articles = articles + ?4",
+                        rusqlite::params![id, day, bytes, articles],
+                    )?;
+                }
+                tx.commit()
+            })
+            .await;
+        if let Err(e) = result {
+            warn!("Saving news server statistics failed: {e}");
+        }
+    }
+}

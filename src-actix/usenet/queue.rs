@@ -517,6 +517,17 @@ impl Queue {
         {
             smallest.deferred = false;
         }
+        // Two files with one name would overwrite each other.
+        let mut seen = HashSet::new();
+        for f in job.files.iter_mut() {
+            let mut name = f.name.clone();
+            let mut n = 1;
+            while !seen.insert(name.to_lowercase()) {
+                name = format!("{}.{n}", f.name);
+                n += 1;
+            }
+            f.name = name;
+        }
         job.files.iter_mut().for_each(JobFile::reset_runtime);
         Ok(job)
     }

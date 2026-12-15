@@ -305,6 +305,45 @@ async fn retry_job(req: HttpRequest, usenet: web::Data<Usenet>, path: web::Path<
     Ok(HttpResponse::Ok().json(serde_json::json!({ "id": id })))
 }
 
+/// Speed history, the article cache and each server's transfer: live
+/// counters plus the stored daily totals.
+#[get("/stats")]
+async fn get_stats(req: HttpRequest, usenet: web::Data<Usenet>) -> Result<impl Responder> {
+    users::require(&req, Permission::ActivityView).await?;
+    let totals = usenet
+        .db
+        .read(|c| {
+            let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+            let mut stmt = c.prepare(
+                "SELECT server_id, SUM(bytes), SUM(CASE WHEN day = ?1 THEN bytes ELSE 0 END),
+                        SUM(CASE WHEN day >= date(?1, '-6 days') THEN bytes ELSE 0 END),
+                        SUM(CASE WHEN day >= date(?1, '-29 days') THEN bytes ELSE 0 END)
+                 FROM usenet_server_stats GROUP BY server_id",
+            )?;
+            let rows = stmt
+                .query_map([today], |r| {
+                    Ok(serde_json::json!({
+                        "server_id": r.get::<_, String>(0)?,
+                        "total": r.get::<_, i64>(1)?,
+                        "today": r.get::<_, i64>(2)?,
+                        "week": r.get::<_, i64>(3)?,
+                        "month": r.get::<_, i64>(4)?,
+                    }))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(rows)
+        })
+        .await?;
+    let servers: Vec<_> = usenet.servers().iter().map(|p| p.status()).collect();
+    Ok(HttpResponse::Ok().json(serde_json::json!({
+        "speed": usenet.current_speed(),
+        "history": usenet.speed.history(),
+        "cache_used": usenet.engine.cache_used(),
+        "servers": servers,
+        "totals": totals,
+    })))
+}
+
 /// Categories, for the add dialog and the SABnzbd API.
 #[get("/categories")]
 async fn get_categories(req: HttpRequest, usenet: web::Data<Usenet>) -> Result<impl Responder> {
@@ -325,5 +364,6 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
         .service(get_history)
         .service(delete_history)
         .service(retry_job)
-        .service(get_categories);
+        .service(get_categories)
+        .service(get_stats);
 }
