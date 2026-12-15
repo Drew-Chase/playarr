@@ -230,7 +230,8 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
                     .configure(plex::library_admin::configure)
                     .configure(plex::server_maintenance::configure)
                     .configure(plex::history::configure)
-                    .configure(users::endpoints::configure),
+                    .configure(users::endpoints::configure)
+                    .configure(users::preferences::configure),
             )
             // Sonarr and Radarr reach the built-in downloader here, by API key, not session.
             .configure(usenet::sabapi::configure)

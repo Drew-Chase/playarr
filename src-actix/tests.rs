@@ -131,7 +131,8 @@ macro_rules! test_app {
                         .configure(crate::discover::tmdb::configure)
                         .configure(crate::downloads::configure)
                         .configure(crate::watch_party::configure)
-                        .configure(crate::users::endpoints::configure),
+                        .configure(crate::users::endpoints::configure)
+                        .configure(crate::users::preferences::configure),
                 ),
         )
         .await
@@ -2563,6 +2564,88 @@ async fn maintenance_and_stream_actions_are_admin_only() {
         let resp = test::call_service(&app, req.cookie(shared_user_cookie()).to_request()).await;
         assert_eq!(resp.status(), 403);
     }
+}
+
+#[actix_rt::test]
+async fn preferences_belong_to_each_user() {
+    let app = test_app!(mock_config("http://127.0.0.1:9", "admin-token"));
+    let nav = json!({ "order": ["2", "1"], "pinned": ["2"], "hidden": [] });
+    let req = test::TestRequest::put().cookie(admin_cookie()).uri("/api/preferences/navigation").set_json(&nav).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 200);
+
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/preferences").to_request();
+    let body: Value = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(body["navigation"], nav);
+
+    // Someone else sees none of it, and can keep their own.
+    let req = test::TestRequest::get().cookie(shared_user_cookie()).uri("/api/preferences").to_request();
+    let body: Value = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(body, json!({}));
+    let req = test::TestRequest::put().cookie(shared_user_cookie()).uri("/api/preferences/home")
+        .set_json(json!({ "order": ["trending-movies"], "hidden": ["upcoming"] })).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 200);
+
+    // Unknown keys, non-objects and huge values are refused.
+    let req = test::TestRequest::put().cookie(admin_cookie()).uri("/api/preferences/theme").set_json(json!({})).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 400);
+    let req = test::TestRequest::put().cookie(admin_cookie()).uri("/api/preferences/home").set_json(json!([1, 2])).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 400);
+    let req = test::TestRequest::put().cookie(admin_cookie()).uri("/api/preferences/home")
+        .set_json(json!({ "order": ["x".repeat(20_000)] })).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 400);
+
+    let req = test::TestRequest::delete().cookie(admin_cookie()).uri("/api/preferences/navigation").to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 200);
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/preferences").to_request();
+    let body: Value = test::call_and_read_body_json(&app, req).await;
+    assert!(body.get("navigation").is_none());
+
+    let req = test::TestRequest::get().uri("/api/preferences").to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 401);
+}
+
+#[actix_rt::test]
+async fn library_recommendations_are_managed_in_plex() {
+    let mock_server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/hubs/sections/1/manage"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Hub": [
+            { "identifier": "movie.recentlyadded", "title": "Recently Added Movies", "promotedToRecommended": true, "promotedToOwnHome": true }
+        ] } })))
+        .mount(&mock_server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/hubs/sections/1/manage/movie.recentlyadded"))
+        .and(query_param("promotedToRecommended", "1"))
+        .and(query_param("promotedToOwnHome", "0"))
+        .and(query_param("promotedToSharedHome", "1"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/hubs/sections/1/manage/movie.recentlyadded/move"))
+        .and(query_param("after", "movie.inprogress"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+
+    let app = test_app!(mock_config(&mock_server.uri(), "admin-token"));
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/plex/libraries/1/hubs").to_request();
+    let body: Value = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(body[0]["own_home"], true);
+    let req = test::TestRequest::put().cookie(admin_cookie()).uri("/api/plex/libraries/1/hubs/movie.recentlyadded")
+        .set_json(json!({ "recommended": true, "own_home": false, "shared_home": true })).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 200);
+    let req = test::TestRequest::put().cookie(admin_cookie()).uri("/api/plex/libraries/1/hubs/movie.recentlyadded/move")
+        .set_json(json!({ "after": "movie.inprogress" })).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 200);
+    let req = test::TestRequest::put().cookie(admin_cookie()).uri("/api/plex/libraries/1/hubs/movie.recentlyadded/move")
+        .set_json(json!({ "after": "../x" })).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 400);
+    let req = test::TestRequest::get().cookie(shared_user_cookie()).uri("/api/plex/libraries/1/hubs").to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 403);
 }
 
 #[actix_rt::test]

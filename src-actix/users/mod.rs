@@ -11,6 +11,7 @@
 
 pub mod endpoints;
 pub mod permissions;
+pub mod preferences;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;

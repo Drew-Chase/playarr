@@ -169,6 +169,17 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (day, section_key)
     );
     "#,
+    // 5: per-user preferences (users/preferences.rs).
+    r#"
+    CREATE TABLE user_preferences (
+        user_id    INTEGER NOT NULL,
+        -- navigation or home; the value is a JSON object
+        key        TEXT NOT NULL,
+        value      TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, key)
+    );
+    "#,
 ];
 
 #[cfg(test)]

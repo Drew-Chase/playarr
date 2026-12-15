@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use actix_web::{HttpRequest, HttpResponse, delete, get, post, put, web};
 use reqwest::Method;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::client::PlexClient;
@@ -462,10 +462,148 @@ async fn remove(
     Ok(HttpResponse::Ok().json(json!({"success": true})))
 }
 
+// ─── Library recommendations (Plex's hubs) ──────────────────────────────────
+
+/// One of a library's recommendation rows in Plex ("Recently Added",
+/// "Continue Watching", a promoted collection…) and where it shows.
+#[derive(Serialize, Debug, PartialEq)]
+pub(crate) struct ManagedHub {
+    identifier: String,
+    title: String,
+    /// Shown on the library's Recommended tab.
+    recommended: bool,
+    /// Shown on the owner's Home.
+    own_home: bool,
+    /// Shown on Home for the people the server is shared with.
+    shared_home: bool,
+    /// A promoted collection or smart list, which can be removed.
+    deletable: bool,
+}
+
+/// A hub identifier such as `movie.recentlyadded` or `custom.collection.1.42`.
+fn hub_id(id: &str) -> Result<&str> {
+    if !id.is_empty()
+        && id.len() <= 128
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    {
+        Ok(id)
+    } else {
+        Err(Error::BadRequest(format!("Invalid hub id: {id:?}")))
+    }
+}
+
+fn flag(v: &Value) -> bool {
+    match v {
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_i64().is_some_and(|n| n != 0),
+        Value::String(s) => s == "1" || s == "true",
+        _ => false,
+    }
+}
+
+pub(crate) fn managed_hubs(body: &Value) -> Vec<ManagedHub> {
+    body.pointer("/MediaContainer/Hub")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
+        .iter()
+        .filter_map(|h| {
+            let identifier = h["identifier"].as_str()?.to_string();
+            Some(ManagedHub {
+                title: h["title"].as_str().unwrap_or(&identifier).to_string(),
+                recommended: flag(&h["promotedToRecommended"]),
+                own_home: flag(&h["promotedToOwnHome"]),
+                shared_home: flag(&h["promotedToSharedHome"]),
+                deletable: flag(&h["deletable"]),
+                identifier,
+            })
+        })
+        .collect()
+}
+
+/// A library's recommendation rows, in Plex's order.
+#[get("/{id}/hubs")]
+async fn list_hubs(
+    req: HttpRequest,
+    plex: web::Data<PlexClient>,
+    id: web::Path<String>,
+) -> Result<HttpResponse> {
+    require(&req, Permission::LibrariesEdit).await?;
+    let path = format!("/hubs/sections/{}/manage", plex_id(&id)?);
+    let body = plex.send_admin(Method::GET, &path, &[], None).await?;
+    Ok(HttpResponse::Ok().json(managed_hubs(&body)))
+}
+
+#[derive(Deserialize)]
+struct HubVisibility {
+    recommended: bool,
+    own_home: bool,
+    shared_home: bool,
+}
+
+/// Choose where a recommendation row shows: the library's Recommended tab,
+/// the owner's Home, and shared users' Home.
+#[put("/{id}/hubs/{hub}")]
+async fn update_hub(
+    req: HttpRequest,
+    plex: web::Data<PlexClient>,
+    path: web::Path<(String, String)>,
+    body: web::Json<HubVisibility>,
+) -> Result<HttpResponse> {
+    require(&req, Permission::LibrariesEdit).await?;
+    let (id, hub) = path.into_inner();
+    let path = format!("/hubs/sections/{}/manage/{}", plex_id(&id)?, hub_id(&hub)?);
+    let bit = |b: bool| if b { "1" } else { "0" };
+    plex.send_admin(
+        Method::PUT,
+        &path,
+        &[
+            ("promotedToRecommended", bit(body.recommended)),
+            ("promotedToOwnHome", bit(body.own_home)),
+            ("promotedToSharedHome", bit(body.shared_home)),
+        ],
+        None,
+    )
+    .await?;
+    Ok(HttpResponse::Ok().json(json!({ "success": true })))
+}
+
+#[derive(Deserialize)]
+struct HubMove {
+    /// The row to place it after; none puts it first.
+    after: Option<String>,
+}
+
+/// Move a recommendation row to just after another one (or to the top).
+#[put("/{id}/hubs/{hub}/move")]
+async fn move_hub(
+    req: HttpRequest,
+    plex: web::Data<PlexClient>,
+    path: web::Path<(String, String)>,
+    body: web::Json<HubMove>,
+) -> Result<HttpResponse> {
+    require(&req, Permission::LibrariesEdit).await?;
+    let (id, hub) = path.into_inner();
+    let path = format!(
+        "/hubs/sections/{}/manage/{}/move",
+        plex_id(&id)?,
+        hub_id(&hub)?
+    );
+    let after = body.after.as_deref().map(hub_id).transpose()?;
+    let query: Vec<(&str, &str)> = after.map(|a| ("after", a)).into_iter().collect();
+    plex.send_admin(Method::PUT, &path, &query, None).await?;
+    Ok(HttpResponse::Ok().json(json!({ "success": true })))
+}
+
 /// Routes under `/plex/libraries`.
 pub fn configure(cfg: &mut web::ServiceConfig) {
     cfg.service(
         web::scope("/plex/libraries")
+            .service(list_hubs)
+            .service(move_hub)
+            .service(update_hub)
             .service(options)
             .service(browse)
             .service(details)
@@ -478,6 +616,23 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hubs_are_read_with_where_they_show() {
+        let body = json!({"MediaContainer": {"Hub": [
+            {"identifier": "movie.recentlyadded", "title": "Recently Added Movies", "promotedToRecommended": true,
+             "promotedToOwnHome": 1, "promotedToSharedHome": "0", "deletable": false},
+            {"identifier": "custom.collection.1.42", "title": "Heists", "promotedToRecommended": "1", "deletable": true},
+            {"title": "no id"}
+        ]}});
+        let hubs = managed_hubs(&body);
+        assert_eq!(hubs.len(), 2);
+        assert!(hubs[0].recommended && hubs[0].own_home && !hubs[0].shared_home);
+        assert!(hubs[1].deletable && !hubs[1].own_home);
+        assert!(hub_id("custom.collection.1.42").is_ok());
+        assert!(hub_id("../prefs").is_err());
+        assert!(hub_id("a?b").is_err());
+    }
 
     fn body(locations: &[&str]) -> LibraryBody {
         LibraryBody {
