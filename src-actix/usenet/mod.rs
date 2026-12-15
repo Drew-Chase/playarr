@@ -7,6 +7,7 @@
 //! - `settings`: servers, categories, folders and post-processing (in
 //!   `config.toml`, secrets redacted)
 //! - `endpoints`: `/api/usenet/...` for the UI
+//! - `sabapi`: the SABnzbd-compatible API at `/sabnzbd/api` for Sonarr and Radarr
 
 pub mod endpoints;
 pub mod engine;
@@ -18,6 +19,7 @@ pub mod par2;
 pub mod pool;
 pub mod postproc;
 pub mod queue;
+pub mod sabapi;
 pub mod settings;
 #[cfg(test)]
 mod tests;
