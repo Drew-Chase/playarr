@@ -95,6 +95,7 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
     let database = db::Db::open(&db::database_path())?;
     let usenet = web::Data::new(usenet::Usenet::new(shared_config.clone(), database.clone()));
     let users = web::Data::new(users::Users::new(database, shared_config.clone()));
+    usenet.start().await?;
 
     // Spawn download watcher: asks Sonarr/Radarr to import finished downloads promptly
     {

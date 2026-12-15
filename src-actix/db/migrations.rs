@@ -65,6 +65,62 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX audit_log_at ON audit_log (at DESC);
     "#,
+    // 2: the built-in Usenet downloader's jobs, their files' progress and
+    // per-server transfer totals.
+    r#"
+    CREATE TABLE usenet_jobs (
+        id               TEXT PRIMARY KEY,
+        name             TEXT NOT NULL,
+        category         TEXT NOT NULL DEFAULT '',
+        -- low, normal, high or force
+        priority         TEXT NOT NULL,
+        -- queued, paused, checking, downloading, verifying, repairing,
+        -- unpacking, moving, running, completed or failed
+        status           TEXT NOT NULL,
+        position         INTEGER NOT NULL,
+        password         TEXT,
+        nzb_hash         TEXT NOT NULL,
+        -- The NZB itself; emptied once a job completes.
+        nzb              BLOB NOT NULL,
+        source           TEXT NOT NULL DEFAULT '',
+        added_at         INTEGER NOT NULL,
+        started_at       INTEGER,
+        completed_at     INTEGER,
+        download_secs    INTEGER NOT NULL DEFAULT 0,
+        total_bytes      INTEGER NOT NULL,
+        downloaded_bytes INTEGER NOT NULL DEFAULT 0,
+        missing_articles INTEGER NOT NULL DEFAULT 0,
+        fail_message     TEXT,
+        work_dir         TEXT NOT NULL,
+        storage          TEXT,
+        -- JSON list of post-processing steps
+        post_log         TEXT NOT NULL DEFAULT '[]'
+    );
+    CREATE INDEX usenet_jobs_hash ON usenet_jobs (nzb_hash);
+    CREATE INDEX usenet_jobs_done ON usenet_jobs (completed_at DESC);
+
+    -- Bitmaps of each file's segments: downloaded, and missing everywhere.
+    CREATE TABLE usenet_files (
+        job_id     TEXT NOT NULL REFERENCES usenet_jobs(id) ON DELETE CASCADE,
+        idx        INTEGER NOT NULL,
+        name       TEXT NOT NULL,
+        done       BLOB NOT NULL,
+        missing    BLOB NOT NULL,
+        -- par2 recovery volumes wait until a repair needs them
+        deferred   INTEGER NOT NULL DEFAULT 0,
+        crc_errors INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (job_id, idx)
+    );
+
+    CREATE TABLE usenet_server_stats (
+        server_id TEXT NOT NULL,
+        -- YYYY-MM-DD, UTC
+        day       TEXT NOT NULL,
+        bytes     INTEGER NOT NULL DEFAULT 0,
+        articles  INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (server_id, day)
+    );
+    "#,
 ];
 
 #[cfg(test)]

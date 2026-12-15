@@ -1,28 +1,99 @@
 //! The built-in Usenet downloader.
 //!
 //! - `nntp`, `pool`: talking to news servers
+//! - `nzb`, `queue`, `jobs`: NZBs, the job queue and history (SQLite)
 //! - `settings`: servers, categories, folders and post-processing (in
 //!   `config.toml`, secrets redacted)
+//! - `endpoints`: `/api/usenet/...` for the UI
 
+pub mod endpoints;
+pub mod jobs;
 pub mod nntp;
+pub mod nzb;
 pub mod pool;
+pub mod queue;
 pub mod settings;
 
-use std::sync::{Arc, RwLock};
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock};
+use std::time::Duration;
 
 use actix_web::web;
+use log::{error, info};
+use serde::Serialize;
+use tokio::sync::Notify;
 
 use crate::config::SharedConfig;
+use crate::config::models::UsenetConfig;
 use crate::db::Db;
+use crate::http_error::{Error, Result};
 use pool::ServerPool;
+use queue::Queue;
+
+/// Seconds of speed history kept for the graph.
+const SPEED_HISTORY: usize = 300;
+
+/// Bytes downloaded per second, for the speed graph.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct SpeedSample {
+    pub at: i64,
+    pub bytes: u64,
+}
+
+#[derive(Default)]
+pub struct SpeedMeter {
+    /// Article bytes received since start.
+    pub total: AtomicU64,
+    last_total: AtomicU64,
+    samples: Mutex<VecDeque<SpeedSample>>,
+}
+
+impl SpeedMeter {
+    /// Record one second's worth; called once a second.
+    fn sample(&self) {
+        let total = self.total.load(Ordering::Relaxed);
+        let last = self.last_total.swap(total, Ordering::Relaxed);
+        if let Ok(mut s) = self.samples.lock() {
+            s.push_back(SpeedSample {
+                at: chrono::Utc::now().timestamp(),
+                bytes: total.saturating_sub(last),
+            });
+            while s.len() > SPEED_HISTORY {
+                s.pop_front();
+            }
+        }
+    }
+
+    /// Average over the last few seconds, which reads steadier than one sample.
+    pub fn current(&self) -> u64 {
+        self.samples
+            .lock()
+            .map(|s| {
+                let recent: Vec<u64> = s.iter().rev().take(3).map(|x| x.bytes).collect();
+                if recent.is_empty() { 0 } else { recent.iter().sum::<u64>() / recent.len() as u64 }
+            })
+            .unwrap_or(0)
+    }
+
+    pub fn history(&self) -> Vec<SpeedSample> {
+        self.samples.lock().map(|s| s.iter().copied().collect()).unwrap_or_default()
+    }
+}
 
 /// The downloader, shared as `web::Data<Usenet>`.
 #[derive(Clone)]
 pub struct Usenet {
     pub(crate) config: SharedConfig,
-    #[allow(dead_code)]
     pub(crate) db: Db,
     servers: Arc<RwLock<Arc<Vec<Arc<ServerPool>>>>>,
+    pub(crate) queue: Arc<Mutex<Queue>>,
+    /// Wakes the download workers when there may be new work.
+    pub(crate) work: Arc<Notify>,
+    /// Wakes the writer of job progress.
+    persist: Arc<Notify>,
+    pub(crate) speed: Arc<SpeedMeter>,
+    pub(crate) http: reqwest::Client,
 }
 
 impl Usenet {
@@ -31,9 +102,96 @@ impl Usenet {
             config,
             db,
             servers: Arc::new(RwLock::new(Arc::new(Vec::new()))),
+            queue: Arc::new(Mutex::new(Queue::default())),
+            work: Arc::new(Notify::new()),
+            persist: Arc::new(Notify::new()),
+            speed: Arc::new(SpeedMeter::default()),
+            http: reqwest::Client::builder()
+                .timeout(Duration::from_secs(60))
+                .user_agent(concat!("Playarr/", env!("CARGO_PKG_VERSION")))
+                .build()
+                .unwrap_or_default(),
         };
         usenet.reload_servers();
         usenet
+    }
+
+    /// Load the saved queue and start the background tasks. Call once.
+    pub async fn start(&self) -> color_eyre::eyre::Result<()> {
+        let jobs = self.db.read(queue::load_active).await.map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+        if !jobs.is_empty() {
+            info!("Restored {} Usenet job(s) from the database", jobs.len());
+        }
+        self.lock_queue().map_err(|e| color_eyre::eyre::eyre!("{e}"))?.restore(jobs);
+        let this = self.clone();
+        actix_web::rt::spawn(async move { this.persist_loop().await });
+        let this = self.clone();
+        actix_web::rt::spawn(async move {
+            let mut tick = tokio::time::interval(Duration::from_secs(1));
+            loop {
+                tick.tick().await;
+                this.speed.sample();
+            }
+        });
+        let this = self.clone();
+        actix_web::rt::spawn(jobs::watch_folder(this));
+        Ok(())
+    }
+
+    pub fn usenet_config(&self) -> UsenetConfig {
+        self.config.read().map(|c| c.usenet.clone()).unwrap_or_default()
+    }
+
+    pub(crate) fn lock_queue(&self) -> Result<MutexGuard<'_, Queue>> {
+        self.queue
+            .lock()
+            .map_err(|_| Error::InternalError(color_eyre::eyre::eyre!("queue lock poisoned")))
+    }
+
+    pub(crate) fn wake(&self) {
+        self.work.notify_waiters();
+    }
+
+    pub(crate) fn persist_soon(&self) {
+        self.persist.notify_one();
+    }
+
+    pub fn current_speed(&self) -> u64 {
+        self.speed.current()
+    }
+
+    /// Write changed jobs every few seconds, or sooner when asked.
+    async fn persist_loop(&self) {
+        loop {
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(5)) => {}
+                _ = self.persist.notified() => {
+                    // Let a burst of changes land in one write.
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                }
+            }
+            if let Err(e) = self.persist_now().await {
+                error!("Saving the Usenet queue failed: {e}");
+            }
+        }
+    }
+
+    pub(crate) async fn persist_now(&self) -> Result<()> {
+        let snaps: Vec<_> = {
+            let mut q = self.lock_queue()?;
+            q.jobs
+                .iter_mut()
+                .filter(|j| j.dirty)
+                .map(|j| {
+                    j.dirty = false;
+                    j.snapshot(true)
+                })
+                .collect()
+        };
+        if snaps.is_empty() {
+            return Ok(());
+        }
+        self.db.write(move |c| queue::save_snapshots(c, &snaps)).await
     }
 
     /// Enabled servers, primary first.
@@ -66,12 +224,18 @@ impl Usenet {
             })
             .collect();
         next.sort_by_key(|p| p.config.priority);
+        next.truncate(64);
         if let Ok(mut servers) = self.servers.write() {
             *servers = Arc::new(next);
         }
+        self.wake();
     }
 }
 
 pub fn configure(cfg: &mut web::ServiceConfig) {
-    cfg.service(web::scope("/usenet").configure(settings::configure));
+    cfg.service(
+        web::scope("/usenet")
+            .configure(settings::configure)
+            .configure(endpoints::configure),
+    );
 }
