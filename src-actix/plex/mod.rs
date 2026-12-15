@@ -9,6 +9,8 @@ pub mod matching;
 pub mod playlists;
 pub mod search;
 pub mod sessions;
+pub mod statistics;
+pub mod server_settings;
 pub mod timeline;
 pub mod users;
 
