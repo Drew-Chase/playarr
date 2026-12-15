@@ -120,3 +120,64 @@ async fn paused_queue_waits_and_force_priority_ignores_it() {
     let done = wait_finished(&h.usenet, &id, 20).await;
     assert_eq!(done.status, JobStatus::Completed);
 }
+
+/// A job of `data.bin`, its par2 index and one recovery volume
+/// (`data.vol0+4.par2`), served from one server. `drop` names data articles
+/// the server doesn't have.
+fn as_ref(v: &[(String, u64)]) -> Vec<(&str, u64)> {
+    v.iter().map(|(a, b)| (a.as_str(), *b)).collect()
+}
+
+async fn par2_job(drop: &[&str]) -> (Harness, test_server::TestServer, String, Vec<u8>) {
+    let data: Vec<u8> = (0..8192u32).map(|i| (i * 17 % 256) as u8).collect();
+    let parts = articles("data.bin", &data, 2048, "d");
+    let index = super::par2::build::index(&[("data.bin", &data)], 2048);
+    let idx_parts = articles("data.par2", &index, 100_000, "i");
+    let vol_parts = articles("data.vol0+4.par2", b"not really recovery data", 100_000, "v");
+    let served: HashMap<_, _> = parts
+        .iter()
+        .chain(&idx_parts)
+        .chain(&vol_parts)
+        .filter(|(id, _)| !drop.contains(&id.as_str()))
+        .cloned()
+        .collect();
+    let srv = test_server::start(served, None).await;
+    let h = harness(vec![test_server::config(srv.port)], |_| {}).await;
+    let segs = |p: &[(String, Vec<u8>)]| p.iter().map(|(id, b)| (id.clone(), b.len() as u64)).collect::<Vec<_>>();
+    let (d, i, v) = (segs(&parts), segs(&idx_parts), segs(&vol_parts));
+    let nzb = nzb::build(
+        &[("data.bin", as_ref(&d)), ("data.par2", as_ref(&i)), ("data.vol0+4.par2", as_ref(&v))],
+        None,
+    );
+    let id = h
+        .usenet
+        .add_job(NewJob { data: nzb, filename: Some("Par2.Job.nzb".into()), ..Default::default() })
+        .await
+        .unwrap();
+    (h, srv, id, data)
+}
+
+#[actix_web::test]
+async fn verified_jobs_never_fetch_recovery_volumes() {
+    let (h, srv, id, data) = par2_job(&[]).await;
+    let done = wait_finished(&h.usenet, &id, 20).await;
+    assert_eq!(done.status, JobStatus::Completed, "{:?}", done.fail_message);
+    assert!(done.post_log.iter().any(|s| s.stage == "verify" && s.message.contains("verified")), "{:?}", done.post_log);
+    assert_eq!(srv.bodies_served.load(std::sync::atomic::Ordering::SeqCst), 5, "4 data + index, no volume");
+    let storage = PathBuf::from(done.storage.unwrap());
+    assert_eq!(std::fs::read(storage.join("data.bin")).unwrap(), data);
+}
+
+#[actix_web::test]
+async fn damaged_jobs_fetch_just_the_recovery_they_need() {
+    let (h, srv, id, _) = par2_job(&["d-2@test"]).await;
+    let done = wait_finished(&h.usenet, &id, 20).await;
+    let log: Vec<_> = done.post_log.iter().map(|s| format!("{}: {}", s.stage, s.message)).collect();
+    assert!(log.iter().any(|l| l.contains("1 block(s) to repair")), "{log:?}");
+    assert!(log.iter().any(|l| l.contains("Fetching 1 recovery volume")), "{log:?}");
+    assert_eq!(srv.bodies_served.load(std::sync::atomic::Ordering::SeqCst), 5, "3 data + index + the volume");
+    if super::par2::par2_program("").is_none() {
+        assert_eq!(done.status, JobStatus::Failed);
+        assert!(done.fail_message.unwrap().contains("par2 is not installed"));
+    }
+}

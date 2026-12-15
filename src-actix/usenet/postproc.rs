@@ -6,8 +6,17 @@ use std::path::{Path, PathBuf};
 use log::{info, warn};
 
 use super::Usenet;
-use super::queue::{self, JobStatus};
+use super::par2::{self, Par2Status};
+use super::queue::{self, FileKind, JobStatus};
 use crate::config::models::UsenetConfig;
+
+enum Par2Result {
+    Verified,
+    Repaired,
+    NoPar2,
+    NeedsMore,
+    Failed(String),
+}
 
 /// What post-processing decided.
 pub(crate) enum Outcome {
@@ -38,6 +47,9 @@ impl Usenet {
         }
         if let Ok(mut r) = self.engine.post_running.lock() {
             r.remove(&id);
+        }
+        if let Ok(mut m) = self.par2.lock() {
+            m.remove(&id);
         }
     }
 
@@ -79,6 +91,19 @@ impl Usenet {
             self.log_step(id, "download", format!("{missing} article(s) missing"), false);
         }
 
+        match self.par2_stage(id, &work_dir, &cfg).await {
+            Par2Result::Verified | Par2Result::Repaired => {}
+            Par2Result::NoPar2 => {
+                if missing > 0 {
+                    return Outcome::Failed {
+                        reason: format!("{missing} article(s) are missing and there is no par2 to repair them"),
+                    };
+                }
+            }
+            Par2Result::NeedsMore => return Outcome::NeedsMore,
+            Par2Result::Failed(reason) => return Outcome::Failed { reason },
+        }
+
         self.set_status(id, JobStatus::Moving);
         let dest_root = category_dir(&cfg, &category);
         let work = work_dir.clone();
@@ -90,6 +115,175 @@ impl Usenet {
         };
         self.log_step(id, "move", format!("Moved to {}", storage.display()), true);
         Outcome::Completed { storage }
+    }
+
+    fn update_par2(&self, id: &str, f: impl FnOnce(&mut Par2Status)) {
+        if let Ok(mut m) = self.par2.lock() {
+            f(m.entry(id.to_string()).or_default());
+        }
+    }
+
+    pub fn par2_status(&self, id: &str) -> Option<Par2Status> {
+        self.par2.lock().ok().and_then(|m| m.get(id).cloned())
+    }
+
+    /// Verify with par2 and repair when needed. Recovery volumes are fetched
+    /// only when a repair needs them, and only as many as it needs.
+    async fn par2_stage(&self, id: &str, dir: &Path, cfg: &UsenetConfig) -> Par2Result {
+        // (index, name, kind, deferred) of every file.
+        let files: Vec<(usize, String, FileKind, bool)> = match self.queue.lock().ok().and_then(|q| {
+            q.get(id).map(|j| j.files.iter().enumerate().map(|(i, f)| (i, f.name.clone(), f.kind, f.deferred)).collect())
+        }) {
+            Some(f) => f,
+            None => return Par2Result::Failed("The job disappeared from the queue".into()),
+        };
+        let mut indexes: Vec<PathBuf> = files
+            .iter()
+            .filter(|(_, _, k, d)| *k == FileKind::Par2Index && !d)
+            .map(|(_, n, _, _)| dir.join(n))
+            .filter(|p| p.exists())
+            .collect();
+        if indexes.is_empty() {
+            indexes = files
+                .iter()
+                .filter(|(_, _, k, d)| matches!(k, FileKind::Par2Volume { .. }) && !d)
+                .map(|(_, n, _, _)| dir.join(n))
+                .filter(|p| p.exists())
+                .collect();
+        }
+        if indexes.is_empty() {
+            self.log_step(id, "verify", "No par2 files; skipped", true);
+            return Par2Result::NoPar2;
+        }
+
+        self.set_status(id, JobStatus::Verifying);
+        self.update_par2(id, |s| {
+            s.stage = "verifying".into();
+            s.progress = 0.0;
+        });
+        let paths = indexes.clone();
+        let target = dir.to_path_buf();
+        let checked = tokio::task::spawn_blocking(move || {
+            // One result per distinct set (several index files can describe the same set).
+            let mut seen = std::collections::HashSet::new();
+            let mut out = Vec::new();
+            for p in paths {
+                let Ok(set) = par2::parse(&p) else { continue };
+                if set.files.is_empty() || !seen.insert(set.recovery_ids.clone()) {
+                    continue;
+                }
+                let v = par2::verify(&set, &target);
+                out.push((p, set.block_count(), v));
+            }
+            out
+        })
+        .await
+        .unwrap_or_default();
+        if checked.is_empty() {
+            self.log_step(id, "verify", "The par2 files could not be read; skipped", false);
+            return Par2Result::NoPar2;
+        }
+        for (_, _, v) in &checked {
+            if !v.renamed.is_empty() {
+                self.log_step(id, "verify", format!("Renamed {} file(s) to their par2 names", v.renamed.len()), true);
+            }
+        }
+        let needed: u64 = checked.iter().map(|(_, _, v)| v.damaged_blocks).sum();
+        let damaged: Vec<String> = checked
+            .iter()
+            .flat_map(|(_, _, v)| v.damaged_files.iter().chain(&v.missing_files).cloned())
+            .collect();
+        if damaged.is_empty() {
+            let count: usize = checked.iter().map(|(_, _, v)| v.ok).sum();
+            self.log_step(id, "verify", format!("All {count} file(s) verified"), true);
+            return Par2Result::Verified;
+        }
+        self.log_step(
+            id,
+            "verify",
+            format!("{} file(s) damaged or missing; {needed} block(s) to repair", damaged.len()),
+            false,
+        );
+
+        // Recovery blocks on disk, and volumes not fetched yet.
+        let have: u64 = files
+            .iter()
+            .filter_map(|(_, n, k, d)| match k {
+                FileKind::Par2Volume { blocks } if !d && dir.join(n).exists() => Some(*blocks as u64),
+                _ => None,
+            })
+            .sum();
+        let deferred: Vec<(usize, u32)> = files
+            .iter()
+            .filter_map(|(i, _, k, d)| match k {
+                FileKind::Par2Volume { blocks } if *d => Some((*i, *blocks)),
+                _ => None,
+            })
+            .collect();
+        self.update_par2(id, |s| {
+            s.damaged_blocks = needed;
+            s.recovery_blocks = have;
+        });
+        let repaired_before = self.queue.lock().ok().and_then(|q| {
+            q.get(id).map(|j| j.post_log.iter().any(|s| s.stage == "repair" && !s.ok))
+        }) == Some(true);
+        if needed > have || (repaired_before && !deferred.is_empty()) {
+            // After a failed repair (damaged volumes), fetch everything left.
+            let chosen = if repaired_before {
+                Some(deferred.iter().map(|(i, _)| *i).collect())
+            } else {
+                par2::choose_volumes(&deferred, needed - have)
+            };
+            let Some(chosen) = chosen else {
+                let total = have + deferred.iter().map(|(_, b)| *b as u64).sum::<u64>();
+                return Par2Result::Failed(format!(
+                    "Repair needs {needed} block(s) but only {total} recovery block(s) exist"
+                ));
+            };
+            let blocks: u64 = deferred.iter().filter(|(i, _)| chosen.contains(i)).map(|(_, b)| *b as u64).sum();
+            if let Ok(mut q) = self.queue.lock()
+                && let Some(job) = q.get_mut(id)
+            {
+                for i in &chosen {
+                    if let Some(f) = job.files.get_mut(*i) {
+                        f.deferred = false;
+                        f.cursor = 0;
+                    }
+                }
+                job.dirty = true;
+            }
+            self.log_step(id, "repair", format!("Fetching {} recovery volume(s) ({blocks} blocks)", chosen.len()), true);
+            return Par2Result::NeedsMore;
+        }
+
+        let Some(program) = par2::par2_program(&cfg.post.par2_path) else {
+            return Par2Result::Failed("Repair needed but par2 is not installed (set its path in the downloader settings)".into());
+        };
+        self.set_status(id, JobStatus::Repairing);
+        self.update_par2(id, |s| {
+            s.stage = "repairing".into();
+            s.progress = 0.0;
+        });
+        for (index, _, v) in checked.iter().filter(|(_, _, v)| !v.all_ok()) {
+            let this = self.clone();
+            let job = id.to_string();
+            let result = par2::repair(&program, index, dir, move |p| this.update_par2(&job, |s| s.progress = p)).await;
+            if let Err(e) = result {
+                self.log_step(id, "repair", format!("Repair failed: {e}"), false);
+                return if deferred.is_empty() {
+                    Par2Result::Failed(format!("Repair failed: {e}"))
+                } else {
+                    // Maybe a volume was damaged too: fetch the rest and try again.
+                    Box::pin(self.par2_stage(id, dir, cfg)).await
+                };
+            }
+            // par2 keeps damaged originals as name.1; they aren't needed now.
+            for name in v.damaged_files.iter() {
+                let _ = std::fs::remove_file(dir.join(format!("{}.1", super::nzb::sanitize_file_name(name))));
+            }
+        }
+        self.log_step(id, "repair", format!("Repaired {} file(s)", damaged.len()), true);
+        Par2Result::Repaired
     }
 
     /// Record the result, take the job out of the queue and clean up.

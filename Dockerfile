@@ -24,6 +24,8 @@ FROM alpine:latest
 ENV PLAYARR_PORT=3698
 # config.toml lives here; mount a volume to keep it across container updates
 ENV PLAYARR_CONFIG_DIR=/config
+# The built-in Usenet downloader repairs with par2 (par2cmdline).
+RUN apk add --no-cache par2cmdline
 RUN mkdir -p /app /config && chown 568:568 /config
 COPY --from=builder /build/target/release/playarr /app/playarr
 RUN chmod +x /app/playarr

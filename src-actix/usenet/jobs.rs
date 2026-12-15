@@ -57,6 +57,7 @@ pub struct JobDetail {
     pub post_log: Vec<queue::PostStep>,
     pub fail_message: Option<String>,
     pub work_dir: String,
+    pub par2: Option<super::par2::Par2Status>,
 }
 
 impl Usenet {
@@ -149,6 +150,7 @@ impl Usenet {
             post_log: job.post_log.clone(),
             fail_message: job.fail_message.clone(),
             work_dir: job.work_dir.to_string_lossy().into(),
+            par2: self.par2_status(id),
         })
     }
 

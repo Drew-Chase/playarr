@@ -13,6 +13,7 @@ pub mod engine;
 pub mod jobs;
 pub mod nntp;
 pub mod nzb;
+pub mod par2;
 pub mod pool;
 pub mod postproc;
 pub mod queue;
@@ -102,6 +103,8 @@ pub struct Usenet {
     pub(crate) speed: Arc<SpeedMeter>,
     pub(crate) http: reqwest::Client,
     pub(crate) engine: Arc<engine::Engine>,
+    /// par2 progress of jobs being verified or repaired.
+    pub(crate) par2: Arc<Mutex<std::collections::HashMap<String, par2::Par2Status>>>,
 }
 
 impl Usenet {
@@ -109,6 +112,7 @@ impl Usenet {
         let cache_mb = config.read().map(|c| c.usenet.article_cache_mb).unwrap_or(128);
         let usenet = Self {
             engine: Arc::new(engine::Engine::new(cache_mb)),
+            par2: Arc::new(Mutex::new(std::collections::HashMap::new())),
             config,
             db,
             servers: Arc::new(RwLock::new(Arc::new(Vec::new()))),
