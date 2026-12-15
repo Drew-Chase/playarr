@@ -185,7 +185,7 @@ export interface PlexMediaItem {
     Review?: PlexReview[];
     Marker?: PlexMarker[];
     Chapter?: PlexChapter[];
-    Extras?: { Video?: PlexExtra[] };
+    Extras?: { size?: number; Metadata?: PlexExtra[] };
 }
 
 export interface PlexMedia {

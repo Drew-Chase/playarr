@@ -25,6 +25,7 @@ import {HistoryModal} from "../components/arr/ArrHistory.tsx";
 import {useItemMaintenance} from "../hooks/useArr.ts";
 import ManualSearchModal from "../components/discover/ManualSearchModal.tsx";
 import {plexIndexerSearchPath} from "../lib/usenet.ts";
+import ExtrasRow from "../components/media/ExtrasRow.tsx";
 import TrailerModal, {type TrailerSource} from "../components/media/TrailerModal.tsx";
 import {plexApi} from "../lib/plex.ts";
 import {api} from "../lib/api.ts";
@@ -848,7 +849,7 @@ export default function Detail() {
                 : undefined;
 
     // Trailer: prefer Plex extras, fall back to TMDB YouTube trailer
-    const plexTrailer = item?.Extras?.Video?.find(v => v.subtype === "trailer");
+    const plexTrailer = item?.Extras?.Metadata?.find(v => v.subtype === "trailer");
     const {data: tmdbTrailer} = useTmdbTrailer(item);
 
     if (isLoading) {
@@ -939,6 +940,8 @@ export default function Detail() {
                         </div>
                     )}
                 </div>
+
+                <ExtrasRow extras={item.Extras?.Metadata}/>
 
                 {/* You May Also Like — always shown below all content */}
                 {related && related.length > 0 && (

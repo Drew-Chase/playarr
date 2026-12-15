@@ -204,7 +204,7 @@ export function useTmdbTrailer(item: PlexMediaItem | undefined) {
     const tmdbId = tmdbGuid ? parseInt(tmdbGuid.id.replace("tmdb://", ""), 10) : null;
     const mediaType = item?.type === "movie" ? "movie" : "tv";
     // Only a Plex trailer counts; other extras (featurettes, clips) don't replace the TMDB trailer
-    const hasPlexTrailer = (item?.Extras?.Video ?? []).some(v => v.subtype === "trailer");
+    const hasPlexTrailer = (item?.Extras?.Metadata ?? []).some(v => v.subtype === "trailer");
 
     return useQuery({
         queryKey: ["tmdb", "videos", tmdbId],

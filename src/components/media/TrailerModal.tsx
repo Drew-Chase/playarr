@@ -23,13 +23,15 @@ const youtubeEmbedUrl = (key: string) =>
     `https://www.youtube.com/embed/${encodeURIComponent(key)}?autoplay=1&rel=0`;
 
 /**
- * Minimal player for trailers. It has no timeline reporting or scrobbling,
+ * Minimal player for trailers and other extras. It has no timeline reporting or scrobbling,
  * so trailers never count as watched or show up as "continue watching".
  */
 function TrailerPlayer({source}: { source: TrailerSource }) {
     const videoRef = useRef<HTMLVideoElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
     const [useEmbed, setUseEmbed] = useState(false);
+    // Plex converts the clip when the browser can't play the file itself
+    const [transcode, setTranscode] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [playing, setPlaying] = useState(false);
     const [muted, setMuted] = useState(false);
@@ -51,20 +53,23 @@ function TrailerPlayer({source}: { source: TrailerSource }) {
         setDuration(0);
 
         if (plexKey) {
-            plexApi.getStreamUrl(plexKey)
+            plexApi.getStreamUrl(plexKey, undefined, !transcode)
                 .then((info: StreamInfo) => {
                     if (cancelled || !videoRef.current) return;
                     if (info.type === "direct" || !Hls.isSupported()) {
                         video.src = info.url;
                     } else {
                         hls = new Hls();
+                        hls.on(Hls.Events.ERROR, (_, data) => {
+                            if (data.fatal && !cancelled) setError("Couldn't play this video.");
+                        });
                         hls.loadSource(info.url);
                         hls.attachMedia(video);
                     }
                     video.play().catch(() => {});
                 })
                 .catch(() => {
-                    if (!cancelled) setError("Couldn't load this trailer.");
+                    if (!cancelled) setError("Couldn't load this video.");
                 });
         } else if (youtubeKey) {
             video.src = `/api/discover/youtube-stream/${youtubeKey}`;
@@ -77,7 +82,7 @@ function TrailerPlayer({source}: { source: TrailerSource }) {
             video.removeAttribute("src");
             video.load();
         };
-    }, [plexKey, youtubeKey, useEmbed]);
+    }, [plexKey, youtubeKey, useEmbed, transcode]);
 
     const togglePlay = () => {
         const video = videoRef.current;
@@ -130,7 +135,8 @@ function TrailerPlayer({source}: { source: TrailerSource }) {
                 onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
                 onError={() => {
                     if (youtubeKey) setUseEmbed(true);
-                    else setError("Couldn't play this trailer.");
+                    else if (!transcode) setTranscode(true);
+                    else setError("Couldn't play this video.");
                 }}
             />
 
