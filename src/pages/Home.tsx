@@ -12,6 +12,7 @@ import {api} from "../lib/api.ts";
 import type {DiscoverResults, PlexCollection, PlexLibrary, PlexMediaItem, PlexPlaylist, TmdbGenreGroup} from "../lib/types.ts";
 import {plexImage} from "../lib/utils.ts";
 import {holdSplash, preloadImage, waitForVisibleImages} from "../lib/bootSplash.ts";
+import WhenNear from "../components/layout/WhenNear.tsx";
 import ContentRow from "../components/layout/ContentRow.tsx";
 import MediaCard from "../components/media/MediaCard.tsx";
 import HeroCarousel from "../components/media/HeroCarousel.tsx";
@@ -51,7 +52,7 @@ function SkeletonDiscoverCard()
 function SkeletonRow({count = 8, width = 250, landscape, title}: { count?: number; width?: number; landscape?: boolean; title: string })
 {
     return (
-        <ContentRow title={title}>
+        <ContentRow title={title} itemWidth={width}>
             {Array.from({length: count}, (_, i) => (
                 landscape
                     ? <SkeletonCard key={i} width={width} landscape/>
@@ -64,11 +65,22 @@ function SkeletonRow({count = 8, width = 250, landscape, title}: { count?: numbe
 function SkeletonDiscoverRow({count = 8, title}: { count?: number; title: string })
 {
     return (
-        <ContentRow title={title}>
+        <ContentRow title={title} itemWidth={185}>
             {Array.from({length: count}, (_, i) => (
                 <SkeletonDiscoverCard key={i}/>
             ))}
         </ContentRow>
+    );
+}
+
+const genreSuffix = (library: PlexLibrary) => library.type === "movie" ? "Movies" : "TV Shows";
+
+function GenreRowsSkeleton({library}: { library: PlexLibrary })
+{
+    return (
+        <>
+            {Array.from({length: 3}, (_, i) => <SkeletonRow key={i} title={genreSuffix(library)}/>)}
+        </>
     );
 }
 
@@ -79,17 +91,11 @@ function GenreRows({library}: { library: PlexLibrary })
     const genreTitles = topGenres.map(g => g.title);
     const {data: genreGroups, isLoading: itemsLoading} = useLibraryByGenre(library.key, genreTitles);
 
-    const typeSuffix = library.type === "movie" ? "Movies" : "TV Shows";
+    const typeSuffix = genreSuffix(library);
 
     if (genresLoading || (genreTitles.length > 0 && itemsLoading))
     {
-        return (
-            <>
-                {Array.from({length: 3}, (_, i) => (
-                    <SkeletonRow key={`${library.key}-skel-${i}`} title={`${typeSuffix}`}/>
-                ))}
-            </>
-        );
+        return <GenreRowsSkeleton library={library}/>;
     }
 
     if (!genreGroups || genreGroups.length === 0) return null;
@@ -136,7 +142,9 @@ function CollectionRows({library}: { library: PlexLibrary })
     return (
         <>
             {collections.map((col) => (
-                <CollectionRow key={col.ratingKey} collection={col}/>
+                <WhenNear key={col.ratingKey} fallback={<SkeletonRow title={col.title}/>}>
+                    <CollectionRow collection={col}/>
+                </WhenNear>
             ))}
         </>
     );
@@ -334,6 +342,7 @@ export default function Home()
                     <div ref={continueRowRef}>
                     <ContentRow
                         title="Continue Watching"
+                        itemWidth={cwView === "landscape" ? 480 : 250}
                         headerAction={<ViewToggle mode={cwView} onChange={setCwView}/>}
                     >
                         {watching.map((item) => (
@@ -363,6 +372,7 @@ export default function Home()
                 {recentAired && recentAired.length > 0 && (
                     <ContentRow
                         title="Recently Aired Episodes"
+                        itemWidth={airedView === "landscape" ? 480 : 250}
                         headerAction={<ViewToggle mode={airedView} onChange={setAiredView}/>}
                     >
                         {recentAired.map((item) => (
@@ -419,7 +429,9 @@ export default function Home()
         "collections": (
             <>
                 {genreLibraries.map((lib) => (
-                    <CollectionRows key={`col-${lib.key}`} library={lib}/>
+                    <WhenNear key={`col-${lib.key}`} fallback={<SkeletonRow title={`${lib.title} Collections`}/>}>
+                        <CollectionRows library={lib}/>
+                    </WhenNear>
                 ))}
             </>
         ),
@@ -457,7 +469,9 @@ export default function Home()
         "genres": (
             <>
                 {genreLibraries.map((lib) => (
-                    <GenreRows key={lib.key} library={lib}/>
+                    <WhenNear key={lib.key} fallback={<GenreRowsSkeleton library={lib}/>}>
+                        <GenreRows library={lib}/>
+                    </WhenNear>
                 ))}
             </>
         ),
@@ -467,7 +481,7 @@ export default function Home()
                     <SkeletonDiscoverRow title="Recently Released in Discover"/>
                 )}
                 {discoverRecentFiltered.length > 0 && (
-                    <ContentRow title="Recently Released in Discover">
+                    <ContentRow title="Recently Released in Discover" itemWidth={185}>
                         {discoverRecentFiltered.map((item) => (
                             <DiscoverCard key={item.id} item={item} mediaType="movie"/>
                         ))}
@@ -479,7 +493,7 @@ export default function Home()
             <>
                 {trendingLoading && !trending && <SkeletonDiscoverRow title="Trending Movies"/>}
                 {trending?.movies && trending.movies.length > 0 && (
-                    <ContentRow title="Trending Movies">
+                    <ContentRow title="Trending Movies" itemWidth={185}>
                         {trending.movies.map((item) => (
                             <DiscoverCard key={item.id} item={item} mediaType="movie"/>
                         ))}
@@ -491,7 +505,7 @@ export default function Home()
             <>
                 {trendingLoading && !trending && <SkeletonDiscoverRow title="Trending TV Shows"/>}
                 {trending?.tv && trending.tv.length > 0 && (
-                    <ContentRow title="Trending TV Shows">
+                    <ContentRow title="Trending TV Shows" itemWidth={185}>
                         {trending.tv.map((item) => (
                             <DiscoverCard key={item.id} item={item} mediaType="tv"/>
                         ))}
@@ -510,7 +524,7 @@ export default function Home()
                 )}
                 {discoverGenres?.map((group) => (
                     group.items.length > 0 && (
-                        <ContentRow key={`tmdb-${group.genre_id}`} title={`${group.genre} Movies`}>
+                        <ContentRow key={`tmdb-${group.genre_id}`} title={`${group.genre} Movies`} itemWidth={185}>
                             {group.items.map((item) => (
                                 <DiscoverCard key={item.id} item={item} mediaType="movie"/>
                             ))}
@@ -523,7 +537,7 @@ export default function Home()
             <>
                 {upcomingLoading && !upcoming && <SkeletonDiscoverRow title="Upcoming Movies"/>}
                 {upcoming?.movies && upcoming.movies.length > 0 && (
-                    <ContentRow title="Upcoming Movies">
+                    <ContentRow title="Upcoming Movies" itemWidth={185}>
                         {upcoming.movies.map((item) => (
                             <DiscoverCard key={item.id} item={item} mediaType="movie"/>
                         ))}
