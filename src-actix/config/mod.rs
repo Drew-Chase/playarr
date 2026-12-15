@@ -41,6 +41,17 @@ pub fn load_config() -> AppConfig {
                 }
                 Err(e) => {
                     warn!("Failed to parse config at {}: {}", path.display(), e);
+                    // Keep the unreadable file: starting from defaults would
+                    // otherwise save over it, losing its settings and the
+                    // session key (signing everyone out).
+                    let backup = path.with_extension(format!(
+                        "toml.unreadable-{}",
+                        chrono::Utc::now().format("%Y%m%d%H%M%S")
+                    ));
+                    match std::fs::copy(&path, &backup) {
+                        Ok(_) => warn!("Kept a copy of the unreadable config at {}", backup.display()),
+                        Err(e) => warn!("Could not copy the unreadable config: {}", e),
+                    }
                 }
             },
             Err(e) => {
@@ -63,7 +74,11 @@ pub fn save_config(config: &AppConfig) -> color_eyre::eyre::Result<()> {
         std::fs::create_dir_all(parent)?;
     }
     let contents = toml::to_string_pretty(config)?;
-    std::fs::write(&path, contents)?;
+    // Write a sibling file and rename it over the config, so a crash or a
+    // full disk mid-write can never leave a half-written config.toml.
+    let tmp = path.with_extension("toml.tmp");
+    std::fs::write(&tmp, contents)?;
+    std::fs::rename(&tmp, &path)?;
     info!("Saved config to {}", path.display());
     Ok(())
 }
