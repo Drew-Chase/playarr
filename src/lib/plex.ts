@@ -39,6 +39,18 @@ export const playbackSessionId = getPlaybackSessionId();
 const sessionHeaders = { "X-Playarr-Session": playbackSessionId };
 
 // Status
+/** Something the Plex server is doing in the background, with progress. */
+export interface PlexActivity {
+    uuid: string;
+    type: string;
+    title: string;
+    subtitle: string;
+    /** 0 to 100; -1 when Plex doesn't know. */
+    progress: number;
+    cancellable: boolean;
+    library_key: string | null;
+}
+
 export const plexApi = {
     getStatus: () => api.get<{ setup_complete: boolean; version: string; debug: boolean }>("/status"),
 
@@ -241,6 +253,10 @@ export const plexApi = {
     deleteItem: (id: string) => api.delete<{ success: boolean }>(`/metadata/${id}`),
     refreshLibrary: (key: string, force = false) => api.put<{ success: boolean }>(`/libraries/${key}/refresh?force=${force}`),
     analyzeLibrary: (key: string) => api.put<{ success: boolean }>(`/libraries/${key}/analyze`),
+    emptyTrash: (key: string) => api.put<{ success: boolean }>(`/libraries/${key}/empty-trash`),
+    cleanBundles: () => api.post<{ success: boolean }>("/plex/maintenance/clean-bundles"),
+    optimizeDatabase: () => api.post<{ success: boolean }>("/plex/maintenance/optimize"),
+    activities: () => api.get<PlexActivity[]>("/plex/maintenance/activities"),
 
     // Fix match and advanced settings (admin only)
     searchMatches: (id: string, search: { title?: string; year?: number }) =>

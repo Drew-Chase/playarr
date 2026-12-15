@@ -3,7 +3,7 @@ import type {BandwidthRange} from "../lib/types.ts";
 import {toast} from "sonner";
 import {ARR_NAME, arrApi, type ArrService, type HistoryFilter, type ImportMode, type QueueRemoval, SEARCH_COMMANDS, type WantedList} from "../lib/arr.ts";
 import type {RadarrMovie, SonarrSeries} from "../lib/types.ts";
-import {plexApi} from "../lib/plex.ts";
+import {type PlexActivity, plexApi} from "../lib/plex.ts";
 
 function errorMessage(err: unknown): string {
     return err instanceof Error ? err.message : String(err);
@@ -258,6 +258,44 @@ export function useItemMaintenance(ratingKey: string, title: string) {
     return {refresh, analyze};
 }
 
+/**
+ * What the Plex server is working on (scans, refreshes, optimizing), polled
+ * every 2 s while something runs and every 10 s otherwise. Needs libraries.manage.
+ */
+export function usePlexActivities(enabled = true) {
+    return useQuery<PlexActivity[]>({
+        queryKey: ["plex", "activities"],
+        queryFn: plexApi.activities,
+        // Quick while Plex is working so the bars move, slow while it is idle.
+        refetchInterval: (q) => (q.state.data?.length ? 2000 : 10_000),
+        enabled,
+        retry: false,
+    });
+}
+
+/** Clean bundles and optimize the database, server-wide (owner only). */
+export function useServerMaintenance() {
+    const queryClient = useQueryClient();
+    const done = () => void queryClient.invalidateQueries({queryKey: ["plex", "activities"]});
+    const cleanBundles = useMutation({
+        mutationFn: plexApi.cleanBundles,
+        onSuccess: () => {
+            toast.success("Cleaning bundles", {description: "Plex deletes artwork and data no item uses any more."});
+            done();
+        },
+        onError: (err) => toast.error(`Could not clean bundles: ${errorMessage(err)}`),
+    });
+    const optimize = useMutation({
+        mutationFn: plexApi.optimizeDatabase,
+        onSuccess: () => {
+            toast.success("Optimizing the Plex database", {description: "Plex may be slow to answer until it finishes."});
+            done();
+        },
+        onError: (err) => toast.error(`Could not optimize the database: ${errorMessage(err)}`),
+    });
+    return {cleanBundles, optimize};
+}
+
 export function useDeletionPreview(ratingKey: string, enabled: boolean) {
     return useQuery({
         queryKey: ["plex", "deletion", ratingKey],
@@ -279,5 +317,10 @@ export function useLibraryMaintenance(sectionKey: string, title: string) {
         onSuccess: () => toast.success(`Analyzing ${title}`, {description: "Plex works through the library in the background; large libraries take a while."}),
         onError: (err) => toast.error(`Could not start it: ${errorMessage(err)}`),
     });
-    return {refresh, analyze};
+    const emptyTrash = useMutation({
+        mutationFn: () => plexApi.emptyTrash(sectionKey),
+        onSuccess: () => toast.success(`Emptying the trash in ${title}`, {description: "Items for files that are gone are removed."}),
+        onError: (err) => toast.error(`Could not empty the trash: ${errorMessage(err)}`),
+    });
+    return {refresh, analyze, emptyTrash};
 }

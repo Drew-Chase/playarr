@@ -15,7 +15,7 @@ import {useQuery, keepPreviousData} from "@tanstack/react-query";
 import {plexApi} from "../lib/plex.ts";
 import {useLibraries, useLibraryPlaylists} from "../hooks/usePlex.ts";
 import MediaCard from "../components/media/MediaCard.tsx";
-import {useLibraryMaintenance} from "../hooks/useArr.ts";
+import {useLibraryMaintenance, usePlexActivities} from "../hooks/useArr.ts";
 import {useAuth} from "../providers/AuthProvider.tsx";
 import CollectionsGrid from "../components/media/CollectionsGrid.tsx";
 import SmartListModal from "../components/media/SmartListModal.tsx";
@@ -24,20 +24,23 @@ import PlaylistsGrid from "../components/media/PlaylistsGrid.tsx";
 
 /** Scan, refresh and analyze a whole library (owner only). */
 function LibraryManageMenu({sectionKey, title}: { sectionKey: string; title: string }) {
-    const {refresh, analyze} = useLibraryMaintenance(sectionKey, title);
+    const {refresh, analyze, emptyTrash} = useLibraryMaintenance(sectionKey, title);
+    const {data: activities} = usePlexActivities();
+    const running = activities?.find(a => a.library_key === sectionKey);
     return (
         <Dropdown placement="bottom-end">
             <DropdownTrigger>
                 <Button size="sm" radius="full" variant="flat" className="h-9 px-4 bg-content2/80 ring-1 ring-white/5 font-semibold"
                         startContent={<Icon icon="mdi:cog-outline" width="16" className="text-default-500"/>}
-                        isLoading={refresh.isPending || analyze.isPending}>
-                    Manage
+                        isLoading={refresh.isPending || analyze.isPending || emptyTrash.isPending}>
+                    {running ? <span className="tabular-nums" title={running.title}>{running.progress >= 0 ? `${running.progress}%` : "Working…"}</span> : "Manage"}
                 </Button>
             </DropdownTrigger>
             <DropdownMenu aria-label="Manage library" onAction={(k) => {
                 if (k === "scan") refresh.mutate(false);
                 if (k === "refresh") refresh.mutate(true);
                 if (k === "analyze") analyze.mutate();
+                if (k === "trash") emptyTrash.mutate();
             }}>
                 <DropdownItem key="scan" startContent={<Icon icon="mdi:folder-search-outline" width="18"/>}
                               description="Find new and removed files">
@@ -50,6 +53,10 @@ function LibraryManageMenu({sectionKey, title}: { sectionKey: string; title: str
                 <DropdownItem key="analyze" startContent={<Icon icon="mdi:chart-timeline-variant" width="18"/>}
                               description="Read every file's streams and bitrate">
                     Analyze Library
+                </DropdownItem>
+                <DropdownItem key="trash" startContent={<Icon icon="mdi:trash-can-outline" width="18"/>}
+                              description="Remove items whose files are gone">
+                    Empty Trash
                 </DropdownItem>
             </DropdownMenu>
         </Dropdown>

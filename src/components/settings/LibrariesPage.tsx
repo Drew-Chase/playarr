@@ -7,6 +7,7 @@ import {
     ModalContent,
     ModalFooter,
     ModalHeader,
+    Progress,
     Select,
     SelectItem,
     Spinner,
@@ -16,6 +17,7 @@ import {Icon} from "@iconify-icon/react";
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
 import {useLibraries} from "../../hooks/usePlex.ts";
+import {usePlexActivities, useServerMaintenance} from "../../hooks/useArr.ts";
 import {libraryAdminApi, type LibraryType, type ServerFolder} from "../../lib/smart.ts";
 import {Loading, Problem, SettingControl, SettingsCard, SettingsList, plexSettingField, plexSettingValue} from "./SettingsKit.tsx";
 
@@ -239,6 +241,62 @@ function LibraryEditor({id, onClose}: { id?: string; onClose: () => void }) {
 }
 
 /** Every library on the Plex server, with add, edit and delete. */
+/** Server-wide clean-up jobs, and what Plex is busy with right now. */
+function MaintenanceCard() {
+    const {cleanBundles, optimize} = useServerMaintenance();
+    const {data: activities, isError, error} = usePlexActivities();
+    const actions = [
+        {
+            key: "bundles", icon: "mdi:broom", title: "Clean bundles",
+            text: "Delete artwork and metadata that no item in any library uses any more.",
+            run: cleanBundles,
+        },
+        {
+            key: "optimize", icon: "mdi:database-cog-outline", title: "Optimize database",
+            text: "Compact and reindex the Plex database. Plex may answer slowly until it finishes.",
+            run: optimize,
+        },
+    ] as const;
+    return (
+        <SettingsCard id="maintenance" title="Maintenance" description="Keep the Plex server tidy and fast">
+            <ul className="divide-y divide-white/5 -my-2">
+                {actions.map(a => (
+                    <li key={a.key} className="flex items-center gap-4 py-3">
+                        <span className="w-10 h-10 rounded-xl bg-default-100 text-default-600 flex items-center justify-center shrink-0">
+                            <Icon icon={a.icon} width="22"/>
+                        </span>
+                        <div className="flex-1 min-w-0">
+                            <p className="text-sm font-medium">{a.title}</p>
+                            <p className="text-xs text-default-500">{a.text}</p>
+                        </div>
+                        <Button size="sm" variant="flat" isLoading={a.run.isPending} onPress={() => a.run.mutate()}>Run</Button>
+                    </li>
+                ))}
+            </ul>
+            <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-default-400 mb-2">Running now</p>
+                {isError ? <Problem text={errText(error)}/> : !activities?.length ? (
+                    <p className="text-sm text-default-500">Plex is idle.</p>
+                ) : (
+                    <ul className="flex flex-col gap-3">
+                        {activities.map(a => (
+                            <li key={a.uuid} className="flex flex-col gap-1.5">
+                                <div className="flex items-baseline justify-between gap-3 text-sm">
+                                    <span className="font-medium truncate">{a.title}</span>
+                                    <span className="text-xs text-default-500 tabular-nums shrink-0">{a.progress >= 0 ? `${a.progress}%` : ""}</span>
+                                </div>
+                                {a.subtitle && <p className="text-xs text-default-500 truncate -mt-1">{a.subtitle}</p>}
+                                <Progress size="sm" color="primary" aria-label={a.title}
+                                          isIndeterminate={a.progress < 0} value={Math.max(0, a.progress)}/>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </div>
+        </SettingsCard>
+    );
+}
+
 export default function LibrariesPage() {
     const qc = useQueryClient();
     const {data: libraries, isLoading, isError, error} = useLibraries();
@@ -292,6 +350,8 @@ export default function LibrariesPage() {
                     </ul>
                 )}
             </SettingsCard>
+
+            <MaintenanceCard/>
 
             {editing && <LibraryEditor id={editing === "new" ? undefined : editing} onClose={() => setEditing(null)}/>}
 
