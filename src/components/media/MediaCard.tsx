@@ -111,9 +111,10 @@ const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAir
 
     const isMultiItem = item.type === "show" || item.type === "season";
 
-    const resumeModal = (
+    // Mounted only while open, like the library dialogs below
+    const resumeModal = showResumeModal && (
         <ResumePlaybackModal
-            isOpen={showResumeModal}
+            isOpen
             onClose={() => setShowResumeModal(false)}
             ratingKey={item.ratingKey}
             viewOffset={item.viewOffset!}
