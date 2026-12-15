@@ -14,6 +14,13 @@ import {HeroUIProvider} from "@heroui/react";
 import {AppRoutes} from "../../main.tsx";
 import {usePlayer} from "../../providers/PlayerProvider.tsx";
 
+/** The clock time playback reaches the end, e.g. "3:02 PM", to the minute. */
+function endTime(remainingSecs: number, rate = 1): string
+{
+    const ms = (Math.max(0, remainingSecs) / (rate > 0 ? rate : 1)) * 1000;
+    return new Date(Date.now() + ms).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
+}
+
 interface PlayerControlsProps
 {
     isPlaying: boolean;
@@ -166,6 +173,11 @@ export default function PlayerControls({
 
                     <span className="text-white text-xs ml-2">
                         {formatTimestamp(currentTime * 1000)} / {formatTimestamp(duration * 1000)}
+                        {duration > 0 && (
+                            <span className="text-white/60" title="When this ends at the current speed">
+                                {" "}- {endTime(duration - currentTime, displayRate)}
+                            </span>
+                        )}
                     </span>
                     {isInParty && syncStatus && (
                         <div className="flex items-center gap-1.5 ml-2">
