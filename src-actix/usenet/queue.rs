@@ -280,6 +280,8 @@ pub struct Job {
     pub fail_message: Option<String>,
     /// Archive sets already extracted while downloading (direct unpack).
     pub unpacked_sets: HashSet<String>,
+    /// Archive sets a direct unpack was started for (not stored).
+    pub direct_tried: HashSet<String>,
     /// File progress changed since it was last written.
     pub dirty: bool,
 }
@@ -504,6 +506,7 @@ impl Queue {
             post_log: Vec::new(),
             fail_message: None,
             unpacked_sets: HashSet::new(),
+            direct_tried: HashSet::new(),
             dirty: true,
         };
         // Without any par2 index, fetch the volumes too: they are the only
@@ -783,6 +786,7 @@ pub fn load_active(c: &rusqlite::Connection) -> rusqlite::Result<Vec<Job>> {
             post_log: serde_json::from_str(&post_log).unwrap_or_default(),
             fail_message: fail,
             unpacked_sets: HashSet::new(),
+            direct_tried: HashSet::new(),
             dirty: false,
         });
     }

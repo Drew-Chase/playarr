@@ -20,6 +20,7 @@ pub mod queue;
 pub mod settings;
 #[cfg(test)]
 mod tests;
+pub mod unpack;
 pub mod yenc;
 
 use std::collections::VecDeque;

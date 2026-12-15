@@ -59,6 +59,8 @@ pub struct Engine {
     pub(crate) post_running: Mutex<HashSet<String>>,
     /// Post-processing runs one job at a time.
     pub(crate) post_lock: tokio::sync::Mutex<()>,
+    /// Direct unpacks run one at a time.
+    pub(crate) direct_lock: tokio::sync::Mutex<()>,
 }
 
 impl Engine {
@@ -71,6 +73,7 @@ impl Engine {
             workers: Mutex::new(HashMap::new()),
             post_running: Mutex::new(HashSet::new()),
             post_lock: tokio::sync::Mutex::new(()),
+            direct_lock: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -136,11 +139,31 @@ impl Usenet {
         }
     }
 
-    /// Count download time and hand finished downloads to post-processing.
+    /// Count download time, start direct unpacks and hand finished
+    /// downloads to post-processing.
     fn tick_jobs(&self) {
         let mut ready = Vec::new();
+        let mut direct = Vec::new();
+        let post = self.usenet_config().post;
         if let Ok(mut q) = self.queue.lock() {
             for job in q.jobs.iter_mut() {
+                if post.unpack && post.direct_unpack && job.status == JobStatus::Downloading {
+                    let names: Vec<String> = job.files.iter().map(|f| f.name.clone()).collect();
+                    for set in super::unpack::archive_sets(&names) {
+                        if job.unpacked_sets.contains(&set.key) || job.direct_tried.contains(&set.key) {
+                            continue;
+                        }
+                        let complete = set.volumes.iter().all(|v| {
+                            job.files.iter().any(|f| {
+                                &f.name == v && f.is_complete() && f.missing.count() == 0 && f.crc_errors == 0 && f.inflight.count() == 0
+                            })
+                        });
+                        if complete {
+                            job.direct_tried.insert(set.key.clone());
+                            direct.push((job.id.clone(), set, job.work_dir.clone()));
+                        }
+                    }
+                }
                 let inflight = job.files.iter().any(|f| f.inflight.count() > 0);
                 match job.status {
                     JobStatus::Downloading if !inflight && job.download_complete() => {
@@ -160,6 +183,10 @@ impl Usenet {
                     _ => {}
                 }
             }
+        }
+        for (id, set, dir) in direct {
+            let this = self.clone();
+            actix_web::rt::spawn(async move { this.direct_unpack(id, set, dir).await });
         }
         for id in ready {
             let started = self.engine.post_running.lock().map(|mut r| r.insert(id.clone())).unwrap_or(false);

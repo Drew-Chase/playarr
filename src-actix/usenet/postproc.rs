@@ -7,6 +7,7 @@ use log::{info, warn};
 
 use super::Usenet;
 use super::par2::{self, Par2Status};
+use super::unpack;
 use super::queue::{self, FileKind, JobStatus};
 use crate::config::models::UsenetConfig;
 
@@ -92,7 +93,15 @@ impl Usenet {
         }
 
         match self.par2_stage(id, &work_dir, &cfg).await {
-            Par2Result::Verified | Par2Result::Repaired => {}
+            Par2Result::Verified => {}
+            Par2Result::Repaired => {
+                // Repaired volumes must be extracted again.
+                if let Ok(mut q) = self.queue.lock()
+                    && let Some(job) = q.get_mut(id)
+                {
+                    job.unpacked_sets.clear();
+                }
+            }
             Par2Result::NoPar2 => {
                 if missing > 0 {
                     return Outcome::Failed {
@@ -102,6 +111,10 @@ impl Usenet {
             }
             Par2Result::NeedsMore => return Outcome::NeedsMore,
             Par2Result::Failed(reason) => return Outcome::Failed { reason },
+        }
+
+        if let Err(reason) = self.unpack_stage(id, &work_dir, &cfg).await {
+            return Outcome::Failed { reason: format!("Unpacking failed: {reason}") };
         }
 
         self.set_status(id, JobStatus::Moving);
@@ -114,7 +127,167 @@ impl Usenet {
             Err(e) => return Outcome::Failed { reason: format!("Moving failed: {e}") },
         };
         self.log_step(id, "move", format!("Moved to {}", storage.display()), true);
+        self.script_stage(id, &cfg, &category, &storage).await;
         Outcome::Completed { storage }
+    }
+
+    /// Passwords to try: the job's own, then the configured list.
+    fn passwords(&self, id: &str, cfg: &UsenetConfig) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .queue
+            .lock()
+            .ok()
+            .and_then(|q| q.get(id).and_then(|j| j.password.clone()))
+            .into_iter()
+            .collect();
+        out.extend(cfg.post.passwords.iter().filter(|p| !p.is_empty()).cloned());
+        out
+    }
+
+    /// Extract every archive set in the job folder (skipping sets already
+    /// extracted while downloading), then archives found inside them, up to
+    /// three levels deep. Removes archives and par2 files afterwards when
+    /// set to.
+    async fn unpack_stage(&self, id: &str, dir: &Path, cfg: &UsenetConfig) -> Result<(), String> {
+        if !cfg.post.unpack {
+            return Ok(());
+        }
+        let tools = unpack::Tools::find(&cfg.post.sevenzip_path, &cfg.post.unrar_path);
+        let passwords = self.passwords(id, cfg);
+        let mut done: std::collections::HashSet<String> =
+            self.queue.lock().ok().and_then(|q| q.get(id).map(|j| j.unpacked_sets.clone())).unwrap_or_default();
+        let mut volumes: Vec<String> = Vec::new();
+        let mut extracted = 0usize;
+        for name in self
+            .queue
+            .lock()
+            .ok()
+            .and_then(|q| q.get(id).map(|j| j.unpacked_sets.clone()))
+            .unwrap_or_default()
+        {
+            if let Some(set) = unpack::archive_sets(&unpack::list_files(dir)).into_iter().find(|s| s.key == name) {
+                volumes.extend(set.volumes);
+                extracted += 1;
+            }
+        }
+        for _depth in 0..3 {
+            let pending: Vec<_> = unpack::archive_sets(&unpack::list_files(dir))
+                .into_iter()
+                .filter(|s| !done.contains(&s.key))
+                .collect();
+            if pending.is_empty() {
+                break;
+            }
+            self.set_status(id, JobStatus::Unpacking);
+            for set in pending {
+                let staging = unpack::staging_dir(dir, &set);
+                match unpack::extract(&tools, &set, dir, &staging, &passwords).await {
+                    Ok(_) => {
+                        let (from, to) = (staging.clone(), dir.to_path_buf());
+                        tokio::task::spawn_blocking(move || unpack::move_contents(&from, &to))
+                            .await
+                            .map_err(|e| e.to_string())?
+                            .map_err(|e| format!("moving extracted files: {e}"))?;
+                        self.log_step(id, "unpack", format!("Unpacked {} ({} volume(s))", set.first, set.volumes.len()), true);
+                        done.insert(set.key.clone());
+                        volumes.extend(set.volumes);
+                        extracted += 1;
+                    }
+                    Err(e) => {
+                        let _ = tokio::fs::remove_dir_all(&staging).await;
+                        return Err(format!("{}: {e}", set.first));
+                    }
+                }
+            }
+        }
+        if extracted > 0 && cfg.post.delete_archives {
+            let dir = dir.to_path_buf();
+            tokio::task::spawn_blocking(move || {
+                for v in volumes {
+                    let _ = std::fs::remove_file(dir.join(v));
+                }
+                for name in unpack::list_files(&dir) {
+                    let lower = name.to_lowercase();
+                    if lower.ends_with(".par2") || lower.ends_with(".1") && dir.join(&name[..name.len() - 2]).exists() {
+                        let _ = std::fs::remove_file(dir.join(name));
+                    }
+                }
+            })
+            .await
+            .ok();
+        }
+        Ok(())
+    }
+
+    /// Extract a set as soon as all its volumes are in, while the rest of
+    /// the job downloads. A failure here is not final: the set is extracted
+    /// again after verification.
+    pub(crate) async fn direct_unpack(&self, id: String, set: unpack::ArchiveSet, dir: PathBuf) {
+        let _one_at_a_time = self.engine.direct_lock.lock().await;
+        let cfg = self.usenet_config();
+        let tools = unpack::Tools::find(&cfg.post.sevenzip_path, &cfg.post.unrar_path);
+        let passwords = self.passwords(&id, &cfg);
+        let staging = unpack::staging_dir(&dir, &set);
+        let ok = match unpack::extract(&tools, &set, &dir, &staging, &passwords).await {
+            Ok(_) => {
+                let (from, to) = (staging.clone(), dir.clone());
+                matches!(tokio::task::spawn_blocking(move || unpack::move_contents(&from, &to)).await, Ok(Ok(())))
+            }
+            Err(e) => {
+                log::debug!("Direct unpack of {} failed: {e}", set.first);
+                false
+            }
+        };
+        if !ok {
+            let _ = tokio::fs::remove_dir_all(&staging).await;
+        }
+        if let Ok(mut q) = self.queue.lock()
+            && let Some(job) = q.get_mut(&id)
+            && ok
+        {
+            job.unpacked_sets.insert(set.key.clone());
+            job.log("unpack", format!("Unpacked {} while downloading", set.first), true);
+            job.dirty = true;
+        }
+    }
+
+    /// Run the category's script with the job folder, name, category and
+    /// status (0). Its result is logged; it doesn't change the job's status.
+    async fn script_stage(&self, id: &str, cfg: &UsenetConfig, category: &str, storage: &Path) {
+        let Some(script) = cfg
+            .categories
+            .iter()
+            .find(|c| c.name == category)
+            .map(|c| c.script.trim().to_string())
+            .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("none"))
+        else {
+            return;
+        };
+        self.set_status(id, JobStatus::Running);
+        let name = self.queue.lock().ok().and_then(|q| q.get(id).map(|j| j.name.clone())).unwrap_or_default();
+        let run = tokio::process::Command::new(&script)
+            .arg(storage)
+            .arg(&name)
+            .arg(category)
+            .arg("0")
+            .current_dir(storage)
+            .stdin(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .output();
+        match tokio::time::timeout(std::time::Duration::from_secs(3600), run).await {
+            Ok(Ok(out)) => {
+                let text = String::from_utf8_lossy(&out.stdout);
+                let last = text.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or("").to_string();
+                self.log_step(
+                    id,
+                    "script",
+                    if out.status.success() { format!("Script finished. {last}") } else { format!("Script failed ({}). {last}", out.status) },
+                    out.status.success(),
+                );
+            }
+            Ok(Err(e)) => self.log_step(id, "script", format!("Could not run {script}: {e}"), false),
+            Err(_) => self.log_step(id, "script", "Script ran for over an hour and was stopped", false),
+        }
     }
 
     fn update_par2(&self, id: &str, f: impl FnOnce(&mut Par2Status)) {

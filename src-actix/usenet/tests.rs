@@ -181,3 +181,62 @@ async fn damaged_jobs_fetch_just_the_recovery_they_need() {
         assert!(done.fail_message.unwrap().contains("par2 is not installed"));
     }
 }
+
+#[actix_web::test]
+async fn downloads_unpacks_and_cleans_up_a_password_protected_split_archive() {
+    let tools = super::unpack::Tools::find("", "");
+    let Some(sz) = tools.sevenzip.clone() else {
+        eprintln!("7z not installed; skipping");
+        return;
+    };
+    let work = std::env::temp_dir().join(format!("playarr-arch-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&work).unwrap();
+    let mut x = 0x9e37_79b9_7f4a_7c15u64;
+    let payload: Vec<u8> = (0..150_000)
+        .map(|_| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x as u8
+        })
+        .collect();
+    std::fs::write(work.join("episode.mkv"), &payload).unwrap();
+    assert!(std::process::Command::new(&sz)
+        .args(["a", "-t7z", "-pletmein", "-mhe=on", "-v50k", "ep.7z", "episode.mkv"])
+        .current_dir(&work)
+        .stdout(std::process::Stdio::null())
+        .status()
+        .unwrap()
+        .success());
+    let mut volumes: Vec<String> = super::unpack::list_files(&work).into_iter().filter(|n| n.contains(".7z.")).collect();
+    volumes.sort();
+    assert!(volumes.len() >= 3);
+
+    let mut all = Vec::new();
+    let mut files = Vec::new();
+    for (i, v) in volumes.iter().enumerate() {
+        let parts = articles(v, &std::fs::read(work.join(v)).unwrap(), 20_000, &format!("z{i}"));
+        files.push((v.clone(), parts.iter().map(|(id, b)| (id.clone(), b.len() as u64)).collect::<Vec<_>>()));
+        all.extend(parts);
+    }
+    std::fs::remove_dir_all(&work).unwrap();
+    let srv = test_server::start(all.into_iter().collect(), None).await;
+    let h = harness(vec![test_server::config(srv.port)], |_| {}).await;
+    let nzb_files: Vec<(&str, Vec<(&str, u64)>)> = files.iter().map(|(n, s)| (n.as_str(), as_ref(s))).collect();
+    let id = h
+        .usenet
+        .add_job(NewJob {
+            data: nzb::build(&nzb_files, None),
+            // The password comes from the name, SABnzbd style.
+            filename: Some("Show.S01E02{{letmein}}.nzb".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let done = wait_finished(&h.usenet, &id, 30).await;
+    assert_eq!(done.status, JobStatus::Completed, "{:?} {:?}", done.fail_message, done.post_log);
+    let storage = PathBuf::from(done.storage.unwrap());
+    assert_eq!(std::fs::read(storage.join("episode.mkv")).unwrap(), payload);
+    let left = super::unpack::list_files(&storage);
+    assert_eq!(left, vec!["episode.mkv".to_string()], "archives removed");
+}
