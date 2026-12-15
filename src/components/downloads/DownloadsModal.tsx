@@ -25,7 +25,7 @@ interface DownloadsModalProps
 
 type Tone = "active" | "paused" | "waiting" | "processing" | "seeding" | "done" | "failed";
 
-const TONE_STYLE: Record<Tone, { icon: string; tile: string; bar: string; text: string; label?: string }> = {
+export const TONE_STYLE: Record<Tone, { icon: string; tile: string; bar: string; text: string; label?: string }> = {
     active: {icon: "mdi:arrow-down-bold", tile: "bg-primary/15 text-primary ring-primary/30", bar: "bg-primary", text: "text-primary"},
     paused: {icon: "mdi:pause", tile: "bg-amber-500/15 text-amber-300 ring-amber-400/30", bar: "bg-amber-400", text: "text-amber-300"},
     waiting: {icon: "mdi:clock-outline", tile: "bg-white/5 text-default-500 ring-white/10", bar: "bg-default-400", text: "text-default-500"},
@@ -35,7 +35,7 @@ const TONE_STYLE: Record<Tone, { icon: string; tile: string; bar: string; text: 
     failed: {icon: "mdi:close-thick", tile: "bg-rose-500/15 text-rose-300 ring-rose-400/30", bar: "bg-rose-400", text: "text-rose-300"},
 };
 
-function toneOf(status: string): Tone
+export function toneOf(status: string): Tone
 {
     const s = status.toLowerCase();
     if (/(fail|error|missing)/.test(s)) return "failed";
@@ -63,7 +63,7 @@ function relativeTime(stamp: string | null): string | null
 
 function ClientBadge({type, name}: { type: string; name: string })
 {
-    const usenet = type === "sabnzbd" || type === "nzbget";
+    const usenet = type === "sabnzbd" || type === "nzbget" || type === "playarr";
     return (
         <span className="inline-flex items-center gap-1">
             <Icon icon={usenet ? "mdi:newspaper-variant-outline" : "mdi:magnet"} width="13" className="opacity-70"/>
@@ -72,7 +72,7 @@ function ClientBadge({type, name}: { type: string; name: string })
     );
 }
 
-function ReleaseTitle({name}: { name: string })
+export function ReleaseTitle({name}: { name: string })
 {
     const r = parseReleaseName(name);
     return (
@@ -258,7 +258,7 @@ function HistoryRow({item}: { item: DownloadHistoryItem })
     );
 }
 
-function Stat({icon, label, value, accent}: { icon: string; label: string; value: string; accent?: boolean })
+export function Stat({icon, label, value, accent}: { icon: string; label: string; value: string; accent?: boolean })
 {
     return (
         <div className="flex-1 min-w-[120px] rounded-2xl bg-content1 ring-1 ring-white/[0.07] px-4 py-3">
@@ -271,7 +271,7 @@ function Stat({icon, label, value, accent}: { icon: string; label: string; value
     );
 }
 
-function EmptyState({icon, title, body}: { icon: string; title: string; body: string })
+export function EmptyState({icon, title, body}: { icon: string; title: string; body: string })
 {
     return (
         <div className="flex flex-col items-center text-center py-14 gap-2.5">

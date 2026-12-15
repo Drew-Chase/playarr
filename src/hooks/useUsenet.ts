@@ -1,0 +1,82 @@
+import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
+import {toast} from "sonner";
+import {indexerApi, type SearchQuery, usenetApi} from "../lib/usenet.ts";
+
+/** The downloader's queue, refreshed every second while shown. */
+export function useUsenetQueue(enabled = true) {
+    return useQuery({queryKey: ["usenet", "queue"], queryFn: usenetApi.queue, refetchInterval: 1000, enabled});
+}
+
+/** Speed history and server status, refreshed every 2 s. */
+export function useUsenetStats(enabled = true) {
+    return useQuery({queryKey: ["usenet", "stats"], queryFn: usenetApi.stats, refetchInterval: 2000, enabled});
+}
+
+export function useUsenetJob(id: string | null) {
+    return useQuery({
+        queryKey: ["usenet", "job", id],
+        queryFn: () => usenetApi.job(id!),
+        enabled: !!id,
+        refetchInterval: 1500,
+        retry: false,
+    });
+}
+
+export function useUsenetHistory(search: string, failed: boolean) {
+    return useQuery({
+        queryKey: ["usenet", "history", search, failed],
+        queryFn: () => usenetApi.history({search, failed, limit: 100}),
+        refetchInterval: 5000,
+    });
+}
+
+export function useUsenetCategories(enabled = true) {
+    return useQuery({queryKey: ["usenet", "categories"], queryFn: usenetApi.categories, staleTime: 60_000, enabled});
+}
+
+export function useUsenetSettings() {
+    return useQuery({queryKey: ["usenet", "settings"], queryFn: usenetApi.settings, retry: false});
+}
+
+/**
+ * Run a downloader change, toast its failure and refresh the queue (and the
+ * aggregated downloads list, which includes the downloader).
+ */
+export function useUsenetAction<A>(fn: (arg: A) => Promise<unknown>, success?: (arg: A) => string) {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: fn,
+        onSuccess: (_d, arg) => {
+            if (success) toast.success(success(arg));
+        },
+        onError: (e: Error) => toast.error(e.message),
+        onSettled: () => {
+            void queryClient.invalidateQueries({queryKey: ["usenet"]});
+            void queryClient.invalidateQueries({queryKey: ["downloads"]});
+        },
+    });
+}
+
+export function useIndexers() {
+    return useQuery({queryKey: ["indexers", "list"], queryFn: indexerApi.list, retry: false});
+}
+
+export function useIndexerStatus(enabled = true) {
+    return useQuery({queryKey: ["indexers", "status"], queryFn: indexerApi.status, refetchInterval: 30_000, enabled});
+}
+
+/**
+ * Indexer search results. Searches cost API hits, so results stay fresh for
+ * five minutes and never refetch on their own.
+ */
+export function useIndexerSearch(query: SearchQuery | null) {
+    return useQuery({
+        queryKey: ["indexers", "search", query],
+        queryFn: () => indexerApi.search(query!),
+        enabled: !!query,
+        staleTime: 5 * 60_000,
+        gcTime: 10 * 60_000,
+        refetchOnWindowFocus: false,
+        retry: false,
+    });
+}
