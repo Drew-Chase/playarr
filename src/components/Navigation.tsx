@@ -187,14 +187,6 @@ export default function Navigation()
 
                     <NavbarItem>
                         <Link
-                            to="/playlists"
-                            className={pillClass(location.pathname.startsWith("/playlist"))}
-                        >
-                            Playlists
-                        </Link>
-                    </NavbarItem>
-                    <NavbarItem>
-                        <Link
                             to="/calendar"
                             className={pillClass(isActive("/calendar"))}
                         >
@@ -335,18 +327,6 @@ export default function Navigation()
                             </Link>
                         </NavbarMenuItem>
                     ))}
-                    <NavbarMenuItem>
-                        <Link
-                            to="/playlists"
-                            className={`flex items-center gap-3 w-full px-3 py-2.5 rounded-xl hover:bg-white/5 font-medium ${
-                                location.pathname.startsWith("/playlist") ? "text-primary" : "text-foreground"
-                            }`}
-                            onClick={() => setIsMenuOpen(false)}
-                        >
-                            <Icon icon="mdi:playlist-play" width="18"/>
-                            Playlists
-                        </Link>
-                    </NavbarMenuItem>
                     <NavbarMenuItem>
                         <Link
                             to="/calendar"
