@@ -59,8 +59,21 @@ export interface ArrProvider {
 
 export type ArrService = "sonarr" | "radarr";
 
+/** Whether the Plex server is reachable from outside (`GET /api/plex/settings/remote-access`). */
+export interface PlexRemoteAccess {
+    signed_in: boolean;
+    /** Plex's word for it: mapped, unknown, failed, waiting… */
+    mapping_state: string;
+    mapping_error: string | null;
+    public_address: string | null;
+    public_port: number | null;
+    private_address: string | null;
+    private_port: number | null;
+}
+
 export const serverSettingsApi = {
     plex: () => api.get<PlexServerSetting[]>("/plex/settings"),
+    plexRemoteAccess: () => api.get<PlexRemoteAccess>("/plex/settings/remote-access"),
     savePlex: (changes: Record<string, unknown>) => api.put<{ success: boolean }>("/plex/settings", changes),
 
     client: (index: number) => api.get<ClientSettings>(`/downloads/clients/${index}/settings`),
