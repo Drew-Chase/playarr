@@ -13,9 +13,11 @@ struct QueuePage {
 /// The download queue, a page at a time (50 items unless `pageSize` says otherwise).
 #[get("/queue")]
 async fn queue(
+    req: actix_web::HttpRequest,
     radarr: web::Data<RadarrClient>,
     paging: web::Query<QueuePage>,
 ) -> Result<impl Responder> {
+    crate::users::require(&req, crate::users::Permission::ActivityView).await?;
     let page = paging.page.unwrap_or(1).max(1).to_string();
     let page_size = paging.page_size.unwrap_or(50).clamp(1, 200).to_string();
     let resp = radarr

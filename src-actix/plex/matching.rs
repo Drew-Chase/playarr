@@ -37,7 +37,7 @@ async fn search_matches(
     path: web::Path<String>,
     query: web::Query<MatchQuery>,
 ) -> Result<impl Responder> {
-    plex.require_admin(&req)?;
+    crate::users::require(&req, crate::users::Permission::MetadataEdit).await?;
     let id = plex_id(&path)?;
     let year = query.year.map(|y| y.to_string());
     let mut params: Vec<(&str, &str)> = vec![("manual", "1")];
@@ -107,7 +107,7 @@ async fn apply_match(
     path: web::Path<String>,
     body: web::Json<ApplyMatch>,
 ) -> Result<impl Responder> {
-    plex.require_admin(&req)?;
+    crate::users::require(&req, crate::users::Permission::MetadataEdit).await?;
     let id = plex_id(&path)?;
     if !is_agent_guid(&body.guid) {
         return Err(Error::BadRequest("Invalid match guid".to_string()));
@@ -134,7 +134,7 @@ async fn unmatch(
     plex: web::Data<PlexClient>,
     path: web::Path<String>,
 ) -> Result<impl Responder> {
-    plex.require_admin(&req)?;
+    crate::users::require(&req, crate::users::Permission::MetadataEdit).await?;
     let id = plex_id(&path)?;
     plex.send_admin(
         Method::PUT,
@@ -178,7 +178,7 @@ async fn get_prefs(
     plex: web::Data<PlexClient>,
     path: web::Path<String>,
 ) -> Result<impl Responder> {
-    plex.require_admin(&req)?;
+    crate::users::require(&req, crate::users::Permission::MetadataEdit).await?;
     let id = plex_id(&path)?;
     Ok(HttpResponse::Ok().json(fetch_settings(&plex, id).await?))
 }
@@ -225,7 +225,7 @@ async fn set_prefs(
     path: web::Path<String>,
     body: web::Json<SetPrefs>,
 ) -> Result<impl Responder> {
-    plex.require_admin(&req)?;
+    crate::users::require(&req, crate::users::Permission::MetadataEdit).await?;
     let id = plex_id(&path)?;
     let settings = fetch_settings(&plex, id).await?;
     validate_prefs(&settings, &body.prefs)?;

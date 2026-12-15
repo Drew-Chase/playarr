@@ -5,6 +5,8 @@
 //! Actions that remove downloads or files, or change what the arr grabs, are
 //! limited to the Plex server owner.
 
+pub mod settings;
+
 use actix_web::{HttpRequest, HttpResponse, guard, web};
 use log::info;
 use reqwest::Method;
@@ -12,7 +14,6 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::http_error::{Error, Result};
-use crate::plex::client::PlexClient;
 use crate::radarr::client::RadarrClient;
 use crate::sonarr::client::SonarrClient;
 
@@ -138,12 +139,11 @@ struct QueueRemove {
 /// `skipRedownload` is set the arr then searches for a replacement.
 async fn remove_queue<C: Arr>(
     req: HttpRequest,
-    plex: web::Data<PlexClient>,
     arr: web::Data<C>,
     path: web::Path<u64>,
     query: web::Query<QueueRemove>,
 ) -> Result<HttpResponse> {
-    plex.require_admin(&req)?;
+    crate::users::require(&req, crate::users::Permission::ArrManage).await?;
     let id = path.into_inner();
     let request = arr
         .request(Method::DELETE, &format!("/queue/{id}"))
@@ -164,11 +164,10 @@ async fn remove_queue<C: Arr>(
 /// Send a pending (delayed) release to the download client now.
 async fn grab_queue<C: Arr>(
     req: HttpRequest,
-    plex: web::Data<PlexClient>,
     arr: web::Data<C>,
     path: web::Path<u64>,
 ) -> Result<HttpResponse> {
-    plex.require_admin(&req)?;
+    crate::users::require(&req, crate::users::Permission::ArrManage).await?;
     let id = path.into_inner();
     forward::<C>(arr.request(Method::POST, &format!("/queue/grab/{id}"))).await
 }
@@ -187,10 +186,12 @@ struct WantedQuery {
 
 /// `missing` (no file) or `cutoff` (a file below the profile's cutoff), paged.
 async fn wanted<C: Arr>(
+    req: actix_web::HttpRequest,
     arr: web::Data<C>,
     path: web::Path<String>,
     query: web::Query<WantedQuery>,
 ) -> Result<HttpResponse> {
+    crate::users::require(&req, crate::users::Permission::ActivityView).await?;
     let list = path.into_inner();
     if list != "missing" && list != "cutoff" {
         return Err(Error::NotFound(format!("No wanted list '{list}'")));
@@ -261,11 +262,10 @@ fn tag_label(label: &str) -> Result<String> {
 
 async fn create_tag<C: Arr>(
     req: HttpRequest,
-    plex: web::Data<PlexClient>,
     arr: web::Data<C>,
     body: web::Json<NewTag>,
 ) -> Result<HttpResponse> {
-    plex.require_admin(&req)?;
+    crate::users::require(&req, crate::users::Permission::ArrManage).await?;
     let label = tag_label(&body.label)?;
     forward::<C>(
         arr.request(Method::POST, "/tag")
@@ -285,12 +285,11 @@ struct DeleteMedia {
 
 async fn delete_media<C: Arr>(
     req: HttpRequest,
-    plex: web::Data<PlexClient>,
     arr: web::Data<C>,
     path: web::Path<u64>,
     query: web::Query<DeleteMedia>,
 ) -> Result<HttpResponse> {
-    plex.require_admin(&req)?;
+    crate::users::require(&req, crate::users::Permission::ArrManage).await?;
     let id = path.into_inner();
     let request = arr
         .request(Method::DELETE, &format!("{}/{id}", C::MEDIA))
@@ -337,9 +336,11 @@ fn event_types<C: Arr>(event: Option<&str>) -> Result<&'static [&'static str]> {
 
 /// Grabs, imports, failures, deletions and renames, newest first.
 async fn history<C: Arr>(
+    req: actix_web::HttpRequest,
     arr: web::Data<C>,
     query: web::Query<HistoryQuery>,
 ) -> Result<HttpResponse> {
+    crate::users::require(&req, crate::users::Permission::ActivityView).await?;
     let page = query.page.unwrap_or(1).max(1).to_string();
     let page_size = query.page_size.unwrap_or(25).clamp(1, 200).to_string();
     let media_id = query.media_id.map(|id| id.to_string());
@@ -369,11 +370,10 @@ async fn history<C: Arr>(
 /// for another.
 async fn mark_failed<C: Arr>(
     req: HttpRequest,
-    plex: web::Data<PlexClient>,
     arr: web::Data<C>,
     path: web::Path<u64>,
 ) -> Result<HttpResponse> {
-    plex.require_admin(&req)?;
+    crate::users::require(&req, crate::users::Permission::ArrManage).await?;
     let id = path.into_inner();
     info!("{}: history record {id} marked as failed", C::NAME);
     forward::<C>(arr.request(Method::POST, &format!("/history/failed/{id}"))).await
@@ -400,11 +400,10 @@ fn clean(value: &str, max: usize, what: &str) -> Result<()> {
 /// and why it would reject it. Lists paths on the server, so admin only.
 async fn manual_import_candidates<C: Arr>(
     req: HttpRequest,
-    plex: web::Data<PlexClient>,
     arr: web::Data<C>,
     query: web::Query<ManualImportQuery>,
 ) -> Result<HttpResponse> {
-    plex.require_admin(&req)?;
+    crate::users::require(&req, crate::users::Permission::ArrManage).await?;
     let media_id = query.media_id.map(|id| id.to_string());
     let mut params: Vec<(&str, &str)> = vec![("filterExistingFiles", "true")];
     match (query.download_id.as_deref(), query.folder.as_deref()) {
@@ -438,11 +437,10 @@ struct ManualImport {
 /// Import the chosen files with the arr's ManualImport command.
 async fn manual_import<C: Arr>(
     req: HttpRequest,
-    plex: web::Data<PlexClient>,
     arr: web::Data<C>,
     body: web::Json<ManualImport>,
 ) -> Result<HttpResponse> {
-    plex.require_admin(&req)?;
+    crate::users::require(&req, crate::users::Permission::ArrManage).await?;
     let ManualImport { files, import_mode } = body.into_inner();
     let mode = import_mode.as_deref().unwrap_or("move");
     if !matches!(mode, "move" | "copy" | "auto") {
@@ -525,7 +523,8 @@ pub fn configure<C: Arr>(cfg: &mut web::ServiceConfig) {
         web::resource("/qualitydefinition")
             .guard(guard::Get())
             .to(quality_definitions::<C>),
-    );
+    )
+    .configure(settings::configure::<C>);
 }
 
 #[cfg(test)]

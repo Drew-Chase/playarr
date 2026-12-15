@@ -4,9 +4,11 @@ use crate::sonarr::client::SonarrClient;
 
 #[post("/command")]
 async fn run_command(
+    req: actix_web::HttpRequest,
     sonarr: web::Data<SonarrClient>,
     body: web::Json<serde_json::Value>,
 ) -> Result<impl Responder> {
+    crate::users::require(&req, crate::users::Permission::ArrManage).await?;
     let resp = sonarr
         .post("/command")
         .json(&body.into_inner())

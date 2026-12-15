@@ -38,7 +38,7 @@ async fn create_collection(
     plex: web::Data<PlexClient>,
     body: web::Json<CreateCollection>,
 ) -> Result<impl Responder> {
-    plex.require_admin(&req)?;
+    crate::users::require(&req, crate::users::Permission::CollectionsManage).await?;
     let section = plex_id(&body.section_id)?;
     let title = body.title.trim();
     if title.is_empty() || title.chars().count() > 200 {
@@ -73,7 +73,7 @@ async fn delete_collection(
     plex: web::Data<PlexClient>,
     path: web::Path<String>,
 ) -> Result<impl Responder> {
-    plex.require_admin(&req)?;
+    crate::users::require(&req, crate::users::Permission::CollectionsManage).await?;
     let id = plex_id(&path)?;
     plex.send_admin(
         Method::DELETE,
@@ -98,7 +98,7 @@ async fn add_items(
     path: web::Path<String>,
     body: web::Json<AddItems>,
 ) -> Result<impl Responder> {
-    plex.require_admin(&req)?;
+    crate::users::require(&req, crate::users::Permission::CollectionsManage).await?;
     let id = plex_id(&path)?;
     let keys = plex_ids(&body.rating_keys)?;
     let uri = plex.library_items_uri(&keys).await?;
@@ -119,7 +119,7 @@ async fn remove_item(
     plex: web::Data<PlexClient>,
     path: web::Path<(String, String)>,
 ) -> Result<impl Responder> {
-    plex.require_admin(&req)?;
+    crate::users::require(&req, crate::users::Permission::CollectionsManage).await?;
     let (id, key) = path.into_inner();
     let (id, key) = (plex_id(&id)?, plex_id(&key)?);
     plex.send_admin(
@@ -147,7 +147,7 @@ async fn move_item(
     path: web::Path<(String, String)>,
     body: web::Json<MoveItem>,
 ) -> Result<impl Responder> {
-    plex.require_admin(&req)?;
+    crate::users::require(&req, crate::users::Permission::CollectionsManage).await?;
     let (id, key) = path.into_inner();
     let (id, key) = (plex_id(&id)?, plex_id(&key)?);
     let after = body.after.as_deref().map(plex_id).transpose()?;

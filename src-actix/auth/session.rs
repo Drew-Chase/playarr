@@ -101,7 +101,23 @@ pub async fn require_session(
     req: ServiceRequest,
     next: Next<impl MessageBody>,
 ) -> Result<ServiceResponse<EitherBody<impl MessageBody>>, actix_web::Error> {
-    if is_public(req.path()) || verified_value(req.request()).is_some() {
+    if is_public(req.path()) {
+        return next.call(req).await.map(ServiceResponse::map_into_left_body);
+    }
+    if verified_value(req.request()).is_some() {
+        let user = crate::plex::client::PlexClient::user_from_request(req.request()).map(|(id, _)| id);
+        let users = req.app_data::<web::Data<crate::users::Users>>().cloned();
+        if let (Some(user_id), Some(users)) = (user, users) {
+            if users.access(user_id).await.is_ok_and(|a| a.disabled) {
+                let mut resp = HttpResponse::Forbidden().json(serde_json::json!({
+                    "error": format!("forbidden: {}", crate::users::DISABLED),
+                    "status": 403
+                }));
+                let _ = resp.add_cookie(&removal_cookie());
+                return Ok(req.into_response(resp).map_into_right_body());
+            }
+            users.touch(user_id);
+        }
         return next.call(req).await.map(ServiceResponse::map_into_left_body);
     }
     // Drop any stale/forged cookie so the client goes back to sign-in.

@@ -10,7 +10,6 @@ use vite_actix::start_vite_server;
 use watch_party::websocket::WsMessage;
 
 mod asset_endpoint;
-#[allow(dead_code)]
 mod db;
 mod auth;
 pub mod config;
@@ -92,6 +91,8 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
         )
     };
     let health_state = web::Data::new(status_endpoints::new_health_state());
+    let database = db::Db::open(&db::database_path())?;
+    let users = web::Data::new(users::Users::new(database, shared_config.clone()));
 
     // Spawn download watcher: asks Sonarr/Radarr to import finished downloads promptly
     {
@@ -161,9 +162,12 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
             .app_data(introdb_client.clone())
             .app_data(health_state.clone())
             .app_data(session_key.clone())
+            .app_data(users.clone())
             .service(
                 web::scope("api")
                     // Every /api route needs a signed session except sign-in, setup and status.
+                    // Records successful changes made under a permission.
+                    .wrap(middleware::from_fn(users::audit))
                     .wrap(middleware::from_fn(auth::session::require_session))
                     .configure(status_endpoints::configure)
                     .configure(settings::endpoints::configure)
@@ -208,7 +212,10 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
 
                     .configure(watch_party::configure)
                     .configure(plex::users::configure)
-                    .configure(plex::sessions::configure),
+                    .configure(plex::sessions::configure)
+                    .configure(plex::statistics::configure)
+                    .configure(plex::server_settings::configure)
+                    .configure(users::endpoints::configure),
             )
             .configure_frontend_routes()
     })

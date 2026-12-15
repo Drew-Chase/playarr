@@ -4,9 +4,11 @@ use crate::radarr::client::RadarrClient;
 
 #[post("/command")]
 async fn run_command(
+    req: actix_web::HttpRequest,
     radarr: web::Data<RadarrClient>,
     body: web::Json<serde_json::Value>,
 ) -> Result<impl Responder> {
+    crate::users::require(&req, crate::users::Permission::ArrManage).await?;
     let resp = radarr
         .post("/command")
         .json(&body.into_inner())

@@ -200,7 +200,7 @@ async fn edit_metadata(
     path: web::Path<String>,
     body: web::Json<EditMetadata>,
 ) -> Result<impl Responder> {
-    plex.require_admin(&req)?;
+    crate::users::require(&req, crate::users::Permission::MetadataEdit).await?;
     let id = plex_id(&path)?;
     let item = fetch_item(&plex, id).await?;
     let query = build_edit_query(&item, &body)?;
@@ -243,7 +243,7 @@ async fn list_artwork(
     plex: web::Data<PlexClient>,
     path: web::Path<(String, String)>,
 ) -> Result<impl Responder> {
-    plex.require_admin(&req)?;
+    crate::users::require(&req, crate::users::Permission::MetadataEdit).await?;
     let (id, kind) = path.into_inner();
     let id = plex_id(&id)?;
     let (list, _, _) = artwork_paths(&kind)?;
@@ -295,7 +295,7 @@ async fn preview_artwork(
     path: web::Path<(String, String)>,
     query: web::Query<PreviewQuery>,
 ) -> Result<HttpResponse> {
-    plex.require_admin(&req)?;
+    crate::users::require(&req, crate::users::Permission::MetadataEdit).await?;
     let (id, kind) = path.into_inner();
     let id = plex_id(&id)?;
     artwork_paths(&kind)?;
@@ -327,7 +327,7 @@ async fn select_artwork(
     path: web::Path<(String, String)>,
     body: web::Json<SelectArtwork>,
 ) -> Result<impl Responder> {
-    plex.require_admin(&req)?;
+    crate::users::require(&req, crate::users::Permission::MetadataEdit).await?;
     let (id, kind) = path.into_inner();
     let id = plex_id(&id)?;
     let (_, select, lock) = artwork_paths(&kind)?;
@@ -358,7 +358,7 @@ async fn artwork_from_url(
     path: web::Path<(String, String)>,
     body: web::Json<ArtworkFromUrl>,
 ) -> Result<impl Responder> {
-    plex.require_admin(&req)?;
+    crate::users::require(&req, crate::users::Permission::MetadataEdit).await?;
     let (id, kind) = path.into_inner();
     let id = plex_id(&id)?;
     let (list, _, lock) = artwork_paths(&kind)?;
@@ -389,7 +389,7 @@ async fn upload_artwork(
     path: web::Path<(String, String)>,
     body: web::Bytes,
 ) -> Result<impl Responder> {
-    plex.require_admin(&req)?;
+    crate::users::require(&req, crate::users::Permission::MetadataEdit).await?;
     let (id, kind) = path.into_inner();
     let id = plex_id(&id)?;
     let (list, _, lock) = artwork_paths(&kind)?;

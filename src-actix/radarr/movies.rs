@@ -68,9 +68,11 @@ async fn get_movie(
 
 #[post("/movie")]
 async fn add_movie(
+    req: actix_web::HttpRequest,
     radarr: web::Data<RadarrClient>,
     body: web::Json<serde_json::Value>,
 ) -> Result<impl Responder> {
+    crate::users::require(&req, crate::users::Permission::ArrRequest).await?;
     let resp = radarr
         .post("/movie")
         .json(&body.into_inner())
@@ -100,11 +102,13 @@ struct MoveFiles {
 
 #[put("/movie/{id}")]
 async fn update_movie(
+    req: actix_web::HttpRequest,
     radarr: web::Data<RadarrClient>,
     path: web::Path<u64>,
     move_query: web::Query<MoveFiles>,
     body: web::Json<serde_json::Value>,
 ) -> Result<impl Responder> {
+    crate::users::require(&req, crate::users::Permission::ArrManage).await?;
     let id = path.into_inner();
     let resp = radarr
         .put(&format!("/movie/{}", id))

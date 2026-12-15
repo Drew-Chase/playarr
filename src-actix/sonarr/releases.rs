@@ -14,9 +14,11 @@ struct ReleaseQuery {
 
 #[get("/release")]
 async fn get_releases(
+    req: actix_web::HttpRequest,
     sonarr: web::Data<SonarrClient>,
     query: web::Query<ReleaseQuery>,
 ) -> Result<impl Responder> {
+    crate::users::require(&req, crate::users::Permission::ArrManage).await?;
     let mut params: Vec<(&str, String)> = Vec::new();
     if let Some(id) = query.episode_id {
         params.push(("episodeId", id.to_string()));
@@ -45,9 +47,11 @@ async fn get_releases(
 
 #[post("/release")]
 async fn grab_release(
+    req: actix_web::HttpRequest,
     sonarr: web::Data<SonarrClient>,
     body: web::Json<serde_json::Value>,
 ) -> Result<impl Responder> {
+    crate::users::require(&req, crate::users::Permission::ArrManage).await?;
     let resp = sonarr
         .post("/release")
         .json(&body.into_inner())

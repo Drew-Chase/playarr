@@ -1,23 +1,13 @@
 use actix_web::{get, web, HttpRequest, HttpResponse, Responder};
-use crate::config::SharedConfig;
-use crate::http_error::{self, Result};
+use crate::http_error::Result;
 use super::client::PlexClient;
 
 #[get("")]
 async fn list_plex_users(
     req: HttpRequest,
     plex: web::Data<PlexClient>,
-    config: web::Data<SharedConfig>,
 ) -> Result<impl Responder> {
-    let (user_id, _) = PlexClient::user_from_request(&req)
-        .ok_or_else(|| http_error::Error::Unauthorized("Not signed in".to_string()))?;
-
-    {
-        let cfg = config.read().map_err(|e| color_eyre::eyre::eyre!("Lock error: {}", e))?;
-        if user_id != cfg.plex.admin_user_id {
-            return Err(http_error::Error::Forbidden("Admin access required".to_string()));
-        }
-    }
+    crate::users::require(&req, crate::users::Permission::UsersManage).await?;
 
     let friends = plex.fetch_friends().await?;
 

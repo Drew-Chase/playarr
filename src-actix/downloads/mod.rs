@@ -3,6 +3,7 @@ pub mod nzbget;
 pub mod qbittorrent;
 pub mod transmission;
 pub mod watcher;
+pub mod settings;
 
 use actix_web::{get, post, web, HttpResponse, Responder};
 use serde::{Deserialize, Serialize};
@@ -118,8 +119,10 @@ pub async fn fetch_all(clients: &[crate::config::models::DownloadClientConfig]) 
 
 #[get("")]
 async fn get_downloads(
+    req: actix_web::HttpRequest,
     config: web::Data<SharedConfig>,
 ) -> Result<impl Responder> {
+    crate::users::require(&req, crate::users::Permission::ActivityView).await?;
     let clients = {
         let cfg = config.read().map_err(|e| color_eyre::eyre::eyre!("Lock error: {}", e))?;
         cfg.download_clients.clone()
@@ -129,9 +132,11 @@ async fn get_downloads(
 
 #[post("/pause")]
 async fn pause_resume_downloads(
+    req: actix_web::HttpRequest,
     config: web::Data<SharedConfig>,
     body: web::Json<PauseResumeRequest>,
 ) -> Result<impl Responder> {
+    crate::users::require(&req, crate::users::Permission::DownloadsManage).await?;
     let clients = {
         let cfg = config.read().map_err(|e| color_eyre::eyre::eyre!("Lock error: {}", e))?;
         cfg.download_clients.clone()
@@ -194,9 +199,11 @@ struct ReorderRequest {
 /// Move one item within a single client's queue.
 #[post("/reorder")]
 async fn reorder_queue(
+    req: actix_web::HttpRequest,
     config: web::Data<SharedConfig>,
     body: web::Json<ReorderRequest>,
 ) -> Result<impl Responder> {
+    crate::users::require(&req, crate::users::Permission::DownloadsManage).await?;
     let client_cfg = {
         let cfg = config.read().map_err(|e| color_eyre::eyre::eyre!("Lock error: {}", e))?;
         cfg.download_clients
@@ -256,6 +263,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
             .service(get_downloads)
             .service(get_status)
             .service(pause_resume_downloads)
-            .service(reorder_queue),
+            .service(reorder_queue)
+            .configure(settings::configure),
     );
 }

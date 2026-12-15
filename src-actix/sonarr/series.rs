@@ -68,9 +68,11 @@ async fn get_series(
 
 #[post("/series")]
 async fn add_series(
+    req: actix_web::HttpRequest,
     sonarr: web::Data<SonarrClient>,
     body: web::Json<serde_json::Value>,
 ) -> Result<impl Responder> {
+    crate::users::require(&req, crate::users::Permission::ArrRequest).await?;
     let resp = sonarr
         .post("/series")
         .json(&body.into_inner())
@@ -100,11 +102,13 @@ struct MoveFiles {
 
 #[put("/series/{id}")]
 async fn update_series(
+    req: actix_web::HttpRequest,
     sonarr: web::Data<SonarrClient>,
     path: web::Path<u64>,
     move_query: web::Query<MoveFiles>,
     body: web::Json<serde_json::Value>,
 ) -> Result<impl Responder> {
+    crate::users::require(&req, crate::users::Permission::ArrManage).await?;
     let id = path.into_inner();
     let resp = sonarr
         .put(&format!("/series/{}", id))

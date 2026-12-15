@@ -41,6 +41,7 @@ async fn request_pin(
 
 #[get("/pin/{id}")]
 async fn poll_pin(
+    req: HttpRequest,
     plex: web::Data<PlexClient>,
     session_key: web::Data<SessionKey>,
     path: web::Path<u64>,
@@ -99,6 +100,22 @@ async fn poll_pin(
             }
         };
 
+        crate::users::signed_in(
+            &req,
+            crate::users::PlexUser {
+                id: user_id,
+                uuid: crate::users::plex_text(&user, "uuid"),
+                title: crate::users::plex_text(&user, "title")
+                    .or_else(|| crate::users::plex_text(&user, "username"))
+                    .unwrap_or_default(),
+                username: crate::users::plex_text(&user, "username"),
+                email: crate::users::plex_text(&user, "email"),
+                thumb: crate::users::plex_text(&user, "thumb"),
+                kind: is_admin.then_some("owner"),
+            },
+        )
+        .await?;
+
         // Signed HttpOnly cookie: "{user_id}:{plex_tv_token}:{server_access_token}"
         let cookie = session_cookie(&session_key, user_id, auth_token, &server_token);
 
@@ -151,6 +168,7 @@ async fn check_guest_available(
 
 #[post("/guest-login")]
 async fn guest_login(
+    req: HttpRequest,
     plex: web::Data<PlexClient>,
     config: web::Data<SharedConfig>,
     session_key: web::Data<SessionKey>,
@@ -235,6 +253,18 @@ async fn guest_login(
         }
     };
 
+    crate::users::signed_in(
+        &req,
+        crate::users::PlexUser {
+            id: guest_user_id,
+            uuid: crate::users::plex_text(&home, "guestUserUUID"),
+            title: "Guest".to_string(),
+            kind: Some("guest"),
+            ..Default::default()
+        },
+    )
+    .await?;
+
     let cookie = session_cookie(&session_key, guest_user_id, &guest_token, &server_token);
 
     debug!("Guest user {} authenticated, cookie set", guest_user_id);
@@ -254,6 +284,13 @@ async fn get_user(
         .ok_or_else(|| crate::http_error::Error::Unauthorized(
             "Not signed in".to_string(),
         ))?;
+
+    let access = crate::users::current(&req).await?;
+    if access.disabled {
+        return Err(crate::http_error::Error::Forbidden(crate::users::DISABLED.to_string()));
+    }
+    let permissions: Vec<&str> = access.permissions.iter().map(|p| p.key()).collect();
+    let role = serde_json::json!({ "id": access.role_id, "name": access.role_name });
 
     let (is_admin, admin_token) = {
         let cfg = config.read().map_err(|e| color_eyre::eyre::eyre!("Lock error: {}", e))?;
@@ -276,6 +313,35 @@ async fn get_user(
 
                 if guest_enabled && guest_user_id == user_id {
                     debug!("Identified guest user {} from home endpoint", user_id);
+                    // Sessions from before Playarr kept users have no row
+                    // yet; record the guest account so it gets the Guest role.
+                    if let Some(users) = req.app_data::<web::Data<crate::users::Users>>()
+                        && let Ok(false) = users.is_recorded(user_id).await
+                    {
+                        let guest = crate::users::PlexUser {
+                            id: user_id,
+                            uuid: crate::users::plex_text(&home, "guestUserUUID"),
+                            title: "Guest".to_string(),
+                            kind: Some("guest"),
+                            ..Default::default()
+                        };
+                        if users.record(vec![guest], true).await.is_ok() {
+                            let access = users.access(user_id).await?;
+                            let permissions: Vec<&str> = access.permissions.iter().map(|p| p.key()).collect();
+                            return Ok(HttpResponse::Ok().json(serde_json::json!({
+                                "id": user_id,
+                                "uuid": home["guestUserUUID"].as_str().unwrap_or(""),
+                                "username": "Guest",
+                                "title": "Guest",
+                                "email": "",
+                                "thumb": "",
+                                "isAdmin": false,
+                                "isGuest": true,
+                                "role": { "id": access.role_id, "name": access.role_name },
+                                "permissions": permissions,
+                            })));
+                        }
+                    }
                     return Ok(HttpResponse::Ok().json(serde_json::json!({
                         "id": user_id,
                         "uuid": home["guestUserUUID"].as_str().unwrap_or(""),
@@ -285,6 +351,8 @@ async fn get_user(
                         "thumb": "",
                         "isAdmin": false,
                         "isGuest": true,
+                        "role": role,
+                        "permissions": permissions,
                     })));
                 }
             }
@@ -311,6 +379,8 @@ async fn get_user(
 
     body["isAdmin"] = serde_json::json!(is_admin);
     body["isGuest"] = serde_json::json!(false);
+    body["role"] = role;
+    body["permissions"] = serde_json::json!(permissions);
 
     Ok(HttpResponse::Ok().json(body))
 }

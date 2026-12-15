@@ -397,26 +397,6 @@ impl PlexClient {
             .header("Accept", "application/json"))
     }
 
-    /// Fail with 403 unless the signed-in user is the configured Plex admin.
-    /// Library-wide edits (collections, metadata, artwork) run with the admin
-    /// token, so every route that does one must call this first.
-    pub fn require_admin(&self, req: &HttpRequest) -> http_error::Result<()> {
-        let (user_id, _) = Self::user_from_request(req)
-            .ok_or_else(|| http_error::Error::Unauthorized("Not signed in".to_string()))?;
-        let admin_id = self
-            .config
-            .read()
-            .map_err(|e| color_eyre::eyre::eyre!("Lock error: {}", e))?
-            .plex
-            .admin_user_id;
-        if user_id != admin_id {
-            return Err(http_error::Error::Forbidden(
-                "Only the Plex server owner can do this".to_string(),
-            ));
-        }
-        Ok(())
-    }
-
     /// Read a Plex mutation response. Plex answers many PUT/POST/DELETE calls
     /// with an empty body, so an empty or non-JSON body becomes `null`.
     async fn read_mutation_response(

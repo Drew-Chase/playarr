@@ -6,17 +6,6 @@ use crate::http_error::Result;
 use crate::plex::client::PlexClient;
 use serde_json::json;
 
-/// Verify the requesting user is the admin. Returns Err(Unauthorized) if not.
-fn require_admin(req: &HttpRequest, config: &SharedConfig) -> Result<()> {
-    let (user_id, _) = PlexClient::user_from_request(req)
-        .ok_or_else(|| crate::http_error::Error::Unauthorized("Not signed in".to_string()))?;
-    let cfg = config.read().map_err(|e| color_eyre::eyre::eyre!("Lock error: {}", e))?;
-    if user_id != cfg.plex.admin_user_id {
-        return Err(crate::http_error::Error::Unauthorized("Admin access required".to_string()));
-    }
-    Ok(())
-}
-
 /// The settings forms never receive saved secrets (the API redacts them), so
 /// they send an empty string for "unchanged". Keep the saved value then.
 fn keep_if_empty(incoming: &mut String, saved: &str) {
@@ -50,7 +39,7 @@ async fn get_settings(
     req: HttpRequest,
     config: web::Data<SharedConfig>,
 ) -> Result<impl Responder> {
-    require_admin(&req, &config)?;
+    crate::users::require(&req, crate::users::Permission::SettingsManage).await?;
     let cfg = config.read().map_err(|e| color_eyre::eyre::eyre!("Lock error: {}", e))?;
     Ok(HttpResponse::Ok().json(cfg.redacted()))
 }
@@ -61,7 +50,7 @@ async fn update_plex(
     config: web::Data<SharedConfig>,
     body: web::Json<serde_json::Value>,
 ) -> Result<impl Responder> {
-    require_admin(&req, &config)?;
+    crate::users::require(&req, crate::users::Permission::SettingsManage).await?;
     let mut cfg = config.write().map_err(|e| color_eyre::eyre::eyre!("Lock error: {}", e))?;
     let updates = body.into_inner();
     if let Some(url) = updates["url"].as_str() {
@@ -81,7 +70,7 @@ async fn update_sonarr(
     config: web::Data<SharedConfig>,
     body: web::Json<SonarrConfig>,
 ) -> Result<impl Responder> {
-    require_admin(&req, &config)?;
+    crate::users::require(&req, crate::users::Permission::SettingsManage).await?;
     let mut cfg = config.write().map_err(|e| color_eyre::eyre::eyre!("Lock error: {}", e))?;
     let mut sonarr = body.into_inner();
     keep_if_empty(&mut sonarr.api_key, &cfg.sonarr.api_key);
@@ -96,7 +85,7 @@ async fn update_radarr(
     config: web::Data<SharedConfig>,
     body: web::Json<RadarrConfig>,
 ) -> Result<impl Responder> {
-    require_admin(&req, &config)?;
+    crate::users::require(&req, crate::users::Permission::SettingsManage).await?;
     let mut cfg = config.write().map_err(|e| color_eyre::eyre::eyre!("Lock error: {}", e))?;
     let mut radarr = body.into_inner();
     keep_if_empty(&mut radarr.api_key, &cfg.radarr.api_key);
@@ -111,7 +100,7 @@ async fn update_download_clients(
     config: web::Data<SharedConfig>,
     body: web::Json<Vec<DownloadClientConfig>>,
 ) -> Result<impl Responder> {
-    require_admin(&req, &config)?;
+    crate::users::require(&req, crate::users::Permission::SettingsManage).await?;
     let mut cfg = config.write().map_err(|e| color_eyre::eyre::eyre!("Lock error: {}", e))?;
     cfg.download_clients = merge_download_client_secrets(body.into_inner(), &cfg.download_clients);
     save_config(&cfg)?;
@@ -231,7 +220,7 @@ async fn test_connection(
     path: web::Path<TestServicePath>,
     body: web::Json<TestConnectionBody>,
 ) -> Result<impl Responder> {
-    require_admin(&req, &config)?;
+    crate::users::require(&req, crate::users::Permission::SettingsManage).await?;
     let cfg = {
         let guard = config.read().map_err(|e| color_eyre::eyre::eyre!("Lock error: {}", e))?;
         guard.clone()

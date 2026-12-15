@@ -63,14 +63,21 @@ fn full_mock_config(plex_url: &str, sonarr_url: &str, radarr_url: &str) -> Share
 macro_rules! test_app {
     ($config:expr) => {{
         let sc: SharedConfig = $config;
+        let users = crate::users::Users::new(crate::db::Db::open_temporary().unwrap(), sc.clone());
+        test_app!(sc, users)
+    }};
+    ($config:expr, $users:expr) => {{
+        let sc: SharedConfig = $config;
         let plex_client = web::Data::new(PlexClient::new(sc.clone()));
         let sonarr_client = web::Data::new(SonarrClient::new(sc.clone()));
         let radarr_client = web::Data::new(RadarrClient::new(sc.clone()));
         let room_manager = web::Data::new(RoomManager::new());
+        let users = web::Data::new($users.clone());
         let config_data = web::Data::new(sc);
         test::init_service(
             App::new()
                 .app_data(config_data)
+                .app_data(users)
                 .app_data(web::Data::new(test_session_key()))
                 .app_data(plex_client)
                 .app_data(sonarr_client)
@@ -78,6 +85,7 @@ macro_rules! test_app {
                 .app_data(room_manager)
                 .service(
                     web::scope("/api")
+                        .wrap(actix_web::middleware::from_fn(crate::users::audit))
                         .wrap(actix_web::middleware::from_fn(crate::auth::session::require_session))
                         .configure(crate::status_endpoints::configure)
                         .configure(crate::settings::endpoints::configure)
@@ -91,6 +99,8 @@ macro_rules! test_app {
                         .configure(crate::plex::collections::configure)
                         .configure(crate::plex::metadata::configure)
                         .configure(crate::plex::sessions::configure)
+                        .configure(crate::plex::statistics::configure)
+                        .configure(crate::plex::server_settings::configure)
                         .configure(|cfg: &mut web::ServiceConfig| {
                             cfg.service(
                                 web::scope("/sonarr")
@@ -98,6 +108,7 @@ macro_rules! test_app {
                                     .configure(crate::sonarr::episodes::configure)
                                     .configure(crate::sonarr::calendar::configure)
                                     .configure(crate::sonarr::queue::configure)
+                                    .configure(crate::sonarr::commands::configure)
                                     .configure(crate::arr::configure::<SonarrClient>),
                             );
                         })
@@ -112,7 +123,8 @@ macro_rules! test_app {
                         })
                         .configure(crate::discover::tmdb::configure)
                         .configure(crate::downloads::configure)
-                        .configure(crate::watch_party::configure),
+                        .configure(crate::watch_party::configure)
+                        .configure(crate::users::endpoints::configure),
                 ),
         )
         .await
@@ -2602,4 +2614,410 @@ async fn manual_import_sends_the_command() {
         .set_json(json!({ "importMode": "symlink", "files": [{ "path": "/downloads/Heat.mkv" }] }))
         .to_request();
     assert_eq!(test::call_service(&app, bad).await.status(), 400);
+}
+
+// ── Users, roles and permissions ────────────────────────────────────
+
+fn user_cookie(id: i64) -> Cookie<'static> {
+    crate::auth::session::session_cookie(&test_session_key(), id, "user-token", "user-token")
+}
+
+#[actix_rt::test]
+async fn roles_decide_what_users_can_do() {
+    let sonarr = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/v3/queue"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "records": [], "totalRecords": 0 })))
+        .mount(&sonarr)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/v3/command"))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({ "id": 1 })))
+        .mount(&sonarr)
+        .await;
+    let app = test_app!(full_mock_config("http://unused", &sonarr.uri(), ""));
+    let command = || json!({ "name": "RefreshSeries" });
+
+    // Someone Playarr has never seen has the default role, User: they can
+    // follow the queue but not run commands.
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::get().cookie(user_cookie(5)).uri("/api/sonarr/queue").to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 200);
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .cookie(user_cookie(5))
+            .uri("/api/sonarr/command")
+            .set_json(command())
+            .to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 403);
+
+    // Users Playarr hasn't recorded can't be changed.
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::put()
+            .cookie(admin_cookie())
+            .uri("/api/users/5")
+            .set_json(json!({ "roleId": "manager" }))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 404);
+}
+
+#[actix_rt::test]
+async fn role_changes_and_turning_access_off_apply_at_once() {
+    let sonarr = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v3/command"))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({ "id": 1 })))
+        .mount(&sonarr)
+        .await;
+    let config = full_mock_config("http://unused", &sonarr.uri(), "");
+    let users = crate::users::Users::new(crate::db::Db::open_temporary().unwrap(), config.clone());
+    users
+        .record(
+            vec![crate::users::PlexUser { id: 5, title: "Sam".into(), ..Default::default() }],
+            true,
+        )
+        .await
+        .unwrap();
+    let app = test_app!(config, users);
+    let command = || {
+        test::TestRequest::post()
+            .cookie(user_cookie(5))
+            .uri("/api/sonarr/command")
+            .set_json(json!({ "name": "RefreshSeries" }))
+            .to_request()
+    };
+    assert_eq!(test::call_service(&app, command()).await.status(), 403);
+
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::put()
+            .cookie(admin_cookie())
+            .uri("/api/users/5")
+            .set_json(json!({ "roleId": "manager" }))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 200);
+    assert_eq!(test::call_service(&app, command()).await.status(), 200);
+
+    // A per-user denial wins over the role.
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::put()
+            .cookie(admin_cookie())
+            .uri("/api/users/5")
+            .set_json(json!({ "overrides": { "arr.manage": false } }))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 200);
+    assert_eq!(test::call_service(&app, command()).await.status(), 403);
+
+    // The list shows the effective permissions.
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::get().cookie(admin_cookie()).uri("/api/users").to_request(),
+    )
+    .await;
+    let list: Value = test::read_body_json(resp).await;
+    let sam = list.as_array().unwrap().iter().find(|u| u["id"] == 5).unwrap();
+    assert_eq!(sam["roleName"], "Manager");
+    assert_eq!(sam["overrides"], json!({ "arr.manage": false }));
+    assert!(!sam["permissions"].as_array().unwrap().contains(&json!("arr.manage")));
+
+    // Turning access off signs them out of every route.
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::put()
+            .cookie(admin_cookie())
+            .uri("/api/users/5")
+            .set_json(json!({ "disabled": true }))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 200);
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::get().cookie(user_cookie(5)).uri("/api/libraries").to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 403);
+
+    // Nobody can change their own access.
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::put()
+            .cookie(user_cookie(5))
+            .uri("/api/users/5")
+            .set_json(json!({ "disabled": false }))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 403);
+}
+
+#[actix_rt::test]
+async fn permitted_changes_are_audited() {
+    let sonarr = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v3/command"))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({ "id": 1 })))
+        .mount(&sonarr)
+        .await;
+    let config = full_mock_config("http://unused", &sonarr.uri(), "");
+    let users = crate::users::Users::new(crate::db::Db::open_temporary().unwrap(), config.clone());
+    let app = test_app!(config, users);
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .cookie(admin_cookie())
+            .uri("/api/sonarr/command")
+            .set_json(json!({ "name": "RefreshSeries" }))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 200);
+    // The middleware writes in the background.
+    for _ in 0..50 {
+        let count: i64 = users
+            .db
+            .read(|c| c.query_row("SELECT COUNT(*) FROM audit_log", [], |r| r.get(0)))
+            .await
+            .unwrap();
+        if count > 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let (action, target): (String, String) = users
+        .db
+        .read(|c| c.query_row("SELECT action, target FROM audit_log", [], |r| Ok((r.get(0)?, r.get(1)?))))
+        .await
+        .unwrap();
+    assert_eq!(action, "Manage Sonarr and Radarr");
+    assert_eq!(target, "POST /api/sonarr/command");
+}
+
+#[actix_rt::test]
+async fn managing_users_roles_and_the_audit_log() {
+    let app = test_app!(mock_config("http://unused", "tok"));
+
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::get().cookie(user_cookie(7)).uri("/api/users").to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 403, "users without users.manage can't list users");
+
+    // Create a custom role and make it the default.
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .cookie(admin_cookie())
+            .uri("/api/users/roles")
+            .set_json(json!({ "name": "Curator", "permissions": ["metadata.edit", "collections.manage"] }))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 200);
+    let id = test::read_body_json::<Value, _>(resp).await["id"].as_str().unwrap().to_string();
+
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .cookie(admin_cookie())
+            .uri("/api/users/roles")
+            .set_json(json!({ "name": "curator", "permissions": [] }))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 400, "role names are unique, ignoring case");
+
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::post()
+            .cookie(admin_cookie())
+            .uri("/api/users/roles")
+            .set_json(json!({ "name": "Bad", "permissions": ["root"] }))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 400, "unknown permissions are refused");
+
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::put()
+            .cookie(admin_cookie())
+            .uri("/api/users/default-role")
+            .set_json(json!({ "roleId": id }))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 200);
+
+    // A new user now gets the custom role's permissions.
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::get().cookie(admin_cookie()).uri("/api/users/roles").to_request(),
+    )
+    .await;
+    let roles: Value = test::read_body_json(resp).await;
+    assert_eq!(roles["defaultRoleId"], json!(id));
+    let curator = roles["roles"].as_array().unwrap().iter().find(|r| r["id"] == json!(id)).unwrap();
+    assert_eq!(curator["permissions"], json!(["metadata.edit", "collections.manage"]));
+    assert!(roles["permissions"].as_array().unwrap().len() >= 12);
+
+    // Presets can't be edited and the owner role can't be the default.
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::put()
+            .cookie(admin_cookie())
+            .uri("/api/users/roles/admin")
+            .set_json(json!({ "name": "Boss", "permissions": [] }))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 400);
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::put()
+            .cookie(admin_cookie())
+            .uri("/api/users/default-role")
+            .set_json(json!({ "roleId": "owner" }))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 400);
+
+    // Deleting the default role falls back to User.
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::delete()
+            .cookie(admin_cookie())
+            .uri(&format!("/api/users/roles/{id}"))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 200);
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::get().cookie(admin_cookie()).uri("/api/users/roles").to_request(),
+    )
+    .await;
+    assert_eq!(test::read_body_json::<Value, _>(resp).await["defaultRoleId"], "user");
+
+    // Every change above is in the audit log, newest first. Writes from the
+    // handlers finish before they answer.
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::get().cookie(admin_cookie()).uri("/api/users/audit").to_request(),
+    )
+    .await;
+    let log: Value = test::read_body_json(resp).await;
+    let actions: Vec<&str> = log["records"].as_array().unwrap().iter().map(|r| r["action"].as_str().unwrap()).collect();
+    assert_eq!(actions, ["Deleted a role", "Changed the default role", "Created a role"]);
+}
+
+#[actix_rt::test]
+async fn the_owner_cannot_be_changed_and_owner_only_routes_need_permissions() {
+    let app = test_app!(mock_config("http://unused", "tok"));
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::put()
+            .cookie(admin_cookie())
+            .uri("/api/users/0")
+            .set_json(json!({ "disabled": true }))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 400);
+
+    for (method, uri) in [
+        ("GET", "/api/settings"),
+        ("PUT", "/api/metadata/1/refresh"),
+        ("GET", "/api/plex/sessions"),
+        ("POST", "/api/downloads/pause"),
+    ] {
+        let req = test::TestRequest::default()
+            .method(method.parse().unwrap())
+            .cookie(user_cookie(9))
+            .uri(uri)
+            .set_json(json!({ "action": "pause" }))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 403, "{method} {uri}");
+    }
+}
+
+#[actix_rt::test]
+async fn arr_settings_hide_secrets_and_keep_them_on_save() {
+    let sonarr = MockServer::start().await;
+    let stored = json!({ "id": 4, "name": "Indexer", "fields": [
+        { "name": "baseUrl", "value": "https://indexer" },
+        { "name": "apiKey", "value": "real-key", "privacy": "apiKey" }
+    ]});
+    Mock::given(method("GET"))
+        .and(path("/api/v3/indexer"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([stored.clone()])))
+        .mount(&sonarr)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v3/indexer/4"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(stored.clone()))
+        .mount(&sonarr)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api/v3/indexer/4"))
+        .and(wiremock::matchers::body_partial_json(json!({ "fields": [
+            { "name": "baseUrl", "value": "https://new" },
+            { "name": "apiKey", "value": "real-key" }
+        ]})))
+        .respond_with(ResponseTemplate::new(202).set_body_json(stored.clone()))
+        .expect(1)
+        .mount(&sonarr)
+        .await;
+    let app = test_app!(full_mock_config("http://unused", &sonarr.uri(), ""));
+
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::get().cookie(user_cookie(7)).uri("/api/sonarr/settings/indexer").to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 403, "settings need settings.manage");
+
+    let resp = test::call_service(
+        &app,
+        test::TestRequest::get().cookie(admin_cookie()).uri("/api/sonarr/settings/config/host").to_request(),
+    )
+    .await;
+    assert_eq!(resp.status(), 404, "the arr's own host settings stay out of reach");
+
+    let list: Value = test::call_and_read_body_json(
+        &app,
+        test::TestRequest::get().cookie(admin_cookie()).uri("/api/sonarr/settings/indexer").to_request(),
+    )
+    .await;
+    assert_eq!(list[0]["fields"][1]["value"], crate::arr::settings::MASK);
+
+    let mut edited = list[0].clone();
+    edited["fields"][0]["value"] = json!("https://new");
+    let saved: Value = test::call_and_read_body_json(
+        &app,
+        test::TestRequest::put()
+            .cookie(admin_cookie())
+            .uri("/api/sonarr/settings/indexer/4")
+            .set_json(edited)
+            .to_request(),
+    )
+    .await;
+    assert_eq!(saved["fields"][1]["value"], crate::arr::settings::MASK);
 }

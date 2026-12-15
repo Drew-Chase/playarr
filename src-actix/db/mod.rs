@@ -72,6 +72,7 @@ impl Db {
     }
 
     /// A fresh database in the temp directory, removed when dropped. For tests.
+    #[cfg(test)]
     pub fn open_temporary() -> Result<Self> {
         let path = std::env::temp_dir().join(format!("playarr-test-{}.db", uuid::Uuid::new_v4()));
         Self::open_with(&path, true)

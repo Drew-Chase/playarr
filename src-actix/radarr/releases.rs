@@ -10,9 +10,11 @@ struct ReleaseQuery {
 
 #[get("/release")]
 async fn get_releases(
+    req: actix_web::HttpRequest,
     radarr: web::Data<RadarrClient>,
     query: web::Query<ReleaseQuery>,
 ) -> Result<impl Responder> {
+    crate::users::require(&req, crate::users::Permission::ArrManage).await?;
     let mut params: Vec<(&str, String)> = Vec::new();
     if let Some(id) = query.movie_id {
         params.push(("movieId", id.to_string()));
@@ -35,9 +37,11 @@ async fn get_releases(
 
 #[post("/release")]
 async fn grab_release(
+    req: actix_web::HttpRequest,
     radarr: web::Data<RadarrClient>,
     body: web::Json<serde_json::Value>,
 ) -> Result<impl Responder> {
+    crate::users::require(&req, crate::users::Permission::ArrManage).await?;
     let resp = radarr
         .post("/release")
         .json(&body.into_inner())

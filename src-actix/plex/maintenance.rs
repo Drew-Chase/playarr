@@ -29,7 +29,7 @@ async fn refresh_item(
     path: web::Path<String>,
     query: web::Query<RefreshQuery>,
 ) -> Result<impl Responder> {
-    plex.require_admin(&req)?;
+    crate::users::require(&req, crate::users::Permission::MetadataEdit).await?;
     let id = plex_id(&path)?;
     let force = if query.force.unwrap_or(false) {
         "1"
@@ -53,7 +53,7 @@ async fn analyze_item(
     plex: web::Data<PlexClient>,
     path: web::Path<String>,
 ) -> Result<impl Responder> {
-    plex.require_admin(&req)?;
+    crate::users::require(&req, crate::users::Permission::MetadataEdit).await?;
     let id = plex_id(&path)?;
     plex.send_admin(
         Method::PUT,
@@ -130,7 +130,7 @@ async fn deletion_preview(
     plex: web::Data<PlexClient>,
     path: web::Path<String>,
 ) -> Result<impl Responder> {
-    plex.require_admin(&req)?;
+    crate::users::require(&req, crate::users::Permission::MediaDelete).await?;
     let id = plex_id(&path)?;
     let item = metadata_list(
         &plex
@@ -169,7 +169,7 @@ async fn delete_item(
     plex: web::Data<PlexClient>,
     path: web::Path<String>,
 ) -> Result<impl Responder> {
-    plex.require_admin(&req)?;
+    crate::users::require(&req, crate::users::Permission::MediaDelete).await?;
     let id = plex_id(&path)?;
     if !deletion_allowed(&plex).await? {
         return Err(Error::BadRequest(
@@ -197,7 +197,7 @@ async fn refresh_library(
     path: web::Path<String>,
     query: web::Query<RefreshQuery>,
 ) -> Result<impl Responder> {
-    plex.require_admin(&req)?;
+    crate::users::require(&req, crate::users::Permission::LibrariesManage).await?;
     let key = plex_id(&path)?;
     let force = if query.force.unwrap_or(false) {
         "1"
@@ -221,7 +221,7 @@ async fn analyze_library(
     plex: web::Data<PlexClient>,
     path: web::Path<String>,
 ) -> Result<impl Responder> {
-    plex.require_admin(&req)?;
+    crate::users::require(&req, crate::users::Permission::LibrariesManage).await?;
     let key = plex_id(&path)?;
     plex.send_admin(
         Method::PUT,
