@@ -31,7 +31,8 @@
     { "name": "Status", "description": "Health and service status" },
     { "name": "Usenet", "description": "The built-in Usenet downloader: news servers, queue, history and statistics" },
     { "name": "SABnzbd API", "description": "SABnzbd-compatible API for Sonarr, Radarr and Prowlarr, at /sabnzbd/api (API key, no session)" },
-    { "name": "Indexers", "description": "Newznab indexers: settings, unified search and grabbing results. API keys never reach the browser; NZBs are fetched by Playarr." }
+    { "name": "Indexers", "description": "Newznab indexers: settings, unified search and grabbing results. API keys never reach the browser; NZBs are fetched by Playarr." },
+    { "name": "Preferences", "description": "The signed-in user's own preferences (library order, pins and hidden libraries in the navigation; Home row order and hidden rows), stored on the server so they follow the user. Any signed-in user; nobody can read or change someone else's." }
   ],
   "paths": {
     "/health": {
@@ -4977,6 +4978,261 @@
         "operationId": "plexRemoteAccess",
         "summary": "Plex remote access status (needs the settings.manage permission)",
         "description": "Whether players outside the network can reach the Plex server: Plex's mapping state (mapped, failed, waiting, unknown), its error, and the public and private address and port. The account token Plex returns with it is never passed on. The remote access settings themselves (PublishServerOnPlexOnlineKey, ManualPortMappingMode, ManualPortMappingPort, WanTotalMaxUploadRate, WanPerStreamMaxUploadRate) are listed and changed with /plex/settings in the group remote.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/preferences": {
+      "get": {
+        "tags": [
+          "Preferences"
+        ],
+        "operationId": "listPreferences",
+        "summary": "Your preferences",
+        "description": "Every preference you saved, by key (navigation, home). Keys you never saved are absent and the UI uses its defaults.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/preferences/{key}": {
+      "put": {
+        "tags": [
+          "Preferences"
+        ],
+        "operationId": "savePreference",
+        "summary": "Save a preference",
+        "description": "Replaces one preference. key is navigation ({order, pinned, hidden}: library section keys) or home ({order, hidden}: Home row ids). The body must be a JSON object of at most 16 KB.",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "description": "navigation or home",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "navigation",
+                "home"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Preferences"
+        ],
+        "operationId": "resetPreference",
+        "summary": "Reset a preference",
+        "description": "Forgets one preference, going back to the defaults.",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "description": "navigation or home",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "navigation",
+                "home"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/plex/libraries/{id}/hubs": {
+      "get": {
+        "tags": [
+          "Libraries"
+        ],
+        "operationId": "libraryHubs",
+        "summary": "A library's recommendation rows (needs the libraries.edit permission)",
+        "description": "Plex's hubs for the library, in order, with where each shows: recommended (the library's Recommended tab), own_home (the owner's Home) and shared_home (Home for people the server is shared with).",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Library section key",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/plex/libraries/{id}/hubs/{hub}": {
+      "put": {
+        "tags": [
+          "Libraries"
+        ],
+        "operationId": "updateLibraryHub",
+        "summary": "Choose where a recommendation row shows (needs the libraries.edit permission)",
+        "description": "Sets all three places at once.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Library section key",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            }
+          },
+          {
+            "name": "hub",
+            "in": "path",
+            "required": true,
+            "description": "Hub identifier",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,128}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/plex/libraries/{id}/hubs/{hub}/move": {
+      "put": {
+        "tags": [
+          "Libraries"
+        ],
+        "operationId": "moveLibraryHub",
+        "summary": "Move a recommendation row (needs the libraries.edit permission)",
+        "description": "Places the row just after another one; with after null it goes first.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Library section key",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            }
+          },
+          {
+            "name": "hub",
+            "in": "path",
+            "required": true,
+            "description": "Hub identifier",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,128}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",

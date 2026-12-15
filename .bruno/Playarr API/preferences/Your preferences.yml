@@ -1,0 +1,39 @@
+info:
+  name: Your preferences
+  type: http
+  seq: 1
+
+http:
+  method: GET
+  url: "{{baseUrl}}/preferences"
+  body:
+    type: json
+    data: |-
+      {
+        "navigation": {
+          "order": [
+            "2",
+            "1"
+          ],
+          "pinned": [
+            "1"
+          ],
+          "hidden": []
+        },
+        "home": {
+          "order": [
+            "continue-watching",
+            "recently-added-movies"
+          ],
+          "hidden": [
+            "upcoming"
+          ]
+        }
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

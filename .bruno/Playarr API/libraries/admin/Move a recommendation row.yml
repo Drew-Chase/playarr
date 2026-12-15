@@ -1,0 +1,28 @@
+info:
+  name: Move a recommendation row
+  type: http
+  seq: 9
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/plex/libraries/:id/hubs/:hub/move"
+  params:
+    - name: id
+      value: "1"
+      type: path
+    - name: hub
+      value: "movie.recentlyadded"
+      type: path
+  body:
+    type: json
+    data: |-
+      {
+        "after": "movie.inprogress"
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

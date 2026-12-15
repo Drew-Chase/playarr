@@ -1,0 +1,32 @@
+info:
+  name: Save a preference
+  type: http
+  seq: 2
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/preferences/:key"
+  params:
+    - name: key
+      value: "navigation"
+      type: path
+  body:
+    type: json
+    data: |-
+      {
+        "order": [
+          "2",
+          "1"
+        ],
+        "pinned": [
+          "1"
+        ],
+        "hidden": []
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
