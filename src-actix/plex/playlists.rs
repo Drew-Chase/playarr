@@ -187,7 +187,7 @@ async fn move_item(
 
 pub fn configure(cfg: &mut web::ServiceConfig) {
     cfg.service(
-        web::scope("/playlists")
+        super::smart::register_playlists(web::scope("/playlists"))
             .service(create_playlist)
             .service(add_items)
             .service(remove_item)

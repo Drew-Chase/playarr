@@ -172,7 +172,7 @@ async fn move_item(
 
 pub fn configure(cfg: &mut web::ServiceConfig) {
     cfg.service(
-        web::scope("/collections")
+        super::smart::register_collections(web::scope("/collections"))
             .service(create_collection)
             .service(add_items)
             .service(remove_item)
