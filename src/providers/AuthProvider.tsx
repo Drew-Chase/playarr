@@ -1,5 +1,6 @@
-import {createContext, ReactNode, useCallback, useContext, useEffect, useState} from "react";
+import {createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState} from "react";
 import {plexApi} from "../lib/plex.ts";
+import {isSignedOut} from "../lib/api.ts";
 import type {Permission, PlexUser, SetupData} from "../lib/types.ts";
 
 interface AuthContextType {
@@ -28,18 +29,37 @@ export function AuthProvider({children}: { children: ReactNode }) {
     const [setupComplete, setSetupComplete] = useState<boolean | null>(null);
     const [debugMode, setDebugMode] = useState(false);
 
+    // Only an answer that the session is gone signs the user out. A server
+    // restart, a network blip or plex.tv being slow keeps the user signed in
+    // and tries again a little later.
+    const retry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+    const attempts = useRef(0);
+    const loadedUser = useRef(false);
+
     const refresh = useCallback(async () => {
+        clearTimeout(retry.current);
         try {
             const userData = await plexApi.getUser();
             setUser(userData);
-        } catch {
-            setUser(null);
-        } finally {
+            loadedUser.current = true;
+            attempts.current = 0;
             setIsLoading(false);
+        } catch (err) {
+            if (isSignedOut(err)) {
+                setUser(null);
+                setIsLoading(false);
+                return;
+            }
+            // Keep whoever is signed in; on first load, stay on the loading screen.
+            if (loadedUser.current) setIsLoading(false);
+            const delay = Math.min(15_000, 1_000 * 2 ** attempts.current++);
+            retry.current = setTimeout(() => void refresh(), delay);
         }
     }, []);
 
     useEffect(() => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        let tries = 0;
         const init = async () => {
             try {
                 const status = await plexApi.getStatus();
@@ -51,11 +71,16 @@ export function AuthProvider({children}: { children: ReactNode }) {
                     setIsLoading(false);
                 }
             } catch {
-                setSetupComplete(false);
-                setIsLoading(false);
+                // The server isn't answering (restarting, or the network
+                // dropped). Wait for it rather than showing setup or sign-in.
+                timer = setTimeout(() => void init(), Math.min(15_000, 1_000 * 2 ** tries++));
             }
         };
-        init();
+        void init();
+        return () => {
+            clearTimeout(timer);
+            clearTimeout(retry.current);
+        };
     }, [refresh]);
 
     const login = async () => {
@@ -78,7 +103,9 @@ export function AuthProvider({children}: { children: ReactNode }) {
     };
 
     const logout = async () => {
+        clearTimeout(retry.current);
         await plexApi.logout();
+        loadedUser.current = false;
         setUser(null);
     };
 

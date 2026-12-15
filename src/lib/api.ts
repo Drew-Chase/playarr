@@ -1,5 +1,18 @@
 const API_BASE = "/api";
 
+/** An error response from the API, with its HTTP status. */
+export class ApiError extends Error {
+    constructor(message: string, readonly status: number) {
+        super(message);
+        this.name = "ApiError";
+    }
+}
+
+/** Whether an error means the session is gone (not signed in, or the account is disabled). */
+export function isSignedOut(err: unknown): boolean {
+    return err instanceof ApiError && (err.status === 401 || err.status === 403);
+}
+
 interface FetchOptions extends RequestInit {
     params?: Record<string, string>;
 }
@@ -26,7 +39,7 @@ async function request<T>(path: string, options: FetchOptions = {}): Promise<T> 
         const error = await response.json().catch(() => ({
             error: `HTTP ${response.status}`,
         }));
-        throw new Error(error.error || `Request failed: ${response.status}`);
+        throw new ApiError(error.error || `Request failed: ${response.status}`, response.status);
     }
 
     return response.json();
