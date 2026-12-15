@@ -16,6 +16,7 @@ import {usePlexByTmdb} from "../hooks/usePlexMatch.ts";
 import {useTmdbLogoById} from "../hooks/useTmdbLogo.ts";
 import RequestModal from "../components/discover/RequestModal.tsx";
 import ManualSearchModal from "../components/discover/ManualSearchModal.tsx";
+import {indexerSearchPath} from "../lib/usenet.ts";
 import TrailerModal from "../components/media/TrailerModal.tsx";
 import {CastRow, DetailHero, DetailPoster, DetailTitle, MetaLine, Summary} from "../components/media/DetailLayout.tsx";
 import type {SonarrSeries, TmdbCrewMember, TmdbSeasonSummary} from "../lib/types.ts";
@@ -160,6 +161,7 @@ function TmdbSeasonCard({season, tmdbId, index, sonarrSeries}: {
  */
 export default function TmdbDetail() {
     const {mediaType, tmdbId} = useParams<{ mediaType: string; tmdbId: string }>();
+    const navigate = useNavigate();
     const queryClient = useQueryClient();
     const [showRequestModal, setShowRequestModal] = useState(false);
     const {can} = useAuth();
@@ -311,7 +313,7 @@ export default function TmdbDetail() {
                                     Trailer
                                 </Button>
                             )}
-                            {isInArr && (canManageArr || serviceUrl) && (
+                            {((isInArr && (canManageArr || serviceUrl)) || can("indexers.search")) && (
                                 <Dropdown>
                                     <DropdownTrigger>
                                         <Button variant="ghost" radius="sm" size="lg" isIconOnly className="border-2 border-white/90" aria-label="More actions">
@@ -320,10 +322,19 @@ export default function TmdbDetail() {
                                     </DropdownTrigger>
                                     <DropdownMenu aria-label="Actions" onAction={(key) => {
                                         if (key === "manual-search") setManualSearchOpen(true);
+                                        if (key === "indexer-search") navigate(indexerSearchPath({
+                                            kind, title, year, imdbid: details.external_ids?.imdb_id,
+                                            tvdbid: details.external_ids?.tvdb_id, tmdbid: Number(tmdbId),
+                                        }));
                                         if (key === "toggle-monitor") handleToggleMonitor();
                                         if (key === "open-service" && serviceUrl) window.open(serviceUrl, "_blank");
                                     }}>
-                                        <DropdownSection title={serviceName}>
+                                        <DropdownSection title="Indexers" showDivider={isInArr} hidden={!can("indexers.search")}>
+                                            <DropdownItem key="indexer-search" startContent={<Icon icon="mdi:database-search-outline" width="18"/>}>
+                                                Search indexers
+                                            </DropdownItem>
+                                        </DropdownSection>
+                                        <DropdownSection title={serviceName} hidden={!isInArr}>
                                             {canManageArr ? (
                                                 <DropdownItem key="manual-search" startContent={<Icon icon="mdi:text-search" width="18"/>}>
                                                     Manual Search

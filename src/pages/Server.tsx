@@ -13,6 +13,10 @@ import ArrSettingsPage from "../components/settings/ArrSettingsPage.tsx";
 import DownloadClientsPage from "../components/settings/DownloadClientsPage.tsx";
 import PlaybackSettings from "../components/settings/PlaybackSettings.tsx";
 import LibrariesPage from "../components/settings/LibrariesPage.tsx";
+import DownloaderPage from "../components/usenet/DownloaderPage.tsx";
+import DownloaderSettingsPage from "../components/usenet/DownloaderSettingsPage.tsx";
+import IndexersSettingsPage from "../components/usenet/IndexersSettingsPage.tsx";
+import IndexerSearch from "../components/usenet/IndexerSearch.tsx";
 
 type Section = {
     key: string;
@@ -47,6 +51,10 @@ const GROUPS: Group[] = [
                 description: "Monitored episodes and movies that aren't downloaded yet"},
             {key: "cutoff", label: "Cutoff unmet", icon: "mdi:arrow-up-bold-circle-outline", permission: "activity.view",
                 description: "Downloads below the quality their profile wants"},
+            {key: "downloader", label: "Downloader", icon: "mdi:newspaper-variant-outline", permission: "activity.view",
+                description: "Playarr's own Usenet downloader: its queue, speed, servers and history"},
+            {key: "indexer-search", label: "Indexer search", icon: "mdi:database-search-outline", permission: "indexers.search",
+                description: "Search every indexer at once and send results to the downloader, Sonarr or Radarr"},
         ],
     },
     {
@@ -73,6 +81,10 @@ const GROUPS: Group[] = [
                 description: "Radarr's connection and settings: media management, profiles, indexers, clients and more"},
             {key: "download-clients", label: "Download clients", icon: "mdi:download-network-outline", permission: "settings.manage",
                 description: "SABnzbd, NZBGet, qBittorrent and Transmission, and each client's own settings"},
+            {key: "downloader-settings", label: "Downloader", icon: "mdi:newspaper-variant-outline", permission: "settings.manage",
+                description: "News servers, categories, folders and post-processing for Playarr's own downloader"},
+            {key: "indexers", label: "Indexers", icon: "mdi:database-cog-outline", permission: "settings.manage",
+                description: "The Newznab indexers searched from Playarr"},
         ],
     },
     {
@@ -121,6 +133,10 @@ function SectionContent({section}: { section: string }) {
     if (section === "users" || section === "roles" || section === "audit") return <Users tab={section}/>;
     if (section === "playback") return <div className="max-w-2xl"><PlaybackSettings/></div>;
     if (section === "libraries") return <LibrariesPage/>;
+    if (section === "downloader") return <DownloaderPage/>;
+    if (section === "indexer-search") return <IndexerSearch/>;
+    if (section === "downloader-settings") return <DownloaderSettingsPage/>;
+    if (section === "indexers") return <IndexersSettingsPage/>;
     return <ServiceSettings key={section} service={section}/>;
 }
 

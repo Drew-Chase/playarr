@@ -24,6 +24,7 @@ import DeleteMediaModal from "../components/media/DeleteMediaModal.tsx";
 import {HistoryModal} from "../components/arr/ArrHistory.tsx";
 import {useItemMaintenance} from "../hooks/useArr.ts";
 import ManualSearchModal from "../components/discover/ManualSearchModal.tsx";
+import {plexIndexerSearchPath} from "../lib/usenet.ts";
 import TrailerModal, {type TrailerSource} from "../components/media/TrailerModal.tsx";
 import {plexApi} from "../lib/plex.ts";
 import {api} from "../lib/api.ts";
@@ -528,7 +529,7 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
                     <span className="text-xs text-default-400 ml-2">{Math.round(effectiveProgress)}%</span>
                 </div>
             )}
-            {(!isGuest || onAutoSearch || onManualSearch) && (
+            {(!isGuest || onAutoSearch || onManualSearch || can("indexers.search")) && (
                 <Dropdown>
                     <DropdownTrigger>
                         <Button
@@ -544,6 +545,7 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
                     <DropdownMenu aria-label="Actions" onAction={(key) => {
                         if (key === "auto-search") onAutoSearch?.();
                         if (key === "manual-search") onManualSearch?.();
+                        if (key === "indexer-search") navigate(plexIndexerSearchPath(item));
                         if (key === "mark-watched") handleMarkWatched();
                         if (key === "mark-unwatched") handleMarkUnwatched();
                         if (key === "open-plex" && plexUrl) window.open(plexUrl, "_blank");
@@ -561,6 +563,13 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
                         if (key === "analyze") maintenance.analyze.mutate();
                         if (key === "delete-files") setDialog("delete-files");
                     }}>
+                        {can("indexers.search") ? (
+                            <DropdownSection title="Indexers" showDivider>
+                                <DropdownItem key="indexer-search" startContent={<Icon icon="mdi:database-search-outline" width="18"/>}>
+                                    Search indexers
+                                </DropdownItem>
+                            </DropdownSection>
+                        ) : null}
                         {(onAutoSearch || onManualSearch || canManageArr || canSeeHistory) ? (
                             <DropdownSection title={serviceName || "Search"} showDivider>
                                 {onAutoSearch ? (
