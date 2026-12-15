@@ -30,7 +30,8 @@
     { "name": "Settings", "description": "Application configuration" },
     { "name": "Status", "description": "Health and service status" },
     { "name": "Usenet", "description": "The built-in Usenet downloader: news servers, queue, history and statistics" },
-    { "name": "SABnzbd API", "description": "SABnzbd-compatible API for Sonarr, Radarr and Prowlarr, at /sabnzbd/api (API key, no session)" }
+    { "name": "SABnzbd API", "description": "SABnzbd-compatible API for Sonarr, Radarr and Prowlarr, at /sabnzbd/api (API key, no session)" },
+    { "name": "Indexers", "description": "Newznab indexers: settings, unified search and grabbing results. API keys never reach the browser; NZBs are fetched by Playarr." }
   ],
   "paths": {
     "/health": {
@@ -4251,6 +4252,342 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/indexers": {
+      "get": {
+        "tags": [
+          "Indexers"
+        ],
+        "operationId": "listIndexers",
+        "summary": "List the indexers (needs the settings.manage permission)",
+        "description": "Every configured Newznab indexer. The API key is blank and has_api_key says whether one is saved.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Indexers"
+        ],
+        "operationId": "saveIndexers",
+        "summary": "Save the indexers (needs the settings.manage permission)",
+        "description": "Replaces the whole list. An empty api_key keeps the saved key of the indexer with the same id. An indexer whose URL, API path or key changed gets its failures cleared and its capabilities refetched.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/indexers/test": {
+      "post": {
+        "tags": [
+          "Indexers"
+        ],
+        "operationId": "testIndexer",
+        "summary": "Test an indexer (needs the settings.manage permission)",
+        "description": "Fetches t=caps and runs a one-result search with the given settings (an empty key uses the saved one). Returns { caps } or the indexer's error.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/indexers/{id}/caps": {
+      "post": {
+        "tags": [
+          "Indexers"
+        ],
+        "operationId": "refreshIndexerCaps",
+        "summary": "Refetch an indexer's capabilities (needs the settings.manage permission)",
+        "description": "Stored capabilities are otherwise refreshed weekly.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Indexer id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/indexers/{id}/failures": {
+      "delete": {
+        "tags": [
+          "Indexers"
+        ],
+        "operationId": "resetIndexerFailures",
+        "summary": "Clear an indexer's failures (needs the settings.manage permission)",
+        "description": "Ends the back-off after repeated failures (5 minutes doubling up to a day). Answers 204.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Indexer id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/indexers/status": {
+      "get": {
+        "tags": [
+          "Indexers"
+        ],
+        "operationId": "indexerStatus",
+        "summary": "Indexer health and today's use (needs the indexers.search permission)",
+        "description": "Each indexer with failures, back-off, last error and today's (UTC) searches and grabs against its limits.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/indexers/search": {
+      "get": {
+        "tags": [
+          "Indexers"
+        ],
+        "operationId": "searchIndexers",
+        "summary": "Search every indexer (needs the indexers.search permission)",
+        "description": "Runs on all enabled indexers (or those in indexers) at once, each with its own timeout, using only parameters its caps support (ID searches fall back to text). Results are merged with duplicates folded (also_on) and carry an opaque id for /indexers/grab; download links are never returned. indexers lists each indexer's outcome: ok, error or skipped (back-off, daily limit or unsupported search).",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Free text",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "description": "search, tv or movie",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "imdbid",
+            "in": "query",
+            "required": false,
+            "description": "IMDb id, e.g. tt1234567",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tvdbid",
+            "in": "query",
+            "required": false,
+            "description": "TVDB id",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "tmdbid",
+            "in": "query",
+            "required": false,
+            "description": "TMDB id",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "description": "Season number",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "ep",
+            "in": "query",
+            "required": false,
+            "description": "Episode number",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "cat",
+            "in": "query",
+            "required": false,
+            "description": "Comma-separated Newznab categories",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "indexers",
+            "in": "query",
+            "required": false,
+            "description": "Comma-separated indexer ids",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/indexers/grab": {
+      "post": {
+        "tags": [
+          "Indexers"
+        ],
+        "operationId": "grabIndexerResult",
+        "summary": "Send a search result somewhere (needs the indexers.search and downloads.manage permission)",
+        "description": "target playarr fetches the NZB on the server and adds it to the downloader (category, priority, paused). target sonarr or radarr also needs arr.manage and pushes the release with POST /api/v3/release/push; their rejections come back as a 400. Counts against the indexer's grab limit.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
           }
         }
       }

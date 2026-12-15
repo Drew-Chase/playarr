@@ -1,0 +1,25 @@
+info:
+  name: Send a search result somewhere
+  type: http
+  seq: 8
+
+http:
+  method: POST
+  url: "{{baseUrl}}/indexers/grab"
+  body:
+    type: json
+    data: |-
+      {
+        "id": "RESULT_ID",
+        "target": "playarr",
+        "category": "tv",
+        "priority": "normal",
+        "paused": false
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

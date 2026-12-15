@@ -1,0 +1,39 @@
+info:
+  name: Save the indexers
+  type: http
+  seq: 2
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/indexers"
+  body:
+    type: json
+    data: |-
+      [
+        {
+          "id": "",
+          "name": "My indexer",
+          "url": "https://indexer.example",
+          "api_path": "/api",
+          "api_key": "",
+          "categories": [
+            5000,
+            2000
+          ],
+          "priority": 25,
+          "enabled": true,
+          "enable_rss": true,
+          "enable_interactive": true,
+          "enable_automatic": true,
+          "api_limit": null,
+          "grab_limit": null,
+          "timeout_secs": 30
+        }
+      ]
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
