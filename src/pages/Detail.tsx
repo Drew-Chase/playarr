@@ -369,15 +369,18 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
 }) {
     const navigate = useNavigate();
     const location = useLocation();
-    const {isGuest, isAdmin} = useAuth();
+    const {isGuest, can} = useAuth();
     const {addToQueue, clearQueue, requestPlay} = usePlayer();
     const [dialog, setDialog] = useState<"playlist" | "collection" | "edit" | "match" | "advanced" | "arr-edit" | "arr-delete" | "arr-history" | "delete-files" | null>(null);
     const maintenance = useItemMaintenance(item.ratingKey, item.title);
-    const canCollect = isAdmin && (item.type === "movie" || item.type === "show");
+    const isTitle = item.type === "movie" || item.type === "show";
+    const canCollect = can("collections.manage") && isTitle;
     // Plex matches and advanced settings belong to movies and shows, not seasons or episodes.
-    const canMatch = canCollect;
-    const canManageArr = isAdmin && !!arr && (item.type === "movie" || item.type === "show");
-    const canSeeHistory = !isGuest && !!arr;
+    const canMatch = can("metadata.edit") && isTitle;
+    const canManageArr = can("arr.manage") && !!arr && isTitle;
+    const canSeeHistory = can("activity.view") && !!arr;
+    const canMaintain = can("metadata.edit");
+    const canDeleteFiles = can("media.delete");
     // Where to go once the item is deleted: its parent, or its library.
     const afterDelete = () => {
         const parent = item.type === "episode" ? item.parentRatingKey : item.type === "season" ? item.parentRatingKey : undefined;
@@ -579,7 +582,7 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
                                         Collections…
                                     </DropdownItem>
                                 ) : null}
-                                {isAdmin ? (
+                                {can("metadata.edit") ? (
                                     <DropdownItem key="edit" startContent={<Icon icon="mdi:pencil" width="18"/>}>
                                         Edit Details &amp; Artwork…
                                     </DropdownItem>
@@ -597,7 +600,7 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
                             </DropdownSection>
                         ) : null}
                         {!isGuest ? (
-                            <DropdownSection title="Plex" showDivider={isAdmin}>
+                            <DropdownSection title="Plex" showDivider={canMaintain || canDeleteFiles}>
                                 {isCollectionType || !isWatched ? (
                                     <DropdownItem key="mark-watched" startContent={<Icon icon="mdi:eye" width="18"/>}>
                                         Mark Watched
@@ -615,24 +618,24 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
                                 ) : null}
                             </DropdownSection>
                         ) : null}
-                        {isAdmin ? (
+                        {canMaintain || canDeleteFiles ? (
                             <DropdownSection title="Manage" showDivider={false}>
-                                <DropdownItem key="refresh" startContent={<Icon icon="mdi:refresh" width="18"/>}
+                                {canMaintain ? <DropdownItem key="refresh" startContent={<Icon icon="mdi:refresh" width="18"/>}
                                               description="Fill in missing details and artwork">
                                     Refresh Metadata
-                                </DropdownItem>
-                                <DropdownItem key="refresh-all" startContent={<Icon icon="mdi:database-refresh-outline" width="18"/>}
+                                </DropdownItem> : null}
+                                {canMaintain ? <DropdownItem key="refresh-all" startContent={<Icon icon="mdi:database-refresh-outline" width="18"/>}
                                               description="Replace all details that aren't locked">
                                     Refresh All Metadata
-                                </DropdownItem>
-                                <DropdownItem key="analyze" startContent={<Icon icon="mdi:chart-timeline-variant" width="18"/>}
+                                </DropdownItem> : null}
+                                {canMaintain ? <DropdownItem key="analyze" startContent={<Icon icon="mdi:chart-timeline-variant" width="18"/>}
                                               description="Read the files' streams and bitrate">
                                     Analyze Media
-                                </DropdownItem>
-                                <DropdownItem key="delete-files" className="text-danger" color="danger"
+                                </DropdownItem> : null}
+                                {canDeleteFiles ? <DropdownItem key="delete-files" className="text-danger" color="danger"
                                               startContent={<Icon icon="mdi:delete-forever-outline" width="18"/>}>
                                     Delete from Disk…
-                                </DropdownItem>
+                                </DropdownItem> : null}
                             </DropdownSection>
                         ) : null}
                     </DropdownMenu>
@@ -659,10 +662,10 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
             {dialog === "arr-edit" && arr && <EditArrModal svc={arr.svc} media={arr.media} onClose={() => setDialog(null)}/>}
             {dialog === "arr-delete" && arr && <DeleteArrModal svc={arr.svc} media={arr.media} onClose={() => setDialog(null)}/>}
             {dialog === "arr-history" && arr && (
-                <HistoryModal svc={arr.svc} mediaId={arr.media.id} title={arr.media.title} canManage={isAdmin} onClose={() => setDialog(null)}/>
+                <HistoryModal svc={arr.svc} mediaId={arr.media.id} title={arr.media.title} canManage={can("arr.manage")} onClose={() => setDialog(null)}/>
             )}
             {dialog === "delete-files" && (
-                <DeleteMediaModal item={item} arr={arr} onClose={() => setDialog(null)} onDeleted={afterDelete}/>
+                <DeleteMediaModal item={item} arr={can("arr.manage") ? arr : undefined} onClose={() => setDialog(null)} onDeleted={afterDelete}/>
             )}
         </div>
     );
@@ -707,6 +710,7 @@ function EpisodeDetail({item, castContext, onAutoSearch, onManualSearch, service
 
 export default function Detail() {
     const {id} = useParams<{ id: string }>();
+    const {can} = useAuth();
     const {data: item, isLoading} = useMetadata(id || "");
     const {data: related} = useQuery({
         queryKey: ["plex", "related", id],
@@ -761,7 +765,7 @@ export default function Detail() {
         ? { sonarrSeriesId: sonarrSeries.id, title: `Search: ${item.title}` }
         : null;
 
-    const canSearch = !!searchModalProps;
+    const canSearch = !!searchModalProps && can("arr.manage");
     const searchService: "Sonarr" | "Radarr" | undefined = radarrMovie ? "Radarr" : sonarrSeries ? "Sonarr" : undefined;
     const arrEntry: { svc: ArrService; media: SonarrSeries | RadarrMovie } | undefined =
         radarrMovie ? {svc: "radarr", media: radarrMovie} : sonarrSeries ? {svc: "sonarr", media: sonarrSeries} : undefined;

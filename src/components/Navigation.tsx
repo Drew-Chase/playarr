@@ -7,7 +7,7 @@ import {useNowPlaying} from "../hooks/useArr.ts";
 import {countActiveDownloads, useDownloads} from "../hooks/useDownloads.ts";
 import {useWatchPartyContext} from "../providers/WatchPartyProvider.tsx";
 import {useLibraries} from "../hooks/usePlex.ts";
-import SettingsModal from "./settings/SettingsModal.tsx";
+import {useServerHome} from "../pages/Server.tsx";
 import DownloadsModal from "./downloads/DownloadsModal.tsx";
 import Logo from "./Logo.tsx";
 
@@ -36,13 +36,14 @@ const pillClass = (active: boolean) =>
  */
 function ActivityButton({active, showCount}: { active: boolean; showCount: boolean }) {
     const navigate = useNavigate();
+    const home = useServerHome();
     const {data: sessions} = useNowPlaying(showCount);
     const watching = sessions?.length ?? 0;
     const label = watching > 0 ? `Activity (${watching} watching)` : "Activity";
     if (watching === 0) {
         return (
             <Button isIconOnly variant="light" size="sm" radius="full" className="text-white/85" aria-label={label}
-                    onPress={() => navigate("/activity")} data-href="/activity">
+                    onPress={() => navigate(home)} data-href={home}>
                 <Icon icon="mdi:pulse" width="20" className={active ? "text-primary" : undefined}/>
             </Button>
         );
@@ -50,7 +51,7 @@ function ActivityButton({active, showCount}: { active: boolean; showCount: boole
     return (
         <Button variant="light" size="sm" radius="full" aria-label={label} title={label}
                 className="min-w-0 h-8 gap-1.5 pl-2.5 pr-0.5"
-                onPress={() => navigate("/activity?tab=watching")} data-href="/activity?tab=watching">
+                onPress={() => navigate("/server/now-playing")} data-href="/server/now-playing">
             <span className="text-primary text-sm font-semibold tabular-nums">{watching}</span>
             <span className="w-7 h-7 rounded-full bg-primary text-primary-foreground flex items-center justify-center">
                 <Icon icon="mdi:pulse" width="18"/>
@@ -64,14 +65,17 @@ export default function Navigation()
     const [isMenuOpen, setIsMenuOpen] = React.useState(false);
     const navigate = useNavigate();
     const location = useLocation();
-    const {user, isAuthenticated, isAdmin, isGuest, logout} = useAuth();
+    const {user, isAuthenticated, can, logout} = useAuth();
+    const canSeeActivity = can("activity.view") || can("dashboard.view");
+    const canSeeDownloads = can("activity.view");
     const watchParty = useWatchPartyContext();
     const {data: libraries} = useLibraries();
-    const {isOpen: isSettingsOpen, onOpen: onSettingsOpen, onClose: onSettingsClose} = useDisclosure();
+    const serverHome = useServerHome();
+    const settingsPath = can("settings.manage") ? "/server/plex" : "/server/playback";
     const {isOpen: isDownloadsOpen, onOpen: onDownloadsOpen, onClose: onDownloadsClose} = useDisclosure();
     const {isOpen: isSignOutOpen, onOpen: onSignOutOpen, onClose: onSignOutClose} = useDisclosure();
     // Background poll (every 5s) so the navbar chip can show how many downloads are active
-    const {data: downloadStatus} = useDownloads(isAuthenticated, 5000);
+    const {data: downloadStatus} = useDownloads(isAuthenticated && canSeeDownloads, 5000);
     const activeDownloads = countActiveDownloads(downloadStatus);
 
     const isActive = (path: string) => location.pathname === path;
@@ -192,9 +196,9 @@ export default function Navigation()
                 </NavbarContent>
 
                 <NavbarContent justify="end">
-                    {!isGuest ? (
+                    {canSeeActivity ? (
                         <NavbarItem>
-                            <ActivityButton active={isActive("/activity")} showCount={isAdmin}/>
+                            <ActivityButton active={location.pathname.startsWith("/server")} showCount={can("dashboard.view")}/>
                         </NavbarItem>
                     ) : null}
                     <NavbarItem>
@@ -211,7 +215,7 @@ export default function Navigation()
                             <Icon icon="mdi:magnify" width="20" className={isActive("/search") ? "text-primary" : undefined}/>
                         </Button>
                     </NavbarItem>
-                    <NavbarItem>
+                    {canSeeDownloads && <NavbarItem>
                         <Badge
                             content={activeDownloads}
                             color="primary"
@@ -232,7 +236,7 @@ export default function Navigation()
                                 <Icon icon="mdi:download" width="20"/>
                             </Button>
                         </Badge>
-                    </NavbarItem>
+                    </NavbarItem>}
                     {isAuthenticated && user && (
                         <Dropdown>
                             <DropdownTrigger>
@@ -273,8 +277,14 @@ export default function Navigation()
                                             </DropdownItem>
                                         ]).filter((item): item is React.ReactElement => !!item)}
                                     </DropdownSection>,
-                                    isAdmin && (
-                                        <DropdownItem key="settings" onPress={onSettingsOpen}
+                                    can("users.manage") && (
+                                        <DropdownItem key="users" onPress={() => navigate("/server/users")}
+                                                      startContent={<Icon icon="mdi:account-key" width="18"/>}>
+                                            Users &amp; roles
+                                        </DropdownItem>
+                                    ),
+                                    (
+                                        <DropdownItem key="settings" onPress={() => navigate(settingsPath)}
                                                       startContent={<Icon icon="mdi:cog" width="18"/>}>
                                             Settings
                                         </DropdownItem>
@@ -329,6 +339,20 @@ export default function Navigation()
                             Calendar
                         </Link>
                     </NavbarMenuItem>
+                    {canSeeActivity && (
+                        <NavbarMenuItem>
+                            <Link
+                                to={serverHome}
+                                className={`flex items-center gap-3 w-full px-3 py-2.5 rounded-xl hover:bg-white/5 font-medium ${
+                                    location.pathname.startsWith("/server") ? "text-primary" : "text-foreground"
+                                }`}
+                                onClick={() => setIsMenuOpen(false)}
+                            >
+                                <Icon icon="mdi:pulse" width="18"/>
+                                Activity
+                            </Link>
+                        </NavbarMenuItem>
+                    )}
                     <NavbarMenuItem>
                         <Link
                             to="/search"
@@ -341,7 +365,7 @@ export default function Navigation()
                             Search
                         </Link>
                     </NavbarMenuItem>
-                    <NavbarMenuItem>
+                    {canSeeDownloads && <NavbarMenuItem>
                         <button
                             className="flex items-center gap-3 w-full px-3 py-2.5 rounded-xl hover:bg-white/5 font-medium text-foreground"
                             onClick={() =>
@@ -356,7 +380,7 @@ export default function Navigation()
                                 <span className="ml-auto text-xs font-semibold text-primary">{activeDownloads} active</span>
                             )}
                         </button>
-                    </NavbarMenuItem>
+                    </NavbarMenuItem>}
                     {watchParty?.isInParty ? (
                         <>
                             <NavbarMenuItem>
@@ -418,21 +442,28 @@ export default function Navigation()
                             </NavbarMenuItem>
                         </>
                     )}
-                    {isAdmin && (
+                    {can("users.manage") && (
                         <NavbarMenuItem>
-                            <button
+                            <Link
+                                to="/server/users"
                                 className="flex items-center gap-3 w-full px-3 py-2.5 rounded-xl hover:bg-white/5 font-medium text-foreground"
-                                onClick={() =>
-                                {
-                                    setIsMenuOpen(false);
-                                    onSettingsOpen();
-                                }}
+                                onClick={() => setIsMenuOpen(false)}
                             >
-                                <Icon icon="mdi:cog" width="18"/>
-                                Settings
-                            </button>
+                                <Icon icon="mdi:account-key" width="18"/>
+                                Users &amp; roles
+                            </Link>
                         </NavbarMenuItem>
                     )}
+                    <NavbarMenuItem>
+                        <Link
+                            to={settingsPath}
+                            className="flex items-center gap-3 w-full px-3 py-2.5 rounded-xl hover:bg-white/5 font-medium text-foreground"
+                            onClick={() => setIsMenuOpen(false)}
+                        >
+                            <Icon icon="mdi:cog" width="18"/>
+                            Settings
+                        </Link>
+                    </NavbarMenuItem>
                     <NavbarMenuItem>
                         <button
                             className="flex items-center gap-3 w-full px-3 py-2.5 rounded-xl hover:bg-white/5 font-medium text-danger"
@@ -448,7 +479,6 @@ export default function Navigation()
                     </NavbarMenuItem>
                 </NavbarMenu>
             </Navbar>
-            <SettingsModal isOpen={isSettingsOpen} onClose={onSettingsClose}/>
             <DownloadsModal isOpen={isDownloadsOpen} onClose={onDownloadsClose}/>
             <Modal isOpen={isSignOutOpen} onClose={onSignOutClose} size="sm">
                 <ModalContent>

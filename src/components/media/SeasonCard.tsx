@@ -1,4 +1,5 @@
 import {useState} from "react";
+import {useAuth} from "../../providers/AuthProvider.tsx";
 import {plexThumb} from "../../lib/utils.ts";
 import PosterImage from "./PosterImage.tsx";
 import {useCardMenu} from "../../hooks/useCardMenu.ts";
@@ -66,7 +67,8 @@ export default function SeasonCard({season, index, sonarrSeriesId, sonarrSeriesL
         }
     };
 
-    const canSearchSonarr = !!sonarrSeriesId && seasonNumber != null;
+    const {can} = useAuth();
+    const canSearchSonarr = !!sonarrSeriesId && seasonNumber != null && can("arr.manage");
     const cardMenu = useCardMenu();
 
     return (

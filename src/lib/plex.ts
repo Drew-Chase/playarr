@@ -1,5 +1,5 @@
 import { api } from "./api.ts";
-import type {PlexDeletionPreview, PlexNowPlaying} from "./types.ts";
+import type {BandwidthRange, BandwidthSummary, ResourcePoint, WatchPartyRoomSummary, PlexDeletionPreview, PlexNowPlaying} from "./types.ts";
 import type {
     PlexPin,
     PinPollResult,
@@ -224,6 +224,9 @@ export const plexApi = {
 
     /** Streams playing on the server now (admin only). */
     nowPlaying: () => api.get<PlexNowPlaying[]>("/plex/sessions"),
+    watchPartyRooms: () => api.get<WatchPartyRoomSummary[]>("/plex/sessions/rooms"),
+    serverResources: () => api.get<ResourcePoint[]>("/plex/statistics/resources"),
+    bandwidth: (range: BandwidthRange) => api.get<BandwidthSummary>(`/plex/statistics/bandwidth?range=${range}`),
     terminateSession: (sessionId: string, reason: string) =>
         api.post<{ success: boolean }>(`/plex/sessions/${encodeURIComponent(sessionId)}/terminate`, {reason}),
 

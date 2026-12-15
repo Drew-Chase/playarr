@@ -137,11 +137,11 @@ const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAir
             ? item.title
             : item.year?.toString() || "";
 
-    const {isAdmin, isGuest} = useAuth();
+    const {can, isGuest} = useAuth();
     // Which library dialog is open; each mounts only while open, so a grid of
     // cards does not run their queries.
     const [dialog, setDialog] = useState<"playlist" | "collection" | "edit" | null>(null);
-    const canCollect = isAdmin && (item.type === "movie" || item.type === "show");
+    const canCollect = can("collections.manage") && (item.type === "movie" || item.type === "show");
 
     const cardMenu = useCardMenu();
 
@@ -190,7 +190,7 @@ const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAir
                                     Collections…
                                 </DropdownItem>
                             ) : null}
-                            {isAdmin ? (
+                            {can("metadata.edit") ? (
                                 <DropdownItem key="edit" startContent={<Icon icon="mdi:pencil" width="16"/>}>
                                     Edit…
                                 </DropdownItem>

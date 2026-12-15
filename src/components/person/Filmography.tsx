@@ -14,7 +14,8 @@ interface FilmographyProps {
     statusFor: (credit: MergedCredit) => CreditStatus;
     plexKeyFor: (credit: MergedCredit) => string | undefined;
     requestingKey: string | null;
-    onRequest: (credit: MergedCredit) => void;
+    /** Omitted when the user may not add titles. */
+    onRequest?: (credit: MergedCredit) => void;
     /** Start on crew credits for people known for directing, writing, etc. */
     defaultRole?: RoleFilter;
 }

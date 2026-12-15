@@ -1,4 +1,5 @@
 import {type ReactNode, useEffect, useMemo, useRef, useState} from "react";
+import {useAuth} from "../../providers/AuthProvider.tsx";
 import {motion, Reorder, useDragControls} from "framer-motion";
 import {Button, Input, Modal, ModalBody, ModalContent, Skeleton, Tab, Tabs, Tooltip} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
@@ -287,6 +288,7 @@ export default function DownloadsModal({isOpen, onClose}: DownloadsModalProps)
 {
     const {data, isLoading} = useDownloads(isOpen);
     const queryClient = useQueryClient();
+    const canManage = useAuth().can("downloads.manage");
     const [pauseLoading, setPauseLoading] = useState(false);
     const [tab, setTab] = useState<"queue" | "history">("queue");
     const [search, setSearch] = useState("");
@@ -400,7 +402,7 @@ export default function DownloadsModal({isOpen, onClose}: DownloadsModalProps)
                                             : queueCount > 0 ? "Nothing transferring right now" : "All caught up"}
                             </p>
                         </div>
-                        {queueCount > 0 && data && (
+                        {canManage && queueCount > 0 && data && (
                             <Button
                                 size="sm"
                                 radius="full"
@@ -496,7 +498,7 @@ export default function DownloadsModal({isOpen, onClose}: DownloadsModalProps)
                                                 <span className="text-default-400 font-semibold normal-case tracking-normal">· {items.length}</span>
                                             </h3>
                                         )}
-                                        {items.length > 1 && items.every(i => i.id)
+                                        {canManage && items.length > 1 && items.every(i => i.id)
                                             ? <ClientQueue items={items} onMove={(req) => moveItem(clientName, req)}/>
                                             : items.map((item, i) => <QueueRow key={`${item.id || item.name}-${i}`} item={item}/>)}
                                     </section>

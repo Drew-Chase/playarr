@@ -1,4 +1,5 @@
 import {useState} from "react";
+import {useAuth} from "../providers/AuthProvider.tsx";
 import {useParams} from "react-router-dom";
 import {motion} from "framer-motion";
 import {Button, Dropdown, DropdownItem, DropdownMenu, DropdownSection, DropdownTrigger, Spinner} from "@heroui/react";
@@ -75,6 +76,8 @@ export default function TmdbSeason() {
     const seasonNumber = Number(season);
     const queryClient = useQueryClient();
     const [showRequest, setShowRequest] = useState(false);
+    const {can} = useAuth();
+    const canManageArr = can("arr.manage");
     const [manualSearchOpen, setManualSearchOpen] = useState(false);
 
     const {data: tv, isLoading: tvLoading} = useTmdbTvDetail(tmdbId);
@@ -151,7 +154,7 @@ export default function TmdbSeason() {
                         <div className="flex flex-wrap gap-3 mt-5">
                             {sonarrSeries ? (
                                 <>
-                                    <Button
+                                    {canManageArr && <Button
                                         color="primary"
                                         radius="sm"
                                         size="lg"
@@ -160,8 +163,8 @@ export default function TmdbSeason() {
                                         className="font-semibold"
                                     >
                                         Search Season
-                                    </Button>
-                                    <Dropdown>
+                                    </Button>}
+                                    {(canManageArr || serviceUrl) && <Dropdown>
                                         <DropdownTrigger>
                                             <Button variant="ghost" radius="sm" size="lg" isIconOnly className="border-2 border-white/90" aria-label="More actions">
                                                 <Icon icon="mdi:dots-vertical" width="22"/>
@@ -173,15 +176,19 @@ export default function TmdbSeason() {
                                             if (key === "open-service" && serviceUrl) window.open(serviceUrl, "_blank");
                                         }}>
                                             <DropdownSection title="Sonarr">
-                                                <DropdownItem key="manual-search" startContent={<Icon icon="mdi:text-search" width="18"/>}>
-                                                    Manual Search
-                                                </DropdownItem>
-                                                <DropdownItem
-                                                    key="toggle-monitor"
-                                                    startContent={<Icon icon={sonarrSeason?.monitored ? "mdi:bookmark-off-outline" : "mdi:bookmark-outline"} width="18"/>}
-                                                >
-                                                    {sonarrSeason?.monitored ? "Unmonitor Season" : "Monitor Season"}
-                                                </DropdownItem>
+                                                {canManageArr ? (
+                                                    <DropdownItem key="manual-search" startContent={<Icon icon="mdi:text-search" width="18"/>}>
+                                                        Manual Search
+                                                    </DropdownItem>
+                                                ) : null}
+                                                {canManageArr ? (
+                                                    <DropdownItem
+                                                        key="toggle-monitor"
+                                                        startContent={<Icon icon={sonarrSeason?.monitored ? "mdi:bookmark-off-outline" : "mdi:bookmark-outline"} width="18"/>}
+                                                    >
+                                                        {sonarrSeason?.monitored ? "Unmonitor Season" : "Monitor Season"}
+                                                    </DropdownItem>
+                                                ) : null}
                                                 {serviceUrl ? (
                                                     <DropdownItem key="open-service" startContent={<Icon icon="mdi:open-in-new" width="18"/>}>
                                                         Open in Sonarr
@@ -189,9 +196,9 @@ export default function TmdbSeason() {
                                                 ) : null}
                                             </DropdownSection>
                                         </DropdownMenu>
-                                    </Dropdown>
+                                    </Dropdown>}
                                 </>
-                            ) : (
+                            ) : (can("arr.request") &&
                                 <Button
                                     color="primary"
                                     radius="sm"

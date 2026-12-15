@@ -1,4 +1,5 @@
 import {useState, useRef, useEffect} from "react";
+import {useAuth} from "../../providers/AuthProvider.tsx";
 import PosterImage, {PosterFallback} from "./PosterImage.tsx";
 import {useCardMenu} from "../../hooks/useCardMenu.ts";
 import {Progress, CircularProgress, Dropdown, DropdownTrigger, DropdownMenu, DropdownItem, DropdownSection, Button, Tooltip} from "@heroui/react";
@@ -39,6 +40,8 @@ function EpisodeCard({episode, index, downloadItem, sonarrEpisode, realtimeProgr
     const location = useLocation();
     const [showResumeModal, setShowResumeModal] = useState(false);
     const [manualSearchOpen, setManualSearchOpen] = useState(false);
+    const {can} = useAuth();
+    const canSearch = !!sonarrEpisode && can("arr.manage");
     const [watchedOverride, setWatchedOverride] = useState<boolean | null>(null);
     const {addToQueue, playNext, requestPlay} = usePlayer();
 
@@ -165,14 +168,14 @@ function EpisodeCard({episode, index, downloadItem, sonarrEpisode, realtimeProgr
                                             toast.success(`Added ${episode.title} to queue`);
                                         }
                                     }}>
-                                        {(sonarrEpisode || sonarrSeriesLink) ? (
+                                        {(canSearch || sonarrSeriesLink) ? (
                                             <DropdownSection title="Sonarr" showDivider>
-                                                {sonarrEpisode ? (
+                                                {canSearch ? (
                                                     <DropdownItem key="auto-search" startContent={<Icon icon="mdi:magnify" width="16"/>}>
                                                         Auto Search
                                                     </DropdownItem>
                                                 ) : null}
-                                                {sonarrEpisode ? (
+                                                {canSearch ? (
                                                     <DropdownItem key="manual-search" startContent={<Icon icon="mdi:text-search" width="16"/>}>
                                                         Manual Search
                                                     </DropdownItem>
@@ -290,6 +293,8 @@ function EpisodeCard({episode, index, downloadItem, sonarrEpisode, realtimeProgr
 
 function MissingEpisodeCard({sonarrEpisode, tmdbEpisode, index, downloadItem, realtimeProgress, sonarrSeriesLink}: { sonarrEpisode: SonarrEpisode; tmdbEpisode?: TmdbEpisode; index: number; downloadItem?: QueueItem; realtimeProgress?: number; sonarrSeriesLink?: string }) {
     const [manualSearchOpen, setManualSearchOpen] = useState(false);
+    const {can} = useAuth();
+    const canSearch = can("arr.manage");
 
     const stillUrl = tmdbEpisode?.still_path ? tmdbImage(tmdbEpisode.still_path, "w780") : "";
 
@@ -379,7 +384,7 @@ function MissingEpisodeCard({sonarrEpisode, tmdbEpisode, index, downloadItem, re
                                     </span>
                                 </Tooltip>
                             )}
-                            <Dropdown {...cardMenu.dropdownProps}>
+                            {(canSearch || sonarrSeriesLink) && <Dropdown {...cardMenu.dropdownProps}>
                                 <DropdownTrigger>
                                     <Button isIconOnly size="sm" variant="flat" radius="full" className="bg-black/50 backdrop-blur-md min-w-7 w-7 h-7">
                                         <Icon icon="mdi:dots-vertical" width="14" className="text-white"/>
@@ -391,12 +396,16 @@ function MissingEpisodeCard({sonarrEpisode, tmdbEpisode, index, downloadItem, re
                                     if (key === "open-sonarr" && sonarrSeriesLink) window.open(sonarrSeriesLink, "_blank");
                                 }}>
                                     <DropdownSection title="Sonarr">
-                                        <DropdownItem key="auto-search" startContent={<Icon icon="mdi:magnify" width="16"/>}>
-                                            Auto Search
-                                        </DropdownItem>
-                                        <DropdownItem key="manual-search" startContent={<Icon icon="mdi:text-search" width="16"/>}>
-                                            Manual Search
-                                        </DropdownItem>
+                                        {canSearch ? (
+                                            <DropdownItem key="auto-search" startContent={<Icon icon="mdi:magnify" width="16"/>}>
+                                                Auto Search
+                                            </DropdownItem>
+                                        ) : null}
+                                        {canSearch ? (
+                                            <DropdownItem key="manual-search" startContent={<Icon icon="mdi:text-search" width="16"/>}>
+                                                Manual Search
+                                            </DropdownItem>
+                                        ) : null}
                                         {sonarrSeriesLink ? (
                                             <DropdownItem key="open-sonarr" startContent={<Icon icon="mdi:open-in-new" width="16"/>}>
                                                 Open in Sonarr
@@ -404,7 +413,7 @@ function MissingEpisodeCard({sonarrEpisode, tmdbEpisode, index, downloadItem, re
                                         ) : null}
                                     </DropdownSection>
                                 </DropdownMenu>
-                            </Dropdown>
+                            </Dropdown>}
                         </div>
 
                         {/* Download progress bar (bottom, green) */}

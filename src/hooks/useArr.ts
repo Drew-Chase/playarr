@@ -1,4 +1,5 @@
 import {keepPreviousData, useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
+import type {BandwidthRange} from "../lib/types.ts";
 import {toast} from "sonner";
 import {ARR_NAME, arrApi, type ArrService, type HistoryFilter, type ImportMode, type QueueRemoval, SEARCH_COMMANDS, type WantedList} from "../lib/arr.ts";
 import type {RadarrMovie, SonarrSeries} from "../lib/types.ts";
@@ -119,6 +120,39 @@ export function useArrMediaEdits(svc: ArrService) {
  * What is playing on the Plex server now. Admin only, because it shows every
  * user's viewing; the nav badge and the Activity page share this cache entry.
  */
+/** Playarr's watch party rooms, beside the Plex sessions. */
+export function useWatchPartyRooms(refetchInterval = 5000) {
+    return useQuery({
+        queryKey: ["watch-party", "rooms", "dashboard"],
+        queryFn: () => plexApi.watchPartyRooms(),
+        refetchInterval,
+        refetchIntervalInBackground: false,
+        retry: false,
+    });
+}
+
+/** Plex host and process CPU and memory, refreshed like Plex's dashboard. */
+export function useServerResources() {
+    return useQuery({
+        queryKey: ["plex", "statistics", "resources"],
+        queryFn: () => plexApi.serverResources(),
+        refetchInterval: 6000,
+        refetchIntervalInBackground: false,
+        retry: false,
+    });
+}
+
+export function useBandwidth(range: BandwidthRange, refetchInterval = range === "live" ? 10_000 : 60_000) {
+    return useQuery({
+        queryKey: ["plex", "statistics", "bandwidth", range],
+        queryFn: () => plexApi.bandwidth(range),
+        refetchInterval,
+        refetchIntervalInBackground: false,
+        placeholderData: (previous) => previous,
+        retry: false,
+    });
+}
+
 export function useNowPlaying(enabled: boolean, refetchInterval = 10_000) {
     return useQuery({
         queryKey: ["plex", "sessions"],

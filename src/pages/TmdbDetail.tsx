@@ -1,4 +1,5 @@
 import {useState} from "react";
+import {useAuth} from "../providers/AuthProvider.tsx";
 import PosterImage from "../components/media/PosterImage.tsx";
 import {useCardMenu} from "../hooks/useCardMenu.ts";
 import {Navigate, useNavigate, useParams} from "react-router-dom";
@@ -161,6 +162,8 @@ export default function TmdbDetail() {
     const {mediaType, tmdbId} = useParams<{ mediaType: string; tmdbId: string }>();
     const queryClient = useQueryClient();
     const [showRequestModal, setShowRequestModal] = useState(false);
+    const {can} = useAuth();
+    const canManageArr = can("arr.manage");
     const [manualSearchOpen, setManualSearchOpen] = useState(false);
     const [trailerOpen, setTrailerOpen] = useState(false);
 
@@ -273,7 +276,7 @@ export default function TmdbDetail() {
 
                         {/* Actions, styled like the Plex detail page */}
                         <div className="flex flex-wrap gap-3 mt-5">
-                            {!isInArr ? (
+                            {!isInArr ? (can("arr.request") &&
                                 <Button
                                     color="primary"
                                     radius="sm"
@@ -284,7 +287,7 @@ export default function TmdbDetail() {
                                 >
                                     Request
                                 </Button>
-                            ) : (
+                            ) : (canManageArr &&
                                 <Button
                                     color="primary"
                                     radius="sm"
@@ -308,7 +311,7 @@ export default function TmdbDetail() {
                                     Trailer
                                 </Button>
                             )}
-                            {isInArr && (
+                            {isInArr && (canManageArr || serviceUrl) && (
                                 <Dropdown>
                                     <DropdownTrigger>
                                         <Button variant="ghost" radius="sm" size="lg" isIconOnly className="border-2 border-white/90" aria-label="More actions">
@@ -321,15 +324,19 @@ export default function TmdbDetail() {
                                         if (key === "open-service" && serviceUrl) window.open(serviceUrl, "_blank");
                                     }}>
                                         <DropdownSection title={serviceName}>
-                                            <DropdownItem key="manual-search" startContent={<Icon icon="mdi:text-search" width="18"/>}>
-                                                Manual Search
-                                            </DropdownItem>
-                                            <DropdownItem
-                                                key="toggle-monitor"
-                                                startContent={<Icon icon={isMonitored ? "mdi:bookmark-off-outline" : "mdi:bookmark-outline"} width="18"/>}
-                                            >
-                                                {isMonitored ? "Unmonitor" : "Monitor"}
-                                            </DropdownItem>
+                                            {canManageArr ? (
+                                                <DropdownItem key="manual-search" startContent={<Icon icon="mdi:text-search" width="18"/>}>
+                                                    Manual Search
+                                                </DropdownItem>
+                                            ) : null}
+                                            {canManageArr ? (
+                                                <DropdownItem
+                                                    key="toggle-monitor"
+                                                    startContent={<Icon icon={isMonitored ? "mdi:bookmark-off-outline" : "mdi:bookmark-outline"} width="18"/>}
+                                                >
+                                                    {isMonitored ? "Unmonitor" : "Monitor"}
+                                                </DropdownItem>
+                                            ) : null}
                                             {serviceUrl ? (
                                                 <DropdownItem key="open-service" startContent={<Icon icon="mdi:open-in-new" width="18"/>}>
                                                     Open in {serviceName}

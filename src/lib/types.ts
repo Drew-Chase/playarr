@@ -278,8 +278,78 @@ export interface PlexUser {
     title: string;
     email: string;
     thumb: string;
+    /** The Plex server owner. */
     isAdmin?: boolean;
+    /** The Plex Home guest account. */
     isGuest?: boolean;
+    role?: { id: string; name: string };
+    permissions?: Permission[];
+}
+
+/** What a user may do in Playarr (`src-actix/users/permissions.rs`). */
+export type Permission =
+    | "metadata.edit"
+    | "collections.manage"
+    | "libraries.manage"
+    | "media.delete"
+    | "arr.request"
+    | "arr.manage"
+    | "downloads.manage"
+    | "activity.view"
+    | "dashboard.view"
+    | "streams.terminate"
+    | "settings.manage"
+    | "users.manage";
+
+export interface PermissionInfo {
+    key: Permission;
+    label: string;
+    description: string;
+    group: string;
+}
+
+/** One person Playarr knows about (`GET /api/users`). */
+export interface PlayarrUser {
+    id: number;
+    title: string;
+    username?: string | null;
+    email?: string | null;
+    thumb?: string | null;
+    kind: "owner" | "home" | "shared" | "guest";
+    /** null: the default role. */
+    assignedRoleId?: string | null;
+    roleId: string;
+    roleName: string;
+    disabled: boolean;
+    firstSeen?: number | null;
+    lastSeen?: number | null;
+    overrides: Partial<Record<Permission, boolean>>;
+    permissions: Permission[];
+}
+
+export interface PlayarrRole {
+    id: string;
+    name: string;
+    description: string;
+    preset: boolean;
+    permissions: Permission[];
+    userCount: number;
+}
+
+export interface RolesResponse {
+    roles: PlayarrRole[];
+    permissions: PermissionInfo[];
+    defaultRoleId: string;
+}
+
+export interface AuditEntry {
+    id: number;
+    at: number;
+    userId?: number | null;
+    userTitle: string;
+    action: string;
+    target: string;
+    detail: string;
 }
 
 // Timeline
@@ -916,6 +986,86 @@ export interface PlexNowPlaying {
     local: boolean;
     decision: "directplay" | "copy" | "transcode";
     bandwidthKbps?: number | null;
+    details: PlexStreamDetails;
+}
+
+/** One stream of a session and how Plex delivers it. */
+export interface PlexStreamInfo {
+    /** Plex's label, for example "1080p (H.264)". */
+    title: string;
+    decision: "directplay" | "copy" | "transcode" | "burn" | string;
+    /** What the player receives, when it differs. */
+    target?: string | null;
+    reasons: string[];
+}
+
+export interface PlexStreamDetails {
+    device?: string | null;
+    platform?: string | null;
+    platformVersion?: string | null;
+    productVersion?: string | null;
+    address?: string | null;
+    publicAddress?: string | null;
+    location?: "lan" | "wan" | string | null;
+    secure?: boolean | null;
+    relayed?: boolean | null;
+    container?: string | null;
+    mediaBitrate?: number | null;
+    video?: PlexStreamInfo | null;
+    audio?: PlexStreamInfo | null;
+    subtitle?: PlexStreamInfo | null;
+    transcode?: {
+        speed?: number | null;
+        throttled: boolean;
+        progress?: number | null;
+        container?: string | null;
+        protocol?: string | null;
+        hwDecoding?: string | null;
+        hwEncoding?: string | null;
+        hwFullPipeline: boolean;
+    } | null;
+}
+
+/** A Playarr watch party room, for the dashboard (`GET /api/plex/sessions/rooms`). */
+export interface WatchPartyRoomSummary {
+    id: string;
+    name?: string | null;
+    host: string;
+    mediaId: string;
+    mediaTitle?: string | null;
+    status: "idle" | "loading" | "watching" | "paused" | string;
+    positionMs: number;
+    durationMs: number;
+    participants: { userId: number; username: string; thumb: string }[];
+    createdAt: string;
+}
+
+/** CPU and memory use in percent (`GET /api/plex/statistics/resources`). */
+export interface ResourcePoint {
+    /** Unix seconds. */
+    at: number;
+    hostCpu: number;
+    processCpu: number;
+    hostMemory: number;
+    processMemory: number;
+}
+
+export type BandwidthRange = "live" | "day" | "month" | "quarter" | "year";
+
+export interface BandwidthShare {
+    name: string;
+    platform?: string | null;
+    local: number;
+    remote: number;
+}
+
+/** Bytes sent by the server (`GET /api/plex/statistics/bandwidth`). */
+export interface BandwidthSummary {
+    points: { at: number; local: number; remote: number }[];
+    byUser: BandwidthShare[];
+    byDevice: BandwidthShare[];
+    totalLocal: number;
+    totalRemote: number;
 }
 
 /** What deleting a Plex item would remove (`GET /api/metadata/{id}/deletion`). */

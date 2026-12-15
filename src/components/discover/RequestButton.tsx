@@ -1,4 +1,5 @@
 import {Button} from "@heroui/react";
+import {useAuth} from "../../providers/AuthProvider.tsx";
 import {Icon} from "@iconify-icon/react";
 import {useState} from "react";
 import {toast} from "sonner";
@@ -13,6 +14,7 @@ interface RequestButtonProps {
 export default function RequestButton({tmdbId, title, mediaType}: RequestButtonProps) {
     const [isRequesting, setIsRequesting] = useState(false);
     const [requested, setRequested] = useState(false);
+    const {can} = useAuth();
 
     const handleRequest = async () => {
         setIsRequesting(true);
@@ -59,6 +61,8 @@ export default function RequestButton({tmdbId, title, mediaType}: RequestButtonP
             </Button>
         );
     }
+
+    if (!can("arr.request")) return null;
 
     return (
         <Button

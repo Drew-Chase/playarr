@@ -1,12 +1,14 @@
 import {createContext, ReactNode, useCallback, useContext, useEffect, useState} from "react";
 import {plexApi} from "../lib/plex.ts";
-import type {PlexUser, SetupData} from "../lib/types.ts";
+import type {Permission, PlexUser, SetupData} from "../lib/types.ts";
 
 interface AuthContextType {
     user: PlexUser | null;
     isAuthenticated: boolean;
     isAdmin: boolean;
     isGuest: boolean;
+    /** Whether the signed-in user has a permission. The server checks again. */
+    can: (permission: Permission) => boolean;
     isLoading: boolean;
     setupComplete: boolean | null;
     debugMode: boolean;
@@ -93,6 +95,7 @@ export function AuthProvider({children}: { children: ReactNode }) {
                 isAuthenticated: !!user,
                 isAdmin: !!user?.isAdmin,
                 isGuest: !!user?.isGuest,
+                can: (permission: Permission) => !!user?.isAdmin || !!user?.permissions?.includes(permission),
                 isLoading,
                 setupComplete,
                 debugMode,

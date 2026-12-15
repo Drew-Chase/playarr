@@ -1,4 +1,5 @@
 import {useMemo, useState} from "react";
+import {useAuth} from "../providers/AuthProvider.tsx";
 import {Navigate, useParams, useSearchParams} from "react-router-dom";
 import {motion} from "framer-motion";
 import {Skeleton, Spinner} from "@heroui/react";
@@ -61,6 +62,7 @@ export default function Person() {
 
     const [requestingKey, setRequestingKey] = useState<string | null>(null);
     const [requestTarget, setRequestTarget] = useState<RequestTarget | null>(null);
+    const {can} = useAuth();
 
     const acting = useMemo(() => mergeCredits(person?.combined_credits?.cast ?? [], "character"), [person]);
     const crew = useMemo(() => mergeCredits(person?.combined_credits?.crew ?? [], "job"), [person]);
@@ -158,7 +160,7 @@ export default function Person() {
                     statusFor={statusFor}
                     plexKeyFor={plexKeyFor}
                     requestingKey={requestingKey}
-                    onRequest={handleRequest}
+                    onRequest={can("arr.request") ? handleRequest : undefined}
                     defaultRole={person.known_for_department && person.known_for_department !== "Acting" ? "crew" : "acting"}
                 />
                 <div className="h-12"/>

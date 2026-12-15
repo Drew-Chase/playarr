@@ -77,7 +77,7 @@ const ALPHABET = ["#", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("")];
 
 export default function Library() {
     const {key} = useParams<{ key: string }>();
-    const {isAdmin} = useAuth();
+    const {can} = useAuth();
     const {data: libraries} = useLibraries();
     const library = libraries?.find(l => l.key === key);
 
@@ -217,7 +217,7 @@ export default function Library() {
                             </p>
                         </div>
                     </div>
-                    {isAdmin && key && <LibraryManageMenu sectionKey={key} title={library?.title ?? "the library"}/>}
+                    {can("libraries.manage") && key && <LibraryManageMenu sectionKey={key} title={library?.title ?? "the library"}/>}
                 </div>
 
                 {/* Toolbar — sticks under the navbar */}
