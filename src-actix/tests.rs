@@ -74,6 +74,7 @@ macro_rules! test_app {
         let sonarr_client = web::Data::new(SonarrClient::new(sc.clone()));
         let radarr_client = web::Data::new(RadarrClient::new(sc.clone()));
         let room_manager = web::Data::new(RoomManager::new());
+        let usenet = web::Data::new(crate::usenet::Usenet::new(sc.clone(), crate::db::Db::open_temporary().unwrap()));
         let users = web::Data::new($users.clone());
         let config_data = web::Data::new(sc);
         test::init_service(
@@ -85,6 +86,7 @@ macro_rules! test_app {
                 .app_data(sonarr_client)
                 .app_data(radarr_client)
                 .app_data(room_manager)
+                .app_data(usenet)
                 .service(
                     web::scope("/api")
                         .wrap(actix_web::middleware::from_fn(crate::users::audit))

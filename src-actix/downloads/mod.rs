@@ -3,6 +3,7 @@ pub mod nzbget;
 pub mod qbittorrent;
 pub mod transmission;
 pub mod watcher;
+pub mod playarr;
 pub mod settings;
 
 use actix_web::{get, post, web, HttpResponse, Responder};
@@ -10,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::config::SharedConfig;
 use crate::config::models::DownloadClientType;
 use crate::http_error::Result;
+use crate::usenet::Usenet;
 
 #[derive(Debug, Serialize, Clone)]
 pub struct DownloadItem {
@@ -56,13 +58,23 @@ struct PauseResumeRequest {
     action: String, // "pause" or "resume"
 }
 
-/// Queries every enabled download client and merges their queues and history.
+/// Queries every enabled download client, and Playarr's own downloader when
+/// it is turned on, and merges their queues and history.
 /// Shared by the HTTP endpoint and the background import watcher.
-pub async fn fetch_all(clients: &[crate::config::models::DownloadClientConfig]) -> DownloadStatus {
+pub async fn fetch_all(clients: &[crate::config::models::DownloadClientConfig], usenet: &Usenet) -> DownloadStatus {
     let mut all_queue: Vec<DownloadItem> = Vec::new();
     let mut all_history: Vec<DownloadHistoryItem> = Vec::new();
     let mut any_client = false;
     let mut all_paused = true;
+
+    if let Some(own) = playarr::fetch_downloads(usenet).await {
+        if !own.queue.is_empty() {
+            any_client = true;
+            all_paused &= own.paused;
+        }
+        all_queue.extend(own.queue);
+        all_history.extend(own.history);
+    }
 
     for client_cfg in clients {
         if !client_cfg.enabled {
@@ -121,19 +133,21 @@ pub async fn fetch_all(clients: &[crate::config::models::DownloadClientConfig]) 
 async fn get_downloads(
     req: actix_web::HttpRequest,
     config: web::Data<SharedConfig>,
+    usenet: web::Data<Usenet>,
 ) -> Result<impl Responder> {
     crate::users::require(&req, crate::users::Permission::ActivityView).await?;
     let clients = {
         let cfg = config.read().map_err(|e| color_eyre::eyre::eyre!("Lock error: {}", e))?;
         cfg.download_clients.clone()
     };
-    Ok(HttpResponse::Ok().json(fetch_all(&clients).await))
+    Ok(HttpResponse::Ok().json(fetch_all(&clients, &usenet).await))
 }
 
 #[post("/pause")]
 async fn pause_resume_downloads(
     req: actix_web::HttpRequest,
     config: web::Data<SharedConfig>,
+    usenet: web::Data<Usenet>,
     body: web::Json<PauseResumeRequest>,
 ) -> Result<impl Responder> {
     crate::users::require(&req, crate::users::Permission::DownloadsManage).await?;
@@ -141,6 +155,9 @@ async fn pause_resume_downloads(
         let cfg = config.read().map_err(|e| color_eyre::eyre::eyre!("Lock error: {}", e))?;
         cfg.download_clients.clone()
     };
+    if usenet.usenet_config().enabled && matches!(body.action.as_str(), "pause" | "resume") {
+        usenet.set_paused(body.action == "pause")?;
+    }
 
     for client_cfg in &clients {
         if !client_cfg.enabled {
@@ -201,9 +218,15 @@ struct ReorderRequest {
 async fn reorder_queue(
     req: actix_web::HttpRequest,
     config: web::Data<SharedConfig>,
+    usenet: web::Data<Usenet>,
     body: web::Json<ReorderRequest>,
 ) -> Result<impl Responder> {
     crate::users::require(&req, crate::users::Permission::DownloadsManage).await?;
+    // Playarr's own downloader (it wins over a configured client of the same name).
+    if body.client_name == playarr::CLIENT_NAME && usenet.usenet_config().enabled {
+        usenet.move_job(&body.id, body.to)?;
+        return Ok(HttpResponse::Ok().json(serde_json::json!({"success": true})));
+    }
     let client_cfg = {
         let cfg = config.read().map_err(|e| color_eyre::eyre::eyre!("Lock error: {}", e))?;
         cfg.download_clients
@@ -251,7 +274,7 @@ async fn get_status(
     config: web::Data<SharedConfig>,
 ) -> Result<impl Responder> {
     let cfg = config.read().map_err(|e| color_eyre::eyre::eyre!("Lock error: {}", e))?;
-    let active_count: usize = cfg.download_clients.iter().filter(|c| c.enabled).count();
+    let active_count: usize = cfg.download_clients.iter().filter(|c| c.enabled).count() + cfg.usenet.enabled as usize;
     Ok(HttpResponse::Ok().json(serde_json::json!({
         "configured_clients": active_count
     })))

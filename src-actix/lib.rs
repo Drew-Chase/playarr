@@ -104,8 +104,9 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
         let cfg = shared_config.clone();
         let sonarr = sonarr_client.clone();
         let radarr = radarr_client.clone();
+        let usenet = usenet.clone();
         actix_web::rt::spawn(async move {
-            downloads::watcher::run(cfg, sonarr, radarr).await;
+            downloads::watcher::run(cfg, sonarr, radarr, usenet).await;
         });
     }
 

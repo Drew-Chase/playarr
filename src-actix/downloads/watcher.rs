@@ -64,6 +64,7 @@ pub async fn run(
     config: SharedConfig,
     sonarr: web::Data<SonarrClient>,
     radarr: web::Data<RadarrClient>,
+    usenet: web::Data<crate::usenet::Usenet>,
 ) {
     // Lowercased names of items currently in the download clients' queues.
     let mut tracked: HashSet<String> = HashSet::new();
@@ -81,7 +82,7 @@ pub async fn run(
             Ok(cfg) => cfg.download_clients.clone(),
             Err(_) => Vec::new(),
         };
-        let status = fetch_all(&clients).await;
+        let status = fetch_all(&clients, &usenet).await;
         let current: HashSet<String> = status.queue.iter().map(|i| i.name.to_lowercase()).collect();
 
         // Anything that was queued last tick and is gone now has finished
