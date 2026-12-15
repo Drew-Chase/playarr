@@ -37,7 +37,11 @@ fn ok(body: Value) -> HttpResponse {
 
 /// Compare without leaking how much of the key matched.
 fn same_key(a: &str, b: &str) -> bool {
-    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+    a.len() == b.len()
+        && a.bytes()
+            .zip(b.bytes())
+            .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+            == 0
 }
 
 fn size_text(bytes: u64) -> String {
@@ -122,9 +126,15 @@ fn queue_slot(j: &QueueJob, index: usize) -> Value {
 impl Usenet {
     fn sab_categories(&self) -> Vec<Value> {
         let cfg = self.usenet_config();
-        let mut cats = vec![json!({ "name": "*", "order": 0, "pp": "3", "script": "None", "dir": "", "newzbin": "", "priority": 0 })];
+        let mut cats = vec![
+            json!({ "name": "*", "order": 0, "pp": "3", "script": "None", "dir": "", "newzbin": "", "priority": 0 }),
+        ];
         for (i, c) in cfg.categories.iter().enumerate() {
-            let dir = if c.folder.trim().is_empty() { c.name.clone() } else { c.folder.trim().to_string() };
+            let dir = if c.folder.trim().is_empty() {
+                c.name.clone()
+            } else {
+                c.folder.trim().to_string()
+            };
             cats.push(json!({
                 "name": c.name,
                 "order": i + 1,
@@ -140,7 +150,9 @@ impl Usenet {
 
     fn sab_get_config(&self) -> Value {
         let cfg = self.usenet_config();
-        let incomplete = super::queue::incomplete_dir(&cfg).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+        let incomplete = super::queue::incomplete_dir(&cfg)
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
         json!({
             "config": {
                 "misc": {
@@ -168,24 +180,51 @@ impl Usenet {
     }
 
     fn sab_queue(&self, p: &HashMap<String, String>) -> Value {
-        let Ok((paused, jobs)) = self.queue_list() else { return json!({ "queue": { "slots": [] } }) };
-        let cat = p.get("cat").or_else(|| p.get("category")).filter(|c| !c.is_empty() && *c != "*");
-        let search = p.get("search").map(|s| s.to_lowercase()).filter(|s| !s.is_empty());
+        let Ok((paused, jobs)) = self.queue_list() else {
+            return json!({ "queue": { "slots": [] } });
+        };
+        let cat = p
+            .get("cat")
+            .or_else(|| p.get("category"))
+            .filter(|c| !c.is_empty() && *c != "*");
+        let search = p
+            .get("search")
+            .map(|s| s.to_lowercase())
+            .filter(|s| !s.is_empty());
         let ids: Option<Vec<&str>> = p.get("nzo_ids").map(|v| v.split(',').collect());
         let visible: Vec<&QueueJob> = jobs
             .iter()
             .filter(|j| !j.status.is_post_processing())
             .filter(|j| cat.is_none_or(|c| j.category.eq_ignore_ascii_case(c)))
-            .filter(|j| search.as_ref().is_none_or(|s| j.name.to_lowercase().contains(s)))
+            .filter(|j| {
+                search
+                    .as_ref()
+                    .is_none_or(|s| j.name.to_lowercase().contains(s))
+            })
             .filter(|j| ids.as_ref().is_none_or(|ids| ids.contains(&j.id.as_str())))
             .collect();
-        let start = p.get("start").and_then(|s| s.parse().ok()).unwrap_or(0usize);
-        let limit = p.get("limit").and_then(|s| s.parse().ok()).filter(|l| *l > 0).unwrap_or(usize::MAX);
+        let start = p
+            .get("start")
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0usize);
+        let limit = p
+            .get("limit")
+            .and_then(|s| s.parse().ok())
+            .filter(|l| *l > 0)
+            .unwrap_or(usize::MAX);
         let total: u64 = visible.iter().map(|j| j.size).sum();
-        let left: u64 = visible.iter().map(|j| j.size.saturating_sub(j.downloaded)).sum();
+        let left: u64 = visible
+            .iter()
+            .map(|j| j.size.saturating_sub(j.downloaded))
+            .sum();
         let speed = self.current_speed();
-        let slots: Vec<Value> =
-            visible.iter().enumerate().skip(start).take(limit).map(|(i, j)| queue_slot(j, i)).collect();
+        let slots: Vec<Value> = visible
+            .iter()
+            .enumerate()
+            .skip(start)
+            .take(limit)
+            .map(|(i, j)| queue_slot(j, i))
+            .collect();
         let downloading = visible.iter().any(|j| j.status == JobStatus::Downloading);
         json!({
             "queue": {
@@ -203,7 +242,7 @@ impl Usenet {
                 "noofslots_total": visible.len(),
                 "start": start,
                 "limit": if limit == usize::MAX { 0 } else { limit },
-                "timeleft": time_left(if speed > 0 { left / speed } else { 0 }),
+                "timeleft": time_left(left.checked_div(speed).unwrap_or(0)),
                 "version": VERSION,
                 "slots": slots,
             }
@@ -211,11 +250,19 @@ impl Usenet {
     }
 
     async fn sab_history(&self, p: &HashMap<String, String>) -> Value {
-        let cat = p.get("cat").or_else(|| p.get("category")).filter(|c| !c.is_empty() && *c != "*").cloned();
+        let cat = p
+            .get("cat")
+            .or_else(|| p.get("category"))
+            .filter(|c| !c.is_empty() && *c != "*")
+            .cloned();
         let search = p.get("search").filter(|s| !s.is_empty()).cloned();
         let failed_only = p.get("failed_only").is_some_and(|v| v == "1");
         let start = p.get("start").and_then(|s| s.parse().ok()).unwrap_or(0i64);
-        let limit = p.get("limit").and_then(|s| s.parse().ok()).filter(|l| *l > 0).unwrap_or(1000i64);
+        let limit = p
+            .get("limit")
+            .and_then(|s| s.parse().ok())
+            .filter(|l| *l > 0)
+            .unwrap_or(1000i64);
 
         // Jobs being post-processed show at the top of the history, as in SABnzbd.
         let mut slots: Vec<Value> = Vec::new();
@@ -224,7 +271,10 @@ impl Usenet {
             && let Ok(q) = self.queue.lock()
         {
             for j in q.jobs.iter().filter(|j| j.status.is_post_processing()) {
-                if cat.as_ref().is_some_and(|c| !j.category.eq_ignore_ascii_case(c)) {
+                if cat
+                    .as_ref()
+                    .is_some_and(|c| !j.category.eq_ignore_ascii_case(c))
+                {
                     continue;
                 }
                 slots.push(json!({
@@ -247,7 +297,10 @@ impl Usenet {
                 }));
             }
         }
-        let (items, total) = self.history(cat, search, failed_only, start, limit).await.unwrap_or_default();
+        let (items, total) = self
+            .history(cat, search, failed_only, start, limit)
+            .await
+            .unwrap_or_default();
         let mut total_bytes = 0u64;
         for h in &items {
             total_bytes += h.downloaded.max(0) as u64;
@@ -279,7 +332,12 @@ impl Usenet {
         })
     }
 
-    async fn sab_add(&self, p: &HashMap<String, String>, files: Vec<(Option<String>, Vec<u8>)>, url: Option<&str>) -> HttpResponse {
+    async fn sab_add(
+        &self,
+        p: &HashMap<String, String>,
+        files: Vec<(Option<String>, Vec<u8>)>,
+        url: Option<&str>,
+    ) -> HttpResponse {
         let (priority, paused) = parse_priority(p.get("priority"));
         let base = NewJob {
             name: p.get("nzbname").filter(|n| !n.trim().is_empty()).cloned(),
@@ -301,7 +359,11 @@ impl Usenet {
                 return error("No NZB file was sent");
             }
             for (filename, data) in files {
-                let new = NewJob { data, filename, ..base.clone() };
+                let new = NewJob {
+                    data,
+                    filename,
+                    ..base.clone()
+                };
                 match self.add_job(new).await {
                     Ok(id) => ids.push(id),
                     Err(e) => return error(&e.to_string()),
@@ -311,7 +373,11 @@ impl Usenet {
         ok(json!({ "status": true, "nzo_ids": ids }))
     }
 
-    async fn sab_dispatch(&self, p: HashMap<String, String>, files: Vec<(Option<String>, Vec<u8>)>) -> HttpResponse {
+    async fn sab_dispatch(
+        &self,
+        p: HashMap<String, String>,
+        files: Vec<(Option<String>, Vec<u8>)>,
+    ) -> HttpResponse {
         let cfg = self.usenet_config();
         let mode = p.get("mode").map(String::as_str).unwrap_or("");
         if mode == "version" {
@@ -320,7 +386,11 @@ impl Usenet {
         if !cfg.enabled {
             return error("Playarr's downloader is turned off");
         }
-        let key = p.get("apikey").or_else(|| p.get("nzbkey")).map(String::as_str).unwrap_or("");
+        let key = p
+            .get("apikey")
+            .or_else(|| p.get("nzbkey"))
+            .map(String::as_str)
+            .unwrap_or("");
         if key.is_empty() {
             return error("API Key Required");
         }
@@ -331,7 +401,14 @@ impl Usenet {
         let value = p.get("value").cloned().unwrap_or_default();
         let value2 = p.get("value2").cloned().unwrap_or_default();
         let del_files = p.get("del_files").is_some_and(|v| v == "1");
-        let ids = || value.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect::<Vec<_>>();
+        let ids = || {
+            value
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        };
 
         match mode {
             "auth" => ok(json!({ "auth": "apikey" })),
@@ -364,7 +441,9 @@ impl Usenet {
                     })
                     .collect();
                 let total: u64 = self.servers().iter().map(|s| s.status().bytes).sum();
-                ok(json!({ "total": total, "month": total, "week": total, "day": total, "servers": servers }))
+                ok(
+                    json!({ "total": total, "month": total, "week": total, "day": total, "servers": servers }),
+                )
             }
             "addfile" => self.sab_add(&p, files, None).await,
             "addurl" => {
@@ -385,7 +464,14 @@ impl Usenet {
                 "" => ok(self.sab_queue(&p)),
                 "delete" => {
                     let targets = if value == "all" {
-                        self.queue_list().map(|(_, j)| j.into_iter().filter(|j| !j.status.is_post_processing()).map(|j| j.id).collect()).unwrap_or_default()
+                        self.queue_list()
+                            .map(|(_, j)| {
+                                j.into_iter()
+                                    .filter(|j| !j.status.is_post_processing())
+                                    .map(|j| j.id)
+                                    .collect()
+                            })
+                            .unwrap_or_default()
                     } else {
                         ids()
                     };
@@ -400,7 +486,11 @@ impl Usenet {
                 "pause" | "resume" => {
                     let mut done = Vec::new();
                     for id in ids() {
-                        let r = if name == "pause" { self.pause_job(&id) } else { self.resume_job(&id) };
+                        let r = if name == "pause" {
+                            self.pause_job(&id)
+                        } else {
+                            self.resume_job(&id)
+                        };
                         if r.is_ok() {
                             done.push(id);
                         }
@@ -437,9 +527,15 @@ impl Usenet {
             "history" => match name {
                 "" => ok(self.sab_history(&p).await),
                 "delete" => {
-                    let targets: Vec<String> = if value == "all" || value == "failed" || value == "completed" {
+                    let targets: Vec<String> = if value == "all"
+                        || value == "failed"
+                        || value == "completed"
+                    {
                         let failed = value == "failed";
-                        let (items, _) = self.history(None, None, failed, 0, 100_000).await.unwrap_or_default();
+                        let (items, _) = self
+                            .history(None, None, failed, 0, 100_000)
+                            .await
+                            .unwrap_or_default();
                         items
                             .into_iter()
                             .filter(|h| value != "completed" || h.status == JobStatus::Completed)
@@ -468,7 +564,11 @@ impl Usenet {
                 let index = value2.parse::<usize>().unwrap_or(0);
                 match self.move_job(&value, index) {
                     Ok(pos) => {
-                        let prio = self.lock_queue().ok().and_then(|q| q.get(&value).map(|j| j.priority.sab_value())).unwrap_or(0);
+                        let prio = self
+                            .lock_queue()
+                            .ok()
+                            .and_then(|q| q.get(&value).map(|j| j.priority.sab_value()))
+                            .unwrap_or(0);
                         ok(json!({ "result": { "position": pos, "priority": prio } }))
                     }
                     Err(e) => error(&e.to_string()),
@@ -482,11 +582,22 @@ impl Usenet {
 /// GET or POST `/sabnzbd/api`. Parameters come from the query string and,
 /// for POST, from a urlencoded or multipart body (where `name`/`nzbfile`
 /// carries the NZB for `addfile`).
-async fn sab_api(req: HttpRequest, usenet: web::Data<Usenet>, payload: web::Payload) -> HttpResponse {
+async fn sab_api(
+    req: HttpRequest,
+    usenet: web::Data<Usenet>,
+    payload: web::Payload,
+) -> HttpResponse {
     let mut params: HashMap<String, String> =
-        web::Query::<HashMap<String, String>>::from_query(req.query_string()).map(|q| q.into_inner()).unwrap_or_default();
+        web::Query::<HashMap<String, String>>::from_query(req.query_string())
+            .map(|q| q.into_inner())
+            .unwrap_or_default();
     let mut files = Vec::new();
-    let content_type = req.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").to_ascii_lowercase();
+    let content_type = req
+        .headers()
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_ascii_lowercase();
     if req.method() == actix_web::http::Method::POST {
         let mut payload = payload.into_inner();
         if content_type.starts_with("multipart/form-data") {
@@ -543,7 +654,10 @@ mod tests {
         assert!(!same_key("abc", "ab"));
         assert_eq!(parse_priority(Some(&"-2".to_string())), (None, true));
         assert_eq!(parse_priority(Some(&"-100".to_string())), (None, false));
-        assert_eq!(parse_priority(Some(&"1".to_string())), (Some(UsenetPriority::High), false));
+        assert_eq!(
+            parse_priority(Some(&"1".to_string())),
+            (Some(UsenetPriority::High), false)
+        );
     }
 
     /// Talks to the API the way Sonarr's SABnzbd client does.
@@ -559,12 +673,22 @@ mod tests {
             });
         })
         .await;
-        let app = http::init_service(App::new().app_data(web::Data::new(h.usenet.clone())).configure(configure)).await;
-        let get = |q: &str| http::TestRequest::get().uri(&format!("/sabnzbd/api?output=json&{q}")).to_request();
+        let app = http::init_service(
+            App::new()
+                .app_data(web::Data::new(h.usenet.clone()))
+                .configure(configure),
+        )
+        .await;
+        let get = |q: &str| {
+            http::TestRequest::get()
+                .uri(&format!("/sabnzbd/api?output=json&{q}"))
+                .to_request()
+        };
 
         let v: Value = http::call_and_read_body_json(&app, get("mode=version")).await;
         assert_eq!(v["version"], VERSION);
-        let v: Value = http::call_and_read_body_json(&app, get("mode=get_config&apikey=wrong")).await;
+        let v: Value =
+            http::call_and_read_body_json(&app, get("mode=get_config&apikey=wrong")).await;
         assert_eq!(v["error"], "API Key Incorrect");
         let v: Value = http::call_and_read_body_json(&app, get("mode=get_config&apikey=k3y")).await;
         assert_eq!(v["config"]["categories"][1]["name"], "tv");
@@ -581,28 +705,45 @@ mod tests {
         body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
         let req = http::TestRequest::post()
             .uri("/sabnzbd/api?mode=addfile&cat=tv&priority=-100&apikey=k3y&output=json")
-            .insert_header((CONTENT_TYPE, format!("multipart/form-data; boundary={boundary}")))
+            .insert_header((
+                CONTENT_TYPE,
+                format!("multipart/form-data; boundary={boundary}"),
+            ))
             .set_payload(body)
             .to_request();
         let v: Value = http::call_and_read_body_json(&app, req).await;
         assert_eq!(v["status"], true, "{v}");
         let id = v["nzo_ids"][0].as_str().unwrap().to_string();
 
-        let v: Value = http::call_and_read_body_json(&app, get("mode=queue&start=0&limit=0&apikey=k3y")).await;
+        let v: Value =
+            http::call_and_read_body_json(&app, get("mode=queue&start=0&limit=0&apikey=k3y")).await;
         let slot = &v["queue"]["slots"][0];
         assert_eq!(slot["nzo_id"], id.as_str());
         assert_eq!(slot["cat"], "tv");
         assert_eq!(slot["filename"], "Show.S01E01");
 
-        let v: Value = http::call_and_read_body_json(&app, get(&format!("mode=queue&name=pause&value={id}&apikey=k3y"))).await;
+        let v: Value = http::call_and_read_body_json(
+            &app,
+            get(&format!("mode=queue&name=pause&value={id}&apikey=k3y")),
+        )
+        .await;
         assert_eq!(v["status"], true);
         let v: Value = http::call_and_read_body_json(&app, get("mode=queue&apikey=k3y")).await;
         assert_eq!(v["queue"]["slots"][0]["status"], "Paused");
 
-        let v: Value =
-            http::call_and_read_body_json(&app, get(&format!("mode=queue&name=delete&del_files=1&value={id}&apikey=k3y"))).await;
+        let v: Value = http::call_and_read_body_json(
+            &app,
+            get(&format!(
+                "mode=queue&name=delete&del_files=1&value={id}&apikey=k3y"
+            )),
+        )
+        .await;
         assert_eq!(v["nzo_ids"][0], id.as_str());
-        let v: Value = http::call_and_read_body_json(&app, get("mode=history&start=0&limit=60&category=tv&apikey=k3y")).await;
+        let v: Value = http::call_and_read_body_json(
+            &app,
+            get("mode=history&start=0&limit=60&category=tv&apikey=k3y"),
+        )
+        .await;
         assert_eq!(v["history"]["slots"].as_array().unwrap().len(), 0);
     }
 }

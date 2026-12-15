@@ -71,18 +71,31 @@ impl Usenet {
             let mut q = self.lock_queue()?;
             q.create(&cfg, new).map_err(|e| match e {
                 AddError::Nzb(e) => Error::BadRequest(e.to_string()),
-                AddError::Duplicate(name) => Error::BadRequest(format!("Already downloaded or queued: {name}")),
+                AddError::Duplicate(name) => {
+                    Error::BadRequest(format!("Already downloaded or queued: {name}"))
+                }
                 AddError::NotConfigured(m) => Error::ServiceUnavailable(m),
             })?
         };
         let (hash, name) = (job.nzb_hash.clone(), job.name.clone());
-        if let Some(dup) = self.db.read(move |c| queue::completed_duplicate(c, &hash, &name)).await? {
+        if let Some(dup) = self
+            .db
+            .read(move |c| queue::completed_duplicate(c, &hash, &name))
+            .await?
+        {
             return Err(Error::BadRequest(format!("Already downloaded: {dup}")));
         }
         let stored = job.clone();
-        self.db.write(move |c| queue::insert_job(c, &stored)).await?;
+        self.db
+            .write(move |c| queue::insert_job(c, &stored))
+            .await?;
         let id = job.id.clone();
-        info!("Queued \"{}\" ({} files, {} bytes)", job.name, job.files.len(), job.total_bytes());
+        info!(
+            "Queued \"{}\" ({} files, {} bytes)",
+            job.name,
+            job.files.len(),
+            job.total_bytes()
+        );
         {
             let mut q = self.lock_queue()?;
             q.jobs.push(job);
@@ -94,9 +107,12 @@ impl Usenet {
 
     /// Download an NZB from a URL on the server and queue it.
     pub async fn add_url(&self, url: &str, mut new: NewJob) -> Result<String> {
-        let parsed = reqwest::Url::parse(url).map_err(|_| Error::BadRequest("Not a valid URL".into()))?;
+        let parsed =
+            reqwest::Url::parse(url).map_err(|_| Error::BadRequest("Not a valid URL".into()))?;
         if !matches!(parsed.scheme(), "http" | "https") {
-            return Err(Error::BadRequest("Only http and https URLs are supported".into()));
+            return Err(Error::BadRequest(
+                "Only http and https URLs are supported".into(),
+            ));
         }
         let (data, filename) = fetch_nzb(&self.http, url).await?;
         if new.filename.is_none() {
@@ -109,12 +125,27 @@ impl Usenet {
     pub fn queue_list(&self) -> Result<(bool, Vec<QueueJob>)> {
         let speed = self.current_speed();
         let q = self.lock_queue()?;
-        let downloading = q.jobs.iter().filter(|j| j.status == JobStatus::Downloading).count().max(1) as u64;
+        let downloading = q
+            .jobs
+            .iter()
+            .filter(|j| j.status == JobStatus::Downloading)
+            .count()
+            .max(1) as u64;
         let jobs = q
             .jobs
             .iter()
             .enumerate()
-            .map(|(i, j)| summarize(j, i, if j.status == JobStatus::Downloading { speed / downloading } else { 0 }))
+            .map(|(i, j)| {
+                summarize(
+                    j,
+                    i,
+                    if j.status == JobStatus::Downloading {
+                        speed / downloading
+                    } else {
+                        0
+                    },
+                )
+            })
             .collect();
         Ok((q.paused, jobs))
     }
@@ -129,7 +160,15 @@ impl Usenet {
             .find(|(_, j)| j.id == id)
             .ok_or_else(|| Error::NotFound("No such job in the queue".into()))?;
         Ok(JobDetail {
-            job: summarize(job, index, if job.status == JobStatus::Downloading { speed } else { 0 }),
+            job: summarize(
+                job,
+                index,
+                if job.status == JobStatus::Downloading {
+                    speed
+                } else {
+                    0
+                },
+            ),
             files: job
                 .files
                 .iter()
@@ -164,7 +203,9 @@ impl Usenet {
     fn update_job<T>(&self, id: &str, f: impl FnOnce(&mut Job) -> Result<T>) -> Result<T> {
         let out = {
             let mut q = self.lock_queue()?;
-            let job = q.get_mut(id).ok_or_else(|| Error::NotFound("No such job in the queue".into()))?;
+            let job = q
+                .get_mut(id)
+                .ok_or_else(|| Error::NotFound("No such job in the queue".into()))?;
             let out = f(job)?;
             job.dirty = true;
             q.sort();
@@ -177,7 +218,10 @@ impl Usenet {
 
     pub fn pause_job(&self, id: &str) -> Result<()> {
         self.update_job(id, |j| {
-            if matches!(j.status, JobStatus::Queued | JobStatus::Downloading | JobStatus::Checking) {
+            if matches!(
+                j.status,
+                JobStatus::Queued | JobStatus::Downloading | JobStatus::Checking
+            ) {
                 j.status = JobStatus::Paused;
             }
             Ok(())
@@ -243,13 +287,18 @@ impl Usenet {
                 .position(|j| j.id == id)
                 .ok_or_else(|| Error::NotFound("No such job in the queue".into()))?;
             if q.jobs[pos].status.is_post_processing() {
-                return Err(Error::BadRequest("The job is being post-processed; wait for it to finish".into()));
+                return Err(Error::BadRequest(
+                    "The job is being post-processed; wait for it to finish".into(),
+                ));
             }
             q.jobs.remove(pos)
         };
         let job_id = id.to_string();
         self.db
-            .write(move |c| c.execute("DELETE FROM usenet_jobs WHERE id = ?1", [job_id]).map(|_| ()))
+            .write(move |c| {
+                c.execute("DELETE FROM usenet_jobs WHERE id = ?1", [job_id])
+                    .map(|_| ())
+            })
             .await?;
         if delete_files {
             remove_dir(&job.work_dir).await;
@@ -267,7 +316,16 @@ impl Usenet {
         limit: i64,
     ) -> Result<(Vec<HistoryItem>, i64)> {
         self.db
-            .read(move |c| queue::load_history(c, category.as_deref(), search.as_deref(), failed_only, start, limit))
+            .read(move |c| {
+                queue::load_history(
+                    c,
+                    category.as_deref(),
+                    search.as_deref(),
+                    failed_only,
+                    start,
+                    limit,
+                )
+            })
             .await
     }
 
@@ -291,7 +349,10 @@ impl Usenet {
         };
         let job_id = id.to_string();
         self.db
-            .write(move |c| c.execute("DELETE FROM usenet_jobs WHERE id = ?1", [job_id]).map(|_| ()))
+            .write(move |c| {
+                c.execute("DELETE FROM usenet_jobs WHERE id = ?1", [job_id])
+                    .map(|_| ())
+            })
             .await?;
         if delete_files {
             remove_dir(Path::new(&work_dir)).await;
@@ -299,7 +360,10 @@ impl Usenet {
                 let complete = self.usenet_config().complete_dir;
                 // Never remove the completed folder itself or anything outside it.
                 let storage = Path::new(&storage);
-                if !complete.is_empty() && storage.starts_with(&complete) && storage != Path::new(&complete) {
+                if !complete.is_empty()
+                    && storage.starts_with(&complete)
+                    && storage != Path::new(&complete)
+                {
                     remove_dir(storage).await;
                 }
             }
@@ -310,13 +374,21 @@ impl Usenet {
     /// Queue a failed job again from its stored NZB. Returns the new job id.
     pub async fn retry_job(&self, id: &str) -> Result<String> {
         let job_id = id.to_string();
-        let stored = self.db.read(move |c| queue::failed_job_nzb(c, &job_id)).await?;
+        let stored = self
+            .db
+            .read(move |c| queue::failed_job_nzb(c, &job_id))
+            .await?;
         let Some((name, category, priority, password, nzb)) = stored else {
-            return Err(Error::NotFound("No failed job with that id can be retried".into()));
+            return Err(Error::NotFound(
+                "No failed job with that id can be retried".into(),
+            ));
         };
         let job_id = id.to_string();
         self.db
-            .write(move |c| c.execute("DELETE FROM usenet_jobs WHERE id = ?1", [job_id]).map(|_| ()))
+            .write(move |c| {
+                c.execute("DELETE FROM usenet_jobs WHERE id = ?1", [job_id])
+                    .map(|_| ())
+            })
             .await?;
         self.add_job(NewJob {
             data: nzb,
@@ -334,7 +406,11 @@ impl Usenet {
 fn summarize(job: &Job, index: usize, speed: u64) -> QueueJob {
     let size = job.total_bytes();
     let downloaded = job.downloaded_bytes().min(size);
-    let progress = if size == 0 { 0.0 } else { downloaded as f64 / size as f64 * 100.0 };
+    let progress = if size == 0 {
+        0.0
+    } else {
+        downloaded as f64 / size as f64 * 100.0
+    };
     QueueJob {
         id: job.id.clone(),
         index,
@@ -357,7 +433,11 @@ fn summarize(job: &Job, index: usize, speed: u64) -> QueueJob {
 async fn remove_dir(path: &Path) {
     let path = path.to_path_buf();
     let result = tokio::task::spawn_blocking(move || {
-        if path.exists() { std::fs::remove_dir_all(&path) } else { Ok(()) }
+        if path.exists() {
+            std::fs::remove_dir_all(&path)
+        } else {
+            Ok(())
+        }
     })
     .await;
     if let Ok(Err(e)) = result {
@@ -368,15 +448,21 @@ async fn remove_dir(path: &Path) {
 /// Fetch an NZB over HTTP: refuse error pages and anything that is too big,
 /// and take the file name from Content-Disposition or the URL.
 pub async fn fetch_nzb(http: &reqwest::Client, url: &str) -> Result<(Vec<u8>, Option<String>)> {
-    let resp = http
-        .get(url)
-        .send()
-        .await
-        .map_err(|e| Error::UpstreamError(crate::http_error::scrub_secrets(&format!("Fetching the NZB failed: {e}"))))?;
+    let resp = http.get(url).send().await.map_err(|e| {
+        Error::UpstreamError(crate::http_error::scrub_secrets(&format!(
+            "Fetching the NZB failed: {e}"
+        )))
+    })?;
     if !resp.status().is_success() {
-        return Err(Error::UpstreamError(format!("Fetching the NZB failed: HTTP {}", resp.status())));
+        return Err(Error::UpstreamError(format!(
+            "Fetching the NZB failed: HTTP {}",
+            resp.status()
+        )));
     }
-    if resp.content_length().is_some_and(|l| l as usize > MAX_NZB_BYTES) {
+    if resp
+        .content_length()
+        .is_some_and(|l| l as usize > MAX_NZB_BYTES)
+    {
         return Err(Error::BadRequest("NZB is too large".into()));
     }
     let filename = resp
@@ -409,8 +495,15 @@ fn content_disposition_name(header: &str) -> Option<String> {
     let lower = header.to_ascii_lowercase();
     for key in ["filename*=", "filename="] {
         if let Some(pos) = lower.find(key) {
-            let value = header[pos + key.len()..].split(';').next()?.trim().trim_matches('"');
-            let value = value.strip_prefix("UTF-8''").or_else(|| value.strip_prefix("utf-8''")).unwrap_or(value);
+            let value = header[pos + key.len()..]
+                .split(';')
+                .next()?
+                .trim()
+                .trim_matches('"');
+            let value = value
+                .strip_prefix("UTF-8''")
+                .or_else(|| value.strip_prefix("utf-8''"))
+                .unwrap_or(value);
             if !value.is_empty() {
                 return Some(value.to_string());
             }
@@ -431,7 +524,9 @@ pub async fn watch_folder(usenet: Usenet) {
             continue;
         }
         let dir = std::path::PathBuf::from(cfg.watch_dir.trim());
-        let found = tokio::task::spawn_blocking(move || scan_watch_dir(&dir)).await.unwrap_or_default();
+        let found = tokio::task::spawn_blocking(move || scan_watch_dir(&dir))
+            .await
+            .unwrap_or_default();
         for (path, category) in found {
             let data = match tokio::fs::read(&path).await {
                 Ok(d) => d,
@@ -461,13 +556,20 @@ pub async fn watch_folder(usenet: Usenet) {
 
 fn scan_watch_dir(dir: &Path) -> Vec<(std::path::PathBuf, Option<String>)> {
     let mut out = Vec::new();
-    let Ok(entries) = std::fs::read_dir(dir) else { return out };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return out;
+    };
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
             let category = entry.file_name().to_string_lossy().into_owned();
             if let Ok(sub) = std::fs::read_dir(&path) {
-                out.extend(sub.flatten().map(|e| e.path()).filter(|p| is_settled_nzb(p)).map(|p| (p, Some(category.clone()))));
+                out.extend(
+                    sub.flatten()
+                        .map(|e| e.path())
+                        .filter(|p| is_settled_nzb(p))
+                        .map(|p| (p, Some(category.clone()))),
+                );
             }
         } else if is_settled_nzb(&path) {
             out.push((path, None));
@@ -479,7 +581,9 @@ fn scan_watch_dir(dir: &Path) -> Vec<(std::path::PathBuf, Option<String>)> {
 /// An `.nzb` file that hasn't changed for a couple of seconds (so it isn't
 /// still being written).
 fn is_settled_nzb(path: &Path) -> bool {
-    let is_nzb = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("nzb"));
+    let is_nzb = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("nzb"));
     let settled = std::fs::metadata(path)
         .and_then(|m| m.modified())
         .ok()
@@ -494,8 +598,14 @@ mod tests {
 
     #[test]
     fn content_disposition_names() {
-        assert_eq!(content_disposition_name("attachment; filename=\"Show.S01.nzb\"").as_deref(), Some("Show.S01.nzb"));
-        assert_eq!(content_disposition_name("attachment; filename*=UTF-8''A%20B.nzb").as_deref(), Some("A%20B.nzb"));
+        assert_eq!(
+            content_disposition_name("attachment; filename=\"Show.S01.nzb\"").as_deref(),
+            Some("Show.S01.nzb")
+        );
+        assert_eq!(
+            content_disposition_name("attachment; filename*=UTF-8''A%20B.nzb").as_deref(),
+            Some("A%20B.nzb")
+        );
         assert_eq!(content_disposition_name("inline"), None);
     }
 }

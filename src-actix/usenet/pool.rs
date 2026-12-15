@@ -124,12 +124,19 @@ impl ServerPool {
             .await
             .map_err(|_| NntpError::Protocol("pool closed".into()))?;
         let reused = {
-            let mut idle = self.idle.lock().map_err(|_| NntpError::Protocol("pool lock".into()))?;
+            let mut idle = self
+                .idle
+                .lock()
+                .map_err(|_| NntpError::Protocol("pool lock".into()))?;
             idle.retain(|(_, since)| since.elapsed() < IDLE_TIMEOUT);
             idle.pop().map(|(conn, _)| conn)
         };
         if let Some(conn) = reused {
-            return Ok(PooledConnection { conn: Some(conn), pool: self.clone(), _permit: permit });
+            return Ok(PooledConnection {
+                conn: Some(conn),
+                pool: self.clone(),
+                _permit: permit,
+            });
         }
         if self.backing_off() {
             let error = self
@@ -146,7 +153,11 @@ impl ServerPool {
                     *b = Backoff::default();
                 }
                 debug!("Connected to news server {}", self.config.name);
-                Ok(PooledConnection { conn: Some(conn), pool: self.clone(), _permit: permit })
+                Ok(PooledConnection {
+                    conn: Some(conn),
+                    pool: self.clone(),
+                    _permit: permit,
+                })
             }
             Err(e) => {
                 self.failed(&e);
@@ -160,7 +171,9 @@ impl ServerPool {
     /// the wait, since other connections still work.
     pub fn failed(&self, error: &NntpError) {
         self.counters.errors.fetch_add(1, Ordering::Relaxed);
-        let Ok(mut b) = self.backoff.lock() else { return };
+        let Ok(mut b) = self.backoff.lock() else {
+            return;
+        };
         b.failures = b.failures.saturating_add(1);
         let wait = match error {
             NntpError::Auth(_) => AUTH_BACKOFF,

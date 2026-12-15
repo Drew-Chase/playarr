@@ -39,6 +39,7 @@ pub enum NntpError {
 impl NntpError {
     /// Whether the server rejected our credentials (worth a long back-off,
     /// and worth showing the user as is).
+    #[cfg(test)]
     pub fn is_auth(&self) -> bool {
         matches!(self, Self::Auth(_))
     }
@@ -69,10 +70,10 @@ fn tls_config() -> Arc<ClientConfig> {
             #[allow(deprecated)]
             let provider = rustls::crypto::ring::default_provider();
             let config = ClientConfig::builder_with_provider(Arc::new(provider))
-            .with_safe_default_protocol_versions()
-            .expect("ring supports the default TLS versions")
-            .with_root_certificates(roots)
-            .with_no_client_auth();
+                .with_safe_default_protocol_versions()
+                .expect("ring supports the default TLS versions")
+                .with_root_certificates(roots)
+                .with_no_client_auth();
             Arc::new(config)
         })
         .clone()
@@ -115,10 +116,16 @@ impl NntpConnection {
         match hello.code {
             200 | 201 => conn.greeting = hello.text,
             400 | 502 => return Err(NntpError::TooManyConnections(hello.text)),
-            _ => return Err(NntpError::Protocol(format!("{} {}", hello.code, hello.text))),
+            _ => {
+                return Err(NntpError::Protocol(format!(
+                    "{} {}",
+                    hello.code, hello.text
+                )));
+            }
         }
         if !server.username.is_empty() {
-            conn.authenticate(&server.username, &server.password).await?;
+            conn.authenticate(&server.username, &server.password)
+                .await?;
         }
         Ok(conn)
     }
@@ -136,9 +143,7 @@ impl NntpConnection {
         match reply.code {
             281 => Ok(()),
             // Some providers answer "too many connections" to the password.
-            481 | 482 | 502
-                if reply.text.to_ascii_lowercase().contains("connection") =>
-            {
+            481 | 482 | 502 if reply.text.to_ascii_lowercase().contains("connection") => {
                 Err(NntpError::TooManyConnections(reply.text))
             }
             _ => Err(NntpError::Auth(format!("{} {}", reply.code, reply.text))),
@@ -193,7 +198,11 @@ impl NntpConnection {
             if line == b".\r\n" || line == b".\n" {
                 return Ok(body);
             }
-            let line = if line.starts_with(b"..") { &line[1..] } else { line };
+            let line = if line.starts_with(b"..") {
+                &line[1..]
+            } else {
+                line
+            };
             if body.len() + line.len() > MAX_BODY {
                 return Err(NntpError::Protocol("article body too large".into()));
             }
@@ -216,7 +225,12 @@ impl NntpConnection {
                 222 => out.push(Some(self.read_block().await?)),
                 // No such article (430), or no such article number/in group (423).
                 430 | 423 => out.push(None),
-                _ => return Err(NntpError::Protocol(format!("{} {}", reply.code, reply.text))),
+                _ => {
+                    return Err(NntpError::Protocol(format!(
+                        "{} {}",
+                        reply.code, reply.text
+                    )));
+                }
             }
         }
         Ok(out)
@@ -228,7 +242,10 @@ impl NntpConnection {
         match reply.code {
             223 => Ok(true),
             430 | 423 => Ok(false),
-            _ => Err(NntpError::Protocol(format!("{} {}", reply.code, reply.text))),
+            _ => Err(NntpError::Protocol(format!(
+                "{} {}",
+                reply.code, reply.text
+            ))),
         }
     }
 
@@ -238,7 +255,10 @@ impl NntpConnection {
         if reply.code == 111 {
             Ok(reply.text)
         } else {
-            Err(NntpError::Protocol(format!("{} {}", reply.code, reply.text)))
+            Err(NntpError::Protocol(format!(
+                "{} {}",
+                reply.code, reply.text
+            )))
         }
     }
 
@@ -272,7 +292,11 @@ pub mod test_server {
         login_config(port, "", "")
     }
 
-    pub fn login_config(port: u16, user: &str, pass: &str) -> crate::config::models::NewsServerConfig {
+    pub fn login_config(
+        port: u16,
+        user: &str,
+        pass: &str,
+    ) -> crate::config::models::NewsServerConfig {
         crate::config::models::NewsServerConfig {
             id: format!("srv-{port}"),
             name: format!("test {port}"),
@@ -297,7 +321,10 @@ pub mod test_server {
 
     /// Start a server holding `articles` (message id without brackets → raw
     /// body, unstuffed). With `login`, AUTHINFO must match it.
-    pub async fn start(articles: HashMap<String, Vec<u8>>, login: Option<(&str, &str)>) -> TestServer {
+    pub async fn start(
+        articles: HashMap<String, Vec<u8>>,
+        login: Option<(&str, &str)>,
+    ) -> TestServer {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let articles = Arc::new(articles);
@@ -306,7 +333,9 @@ pub mod test_server {
         let counter = served.clone();
         tokio::spawn(async move {
             loop {
-                let Ok((sock, _)) = listener.accept().await else { return };
+                let Ok((sock, _)) = listener.accept().await else {
+                    return;
+                };
                 let articles = articles.clone();
                 let login = login.clone();
                 let counter = counter.clone();
@@ -330,7 +359,10 @@ pub mod test_server {
                                 if kind.eq_ignore_ascii_case("USER") {
                                     user = value.to_string();
                                     b"381 password required\r\n".to_vec()
-                                } else if login.as_ref().is_some_and(|(u, p)| *u == user && p == value) {
+                                } else if login
+                                    .as_ref()
+                                    .is_some_and(|(u, p)| *u == user && p == value)
+                                {
                                     authed = true;
                                     b"281 ok\r\n".to_vec()
                                 } else {
@@ -376,7 +408,10 @@ pub mod test_server {
                 });
             }
         });
-        TestServer { port, bodies_served: served }
+        TestServer {
+            port,
+            bodies_served: served,
+        }
     }
 }
 
@@ -388,13 +423,22 @@ mod tests {
     #[tokio::test]
     async fn signs_in_fetches_pipelined_bodies_and_unstuffs_dots() {
         let mut articles = HashMap::new();
-        articles.insert("a@x".to_string(), b"line one\r\n.starts with a dot\r\n".to_vec());
+        articles.insert(
+            "a@x".to_string(),
+            b"line one\r\n.starts with a dot\r\n".to_vec(),
+        );
         articles.insert("b@x".to_string(), b"second\r\n".to_vec());
         let srv = test_server::start(articles, Some(("me", "secret"))).await;
 
-        let mut conn = NntpConnection::connect(&test_server::login_config(srv.port, "me", "secret")).await.unwrap();
+        let mut conn =
+            NntpConnection::connect(&test_server::login_config(srv.port, "me", "secret"))
+                .await
+                .unwrap();
         let bodies = conn.bodies(&["a@x", "<missing@x>", "b@x"]).await.unwrap();
-        assert_eq!(bodies[0].as_deref(), Some(&b"line one\r\n.starts with a dot\r\n"[..]));
+        assert_eq!(
+            bodies[0].as_deref(),
+            Some(&b"line one\r\n.starts with a dot\r\n"[..])
+        );
         assert_eq!(bodies[1], None);
         assert_eq!(bodies[2].as_deref(), Some(&b"second\r\n"[..]));
         assert!(conn.stat("b@x").await.unwrap());
@@ -406,7 +450,10 @@ mod tests {
     #[tokio::test]
     async fn wrong_password_is_an_auth_error() {
         let srv = test_server::start(HashMap::new(), Some(("me", "secret"))).await;
-        let err = NntpConnection::connect(&test_server::login_config(srv.port, "me", "nope")).await.err().unwrap();
+        let err = NntpConnection::connect(&test_server::login_config(srv.port, "me", "nope"))
+            .await
+            .err()
+            .unwrap();
         assert!(err.is_auth(), "{err}");
     }
 

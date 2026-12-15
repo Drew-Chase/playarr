@@ -97,7 +97,10 @@ pub struct UsenetSettingsUpdate {
 
 /// Keep a server's saved password when the form leaves it empty, matching
 /// servers by id.
-fn merge_passwords(mut incoming: Vec<NewsServerConfig>, saved: &[NewsServerConfig]) -> Vec<NewsServerConfig> {
+fn merge_passwords(
+    mut incoming: Vec<NewsServerConfig>,
+    saved: &[NewsServerConfig],
+) -> Vec<NewsServerConfig> {
     for server in &mut incoming {
         if server.password.is_empty()
             && let Some(prev) = saved.iter().find(|s| s.id == server.id)
@@ -114,24 +117,37 @@ fn validate(update: &UsenetSettingsUpdate) -> Result<()> {
             return Err(Error::BadRequest("Every news server needs a host".into()));
         }
         if s.port == 0 {
-            return Err(Error::BadRequest(format!("{}: port must be 1-65535", s.host)));
+            return Err(Error::BadRequest(format!(
+                "{}: port must be 1-65535",
+                s.host
+            )));
         }
         if !(1..=100).contains(&s.connections) {
-            return Err(Error::BadRequest(format!("{}: connections must be 1-100", s.host)));
+            return Err(Error::BadRequest(format!(
+                "{}: connections must be 1-100",
+                s.host
+            )));
         }
     }
     let mut names = std::collections::HashSet::new();
     for c in &update.categories {
         let name = c.name.trim().to_lowercase();
         if name.is_empty() || name == "*" {
-            return Err(Error::BadRequest("Category names can't be empty or \"*\"".into()));
+            return Err(Error::BadRequest(
+                "Category names can't be empty or \"*\"".into(),
+            ));
         }
         if !names.insert(name) {
-            return Err(Error::BadRequest(format!("Category \"{}\" is listed twice", c.name)));
+            return Err(Error::BadRequest(format!(
+                "Category \"{}\" is listed twice",
+                c.name
+            )));
         }
     }
     if update.enabled && update.complete_dir.trim().is_empty() {
-        return Err(Error::BadRequest("Choose a folder for completed downloads".into()));
+        return Err(Error::BadRequest(
+            "Choose a folder for completed downloads".into(),
+        ));
     }
     Ok(())
 }
@@ -143,7 +159,10 @@ fn new_api_key() -> String {
 #[get("/settings")]
 async fn get_settings(req: HttpRequest, usenet: web::Data<Usenet>) -> Result<impl Responder> {
     users::require(&req, Permission::SettingsManage).await?;
-    let cfg = usenet.config.read().map_err(|e| color_eyre::eyre::eyre!("Lock error: {e}"))?;
+    let cfg = usenet
+        .config
+        .read()
+        .map_err(|e| color_eyre::eyre::eyre!("Lock error: {e}"))?;
     Ok(HttpResponse::Ok().json(redact(&cfg.usenet)))
 }
 
@@ -157,7 +176,10 @@ async fn update_settings(
     let update = body.into_inner();
     validate(&update)?;
     let redacted = {
-        let mut cfg = usenet.config.write().map_err(|e| color_eyre::eyre::eyre!("Lock error: {e}"))?;
+        let mut cfg = usenet
+            .config
+            .write()
+            .map_err(|e| color_eyre::eyre::eyre!("Lock error: {e}"))?;
         let saved = cfg.usenet.clone();
         let mut next = UsenetConfig {
             enabled: update.enabled,
@@ -167,7 +189,10 @@ async fn update_settings(
             complete_dir: update.complete_dir.trim().to_string(),
             watch_dir: update.watch_dir.trim().to_string(),
             api_key: saved.api_key.clone(),
-            article_cache_mb: update.article_cache_mb.unwrap_or(saved.article_cache_mb).clamp(16, 4096),
+            article_cache_mb: update
+                .article_cache_mb
+                .unwrap_or(saved.article_cache_mb)
+                .clamp(16, 4096),
             post: update.post.unwrap_or(saved.post),
         };
         if next.enabled && next.api_key.is_empty() {
@@ -187,7 +212,10 @@ async fn update_settings(
 async fn get_api_key(req: HttpRequest, usenet: web::Data<Usenet>) -> Result<impl Responder> {
     users::require(&req, Permission::SettingsManage).await?;
     let key = {
-        let mut cfg = usenet.config.write().map_err(|e| color_eyre::eyre::eyre!("Lock error: {e}"))?;
+        let mut cfg = usenet
+            .config
+            .write()
+            .map_err(|e| color_eyre::eyre::eyre!("Lock error: {e}"))?;
         if cfg.usenet.api_key.is_empty() {
             cfg.usenet.api_key = new_api_key();
             save_config(&cfg)?;
@@ -201,7 +229,10 @@ async fn get_api_key(req: HttpRequest, usenet: web::Data<Usenet>) -> Result<impl
 async fn regenerate_api_key(req: HttpRequest, usenet: web::Data<Usenet>) -> Result<impl Responder> {
     users::require(&req, Permission::SettingsManage).await?;
     let key = {
-        let mut cfg = usenet.config.write().map_err(|e| color_eyre::eyre::eyre!("Lock error: {e}"))?;
+        let mut cfg = usenet
+            .config
+            .write()
+            .map_err(|e| color_eyre::eyre::eyre!("Lock error: {e}"))?;
         cfg.usenet.api_key = new_api_key();
         save_config(&cfg)?;
         cfg.usenet.api_key.clone()
@@ -223,15 +254,20 @@ async fn test_server(
         return Err(Error::BadRequest("Enter the server's host".into()));
     }
     if server.password.is_empty() {
-        let cfg = usenet.config.read().map_err(|e| color_eyre::eyre::eyre!("Lock error: {e}"))?;
+        let cfg = usenet
+            .config
+            .read()
+            .map_err(|e| color_eyre::eyre::eyre!("Lock error: {e}"))?;
         if let Some(saved) = cfg.usenet.servers.iter().find(|s| s.id == server.id) {
             server.password = saved.password.clone();
         }
     }
-    Ok(HttpResponse::Ok().json(match pool::test_server(&server).await {
-        Ok(greeting) => serde_json::json!({ "success": true, "message": greeting }),
-        Err(e) => serde_json::json!({ "success": false, "message": e.to_string() }),
-    }))
+    Ok(
+        HttpResponse::Ok().json(match pool::test_server(&server).await {
+            Ok(greeting) => serde_json::json!({ "success": true, "message": greeting }),
+            Err(e) => serde_json::json!({ "success": false, "message": e.to_string() }),
+        }),
+    )
 }
 
 /// Connections, counters and back-off state of each enabled server.
@@ -274,9 +310,12 @@ mod tests {
 
     #[test]
     fn redaction_hides_passwords_and_the_api_key() {
-        let mut cfg = UsenetConfig::default();
-        cfg.api_key = "topsecretkey".into();
-        cfg.servers.push(nntp_server::login_config(1, "u", "hunter2"));
+        let mut cfg = UsenetConfig {
+            api_key: "topsecretkey".into(),
+            ..Default::default()
+        };
+        cfg.servers
+            .push(nntp_server::login_config(1, "u", "hunter2"));
         let json = serde_json::to_string(&redact(&cfg)).unwrap();
         assert!(!json.contains("hunter2"), "{json}");
         assert!(!json.contains("topsecretkey"), "{json}");

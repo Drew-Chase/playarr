@@ -7,8 +7,8 @@ use log::{info, warn};
 
 use super::Usenet;
 use super::par2::{self, Par2Status};
-use super::unpack;
 use super::queue::{self, FileKind, JobStatus};
+use super::unpack;
 use crate::config::models::UsenetConfig;
 
 enum Par2Result {
@@ -21,8 +21,12 @@ enum Par2Result {
 
 /// What post-processing decided.
 pub(crate) enum Outcome {
-    Completed { storage: PathBuf },
-    Failed { reason: String },
+    Completed {
+        storage: PathBuf,
+    },
+    Failed {
+        reason: String,
+    },
     /// More files are needed (par2 recovery volumes): back to downloading.
     NeedsMore,
 }
@@ -43,8 +47,14 @@ impl Usenet {
                 self.persist_soon();
                 self.wake();
             }
-            Outcome::Completed { storage } => self.finish(&id, JobStatus::Completed, None, Some(storage)).await,
-            Outcome::Failed { reason } => self.finish(&id, JobStatus::Failed, Some(reason), None).await,
+            Outcome::Completed { storage } => {
+                self.finish(&id, JobStatus::Completed, None, Some(storage))
+                    .await
+            }
+            Outcome::Failed { reason } => {
+                self.finish(&id, JobStatus::Failed, Some(reason), None)
+                    .await
+            }
         }
         if let Ok(mut r) = self.engine.post_running.lock() {
             r.remove(&id);
@@ -77,19 +87,32 @@ impl Usenet {
 
     async fn run_stages(&self, id: &str) -> Outcome {
         let cfg = self.usenet_config();
-        let Some((work_dir, name, category, missing)) = self
-            .queue
-            .lock()
-            .ok()
-            .and_then(|q| q.get(id).map(|j| (j.work_dir.clone(), j.name.clone(), j.category.clone(), j.missing_articles())))
-        else {
-            return Outcome::Failed { reason: "The job disappeared from the queue".into() };
+        let Some((work_dir, name, category, missing)) = self.queue.lock().ok().and_then(|q| {
+            q.get(id).map(|j| {
+                (
+                    j.work_dir.clone(),
+                    j.name.clone(),
+                    j.category.clone(),
+                    j.missing_articles(),
+                )
+            })
+        }) else {
+            return Outcome::Failed {
+                reason: "The job disappeared from the queue".into(),
+            };
         };
         if !work_dir.exists() {
-            return Outcome::Failed { reason: "Nothing was downloaded".into() };
+            return Outcome::Failed {
+                reason: "Nothing was downloaded".into(),
+            };
         }
         if missing > 0 {
-            self.log_step(id, "download", format!("{missing} article(s) missing"), false);
+            self.log_step(
+                id,
+                "download",
+                format!("{missing} article(s) missing"),
+                false,
+            );
         }
 
         match self.par2_stage(id, &work_dir, &cfg).await {
@@ -105,7 +128,9 @@ impl Usenet {
             Par2Result::NoPar2 => {
                 if missing > 0 {
                     return Outcome::Failed {
-                        reason: format!("{missing} article(s) are missing and there is no par2 to repair them"),
+                        reason: format!(
+                            "{missing} article(s) are missing and there is no par2 to repair them"
+                        ),
                     };
                 }
             }
@@ -114,17 +139,28 @@ impl Usenet {
         }
 
         if let Err(reason) = self.unpack_stage(id, &work_dir, &cfg).await {
-            return Outcome::Failed { reason: format!("Unpacking failed: {reason}") };
+            return Outcome::Failed {
+                reason: format!("Unpacking failed: {reason}"),
+            };
         }
 
         self.set_status(id, JobStatus::Moving);
         let dest_root = category_dir(&cfg, &category);
         let work = work_dir.clone();
-        let moved = tokio::task::spawn_blocking(move || move_job_folder(&work, &dest_root, &name)).await;
+        let moved =
+            tokio::task::spawn_blocking(move || move_job_folder(&work, &dest_root, &name)).await;
         let storage = match moved {
             Ok(Ok(p)) => p,
-            Ok(Err(e)) => return Outcome::Failed { reason: format!("Moving to the completed folder failed: {e}") },
-            Err(e) => return Outcome::Failed { reason: format!("Moving failed: {e}") },
+            Ok(Err(e)) => {
+                return Outcome::Failed {
+                    reason: format!("Moving to the completed folder failed: {e}"),
+                };
+            }
+            Err(e) => {
+                return Outcome::Failed {
+                    reason: format!("Moving failed: {e}"),
+                };
+            }
         };
         self.log_step(id, "move", format!("Moved to {}", storage.display()), true);
         self.script_stage(id, &cfg, &category, &storage).await;
@@ -156,8 +192,12 @@ impl Usenet {
         let _direct = self.engine.direct_lock.lock().await;
         let tools = unpack::Tools::find(&cfg.post.sevenzip_path, &cfg.post.unrar_path);
         let passwords = self.passwords(id, cfg);
-        let mut done: std::collections::HashSet<String> =
-            self.queue.lock().ok().and_then(|q| q.get(id).map(|j| j.unpacked_sets.clone())).unwrap_or_default();
+        let mut done: std::collections::HashSet<String> = self
+            .queue
+            .lock()
+            .ok()
+            .and_then(|q| q.get(id).map(|j| j.unpacked_sets.clone()))
+            .unwrap_or_default();
         let mut volumes: Vec<String> = Vec::new();
         let mut extracted = 0usize;
         for name in self
@@ -167,7 +207,10 @@ impl Usenet {
             .and_then(|q| q.get(id).map(|j| j.unpacked_sets.clone()))
             .unwrap_or_default()
         {
-            if let Some(set) = unpack::archive_sets(&unpack::list_files(dir)).into_iter().find(|s| s.key == name) {
+            if let Some(set) = unpack::archive_sets(&unpack::list_files(dir))
+                .into_iter()
+                .find(|s| s.key == name)
+            {
                 volumes.extend(set.volumes);
                 extracted += 1;
             }
@@ -190,7 +233,12 @@ impl Usenet {
                             .await
                             .map_err(|e| e.to_string())?
                             .map_err(|e| format!("moving extracted files: {e}"))?;
-                        self.log_step(id, "unpack", format!("Unpacked {} ({} volume(s))", set.first, set.volumes.len()), true);
+                        self.log_step(
+                            id,
+                            "unpack",
+                            format!("Unpacked {} ({} volume(s))", set.first, set.volumes.len()),
+                            true,
+                        );
                         done.insert(set.key.clone());
                         volumes.extend(set.volumes);
                         extracted += 1;
@@ -210,7 +258,9 @@ impl Usenet {
                 }
                 for name in unpack::list_files(&dir) {
                     let lower = name.to_lowercase();
-                    if lower.ends_with(".par2") || lower.ends_with(".1") && dir.join(&name[..name.len() - 2]).exists() {
+                    if lower.ends_with(".par2")
+                        || lower.ends_with(".1") && dir.join(&name[..name.len() - 2]).exists()
+                    {
                         let _ = std::fs::remove_file(dir.join(name));
                     }
                 }
@@ -233,7 +283,10 @@ impl Usenet {
         let ok = match unpack::extract(&tools, &set, &dir, &staging, &passwords).await {
             Ok(_) => {
                 let (from, to) = (staging.clone(), dir.clone());
-                matches!(tokio::task::spawn_blocking(move || unpack::move_contents(&from, &to)).await, Ok(Ok(())))
+                matches!(
+                    tokio::task::spawn_blocking(move || unpack::move_contents(&from, &to)).await,
+                    Ok(Ok(()))
+                )
             }
             Err(e) => {
                 log::debug!("Direct unpack of {} failed: {e}", set.first);
@@ -248,7 +301,11 @@ impl Usenet {
             && ok
         {
             job.unpacked_sets.insert(set.key.clone());
-            job.log("unpack", format!("Unpacked {} while downloading", set.first), true);
+            job.log(
+                "unpack",
+                format!("Unpacked {} while downloading", set.first),
+                true,
+            );
             job.dirty = true;
         }
     }
@@ -266,7 +323,12 @@ impl Usenet {
             return;
         };
         self.set_status(id, JobStatus::Running);
-        let name = self.queue.lock().ok().and_then(|q| q.get(id).map(|j| j.name.clone())).unwrap_or_default();
+        let name = self
+            .queue
+            .lock()
+            .ok()
+            .and_then(|q| q.get(id).map(|j| j.name.clone()))
+            .unwrap_or_default();
         let run = tokio::process::Command::new(&script)
             .arg(storage)
             .arg(&name)
@@ -279,16 +341,32 @@ impl Usenet {
         match tokio::time::timeout(std::time::Duration::from_secs(3600), run).await {
             Ok(Ok(out)) => {
                 let text = String::from_utf8_lossy(&out.stdout);
-                let last = text.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or("").to_string();
+                let last = text
+                    .lines()
+                    .map(str::trim)
+                    .rfind(|l| !l.is_empty())
+                    .unwrap_or("")
+                    .to_string();
                 self.log_step(
                     id,
                     "script",
-                    if out.status.success() { format!("Script finished. {last}") } else { format!("Script failed ({}). {last}", out.status) },
+                    if out.status.success() {
+                        format!("Script finished. {last}")
+                    } else {
+                        format!("Script failed ({}). {last}", out.status)
+                    },
                     out.status.success(),
                 );
             }
-            Ok(Err(e)) => self.log_step(id, "script", format!("Could not run {script}: {e}"), false),
-            Err(_) => self.log_step(id, "script", "Script ran for over an hour and was stopped", false),
+            Ok(Err(e)) => {
+                self.log_step(id, "script", format!("Could not run {script}: {e}"), false)
+            }
+            Err(_) => self.log_step(
+                id,
+                "script",
+                "Script ran for over an hour and was stopped",
+                false,
+            ),
         }
     }
 
@@ -306,12 +384,19 @@ impl Usenet {
     /// only when a repair needs them, and only as many as it needs.
     async fn par2_stage(&self, id: &str, dir: &Path, cfg: &UsenetConfig) -> Par2Result {
         // (index, name, kind, deferred) of every file.
-        let files: Vec<(usize, String, FileKind, bool)> = match self.queue.lock().ok().and_then(|q| {
-            q.get(id).map(|j| j.files.iter().enumerate().map(|(i, f)| (i, f.name.clone(), f.kind, f.deferred)).collect())
-        }) {
-            Some(f) => f,
-            None => return Par2Result::Failed("The job disappeared from the queue".into()),
-        };
+        let files: Vec<(usize, String, FileKind, bool)> =
+            match self.queue.lock().ok().and_then(|q| {
+                q.get(id).map(|j| {
+                    j.files
+                        .iter()
+                        .enumerate()
+                        .map(|(i, f)| (i, f.name.clone(), f.kind, f.deferred))
+                        .collect()
+                })
+            }) {
+                Some(f) => f,
+                None => return Par2Result::Failed("The job disappeared from the queue".into()),
+            };
         let mut indexes: Vec<PathBuf> = files
             .iter()
             .filter(|(_, _, k, d)| *k == FileKind::Par2Index && !d)
@@ -355,12 +440,22 @@ impl Usenet {
         .await
         .unwrap_or_default();
         if checked.is_empty() {
-            self.log_step(id, "verify", "The par2 files could not be read; skipped", false);
+            self.log_step(
+                id,
+                "verify",
+                "The par2 files could not be read; skipped",
+                false,
+            );
             return Par2Result::NoPar2;
         }
         for (_, _, v) in &checked {
             if !v.renamed.is_empty() {
-                self.log_step(id, "verify", format!("Renamed {} file(s) to their par2 names", v.renamed.len()), true);
+                self.log_step(
+                    id,
+                    "verify",
+                    format!("Renamed {} file(s) to their par2 names", v.renamed.len()),
+                    true,
+                );
             }
         }
         let needed: u64 = checked.iter().map(|(_, _, v)| v.damaged_blocks).sum();
@@ -376,7 +471,10 @@ impl Usenet {
         self.log_step(
             id,
             "verify",
-            format!("{} file(s) damaged or missing; {needed} block(s) to repair", damaged.len()),
+            format!(
+                "{} file(s) damaged or missing; {needed} block(s) to repair",
+                damaged.len()
+            ),
             false,
         );
 
@@ -384,7 +482,9 @@ impl Usenet {
         let have: u64 = files
             .iter()
             .filter_map(|(_, n, k, d)| match k {
-                FileKind::Par2Volume { blocks } if !d && dir.join(n).exists() => Some(*blocks as u64),
+                FileKind::Par2Volume { blocks } if !d && dir.join(n).exists() => {
+                    Some(*blocks as u64)
+                }
                 _ => None,
             })
             .sum();
@@ -400,7 +500,8 @@ impl Usenet {
             s.recovery_blocks = have;
         });
         let repaired_before = self.queue.lock().ok().and_then(|q| {
-            q.get(id).map(|j| j.post_log.iter().any(|s| s.stage == "repair" && !s.ok))
+            q.get(id)
+                .map(|j| j.post_log.iter().any(|s| s.stage == "repair" && !s.ok))
         }) == Some(true);
         if needed > have || (repaired_before && !deferred.is_empty()) {
             // After a failed repair (damaged volumes), fetch everything left.
@@ -415,7 +516,11 @@ impl Usenet {
                     "Repair needs {needed} block(s) but only {total} recovery block(s) exist"
                 ));
             };
-            let blocks: u64 = deferred.iter().filter(|(i, _)| chosen.contains(i)).map(|(_, b)| *b as u64).sum();
+            let blocks: u64 = deferred
+                .iter()
+                .filter(|(i, _)| chosen.contains(i))
+                .map(|(_, b)| *b as u64)
+                .sum();
             if let Ok(mut q) = self.queue.lock()
                 && let Some(job) = q.get_mut(id)
             {
@@ -427,12 +532,23 @@ impl Usenet {
                 }
                 job.dirty = true;
             }
-            self.log_step(id, "repair", format!("Fetching {} recovery volume(s) ({blocks} blocks)", chosen.len()), true);
+            self.log_step(
+                id,
+                "repair",
+                format!(
+                    "Fetching {} recovery volume(s) ({blocks} blocks)",
+                    chosen.len()
+                ),
+                true,
+            );
             return Par2Result::NeedsMore;
         }
 
         let Some(program) = par2::par2_program(&cfg.post.par2_path) else {
-            return Par2Result::Failed("Repair needed but par2 is not installed (set its path in the downloader settings)".into());
+            return Par2Result::Failed(
+                "Repair needed but par2 is not installed (set its path in the downloader settings)"
+                    .into(),
+            );
         };
         self.set_status(id, JobStatus::Repairing);
         self.update_par2(id, |s| {
@@ -442,7 +558,10 @@ impl Usenet {
         for (index, _, v) in checked.iter().filter(|(_, _, v)| !v.all_ok()) {
             let this = self.clone();
             let job = id.to_string();
-            let result = par2::repair(&program, index, dir, move |p| this.update_par2(&job, |s| s.progress = p)).await;
+            let result = par2::repair(&program, index, dir, move |p| {
+                this.update_par2(&job, |s| s.progress = p)
+            })
+            .await;
             if let Err(e) = result {
                 self.log_step(id, "repair", format!("Repair failed: {e}"), false);
                 return if deferred.is_empty() {
@@ -454,15 +573,28 @@ impl Usenet {
             }
             // par2 keeps damaged originals as name.1; they aren't needed now.
             for name in v.damaged_files.iter() {
-                let _ = std::fs::remove_file(dir.join(format!("{}.1", super::nzb::sanitize_file_name(name))));
+                let _ = std::fs::remove_file(
+                    dir.join(format!("{}.1", super::nzb::sanitize_file_name(name))),
+                );
             }
         }
-        self.log_step(id, "repair", format!("Repaired {} file(s)", damaged.len()), true);
+        self.log_step(
+            id,
+            "repair",
+            format!("Repaired {} file(s)", damaged.len()),
+            true,
+        );
         Par2Result::Repaired
     }
 
     /// Record the result, take the job out of the queue and clean up.
-    pub(crate) async fn finish(&self, id: &str, status: JobStatus, reason: Option<String>, storage: Option<PathBuf>) {
+    pub(crate) async fn finish(
+        &self,
+        id: &str,
+        status: JobStatus,
+        reason: Option<String>,
+        storage: Option<PathBuf>,
+    ) {
         let cfg = self.usenet_config();
         let snap = {
             let Ok(mut q) = self.queue.lock() else { return };
@@ -476,7 +608,11 @@ impl Usenet {
         };
         let storage_str = storage.as_ref().map(|p| p.to_string_lossy().into_owned());
         let snap2 = snap.clone();
-        if let Err(e) = self.db.write(move |c| queue::finish_job(c, &snap2, storage_str.as_deref())).await {
+        if let Err(e) = self
+            .db
+            .write(move |c| queue::finish_job(c, &snap2, storage_str.as_deref()))
+            .await
+        {
             warn!("Recording a finished job failed: {e}");
         }
         let work_dir = {
@@ -561,13 +697,29 @@ mod tests {
         let cfg = UsenetConfig {
             complete_dir: "/downloads".into(),
             categories: vec![
-                UsenetCategory { name: "tv".into(), folder: String::new(), priority: Default::default(), script: String::new() },
-                UsenetCategory { name: "movies".into(), folder: "films".into(), priority: Default::default(), script: String::new() },
+                UsenetCategory {
+                    name: "tv".into(),
+                    folder: String::new(),
+                    priority: Default::default(),
+                    script: String::new(),
+                },
+                UsenetCategory {
+                    name: "movies".into(),
+                    folder: "films".into(),
+                    priority: Default::default(),
+                    script: String::new(),
+                },
             ],
             ..Default::default()
         };
-        assert_eq!(category_dir(&cfg, "tv"), PathBuf::from("/downloads").join("tv"));
-        assert_eq!(category_dir(&cfg, "movies"), PathBuf::from("/downloads").join("films"));
+        assert_eq!(
+            category_dir(&cfg, "tv"),
+            PathBuf::from("/downloads").join("tv")
+        );
+        assert_eq!(
+            category_dir(&cfg, "movies"),
+            PathBuf::from("/downloads").join("films")
+        );
         assert_eq!(category_dir(&cfg, ""), PathBuf::from("/downloads"));
     }
 

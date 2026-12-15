@@ -80,7 +80,8 @@ pub fn parse_bytes(data: &[u8]) -> Par2Set {
                 None => break,
             }
         }
-        let len = u64::from_le_bytes(data[pos + 8..pos + 16].try_into().unwrap_or_default()) as usize;
+        let len =
+            u64::from_le_bytes(data[pos + 8..pos + 16].try_into().unwrap_or_default()) as usize;
         if len < 64 || !len.is_multiple_of(4) || pos + len > data.len() {
             pos += 8;
             continue;
@@ -97,14 +98,19 @@ pub fn parse_bytes(data: &[u8]) -> Par2Set {
             set.slice_size = u64::from_le_bytes(body[0..8].try_into().unwrap_or_default());
             let count = u32::from_le_bytes(body[8..12].try_into().unwrap_or_default()) as usize;
             set.recovery_ids = body[12..]
-                .chunks_exact(16)
+                .as_chunks::<16>()
+                .0
+                .iter()
                 .take(count)
-                .map(|c| c.try_into().unwrap_or_default())
+                .copied()
                 .collect();
         } else if kind == TYPE_FILE_DESC && body.len() >= 56 {
             let id: Id = body[0..16].try_into().unwrap_or_default();
             let name_bytes = &body[56..];
-            let end = name_bytes.iter().position(|b| *b == 0).unwrap_or(name_bytes.len());
+            let end = name_bytes
+                .iter()
+                .position(|b| *b == 0)
+                .unwrap_or(name_bytes.len());
             set.files.insert(
                 id,
                 FileDesc {
@@ -118,8 +124,15 @@ pub fn parse_bytes(data: &[u8]) -> Par2Set {
         } else if kind == TYPE_IFSC && body.len() >= 16 {
             let id: Id = body[0..16].try_into().unwrap_or_default();
             let sums = body[16..]
-                .chunks_exact(20)
-                .map(|c| (c[0..16].try_into().unwrap_or_default(), u32::from_le_bytes(c[16..20].try_into().unwrap_or_default())))
+                .as_chunks::<20>()
+                .0
+                .iter()
+                .map(|c| {
+                    (
+                        c[0..16].try_into().unwrap_or_default(),
+                        u32::from_le_bytes(c[16..20].try_into().unwrap_or_default()),
+                    )
+                })
                 .collect();
             set.checksums.insert(id, sums);
         }
@@ -168,8 +181,12 @@ fn md5_16k(path: &Path) -> Option<Id> {
 /// without checksums count every block.
 fn damaged_blocks(path: &Path, desc: &FileDesc, set: &Par2Set) -> u64 {
     let blocks = desc.length.div_ceil(set.slice_size.max(1));
-    let Some(sums) = set.checksums.get(&desc.id) else { return blocks };
-    let Ok(mut f) = File::open(path) else { return blocks };
+    let Some(sums) = set.checksums.get(&desc.id) else {
+        return blocks;
+    };
+    let Ok(mut f) = File::open(path) else {
+        return blocks;
+    };
     let mut buf = vec![0u8; set.slice_size as usize];
     let mut damaged = 0;
     for (md5, _) in sums.iter().take(blocks as usize) {
@@ -211,17 +228,24 @@ impl Verification {
 /// Check every file the set describes, in `dir`. Files with the wrong name
 /// but the right first 16 KiB are renamed back first.
 pub fn verify(set: &Par2Set, dir: &Path) -> Verification {
-    let mut v = Verification { files: set.files.len(), ..Default::default() };
+    let mut v = Verification {
+        files: set.files.len(),
+        ..Default::default()
+    };
     // Files in the folder that no par2 entry claims by name: candidates for
     // renamed data files.
-    let names: std::collections::HashSet<String> = set.files.values().map(|f| f.name.to_lowercase()).collect();
+    let names: std::collections::HashSet<String> =
+        set.files.values().map(|f| f.name.to_lowercase()).collect();
     let mut strays: Vec<PathBuf> = std::fs::read_dir(dir)
         .map(|it| {
             it.flatten()
                 .map(|e| e.path())
                 .filter(|p| p.is_file())
                 .filter(|p| {
-                    let n = p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+                    let n = p
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_lowercase())
+                        .unwrap_or_default();
                     !names.contains(&n) && !n.ends_with(".par2")
                 })
                 .collect()
@@ -286,7 +310,10 @@ pub fn choose_volumes(volumes: &[(usize, u32)], needed: u64) -> Option<Vec<usize
         }
     }
     if remaining > 0 {
-        let (i, _) = left.iter().filter(|(_, b)| *b as u64 >= remaining).min_by_key(|(_, b)| *b)?;
+        let (i, _) = left
+            .iter()
+            .filter(|(_, b)| *b as u64 >= remaining)
+            .min_by_key(|(_, b)| *b)?;
         chosen.push(*i);
     }
     Some(chosen)
@@ -310,7 +337,9 @@ pub fn find_program(configured: &str, names: &[&str], extra_dirs: &[&str]) -> Op
         return p.is_file().then_some(p);
     }
     let exe = if cfg!(windows) { ".exe" } else { "" };
-    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
     dirs.extend(extra_dirs.iter().map(PathBuf::from));
     for dir in dirs {
         for name in names {
@@ -324,12 +353,21 @@ pub fn find_program(configured: &str, names: &[&str], extra_dirs: &[&str]) -> Op
 }
 
 pub fn par2_program(configured: &str) -> Option<PathBuf> {
-    find_program(configured, &["par2", "par2j64", "par2j"], &["/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"])
+    find_program(
+        configured,
+        &["par2", "par2j64", "par2j"],
+        &["/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"],
+    )
 }
 
 /// Run `par2 r` on the set's index. Reports progress (0-100) as par2 prints
 /// it. Returns par2's last output line on failure.
-pub async fn repair(program: &Path, index: &Path, dir: &Path, mut progress: impl FnMut(f32)) -> Result<(), String> {
+pub async fn repair(
+    program: &Path,
+    index: &Path,
+    dir: &Path,
+    mut progress: impl FnMut(f32),
+) -> Result<(), String> {
     let mut child = tokio::process::Command::new(program)
         .arg("r")
         .arg("-q")
@@ -353,7 +391,10 @@ pub async fn repair(program: &Path, index: &Path, dir: &Path, mut progress: impl
         for ch in String::from_utf8_lossy(&buf[..n]).chars() {
             if ch == '\r' || ch == '\n' {
                 let l = line.trim();
-                if let Some(pct) = l.strip_prefix("Repairing:").or_else(|| l.strip_prefix("Processing:")) {
+                if let Some(pct) = l
+                    .strip_prefix("Repairing:")
+                    .or_else(|| l.strip_prefix("Processing:"))
+                {
                     if let Ok(p) = pct.trim().trim_end_matches('%').parse::<f32>() {
                         progress(p);
                     }
@@ -374,8 +415,17 @@ pub async fn repair(program: &Path, index: &Path, dir: &Path, mut progress: impl
         if let Some(mut e) = child.stderr.take() {
             let _ = e.read_to_string(&mut err).await;
         }
-        let msg = err.lines().last().map(str::to_string).filter(|l| !l.is_empty()).unwrap_or(last);
-        Err(if msg.is_empty() { format!("par2 exited with {status}") } else { msg })
+        let msg = err
+            .lines()
+            .last()
+            .map(str::to_string)
+            .filter(|l| !l.is_empty())
+            .unwrap_or(last);
+        Err(if msg.is_empty() {
+            format!("par2 exited with {status}")
+        } else {
+            msg
+        })
     }
 }
 
@@ -455,7 +505,8 @@ mod tests {
         let b: Vec<u8> = (0..5_000u32).map(|i| (i % 7) as u8).collect();
         let idx = build::index(&[("a.bin", &a), ("b.bin", &b)], 4096);
         // A corrupt packet in front must be skipped.
-        let mut data = b"PAR2\0PKT\x40\0\0\0\0\0\0\0garbage-garbage-garbage-garbage-garbage-garbage".to_vec();
+        let mut data =
+            b"PAR2\0PKT\x40\0\0\0\0\0\0\0garbage-garbage-garbage-garbage-garbage-garbage".to_vec();
         data.extend_from_slice(&idx);
         let set = parse_bytes(&data);
         assert_eq!(set.slice_size, 4096);
@@ -519,7 +570,9 @@ mod tests {
         let mut bad = data.clone();
         bad[100] ^= 0xff;
         std::fs::write(dir.join("f.bin"), &bad).unwrap();
-        repair(&program, &dir.join("f.par2"), &dir, |_| {}).await.unwrap();
+        repair(&program, &dir.join("f.par2"), &dir, |_| {})
+            .await
+            .unwrap();
         assert_eq!(std::fs::read(dir.join("f.bin")).unwrap(), data);
         std::fs::remove_dir_all(dir).unwrap();
     }

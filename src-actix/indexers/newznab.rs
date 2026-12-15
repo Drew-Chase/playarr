@@ -36,7 +36,8 @@ impl Caps {
             SearchKind::Tv => &self.tv_search,
             SearchKind::Movie => &self.movie_search,
         };
-        list.as_ref().is_some_and(|l| l.iter().any(|p| p.eq_ignore_ascii_case(param)))
+        list.as_ref()
+            .is_some_and(|l| l.iter().any(|p| p.eq_ignore_ascii_case(param)))
     }
 
     pub fn has(&self, kind: SearchKind) -> bool {
@@ -76,8 +77,10 @@ pub struct ApiError {
 impl std::fmt::Display for ApiError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let hint = match self.code {
-            100 | 101 | 102 => " (check the API key)",
-            429 | 500 if self.description.to_lowercase().contains("limit") => " (API limit reached)",
+            100..=102 => " (check the API key)",
+            429 | 500 if self.description.to_lowercase().contains("limit") => {
+                " (API limit reached)"
+            }
             _ => "",
         };
         write!(f, "{} (code {}){hint}", self.description, self.code)
@@ -89,7 +92,11 @@ fn attr(e: &BytesStart, name: &[u8]) -> Option<String> {
         .flatten()
         .find(|a| a.key.local_name().as_ref() == name)
         .map(|a| String::from_utf8_lossy(&a.value).into_owned())
-        .map(|v| quick_xml::escape::unescape(&v).map(|c| c.into_owned()).unwrap_or(v))
+        .map(|v| {
+            quick_xml::escape::unescape(&v)
+                .map(|c| c.into_owned())
+                .unwrap_or(v)
+        })
 }
 
 fn params(e: &BytesStart) -> Option<Vec<String>> {
@@ -116,7 +123,8 @@ fn find_error(xml: &[u8]) -> Option<ApiError> {
                 if e.local_name().as_ref() == b"error" {
                     return Some(ApiError {
                         code: attr(&e, b"code").and_then(|c| c.parse().ok()).unwrap_or(0),
-                        description: attr(&e, b"description").unwrap_or_else(|| "unknown error".into()),
+                        description: attr(&e, b"description")
+                            .unwrap_or_else(|| "unknown error".into()),
                     });
                 }
                 // Only the root element can be an error.
@@ -149,7 +157,9 @@ pub fn parse_caps(xml: &[u8]) -> Result<Caps, ParseError> {
     let mut in_searching = false;
     let mut current_cat: Option<Category> = None;
     loop {
-        let ev = reader.read_event_into(&mut buf).map_err(|e| ParseError::Invalid(e.to_string()))?;
+        let ev = reader
+            .read_event_into(&mut buf)
+            .map_err(|e| ParseError::Invalid(e.to_string()))?;
         match ev {
             Event::Start(ref e) | Event::Empty(ref e) => {
                 let empty = matches!(ev, Event::Empty(_));
@@ -258,7 +268,9 @@ pub fn parse_results(xml: &[u8]) -> Result<Vec<Release>, ParseError> {
     let mut text = String::new();
     let mut seen_channel = false;
     loop {
-        let ev = reader.read_event_into(&mut buf).map_err(|e| ParseError::Invalid(e.to_string()))?;
+        let ev = reader
+            .read_event_into(&mut buf)
+            .map_err(|e| ParseError::Invalid(e.to_string()))?;
         match ev {
             Event::Start(ref e) | Event::Empty(ref e) => {
                 let name = e.local_name().as_ref().to_vec();
@@ -271,16 +283,21 @@ pub fn parse_results(xml: &[u8]) -> Result<Vec<Release>, ParseError> {
                                 r.link = url;
                             }
                             if r.size == 0 {
-                                r.size = attr(e, b"length").and_then(|v| v.parse().ok()).unwrap_or(0);
+                                r.size =
+                                    attr(e, b"length").and_then(|v| v.parse().ok()).unwrap_or(0);
                             }
                         }
                     }
                     b"attr" => {
-                        if let (Some(r), Some(n), Some(v)) = (item.as_mut(), attr(e, b"name"), attr(e, b"value")) {
+                        if let (Some(r), Some(n), Some(v)) =
+                            (item.as_mut(), attr(e, b"name"), attr(e, b"value"))
+                        {
                             match n.to_ascii_lowercase().as_str() {
                                 "size" => r.size = v.parse().unwrap_or(r.size),
                                 "category" => {
-                                    if let Ok(c) = v.parse() && !r.categories.contains(&c) {
+                                    if let Ok(c) = v.parse()
+                                        && !r.categories.contains(&c)
+                                    {
                                         r.categories.push(c);
                                     }
                                 }
@@ -298,7 +315,9 @@ pub fn parse_results(xml: &[u8]) -> Result<Vec<Release>, ParseError> {
                                 "tmdbid" => r.tmdb_id = v.parse().ok().filter(|x| *x > 0),
                                 "season" => r.season = Some(v),
                                 "episode" => r.episode = Some(v),
-                                "password" => r.password = v == "1" || v.eq_ignore_ascii_case("true"),
+                                "password" => {
+                                    r.password = v == "1" || v.eq_ignore_ascii_case("true")
+                                }
                                 "usenetdate" => {
                                     if let Some(d) = parse_date(&v) {
                                         r.published = Some(d);
@@ -349,14 +368,18 @@ pub fn parse_results(xml: &[u8]) -> Result<Vec<Release>, ParseError> {
                             b"title" => r.title = v,
                             b"guid" => r.guid = v,
                             b"link" if r.link.is_empty() => r.link = v,
-                            b"comments" => r.info_url = Some(v.trim_end_matches("#comments").to_string()),
+                            b"comments" => {
+                                r.info_url = Some(v.trim_end_matches("#comments").to_string())
+                            }
                             b"pubDate" => {
                                 if r.published.is_none() {
                                     r.published = parse_date(&v);
                                 }
                             }
                             b"category" => {
-                                if let Ok(c) = v.parse() && !r.categories.contains(&c) {
+                                if let Ok(c) = v.parse()
+                                    && !r.categories.contains(&c)
+                                {
                                     r.categories.push(c);
                                 }
                             }
@@ -409,9 +432,16 @@ pub struct Query {
 /// The query parameters for one indexer, using only what its caps say it
 /// supports. `None` when it can't run this search at all (for example an ID
 /// search with no text to fall back on).
-pub fn build_params(query: &Query, caps: &Caps, default_categories: &[u32], limit: u32) -> Option<Vec<(String, String)>> {
-    let wants_tv = query.tvdbid.is_some() || query.season.is_some() || query.kind == Some(SearchKind::Tv);
-    let wants_movie = query.imdbid.is_some() || query.tmdbid.is_some() || query.kind == Some(SearchKind::Movie);
+pub fn build_params(
+    query: &Query,
+    caps: &Caps,
+    default_categories: &[u32],
+    limit: u32,
+) -> Option<Vec<(String, String)>> {
+    let wants_tv =
+        query.tvdbid.is_some() || query.season.is_some() || query.kind == Some(SearchKind::Tv);
+    let wants_movie =
+        query.imdbid.is_some() || query.tmdbid.is_some() || query.kind == Some(SearchKind::Movie);
     let kind = if wants_tv && caps.has(SearchKind::Tv) {
         SearchKind::Tv
     } else if wants_movie && caps.has(SearchKind::Movie) {
@@ -421,7 +451,11 @@ pub fn build_params(query: &Query, caps: &Caps, default_categories: &[u32], limi
     };
     let mut p: Vec<(String, String)> = vec![("t".into(), kind.t().into())];
     let mut has_id = false;
-    let imdb = query.imdbid.as_ref().map(|i| i.trim_start_matches("tt").to_string()).filter(|i| !i.is_empty());
+    let imdb = query
+        .imdbid
+        .as_ref()
+        .map(|i| i.trim_start_matches("tt").to_string())
+        .filter(|i| !i.is_empty());
     if let Some(i) = imdb.filter(|_| caps.supports(kind, "imdbid")) {
         p.push(("imdbid".into(), i));
         has_id = true;
@@ -442,7 +476,11 @@ pub fn build_params(query: &Query, caps: &Caps, default_categories: &[u32], limi
             p.push(("ep".into(), e.to_string()));
         }
     }
-    let text = query.q.as_ref().map(|q| q.trim().to_string()).filter(|q| !q.is_empty());
+    let text = query
+        .q
+        .as_ref()
+        .map(|q| q.trim().to_string())
+        .filter(|q| !q.is_empty());
     match text {
         // Text narrows ID searches wrongly on some indexers; send it only
         // without an ID.
@@ -453,7 +491,10 @@ pub fn build_params(query: &Query, caps: &Caps, default_categories: &[u32], limi
             }
             let mut q = q;
             // Without season support, put SxxEyy in the text.
-            if kind == SearchKind::Tv && !caps.supports(kind, "season") && let Some(s) = query.season {
+            if kind == SearchKind::Tv
+                && !caps.supports(kind, "season")
+                && let Some(s) = query.season
+            {
                 q = match query.ep {
                     Some(e) => format!("{q} S{s:02}E{e:02}"),
                     None => format!("{q} S{s:02}"),
@@ -464,9 +505,19 @@ pub fn build_params(query: &Query, caps: &Caps, default_categories: &[u32], limi
         None if !has_id && kind == SearchKind::Search => return None,
         _ => {}
     }
-    let cats: Vec<u32> = if query.categories.is_empty() { default_categories.to_vec() } else { query.categories.clone() };
+    let cats: Vec<u32> = if query.categories.is_empty() {
+        default_categories.to_vec()
+    } else {
+        query.categories.clone()
+    };
     if !cats.is_empty() {
-        p.push(("cat".into(), cats.iter().map(u32::to_string).collect::<Vec<_>>().join(",")));
+        p.push((
+            "cat".into(),
+            cats.iter()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join(","),
+        ));
     }
     let limit = caps.limit_max.map_or(limit, |m| limit.min(m));
     p.push(("limit".into(), limit.to_string()));
@@ -539,7 +590,10 @@ mod tests {
         let x = &r[0];
         assert_eq!(x.title, "Show.S01E02.1080p.WEB.h264-GROUP");
         assert_eq!(x.link, "https://idx.example/getnzb/abc.nzb&i=1&r=SECRET");
-        assert_eq!(x.info_url.as_deref(), Some("https://idx.example/details/abc"));
+        assert_eq!(
+            x.info_url.as_deref(),
+            Some("https://idx.example/details/abc")
+        );
         assert_eq!(x.size, 1_500_000_000);
         assert_eq!(x.categories, vec![5000, 5040]);
         assert_eq!(x.grabs, Some(42));
@@ -547,12 +601,18 @@ mod tests {
         assert_eq!(x.imdb_id.as_deref(), Some("tt0944947"));
         assert_eq!(x.published, Some(1797242400));
         let json = serde_json::to_string(x).unwrap();
-        assert!(!json.contains("SECRET"), "the download link never reaches the browser");
+        assert!(
+            !json.contains("SECRET"),
+            "the download link never reaches the browser"
+        );
     }
 
     #[test]
     fn reports_indexer_errors() {
-        let err = parse_results(br#"<?xml version="1.0"?><error code="100" description="Incorrect user credentials"/>"#).unwrap_err();
+        let err = parse_results(
+            br#"<?xml version="1.0"?><error code="100" description="Incorrect user credentials"/>"#,
+        )
+        .unwrap_err();
         assert!(err.to_string().contains("check the API key"), "{err}");
         assert!(parse_caps(b"<html>nope</html>").is_err());
     }
@@ -560,24 +620,55 @@ mod tests {
     #[test]
     fn builds_params_from_caps() {
         let caps = parse_caps(CAPS.as_bytes()).unwrap();
-        let get = |p: &[(String, String)], k: &str| p.iter().find(|(a, _)| a == k).map(|(_, v)| v.clone());
+        let get = |p: &[(String, String)], k: &str| {
+            p.iter().find(|(a, _)| a == k).map(|(_, v)| v.clone())
+        };
 
-        let tv = Query { q: Some("Show".into()), tvdbid: Some(12345), season: Some(1), ep: Some(2), ..Default::default() };
+        let tv = Query {
+            q: Some("Show".into()),
+            tvdbid: Some(12345),
+            season: Some(1),
+            ep: Some(2),
+            ..Default::default()
+        };
         let p = build_params(&tv, &caps, &[5000], 500).unwrap();
         assert_eq!(get(&p, "t").as_deref(), Some("tvsearch"));
         assert_eq!(get(&p, "tvdbid").as_deref(), Some("12345"));
         assert_eq!(get(&p, "q"), None, "no text with an id");
-        assert_eq!(get(&p, "limit").as_deref(), Some("100"), "capped at the indexer's max");
+        assert_eq!(
+            get(&p, "limit").as_deref(),
+            Some("100"),
+            "capped at the indexer's max"
+        );
         assert_eq!(get(&p, "cat").as_deref(), Some("5000"));
 
         // tmdbid isn't supported for movies here: falls back to text.
-        let movie = Query { q: Some("Film 2020".into()), tmdbid: Some(9), kind: Some(SearchKind::Movie), ..Default::default() };
+        let movie = Query {
+            q: Some("Film 2020".into()),
+            tmdbid: Some(9),
+            kind: Some(SearchKind::Movie),
+            ..Default::default()
+        };
         let p = build_params(&movie, &caps, &[], 50).unwrap();
         assert_eq!(get(&p, "t").as_deref(), Some("movie"));
         assert_eq!(get(&p, "q").as_deref(), Some("Film 2020"));
         assert_eq!(get(&p, "tmdbid"), None);
 
-        let nothing = Query { tmdbid: Some(9), ..Default::default() };
-        assert!(build_params(&nothing, &Caps { search: Some(vec!["q".into()]), ..Default::default() }, &[], 50).is_none());
+        let nothing = Query {
+            tmdbid: Some(9),
+            ..Default::default()
+        };
+        assert!(
+            build_params(
+                &nothing,
+                &Caps {
+                    search: Some(vec!["q".into()]),
+                    ..Default::default()
+                },
+                &[],
+                50
+            )
+            .is_none()
+        );
     }
 }

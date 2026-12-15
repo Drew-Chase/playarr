@@ -43,10 +43,7 @@ pub struct Nzb {
 }
 
 impl Nzb {
-    pub fn bytes(&self) -> u64 {
-        self.files.iter().map(NzbFile::bytes).sum()
-    }
-
+    #[cfg(test)]
     pub fn segment_count(&self) -> usize {
         self.files.iter().map(|f| f.segments.len()).sum()
     }
@@ -164,9 +161,17 @@ pub fn parse(data: &[u8]) -> Result<Nzb, NzbError> {
             Event::End(e) => match e.local_name().as_ref() {
                 b"segment" => {
                     if let (Some((number, bytes)), Some(f)) = (segment.take(), file.as_mut()) {
-                        let id = text.trim().trim_start_matches('<').trim_end_matches('>').to_string();
+                        let id = text
+                            .trim()
+                            .trim_start_matches('<')
+                            .trim_end_matches('>')
+                            .to_string();
                         if !id.is_empty() {
-                            f.segments.push(Segment { number, bytes, message_id: id });
+                            f.segments.push(Segment {
+                                number,
+                                bytes,
+                                message_id: id,
+                            });
                         }
                     }
                 }
@@ -217,7 +222,7 @@ pub fn parse(data: &[u8]) -> Result<Nzb, NzbError> {
     }
     // par2 index first among par2 files, then by name, so downloads run in a
     // predictable order (rar volumes in sequence for direct unpack).
-    nzb.files.sort_by(|a, b| natural_key(&a.name).cmp(&natural_key(&b.name)));
+    nzb.files.sort_by_cached_key(|f| natural_key(&f.name));
     Ok(nzb)
 }
 
@@ -250,7 +255,10 @@ pub fn name_from_subject(subject: &str) -> String {
 fn is_counter(s: &str) -> bool {
     let inner = s.trim_matches(|c| c == '(' || c == ')' || c == '[' || c == ']');
     inner.split_once('/').is_some_and(|(a, b)| {
-        !a.is_empty() && !b.is_empty() && a.chars().all(|c| c.is_ascii_digit()) && b.chars().all(|c| c.is_ascii_digit())
+        !a.is_empty()
+            && !b.is_empty()
+            && a.chars().all(|c| c.is_ascii_digit())
+            && b.chars().all(|c| c.is_ascii_digit())
     })
 }
 
@@ -276,7 +284,11 @@ pub fn sanitize_file_name(name: &str) -> String {
         || ((stem.starts_with("COM") || stem.starts_with("LPT"))
             && stem.len() == 4
             && stem.as_bytes()[3].is_ascii_digit());
-    let mut out = if reserved { format!("_{cleaned}") } else { cleaned };
+    let mut out = if reserved {
+        format!("_{cleaned}")
+    } else {
+        cleaned
+    };
     // Keep names under common file system limits.
     while out.len() > 240 {
         out.pop();
@@ -295,7 +307,10 @@ fn natural_key(name: &str) -> Vec<(String, u64)> {
             digits.push(c);
         } else {
             if !digits.is_empty() {
-                out.push((std::mem::take(&mut text), digits.parse().unwrap_or(u64::MAX)));
+                out.push((
+                    std::mem::take(&mut text),
+                    digits.parse().unwrap_or(u64::MAX),
+                ));
                 digits.clear();
             }
             text.push(c);
@@ -307,7 +322,9 @@ fn natural_key(name: &str) -> Vec<(String, u64)> {
 
 #[cfg(test)]
 pub fn build(files: &[(&str, Vec<(&str, u64)>)], password: Option<&str>) -> Vec<u8> {
-    let mut x = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<nzb xmlns=\"http://www.newzbin.com/DTD/2003/nzb\">\n<head>\n");
+    let mut x = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<nzb xmlns=\"http://www.newzbin.com/DTD/2003/nzb\">\n<head>\n",
+    );
     if let Some(p) = password {
         x.push_str(&format!("<meta type=\"password\">{p}</meta>\n"));
     }
@@ -318,7 +335,10 @@ pub fn build(files: &[(&str, Vec<(&str, u64)>)], password: Option<&str>) -> Vec<
             segs.len()
         ));
         for (i, (id, bytes)) in segs.iter().enumerate() {
-            x.push_str(&format!("<segment bytes=\"{bytes}\" number=\"{}\">{id}</segment>\n", i + 1));
+            x.push_str(&format!(
+                "<segment bytes=\"{bytes}\" number=\"{}\">{id}</segment>\n",
+                i + 1
+            ));
         }
         x.push_str("</segments>\n</file>\n");
     }
@@ -365,12 +385,19 @@ mod tests {
         assert_eq!(nzb.category.as_deref(), Some("TV"));
         assert_eq!(nzb.files.len(), 3, "the file without segments is dropped");
 
-        let first = nzb.files.iter().find(|f| f.subject.starts_with("Here")).unwrap();
+        let first = nzb
+            .files
+            .iter()
+            .find(|f| f.subject.starts_with("Here"))
+            .unwrap();
         assert_eq!(first.poster, "Joe <joe@example.com>");
         assert_eq!(first.date, 1071674882);
         assert_eq!(first.groups.len(), 2);
         assert_eq!(first.segments.len(), 2, "duplicate segment numbers removed");
-        assert_eq!(first.segments[0].message_id, "987654321fedbca@news.example.com");
+        assert_eq!(
+            first.segments[0].message_id,
+            "987654321fedbca@news.example.com"
+        );
         assert_eq!(first.segments[0].number, 1);
         assert_eq!(nzb.segment_count(), 4);
 
@@ -383,8 +410,13 @@ mod tests {
     #[test]
     fn hash_ignores_formatting() {
         let a = build(&[("a.bin", vec![("x@y", 5)])], None);
-        let b = String::from_utf8(a.clone()).unwrap().replace('\n', "\r\n  ");
-        assert_eq!(parse(&a).unwrap().hash(), parse(b.as_bytes()).unwrap().hash());
+        let b = String::from_utf8(a.clone())
+            .unwrap()
+            .replace('\n', "\r\n  ");
+        assert_eq!(
+            parse(&a).unwrap().hash(),
+            parse(b.as_bytes()).unwrap().hash()
+        );
     }
 
     #[test]
@@ -395,10 +427,19 @@ mod tests {
 
     #[test]
     fn names_from_subjects() {
-        assert_eq!(name_from_subject("[01/10] - \"movie.part01.rar\" yEnc (1/50)"), "movie.part01.rar");
-        assert_eq!(name_from_subject("Some post - movie.nfo yEnc (1/1)"), "movie.nfo");
+        assert_eq!(
+            name_from_subject("[01/10] - \"movie.part01.rar\" yEnc (1/50)"),
+            "movie.part01.rar"
+        );
+        assert_eq!(
+            name_from_subject("Some post - movie.nfo yEnc (1/1)"),
+            "movie.nfo"
+        );
         assert_eq!(name_from_subject("abc-mr2a.r01 (1/2)"), "abc-mr2a.r01");
-        assert_eq!(name_from_subject("\"../../etc/passwd\""), ".._.._etc_passwd");
+        assert_eq!(
+            name_from_subject("\"../../etc/passwd\""),
+            ".._.._etc_passwd"
+        );
         assert_eq!(sanitize_file_name("CON.txt"), "_CON.txt");
         assert_eq!(sanitize_file_name("name. "), "name");
     }

@@ -9,9 +9,11 @@
 #[derive(Debug)]
 pub struct Decoded {
     pub data: Vec<u8>,
-    /// File name from the `=ybegin` line.
+    /// File name from the `=ybegin` line (read by tests; kept for diagnostics).
+    #[cfg_attr(not(test), allow(dead_code))]
     pub name: Option<String>,
     /// Size of the whole file.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub file_size: Option<u64>,
     /// Offset of this part in the file (0 for a single-part post).
     pub offset: u64,
@@ -32,8 +34,10 @@ fn field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
     if key == "name" {
         return line.find(" name=").map(|i| line[i + 6..].trim_end());
     }
-    line.split_ascii_whitespace()
-        .find_map(|tok| tok.strip_prefix(key).and_then(|rest| rest.strip_prefix('=')))
+    line.split_ascii_whitespace().find_map(|tok| {
+        tok.strip_prefix(key)
+            .and_then(|rest| rest.strip_prefix('='))
+    })
 }
 
 /// Decode an article body (dot-unstuffed, line endings kept).
@@ -51,7 +55,9 @@ pub fn decode(body: &[u8]) -> Result<Decoded, YencError> {
         }
     }
     let header = header.ok_or(YencError::NoHeader)?;
-    let name = field(&header, "name").map(str::to_string).filter(|n| !n.is_empty());
+    let name = field(&header, "name")
+        .map(str::to_string)
+        .filter(|n| !n.is_empty());
     let file_size = field(&header, "size").and_then(|v| v.parse().ok());
     let multipart = field(&header, "part").is_some();
 
@@ -90,7 +96,13 @@ pub fn decode(body: &[u8]) -> Result<Decoded, YencError> {
         .and_then(|v| v.parse::<usize>().ok())
         .is_none_or(|s| s == data.len());
     let crc_ok = size_ok && expected.is_none_or(|crc| crc == crc32fast::hash(&data));
-    Ok(Decoded { data, name, file_size, offset, crc_ok })
+    Ok(Decoded {
+        data,
+        name,
+        file_size,
+        offset,
+        crc_ok,
+    })
 }
 
 fn memchr(needle: u8, hay: &[u8]) -> Option<usize> {
@@ -167,10 +179,22 @@ pub fn encode_part(data: &[u8], name: &str, file_size: u64, part: Option<(u32, u
     let mut out = Vec::new();
     match part {
         Some((number, begin)) => {
-            out.extend_from_slice(format!("=ybegin part={number} line=128 size={file_size} name={name}\r\n").as_bytes());
-            out.extend_from_slice(format!("=ypart begin={} end={}\r\n", begin + 1, begin + data.len() as u64).as_bytes());
+            out.extend_from_slice(
+                format!("=ybegin part={number} line=128 size={file_size} name={name}\r\n")
+                    .as_bytes(),
+            );
+            out.extend_from_slice(
+                format!(
+                    "=ypart begin={} end={}\r\n",
+                    begin + 1,
+                    begin + data.len() as u64
+                )
+                .as_bytes(),
+            );
         }
-        None => out.extend_from_slice(format!("=ybegin line=128 size={file_size} name={name}\r\n").as_bytes()),
+        None => out.extend_from_slice(
+            format!("=ybegin line=128 size={file_size} name={name}\r\n").as_bytes(),
+        ),
     }
     let mut col = 0;
     for &b in data {
@@ -193,8 +217,15 @@ pub fn encode_part(data: &[u8], name: &str, file_size: u64, part: Option<(u32, u
     }
     let crc = crc32fast::hash(data);
     match part {
-        Some((number, _)) => out.extend_from_slice(format!("=yend size={} part={number} pcrc32={crc:08x}\r\n", data.len()).as_bytes()),
-        None => out.extend_from_slice(format!("=yend size={} crc32={crc:08x}\r\n", data.len()).as_bytes()),
+        Some((number, _)) => out.extend_from_slice(
+            format!(
+                "=yend size={} part={number} pcrc32={crc:08x}\r\n",
+                data.len()
+            )
+            .as_bytes(),
+        ),
+        None => out
+            .extend_from_slice(format!("=yend size={} crc32={crc:08x}\r\n", data.len()).as_bytes()),
     }
     out
 }
@@ -246,7 +277,13 @@ mod tests {
         assert_eq!(single.offset, 0);
         assert!(single.crc_ok);
 
-        let part = decode(&encode_part(&data[1000..2000], "f.bin", 3000, Some((2, 1000)))).unwrap();
+        let part = decode(&encode_part(
+            &data[1000..2000],
+            "f.bin",
+            3000,
+            Some((2, 1000)),
+        ))
+        .unwrap();
         assert_eq!(part.offset, 1000);
         assert_eq!(part.file_size, Some(3000));
         assert_eq!(part.data, &data[1000..2000]);
@@ -259,6 +296,9 @@ mod tests {
         let mut enc = encode_part(&data, "f", 500, None);
         enc[60] = enc[60].wrapping_add(1);
         assert!(!decode(&enc).unwrap().crc_ok);
-        assert_eq!(decode(b"begin 644 file\r\nM...\r\n").unwrap_err(), YencError::NoHeader);
+        assert_eq!(
+            decode(b"begin 644 file\r\nM...\r\n").unwrap_err(),
+            YencError::NoHeader
+        );
     }
 }

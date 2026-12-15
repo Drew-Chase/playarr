@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::Indexers;
 use super::newznab::{Caps, Query, SearchKind};
 use crate::config::models::IndexerConfig;
+use crate::config::models::UsenetPriority;
 use crate::config::save_config;
 use crate::http_error::{Error, Result};
 use crate::radarr::client::RadarrClient;
@@ -13,7 +14,6 @@ use crate::sonarr::client::SonarrClient;
 use crate::usenet::Usenet;
 use crate::usenet::queue::NewJob;
 use crate::users::{self, Permission};
-use crate::config::models::UsenetPriority;
 
 /// An indexer as the browser sees it: the API key is never sent.
 #[derive(Debug, Serialize)]
@@ -25,7 +25,13 @@ pub struct RedactedIndexer {
 
 fn redact(cfg: IndexerConfig) -> RedactedIndexer {
     let has_api_key = !cfg.api_key.is_empty();
-    RedactedIndexer { config: IndexerConfig { api_key: String::new(), ..cfg }, has_api_key }
+    RedactedIndexer {
+        config: IndexerConfig {
+            api_key: String::new(),
+            ..cfg
+        },
+        has_api_key,
+    }
 }
 
 /// Keep an indexer's saved key when the form leaves it empty, by id.
@@ -44,9 +50,13 @@ fn validate(ix: &IndexerConfig) -> Result<()> {
     if ix.name.trim().is_empty() {
         return Err(Error::BadRequest("Every indexer needs a name".into()));
     }
-    let url = reqwest::Url::parse(ix.url.trim()).map_err(|_| Error::BadRequest(format!("{}: the URL isn't valid", ix.name)))?;
+    let url = reqwest::Url::parse(ix.url.trim())
+        .map_err(|_| Error::BadRequest(format!("{}: the URL isn't valid", ix.name)))?;
     if !matches!(url.scheme(), "http" | "https") {
-        return Err(Error::BadRequest(format!("{}: the URL must start with http:// or https://", ix.name)));
+        return Err(Error::BadRequest(format!(
+            "{}: the URL must start with http:// or https://",
+            ix.name
+        )));
     }
     Ok(())
 }
@@ -58,7 +68,11 @@ async fn list(req: HttpRequest, ix: web::Data<Indexers>) -> Result<impl Responde
 }
 
 #[put("")]
-async fn update(req: HttpRequest, ix: web::Data<Indexers>, body: web::Json<Vec<IndexerConfig>>) -> Result<impl Responder> {
+async fn update(
+    req: HttpRequest,
+    ix: web::Data<Indexers>,
+    body: web::Json<Vec<IndexerConfig>>,
+) -> Result<impl Responder> {
     users::require(&req, Permission::SettingsManage).await?;
     let mut incoming = body.into_inner();
     if incoming.len() > 100 {
@@ -75,7 +89,10 @@ async fn update(req: HttpRequest, ix: web::Data<Indexers>, body: web::Json<Vec<I
     }
     let changed: Vec<IndexerConfig>;
     {
-        let mut cfg = ix.config.write().map_err(|e| color_eyre::eyre::eyre!("Lock error: {e}"))?;
+        let mut cfg = ix
+            .config
+            .write()
+            .map_err(|e| color_eyre::eyre::eyre!("Lock error: {e}"))?;
         let saved = cfg.indexers.clone();
         cfg.indexers = merge_keys(incoming, &saved);
         save_config(&cfg)?;
@@ -83,14 +100,23 @@ async fn update(req: HttpRequest, ix: web::Data<Indexers>, body: web::Json<Vec<I
         changed = cfg
             .indexers
             .iter()
-            .filter(|n| saved.iter().find(|s| s.id == n.id).is_none_or(|s| s.url != n.url || s.api_path != n.api_path || s.api_key != n.api_key))
+            .filter(|n| {
+                saved.iter().find(|s| s.id == n.id).is_none_or(|s| {
+                    s.url != n.url || s.api_path != n.api_path || s.api_key != n.api_key
+                })
+            })
             .cloned()
             .collect();
     }
     for c in changed {
         ix.reset_health(&c.id).await?;
         let id = c.id.clone();
-        ix.db.write(move |db| db.execute("DELETE FROM indexer_caps WHERE indexer_id = ?1", [id]).map(|_| ())).await?;
+        ix.db
+            .write(move |db| {
+                db.execute("DELETE FROM indexer_caps WHERE indexer_id = ?1", [id])
+                    .map(|_| ())
+            })
+            .await?;
     }
     Ok(HttpResponse::Ok().json(ix.list().into_iter().map(redact).collect::<Vec<_>>()))
 }
@@ -103,7 +129,11 @@ struct TestResult {
 /// Try an indexer's settings (the saved key when the form's is empty) by
 /// fetching its capabilities.
 #[post("/test")]
-async fn test(req: HttpRequest, ix: web::Data<Indexers>, body: web::Json<IndexerConfig>) -> Result<impl Responder> {
+async fn test(
+    req: HttpRequest,
+    ix: web::Data<Indexers>,
+    body: web::Json<IndexerConfig>,
+) -> Result<impl Responder> {
     users::require(&req, Permission::SettingsManage).await?;
     let mut cfg = body.into_inner();
     validate(&cfg)?;
@@ -116,18 +146,32 @@ async fn test(req: HttpRequest, ix: web::Data<Indexers>, body: web::Json<Indexer
     let body = ix
         .call(&cfg, vec![("t".into(), "caps".into())])
         .await
-        .map_err(|e| Error::UpstreamError(e))?;
-    let caps = super::newznab::parse_caps(&body).map_err(|e| Error::UpstreamError(e.to_string()))?;
+        .map_err(Error::UpstreamError)?;
+    let caps =
+        super::newznab::parse_caps(&body).map_err(|e| Error::UpstreamError(e.to_string()))?;
     // A search proves the key works; caps alone often doesn't need one.
-    let probe = ix.call(&cfg, vec![("t".into(), "search".into()), ("limit".into(), "1".into())]).await;
-    if let Err(e) = probe.and_then(|b| super::newznab::parse_results(&b).map(|_| ()).map_err(|e| e.to_string())) {
+    let probe = ix
+        .call(
+            &cfg,
+            vec![("t".into(), "search".into()), ("limit".into(), "1".into())],
+        )
+        .await;
+    if let Err(e) = probe.and_then(|b| {
+        super::newznab::parse_results(&b)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }) {
         return Err(Error::UpstreamError(e));
     }
     Ok(HttpResponse::Ok().json(TestResult { caps }))
 }
 
 #[post("/{id}/caps")]
-async fn refresh_caps(req: HttpRequest, ix: web::Data<Indexers>, id: web::Path<String>) -> Result<impl Responder> {
+async fn refresh_caps(
+    req: HttpRequest,
+    ix: web::Data<Indexers>,
+    id: web::Path<String>,
+) -> Result<impl Responder> {
     users::require(&req, Permission::SettingsManage).await?;
     let cfg = ix.get(&id)?;
     Ok(HttpResponse::Ok().json(ix.refresh_caps(&cfg).await?))
@@ -135,7 +179,11 @@ async fn refresh_caps(req: HttpRequest, ix: web::Data<Indexers>, id: web::Path<S
 
 /// Clear an indexer's failure back-off.
 #[delete("/{id}/failures")]
-async fn reset(req: HttpRequest, ix: web::Data<Indexers>, id: web::Path<String>) -> Result<impl Responder> {
+async fn reset(
+    req: HttpRequest,
+    ix: web::Data<Indexers>,
+    id: web::Path<String>,
+) -> Result<impl Responder> {
     users::require(&req, Permission::SettingsManage).await?;
     ix.get(&id)?;
     ix.reset_health(&id).await?;
@@ -158,19 +206,24 @@ struct IndexerSummary {
 async fn indexer_status(req: HttpRequest, ix: web::Data<Indexers>) -> Result<impl Responder> {
     users::require(&req, Permission::IndexersSearch).await?;
     let all = ix.status().await?;
-    let out: Vec<IndexerSummary> = ix
-        .list()
-        .into_iter()
-        .map(|c| IndexerSummary {
-            status: all.iter().find(|s| s.id == c.id).cloned().unwrap_or(super::IndexerStatus { id: c.id.clone(), ..Default::default() }),
-            id: c.id,
-            name: c.name,
-            enabled: c.enabled,
-            priority: c.priority,
-            api_limit: c.api_limit,
-            grab_limit: c.grab_limit,
-        })
-        .collect();
+    let out: Vec<IndexerSummary> =
+        ix.list()
+            .into_iter()
+            .map(|c| IndexerSummary {
+                status: all.iter().find(|s| s.id == c.id).cloned().unwrap_or(
+                    super::IndexerStatus {
+                        id: c.id.clone(),
+                        ..Default::default()
+                    },
+                ),
+                id: c.id,
+                name: c.name,
+                enabled: c.enabled,
+                priority: c.priority,
+                api_limit: c.api_limit,
+                grab_limit: c.grab_limit,
+            })
+            .collect();
     Ok(HttpResponse::Ok().json(out))
 }
 
@@ -191,25 +244,48 @@ struct SearchResponse {
 }
 
 #[get("/search")]
-async fn search(req: HttpRequest, ix: web::Data<Indexers>, params: web::Query<SearchParams>) -> Result<impl Responder> {
+async fn search(
+    req: HttpRequest,
+    ix: web::Data<Indexers>,
+    params: web::Query<SearchParams>,
+) -> Result<impl Responder> {
     users::require(&req, Permission::IndexersSearch).await?;
-    let SearchParams { mut query, indexers, cat } = params.into_inner();
-    query.q = query.q.map(|q| q.trim().to_string()).filter(|q| !q.is_empty());
+    let SearchParams {
+        mut query,
+        indexers,
+        cat,
+    } = params.into_inner();
+    query.q = query
+        .q
+        .map(|q| q.trim().to_string())
+        .filter(|q| !q.is_empty());
     if let Some(q) = &query.q
         && q.len() > 300
     {
         return Err(Error::BadRequest("The search is too long".into()));
     }
     if let Some(cat) = cat {
-        query.categories = cat.split(',').filter_map(|c| c.trim().parse().ok()).collect();
+        query.categories = cat
+            .split(',')
+            .filter_map(|c| c.trim().parse().ok())
+            .collect();
     }
-    if query.q.is_none() && query.imdbid.is_none() && query.tvdbid.is_none() && query.tmdbid.is_none() {
+    if query.q.is_none()
+        && query.imdbid.is_none()
+        && query.tvdbid.is_none()
+        && query.tmdbid.is_none()
+    {
         return Err(Error::BadRequest("Enter something to search for".into()));
     }
     if query.kind.is_none() {
         query.kind = Some(SearchKind::Search);
     }
-    let only = indexers.map(|s| s.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect());
+    let only = indexers.map(|s| {
+        s.split(',')
+            .map(|x| x.trim().to_string())
+            .filter(|x| !x.is_empty())
+            .collect()
+    });
     if ix.list().iter().all(|i| !i.enabled) {
         return Err(Error::ServiceUnavailable("No indexers are set up".into()));
     }
@@ -300,23 +376,34 @@ async fn grab(
                 GrabTarget::Sonarr => ("Sonarr", sonarr.post("/release/push")),
                 _ => ("Radarr", radarr.post("/release/push")),
             };
-            let resp = request
-                .json(&push)
-                .send()
-                .await
-                .map_err(|e| Error::UpstreamError(format!("{name}: {}", crate::http_error::scrub_secrets(&e.to_string()))))?;
+            let resp = request.json(&push).send().await.map_err(|e| {
+                Error::UpstreamError(format!(
+                    "{name}: {}",
+                    crate::http_error::scrub_secrets(&e.to_string())
+                ))
+            })?;
             let status = resp.status();
             let value: serde_json::Value = resp.json().await.unwrap_or_default();
             if !status.is_success() {
-                return Err(Error::UpstreamError(format!("{name} refused it: {}", arr_error(&value, status))));
+                return Err(Error::UpstreamError(format!(
+                    "{name} refused it: {}",
+                    arr_error(&value, status)
+                )));
             }
             // Push answers 200 with the parsed release; a rejection lists why.
             let rejections = arr_rejections(&value);
             if !rejections.is_empty() {
-                return Err(Error::BadRequest(format!("{name} rejected it: {}", rejections.join("; "))));
+                return Err(Error::BadRequest(format!(
+                    "{name} rejected it: {}",
+                    rejections.join("; ")
+                )));
             }
             Ok(HttpResponse::Ok().json(GrabResponse {
-                target: if target == GrabTarget::Sonarr { "sonarr" } else { "radarr" },
+                target: if target == GrabTarget::Sonarr {
+                    "sonarr"
+                } else {
+                    "radarr"
+                },
                 job_id: None,
                 message: format!("Sent \"{}\" to {name}", cached.release.title),
             }))
@@ -326,13 +413,21 @@ async fn grab(
 
 /// Why Sonarr or Radarr turned a pushed release down (empty when approved).
 fn arr_rejections(value: &serde_json::Value) -> Vec<String> {
-    let one = if value.is_array() { value.get(0) } else { Some(value) };
+    let one = if value.is_array() {
+        value.get(0)
+    } else {
+        Some(value)
+    };
     let one = one.filter(|v| v.get("approved").and_then(|a| a.as_bool()) == Some(false));
     one.and_then(|v| v.get("rejections"))
         .and_then(|r| r.as_array())
         .map(|a| {
             a.iter()
-                .filter_map(|r| r.as_str().map(String::from).or_else(|| r.get("reason").and_then(|x| x.as_str()).map(String::from)))
+                .filter_map(|r| {
+                    r.as_str()
+                        .map(String::from)
+                        .or_else(|| r.get("reason").and_then(|x| x.as_str()).map(String::from))
+                })
                 .collect()
         })
         .unwrap_or_default()
@@ -340,11 +435,18 @@ fn arr_rejections(value: &serde_json::Value) -> Vec<String> {
 
 fn arr_error(value: &serde_json::Value, status: reqwest::StatusCode) -> String {
     if let Some(arr) = value.as_array()
-        && let Some(msg) = arr.iter().filter_map(|e| e.get("errorMessage").and_then(|m| m.as_str())).next()
+        && let Some(msg) = arr
+            .iter()
+            .filter_map(|e| e.get("errorMessage").and_then(|m| m.as_str()))
+            .next()
     {
         return msg.to_string();
     }
-    value.get("message").and_then(|m| m.as_str()).map(String::from).unwrap_or_else(|| format!("HTTP {status}"))
+    value
+        .get("message")
+        .and_then(|m| m.as_str())
+        .map(String::from)
+        .unwrap_or_else(|| format!("HTTP {status}"))
 }
 
 pub fn configure(cfg: &mut web::ServiceConfig) {
@@ -366,7 +468,13 @@ mod tests {
     use super::*;
 
     fn ix(id: &str, key: &str) -> IndexerConfig {
-        IndexerConfig { id: id.into(), name: id.into(), url: "https://x".into(), api_key: key.into(), ..Default::default() }
+        IndexerConfig {
+            id: id.into(),
+            name: id.into(),
+            url: "https://x".into(),
+            api_key: key.into(),
+            ..Default::default()
+        }
     }
 
     #[test]

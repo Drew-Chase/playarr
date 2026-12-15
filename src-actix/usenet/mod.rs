@@ -83,13 +83,20 @@ impl SpeedMeter {
             .lock()
             .map(|s| {
                 let recent: Vec<u64> = s.iter().rev().take(3).map(|x| x.bytes).collect();
-                if recent.is_empty() { 0 } else { recent.iter().sum::<u64>() / recent.len() as u64 }
+                if recent.is_empty() {
+                    0
+                } else {
+                    recent.iter().sum::<u64>() / recent.len() as u64
+                }
             })
             .unwrap_or(0)
     }
 
     pub fn history(&self) -> Vec<SpeedSample> {
-        self.samples.lock().map(|s| s.iter().copied().collect()).unwrap_or_default()
+        self.samples
+            .lock()
+            .map(|s| s.iter().copied().collect())
+            .unwrap_or_default()
     }
 }
 
@@ -113,7 +120,10 @@ pub struct Usenet {
 
 impl Usenet {
     pub fn new(config: SharedConfig, db: Db) -> Self {
-        let cache_mb = config.read().map(|c| c.usenet.article_cache_mb).unwrap_or(128);
+        let cache_mb = config
+            .read()
+            .map(|c| c.usenet.article_cache_mb)
+            .unwrap_or(128);
         let usenet = Self {
             engine: Arc::new(engine::Engine::new(cache_mb)),
             par2: Arc::new(Mutex::new(std::collections::HashMap::new())),
@@ -136,11 +146,17 @@ impl Usenet {
 
     /// Load the saved queue and start the background tasks. Call once.
     pub async fn start(&self) -> color_eyre::eyre::Result<()> {
-        let jobs = self.db.read(queue::load_active).await.map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+        let jobs = self
+            .db
+            .read(queue::load_active)
+            .await
+            .map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
         if !jobs.is_empty() {
             info!("Restored {} Usenet job(s) from the database", jobs.len());
         }
-        self.lock_queue().map_err(|e| color_eyre::eyre::eyre!("{e}"))?.restore(jobs);
+        self.lock_queue()
+            .map_err(|e| color_eyre::eyre::eyre!("{e}"))?
+            .restore(jobs);
         let this = self.clone();
         actix_web::rt::spawn(async move { this.persist_loop().await });
         let this = self.clone();
@@ -158,7 +174,10 @@ impl Usenet {
     }
 
     pub fn usenet_config(&self) -> UsenetConfig {
-        self.config.read().map(|c| c.usenet.clone()).unwrap_or_default()
+        self.config
+            .read()
+            .map(|c| c.usenet.clone())
+            .unwrap_or_default()
     }
 
     pub(crate) fn lock_queue(&self) -> Result<MutexGuard<'_, Queue>> {
@@ -210,15 +229,14 @@ impl Usenet {
         if snaps.is_empty() {
             return Ok(());
         }
-        self.db.write(move |c| queue::save_snapshots(c, &snaps)).await
+        self.db
+            .write(move |c| queue::save_snapshots(c, &snaps))
+            .await
     }
 
     /// Enabled servers, primary first.
     pub fn servers(&self) -> Arc<Vec<Arc<ServerPool>>> {
-        self.servers
-            .read()
-            .map(|s| s.clone())
-            .unwrap_or_default()
+        self.servers.read().map(|s| s.clone()).unwrap_or_default()
     }
 
     /// Rebuild the server pools after the settings change. Servers whose

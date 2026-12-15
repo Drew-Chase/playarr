@@ -72,7 +72,10 @@ impl JobStatus {
 
     /// Downloaded and being verified, repaired, unpacked or moved.
     pub fn is_post_processing(self) -> bool {
-        matches!(self, Self::Verifying | Self::Repairing | Self::Unpacking | Self::Moving | Self::Running)
+        matches!(
+            self,
+            Self::Verifying | Self::Repairing | Self::Unpacking | Self::Moving | Self::Running
+        )
     }
 }
 
@@ -103,7 +106,10 @@ pub struct Bits {
 
 impl Bits {
     pub fn new(len: usize) -> Self {
-        Self { words: vec![0; len.div_ceil(64)], len }
+        Self {
+            words: vec![0; len.div_ceil(64)],
+            len,
+        }
     }
 
     pub fn get(&self, i: usize) -> bool {
@@ -125,10 +131,6 @@ impl Bits {
         self.words.iter().map(|w| w.count_ones() as usize).sum()
     }
 
-    pub fn clear(&mut self) {
-        self.words.iter_mut().for_each(|w| *w = 0);
-    }
-
     pub fn to_bytes(&self) -> Vec<u8> {
         self.words.iter().flat_map(|w| w.to_le_bytes()).collect()
     }
@@ -137,8 +139,8 @@ impl Bits {
     pub fn from_bytes(bytes: &[u8], len: usize) -> Self {
         let mut bits = Self::new(len);
         if bytes.len() == bits.words.len() * 8 {
-            for (i, chunk) in bytes.chunks_exact(8).enumerate() {
-                bits.words[i] = u64::from_le_bytes(chunk.try_into().unwrap_or_default());
+            for (i, chunk) in bytes.as_chunks::<8>().0.iter().enumerate() {
+                bits.words[i] = u64::from_le_bytes(*chunk);
             }
         }
         bits
@@ -153,7 +155,9 @@ pub enum FileKind {
     /// The small par2 file holding only the file list and checksums.
     Par2Index,
     /// A par2 recovery volume holding `blocks` recovery blocks.
-    Par2Volume { blocks: u32 },
+    Par2Volume {
+        blocks: u32,
+    },
 }
 
 impl FileKind {
@@ -292,11 +296,19 @@ pub struct Job {
 
 impl Job {
     pub fn total_bytes(&self) -> u64 {
-        self.files.iter().filter(|f| !f.deferred).map(JobFile::bytes).sum()
+        self.files
+            .iter()
+            .filter(|f| !f.deferred)
+            .map(JobFile::bytes)
+            .sum()
     }
 
     pub fn downloaded_bytes(&self) -> u64 {
-        self.files.iter().filter(|f| !f.deferred).map(|f| f.bytes_done).sum()
+        self.files
+            .iter()
+            .filter(|f| !f.deferred)
+            .map(|f| f.bytes_done)
+            .sum()
     }
 
     pub fn missing_articles(&self) -> usize {
@@ -305,7 +317,10 @@ impl Job {
 
     /// Every non-deferred file downloaded or given up on.
     pub fn download_complete(&self) -> bool {
-        self.files.iter().filter(|f| !f.deferred).all(JobFile::is_complete)
+        self.files
+            .iter()
+            .filter(|f| !f.deferred)
+            .all(JobFile::is_complete)
     }
 
     pub fn log(&mut self, stage: &str, message: impl Into<String>, ok: bool) {
@@ -346,7 +361,10 @@ pub enum AddError {
 
 /// SABnzbd-style job ids, which Sonarr and Radarr store as the download id.
 pub fn new_job_id() -> String {
-    format!("SABnzbd_nzo_{}", &uuid::Uuid::new_v4().simple().to_string()[..12])
+    format!(
+        "SABnzbd_nzo_{}",
+        &uuid::Uuid::new_v4().simple().to_string()[..12]
+    )
 }
 
 /// Job name and password from an NZB and how it was added. A
@@ -384,7 +402,12 @@ pub fn job_name(new: &NewJob, nzb: &Nzb) -> (String, Option<String>) {
         (None, Some((n, p))) if !p.trim().is_empty() => (n.to_string(), Some(p.trim().to_string())),
         (pw, _) => (name, pw),
     };
-    let password = new.password.clone().filter(|p| !p.is_empty()).or(password).or_else(|| nzb.password.clone());
+    let password = new
+        .password
+        .clone()
+        .filter(|p| !p.is_empty())
+        .or(password)
+        .or_else(|| nzb.password.clone());
     (nzb::sanitize_file_name(name.trim()), password)
 }
 
@@ -423,7 +446,11 @@ pub struct Queue {
 impl Queue {
     /// Queue order: priority (force first), then position.
     pub fn sort(&mut self) {
-        self.jobs.sort_by(|a, b| b.priority.cmp(&a.priority).then(a.position.cmp(&b.position)));
+        self.jobs.sort_by(|a, b| {
+            b.priority
+                .cmp(&a.priority)
+                .then(a.position.cmp(&b.position))
+        });
     }
 
     pub fn get(&self, id: &str) -> Option<&Job> {
@@ -458,14 +485,21 @@ impl Queue {
     /// the queue does. Positions are renumbered.
     pub fn move_to(&mut self, id: &str, index: usize) -> bool {
         self.sort();
-        let Some(from) = self.jobs.iter().position(|j| j.id == id) else { return false };
+        let Some(from) = self.jobs.iter().position(|j| j.id == id) else {
+            return false;
+        };
         let job = self.jobs.remove(from);
         let index = index.min(self.jobs.len());
         // Dragging across a priority boundary takes the neighbour's priority,
         // otherwise sorting would put the job straight back.
-        let neighbour = self.jobs.get(index).or_else(|| index.checked_sub(1).and_then(|i| self.jobs.get(i)));
+        let neighbour = self
+            .jobs
+            .get(index)
+            .or_else(|| index.checked_sub(1).and_then(|i| self.jobs.get(i)));
         let priority = match neighbour {
-            Some(n) if n.priority != job.priority && job.priority != UsenetPriority::Force => n.priority,
+            Some(n) if n.priority != job.priority && job.priority != UsenetPriority::Force => {
+                n.priority
+            }
             _ => job.priority,
         };
         self.jobs.insert(index, Job { priority, ..job });
@@ -488,14 +522,20 @@ impl Queue {
             return Err(AddError::Duplicate(dup));
         }
         let category = resolve_category(cfg, new.category.as_deref().or(nzb.category.as_deref()));
-        let priority = new.priority.unwrap_or_else(|| category_priority(cfg, &category));
+        let priority = new
+            .priority
+            .unwrap_or_else(|| category_priority(cfg, &category));
         let work_dir = self.unique_work_dir(cfg, &name)?;
         let mut job = Job {
             id: new_job_id(),
             name,
             category,
             priority,
-            status: if new.paused { JobStatus::Paused } else { JobStatus::Queued },
+            status: if new.paused {
+                JobStatus::Paused
+            } else {
+                JobStatus::Queued
+            },
             position: self.take_position(),
             password,
             nzb_hash: hash,
@@ -543,7 +583,8 @@ impl Queue {
     }
 
     fn unique_work_dir(&self, cfg: &UsenetConfig, name: &str) -> Result<PathBuf, AddError> {
-        let base = incomplete_dir(cfg).ok_or_else(|| AddError::NotConfigured("no download folder".into()))?;
+        let base = incomplete_dir(cfg)
+            .ok_or_else(|| AddError::NotConfigured("no download folder".into()))?;
         let mut dir = base.join(name);
         let mut n = 1;
         while dir.exists() || self.jobs.iter().any(|j| j.work_dir == dir) {
@@ -599,11 +640,25 @@ pub fn insert_job(c: &mut rusqlite::Connection, job: &Job) -> rusqlite::Result<(
         tx.execute(
             "INSERT INTO usenet_files (job_id, idx, name, done, missing, deferred, crc_errors)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![job.id, i as i64, f.name, f.done.to_bytes(), f.missing.to_bytes(), f.deferred, f.crc_errors],
+            params![
+                job.id,
+                i as i64,
+                f.name,
+                f.done.to_bytes(),
+                f.missing.to_bytes(),
+                f.deferred,
+                f.crc_errors
+            ],
         )?;
     }
     tx.commit()
 }
+
+/// A file's stored progress: name, done bits, missing bits, deferred, CRC errors.
+pub type FileSnapshot = (String, Vec<u8>, Vec<u8>, bool, u32);
+
+/// A failed job's name, category, priority, password and NZB, for a retry.
+pub type FailedJobNzb = (String, String, String, Option<String>, Vec<u8>);
 
 /// The parts of a job that change while it runs.
 #[derive(Debug, Clone)]
@@ -622,7 +677,7 @@ pub struct JobSnapshot {
     pub missing_articles: i64,
     pub fail_message: Option<String>,
     pub post_log: String,
-    pub files: Option<Vec<(String, Vec<u8>, Vec<u8>, bool, u32)>>,
+    pub files: Option<Vec<FileSnapshot>>,
 }
 
 impl Job {
@@ -646,7 +701,15 @@ impl Job {
             files: with_files.then(|| {
                 self.files
                     .iter()
-                    .map(|f| (f.name.clone(), f.done.to_bytes(), f.missing.to_bytes(), f.deferred, f.crc_errors))
+                    .map(|f| {
+                        (
+                            f.name.clone(),
+                            f.done.to_bytes(),
+                            f.missing.to_bytes(),
+                            f.deferred,
+                            f.crc_errors,
+                        )
+                    })
                     .collect()
             }),
         }
@@ -743,7 +806,24 @@ pub fn load_active(c: &rusqlite::Connection) -> rusqlite::Result<Vec<Job>> {
     })?;
     let mut jobs = Vec::new();
     for row in rows {
-        let (id, name, category, priority, status, position, password, hash, raw, source, added_at, started_at, secs, work_dir, post_log, fail) = row?;
+        let (
+            id,
+            name,
+            category,
+            priority,
+            status,
+            position,
+            password,
+            hash,
+            raw,
+            source,
+            added_at,
+            started_at,
+            secs,
+            work_dir,
+            post_log,
+            fail,
+        ) = row?;
         let Ok(parsed) = nzb::parse(&raw) else {
             log::warn!("Dropping queued job {name}: its stored NZB no longer parses");
             continue;
@@ -881,7 +961,11 @@ pub fn load_history(
 }
 
 /// A completed job with this hash or name, for duplicate checks.
-pub fn completed_duplicate(c: &rusqlite::Connection, hash: &str, name: &str) -> rusqlite::Result<Option<String>> {
+pub fn completed_duplicate(
+    c: &rusqlite::Connection,
+    hash: &str,
+    name: &str,
+) -> rusqlite::Result<Option<String>> {
     c.query_row(
         "SELECT name FROM usenet_jobs WHERE status = 'completed' AND (nzb_hash = ?1 OR name = ?2 COLLATE NOCASE) LIMIT 1",
         params![hash, name],
@@ -891,7 +975,10 @@ pub fn completed_duplicate(c: &rusqlite::Connection, hash: &str, name: &str) -> 
 }
 
 /// The stored NZB and settings of a failed job, to queue it again.
-pub fn failed_job_nzb(c: &rusqlite::Connection, id: &str) -> rusqlite::Result<Option<(String, String, String, Option<String>, Vec<u8>)>> {
+pub fn failed_job_nzb(
+    c: &rusqlite::Connection,
+    id: &str,
+) -> rusqlite::Result<Option<FailedJobNzb>> {
     c.query_row(
         "SELECT name, category, priority, password, nzb FROM usenet_jobs WHERE id = ?1 AND status = 'failed' AND length(nzb) > 0",
         [id],
@@ -925,7 +1012,12 @@ mod tests {
             ("z.par2", vec![("idx@x", 10)]),
             ("a.vol0+1.par2", vec![("vol@x", 50)]),
         ];
-        NewJob { data: nzb::build(&files, None), filename: Some(format!("{name}.nzb")), source: "upload".into(), ..Default::default() }
+        NewJob {
+            data: nzb::build(&files, None),
+            filename: Some(format!("{name}.nzb")),
+            source: "upload".into(),
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -937,24 +1029,44 @@ mod tests {
         assert_eq!(b.count(), 2);
         let back = Bits::from_bytes(&b.to_bytes(), 70);
         assert_eq!(back, b);
-        assert_eq!(Bits::from_bytes(&[1, 2], 70).count(), 0, "wrong size ignored");
+        assert_eq!(
+            Bits::from_bytes(&[1, 2], 70).count(),
+            0,
+            "wrong size ignored"
+        );
     }
 
     #[test]
     fn file_kinds() {
         assert_eq!(FileKind::from_name("x.part01.rar"), FileKind::Data);
         assert_eq!(FileKind::from_name("x.PAR2"), FileKind::Par2Index);
-        assert_eq!(FileKind::from_name("x.vol07+08.par2"), FileKind::Par2Volume { blocks: 8 });
-        assert_eq!(FileKind::from_name("x.vol000-001.par2"), FileKind::Par2Volume { blocks: 1 });
+        assert_eq!(
+            FileKind::from_name("x.vol07+08.par2"),
+            FileKind::Par2Volume { blocks: 8 }
+        );
+        assert_eq!(
+            FileKind::from_name("x.vol000-001.par2"),
+            FileKind::Par2Volume { blocks: 1 }
+        );
     }
 
     #[test]
     fn names_passwords_and_categories() {
         let nzb = nzb::parse(&nzb::build(&[("f.bin", vec![("a@b", 1)])], Some("meta"))).unwrap();
-        let mut n = NewJob { filename: Some("dir/Show.S01E01{{secret}}.nzb".into()), ..Default::default() };
-        assert_eq!(job_name(&n, &nzb), ("Show.S01E01".into(), Some("secret".into())));
+        let mut n = NewJob {
+            filename: Some("dir/Show.S01E01{{secret}}.nzb".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            job_name(&n, &nzb),
+            ("Show.S01E01".into(), Some("secret".into()))
+        );
         n.filename = Some("Movie (2020).nzb".into());
-        assert_eq!(job_name(&n, &nzb), ("Movie (2020)".into(), Some("meta".into())), "falls back to NZB meta");
+        assert_eq!(
+            job_name(&n, &nzb),
+            ("Movie (2020)".into(), Some("meta".into())),
+            "falls back to NZB meta"
+        );
         n.password = Some("given".into());
         assert_eq!(job_name(&n, &nzb).1.as_deref(), Some("given"));
 
@@ -980,17 +1092,27 @@ mod tests {
         assert_eq!(job.total_bytes(), 210);
         q.jobs.push(job);
 
-        assert!(matches!(q.create(&c, n.clone()), Err(AddError::Duplicate(_))), "same hash");
+        assert!(
+            matches!(q.create(&c, n.clone()), Err(AddError::Duplicate(_))),
+            "same hash"
+        );
         let mut renamed = new("Show", &["other@x"]);
         renamed.filename = Some("SHOW.nzb".into());
-        assert!(matches!(q.create(&c, renamed), Err(AddError::Duplicate(_))), "same name");
+        assert!(
+            matches!(q.create(&c, renamed), Err(AddError::Duplicate(_))),
+            "same name"
+        );
     }
 
     #[test]
     fn ordering_and_moving() {
         let c = cfg();
         let mut q = Queue::default();
-        for (name, prio) in [("a", UsenetPriority::Normal), ("b", UsenetPriority::Normal), ("c", UsenetPriority::High)] {
+        for (name, prio) in [
+            ("a", UsenetPriority::Normal),
+            ("b", UsenetPriority::Normal),
+            ("c", UsenetPriority::High),
+        ] {
             let mut n = new(name, &[&format!("{name}@x")]);
             n.priority = Some(prio);
             let j = q.create(&c, n).unwrap();
@@ -1001,7 +1123,11 @@ mod tests {
         assert_eq!(names(&q), ["c", "a", "b"]);
         let b = q.jobs[2].id.clone();
         assert!(q.move_to(&b, 0));
-        assert_eq!(names(&q), ["b", "c", "a"], "moving to the top takes the high priority");
+        assert_eq!(
+            names(&q),
+            ["b", "c", "a"],
+            "moving to the top takes the high priority"
+        );
         assert_eq!(q.get(&b).unwrap().priority, UsenetPriority::High);
     }
 
@@ -1020,25 +1146,41 @@ mod tests {
         job.files[rar].missing.set(0, true);
         job.status = JobStatus::Downloading;
         let snap = job.snapshot(true);
-        db.write(move |conn| save_snapshots(conn, &[snap])).await.unwrap();
+        db.write(move |conn| save_snapshots(conn, &[snap]))
+            .await
+            .unwrap();
 
         let loaded = db.read(load_active).await.unwrap();
         assert_eq!(loaded.len(), 1);
         let l = &loaded[0];
         assert_eq!(l.id, id);
-        assert_eq!(l.status, JobStatus::Queued, "downloading jobs restart queued");
+        assert_eq!(
+            l.status,
+            JobStatus::Queued,
+            "downloading jobs restart queued"
+        );
         assert!(l.files[rar].done.get(1) && l.files[rar].missing.get(0));
         assert_eq!(l.files[rar].bytes_done, 100);
 
         job.status = JobStatus::Failed;
         job.fail_message = Some("nope".into());
         let snap = job.snapshot(false);
-        db.write(move |conn| finish_job(conn, &snap, None)).await.unwrap();
+        db.write(move |conn| finish_job(conn, &snap, None))
+            .await
+            .unwrap();
         assert!(db.read(load_active).await.unwrap().is_empty());
-        let (hist, total) = db.read(|c| load_history(c, None, None, false, 0, 10)).await.unwrap();
+        let (hist, total) = db
+            .read(|c| load_history(c, None, None, false, 0, 10))
+            .await
+            .unwrap();
         assert_eq!(total, 1);
         assert!(hist[0].can_retry, "failed jobs keep their NZB");
         let id2 = id.clone();
-        assert!(db.read(move |c| failed_job_nzb(c, &id2)).await.unwrap().is_some());
+        assert!(
+            db.read(move |c| failed_job_nzb(c, &id2))
+                .await
+                .unwrap()
+                .is_some()
+        );
     }
 }

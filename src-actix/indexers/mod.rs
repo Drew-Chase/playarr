@@ -111,7 +111,10 @@ impl Indexers {
     }
 
     pub fn list(&self) -> Vec<IndexerConfig> {
-        self.config.read().map(|c| c.indexers.clone()).unwrap_or_default()
+        self.config
+            .read()
+            .map(|c| c.indexers.clone())
+            .unwrap_or_default()
     }
 
     pub fn get(&self, id: &str) -> Result<IndexerConfig> {
@@ -129,7 +132,11 @@ impl Indexers {
     }
 
     /// One request to an indexer's API. Errors are scrubbed of the key.
-    async fn call(&self, cfg: &IndexerConfig, mut query: Vec<(String, String)>) -> std::result::Result<Vec<u8>, String> {
+    async fn call(
+        &self,
+        cfg: &IndexerConfig,
+        mut query: Vec<(String, String)>,
+    ) -> std::result::Result<Vec<u8>, String> {
         if !cfg.api_key.is_empty() {
             query.push(("apikey".into(), cfg.api_key.clone()));
         }
@@ -149,7 +156,10 @@ impl Indexers {
                 }
             })?;
         let status = resp.status();
-        let body = resp.bytes().await.map_err(|e| crate::http_error::scrub_secrets(&e.to_string()))?;
+        let body = resp
+            .bytes()
+            .await
+            .map_err(|e| crate::http_error::scrub_secrets(&e.to_string()))?;
         if !status.is_success() {
             // Many indexers still send a Newznab <error> with the status.
             if let Err(newznab::ParseError::Api(e)) = newznab::parse_results(&body) {
@@ -166,8 +176,12 @@ impl Indexers {
             .call(cfg, vec![("t".into(), "caps".into())])
             .await
             .map_err(|e| Error::UpstreamError(format!("{}: {e}", cfg.name)))?;
-        let caps = newznab::parse_caps(&body).map_err(|e| Error::UpstreamError(format!("{}: {e}", cfg.name)))?;
-        let (id, json) = (cfg.id.clone(), serde_json::to_string(&caps).unwrap_or_default());
+        let caps = newznab::parse_caps(&body)
+            .map_err(|e| Error::UpstreamError(format!("{}: {e}", cfg.name)))?;
+        let (id, json) = (
+            cfg.id.clone(),
+            serde_json::to_string(&caps).unwrap_or_default(),
+        );
         self.db
             .write(move |c| {
                 c.execute(
@@ -188,9 +202,11 @@ impl Indexers {
         let stored: Option<(String, i64)> = self
             .db
             .read(move |c| {
-                c.query_row("SELECT caps, fetched_at FROM indexer_caps WHERE indexer_id = ?1", [id], |r| {
-                    Ok((r.get(0)?, r.get(1)?))
-                })
+                c.query_row(
+                    "SELECT caps, fetched_at FROM indexer_caps WHERE indexer_id = ?1",
+                    [id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
                 .optional()
             })
             .await?;
@@ -203,7 +219,9 @@ impl Indexers {
         match self.refresh_caps(cfg).await {
             Ok(c) => Ok(c),
             // An old copy beats none.
-            Err(e) => stored.and_then(|(j, _)| serde_json::from_str(&j).ok()).ok_or(e),
+            Err(e) => stored
+                .and_then(|(j, _)| serde_json::from_str(&j).ok())
+                .ok_or(e),
         }
     }
 
@@ -244,7 +262,10 @@ impl Indexers {
             .await
             .ok()
             .and_then(|all| all.into_iter().find(|s| s.id == id))
-            .unwrap_or(IndexerStatus { id: id.to_string(), ..Default::default() })
+            .unwrap_or(IndexerStatus {
+                id: id.to_string(),
+                ..Default::default()
+            })
     }
 
     async fn record(&self, id: &str, query: bool, grab: bool, error: Option<String>) {
@@ -306,7 +327,10 @@ impl Indexers {
     fn unavailable(cfg: &IndexerConfig, status: &IndexerStatus, grab: bool) -> Option<String> {
         if let Some(until) = status.disabled_until.filter(|u| *u > now()) {
             let mins = (until - now()).div_euclid(60) + 1;
-            return Some(format!("paused for {mins} min after {} failures", status.failures));
+            return Some(format!(
+                "paused for {mins} min after {} failures",
+                status.failures
+            ));
         }
         if grab {
             if let Some(limit) = cfg.grab_limit.filter(|l| status.grabs_today >= *l as i64) {
@@ -318,7 +342,12 @@ impl Indexers {
         None
     }
 
-    async fn search_one(&self, cfg: IndexerConfig, query: Query, limit: u32) -> (IndexerOutcome, Vec<Release>) {
+    async fn search_one(
+        &self,
+        cfg: IndexerConfig,
+        query: Query,
+        limit: u32,
+    ) -> (IndexerOutcome, Vec<Release>) {
         let started = Instant::now();
         let outcome = |status, message: Option<String>, count| IndexerOutcome {
             id: cfg.id.clone(),
@@ -340,7 +369,10 @@ impl Indexers {
             }
         };
         let Some(params) = newznab::build_params(&query, &caps, &cfg.categories, limit) else {
-            return (outcome("skipped", Some("doesn't support this search".into()), 0), Vec::new());
+            return (
+                outcome("skipped", Some("doesn't support this search".into()), 0),
+                Vec::new(),
+            );
         };
         match self.call(&cfg, params).await {
             Ok(body) => match newznab::parse_results(&body) {
@@ -361,22 +393,41 @@ impl Indexers {
     }
 
     /// Search every enabled indexer (or the chosen ones) at once.
-    pub async fn search(&self, query: Query, only: Option<Vec<String>>, interactive: bool) -> (Vec<SearchResult>, Vec<IndexerOutcome>) {
+    pub async fn search(
+        &self,
+        query: Query,
+        only: Option<Vec<String>>,
+        interactive: bool,
+    ) -> (Vec<SearchResult>, Vec<IndexerOutcome>) {
         let mut indexers: Vec<IndexerConfig> = self
             .list()
             .into_iter()
-            .filter(|i| i.enabled && if interactive { i.enable_interactive } else { i.enable_automatic })
+            .filter(|i| {
+                i.enabled
+                    && if interactive {
+                        i.enable_interactive
+                    } else {
+                        i.enable_automatic
+                    }
+            })
             .filter(|i| only.as_ref().is_none_or(|ids| ids.contains(&i.id)))
             .collect();
         indexers.sort_by_key(|i| i.priority);
-        let runs = indexers.iter().cloned().map(|cfg| self.search_one(cfg, query.clone(), 100));
+        let runs = indexers
+            .iter()
+            .cloned()
+            .map(|cfg| self.search_one(cfg, query.clone(), 100));
         let done = join_all(runs).await;
         let mut outcomes = Vec::new();
         let mut merged: Vec<SearchResult> = Vec::new();
         for (outcome, releases) in done {
             for release in releases {
-                if let Some(existing) = merged.iter_mut().find(|m| same_release(&m.release, &release)) {
-                    if !existing.also_on.contains(&outcome.name) && existing.indexer != outcome.name {
+                if let Some(existing) = merged
+                    .iter_mut()
+                    .find(|m| same_release(&m.release, &release))
+                {
+                    if !existing.also_on.contains(&outcome.name) && existing.indexer != outcome.name
+                    {
                         existing.also_on.push(outcome.name.clone());
                     }
                     // Keep whichever knows more.
@@ -405,7 +456,7 @@ impl Indexers {
             }
             outcomes.push(outcome);
         }
-        merged.sort_by(|a, b| b.release.published.cmp(&a.release.published));
+        merged.sort_by_key(|m| std::cmp::Reverse(m.release.published));
         self.prune();
         (merged, outcomes)
     }
@@ -413,9 +464,16 @@ impl Indexers {
     fn prune(&self) {
         self.results.retain(|_, c| c.at.elapsed() < RESULT_TTL);
         if self.results.len() > MAX_CACHED_RESULTS {
-            let mut ages: Vec<(String, Instant)> = self.results.iter().map(|e| (e.key().clone(), e.at)).collect();
+            let mut ages: Vec<(String, Instant)> = self
+                .results
+                .iter()
+                .map(|e| (e.key().clone(), e.at))
+                .collect();
             ages.sort_by_key(|(_, at)| *at);
-            for (id, _) in ages.into_iter().take(self.results.len() - MAX_CACHED_RESULTS) {
+            for (id, _) in ages
+                .into_iter()
+                .take(self.results.len() - MAX_CACHED_RESULTS)
+            {
                 self.results.remove(&id);
             }
         }
@@ -445,7 +503,8 @@ impl Indexers {
                 Ok((cached, data))
             }
             Err(e) => {
-                self.record(&cfg.id, false, false, Some(e.to_string())).await;
+                self.record(&cfg.id, false, false, Some(e.to_string()))
+                    .await;
                 Err(e)
             }
         }
@@ -466,7 +525,12 @@ impl Indexers {
 /// Two results are the same release when the titles match (ignoring case and
 /// separators) and the sizes are within 1%.
 fn same_release(a: &Release, b: &Release) -> bool {
-    let norm = |s: &str| s.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect::<String>();
+    let norm = |s: &str| {
+        s.to_lowercase()
+            .chars()
+            .filter(|c| c.is_alphanumeric())
+            .collect::<String>()
+    };
     if norm(&a.title) != norm(&b.title) {
         return false;
     }
@@ -488,7 +552,9 @@ mod tests {
     const CAPS: &str = r#"<caps><limits max="100" default="100"/><searching><search available="yes" supportedParams="q"/><tv-search available="yes" supportedParams="q,season,ep"/><movie-search available="no"/></searching><categories><category id="5000" name="TV"/></categories></caps>"#;
 
     fn rss(items: &[(&str, u64)]) -> String {
-        let mut x = String::from(r#"<rss xmlns:newznab="http://www.newznab.com/DTD/2010/feeds/attributes/"><channel>"#);
+        let mut x = String::from(
+            r#"<rss xmlns:newznab="http://www.newznab.com/DTD/2010/feeds/attributes/"><channel>"#,
+        );
         for (i, (title, size)) in items.iter().enumerate() {
             x.push_str(&format!(
                 r#"<item><title>{title}</title><guid>g{i}</guid><link>https://x/get/{i}?apikey=SECRET</link><pubDate>Mon, 14 Dec 2026 10:0{i}:00 +0000</pubDate><newznab:attr name="size" value="{size}"/></item>"#
@@ -519,31 +585,61 @@ mod tests {
 
     async fn mock(results: &str) -> MockServer {
         let s = MockServer::start().await;
-        Mock::given(method("GET")).and(path("/api")).and(query_param("t", "caps"))
-            .respond_with(ResponseTemplate::new(200).set_body_string(CAPS)).mount(&s).await;
-        Mock::given(method("GET")).and(path("/api")).and(query_param("t", "tvsearch"))
-            .respond_with(ResponseTemplate::new(200).set_body_string(results)).mount(&s).await;
+        Mock::given(method("GET"))
+            .and(path("/api"))
+            .and(query_param("t", "caps"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(CAPS))
+            .mount(&s)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api"))
+            .and(query_param("t", "tvsearch"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(results))
+            .mount(&s)
+            .await;
         s
     }
 
     #[actix_web::test]
     async fn searches_all_merges_duplicates_and_reports_failures() {
-        let a = mock(&rss(&[("Show.S01E01.1080p-GRP", 1000), ("Show.S01E01.720p-GRP", 500)])).await;
+        let a = mock(&rss(&[
+            ("Show.S01E01.1080p-GRP", 1000),
+            ("Show.S01E01.720p-GRP", 500),
+        ]))
+        .await;
         let b = mock(&rss(&[("show s01e01 1080p grp", 1005)])).await;
         let broken = MockServer::start().await;
-        Mock::given(method("GET")).respond_with(ResponseTemplate::new(200).set_body_string(
-            r#"<error code="100" description="Incorrect user credentials"/>"#,
-        )).mount(&broken).await;
+        Mock::given(method("GET"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_string(
+                    r#"<error code="100" description="Incorrect user credentials"/>"#,
+                ),
+            )
+            .mount(&broken)
+            .await;
 
         let config = Arc::new(RwLock::new(crate::config::models::AppConfig {
-            indexers: vec![indexer("a", &a.uri(), 1), indexer("b", &b.uri(), 2), indexer("c", &broken.uri(), 3)],
+            indexers: vec![
+                indexer("a", &a.uri(), 1),
+                indexer("b", &b.uri(), 2),
+                indexer("c", &broken.uri(), 3),
+            ],
             ..Default::default()
         }));
         let ix = Indexers::new(config, Db::open_temporary().unwrap());
-        let q = Query { q: Some("Show".into()), season: Some(1), ep: Some(1), kind: Some(newznab::SearchKind::Tv), ..Default::default() };
+        let q = Query {
+            q: Some("Show".into()),
+            season: Some(1),
+            ep: Some(1),
+            kind: Some(newznab::SearchKind::Tv),
+            ..Default::default()
+        };
         let (results, outcomes) = ix.search(q.clone(), None, true).await;
         assert_eq!(results.len(), 2, "the 1080p release is merged");
-        let hd = results.iter().find(|r| r.release.title.contains("1080p")).unwrap();
+        let hd = results
+            .iter()
+            .find(|r| r.release.title.contains("1080p"))
+            .unwrap();
         assert_eq!(hd.indexer, "idx-a", "the higher-priority indexer keeps it");
         assert_eq!(hd.also_on, vec!["idx-b".to_string()]);
         let c = outcomes.iter().find(|o| o.id == "c").unwrap();
@@ -553,12 +649,18 @@ mod tests {
 
         // A second failure backs the broken indexer off.
         let (_, outcomes) = ix.search(q.clone(), None, true).await;
-        assert_eq!(outcomes.iter().find(|o| o.id == "c").unwrap().status, "error");
+        assert_eq!(
+            outcomes.iter().find(|o| o.id == "c").unwrap().status,
+            "error"
+        );
         let (_, outcomes) = ix.search(q, None, true).await;
         let c = outcomes.iter().find(|o| o.id == "c").unwrap();
         assert_eq!(c.status, "skipped", "{:?}", c.message);
         let status = ix.status().await.unwrap();
-        assert_eq!(status.iter().find(|s| s.id == "a").unwrap().queries_today, 3);
+        assert_eq!(
+            status.iter().find(|s| s.id == "a").unwrap().queries_today,
+            3
+        );
     }
 
     #[actix_web::test]
@@ -566,9 +668,16 @@ mod tests {
         let a = mock(&rss(&[("X", 1)])).await;
         let mut cfg = indexer("a", &a.uri(), 1);
         cfg.api_limit = Some(1);
-        let config = Arc::new(RwLock::new(crate::config::models::AppConfig { indexers: vec![cfg], ..Default::default() }));
+        let config = Arc::new(RwLock::new(crate::config::models::AppConfig {
+            indexers: vec![cfg],
+            ..Default::default()
+        }));
         let ix = Indexers::new(config, Db::open_temporary().unwrap());
-        let q = Query { q: Some("X".into()), kind: Some(newznab::SearchKind::Tv), ..Default::default() };
+        let q = Query {
+            q: Some("X".into()),
+            kind: Some(newznab::SearchKind::Tv),
+            ..Default::default()
+        };
         assert_eq!(ix.search(q.clone(), None, true).await.1[0].status, "ok");
         let (_, o) = ix.search(q, None, true).await;
         assert_eq!(o[0].status, "skipped");
@@ -577,7 +686,11 @@ mod tests {
 
     #[test]
     fn same_release_rules() {
-        let r = |t: &str, s| Release { title: t.into(), size: s, ..Default::default() };
+        let r = |t: &str, s| Release {
+            title: t.into(),
+            size: s,
+            ..Default::default()
+        };
         assert!(same_release(&r("A.B-C", 1000), &r("a b c", 1009)));
         assert!(!same_release(&r("A.B-C", 1000), &r("a b c", 1100)));
         assert!(!same_release(&r("A.B-C", 1000), &r("A.B-D", 1000)));

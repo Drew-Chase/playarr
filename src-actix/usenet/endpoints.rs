@@ -31,7 +31,10 @@ pub async fn read_multipart(mut payload: Multipart, file_fields: &[&str]) -> Res
     while let Some(item) = payload.next().await {
         let mut field = item.map_err(|e| Error::BadRequest(format!("Invalid upload: {e}")))?;
         let name = field.name().unwrap_or("").to_string();
-        let filename = field.content_disposition().and_then(|cd| cd.get_filename()).map(str::to_string);
+        let filename = field
+            .content_disposition()
+            .and_then(|cd| cd.get_filename())
+            .map(str::to_string);
         let mut data = Vec::new();
         while let Some(chunk) = field.next().await {
             let chunk = chunk.map_err(|e| Error::BadRequest(format!("Invalid upload: {e}")))?;
@@ -56,8 +59,13 @@ trait LooksLikeXml {
 
 impl LooksLikeXml for Vec<u8> {
     fn starts_with_xml(&self) -> bool {
-        let trimmed = self.iter().position(|b| !b.is_ascii_whitespace()).map_or(&[][..], |i| &self[i..]);
-        let trimmed = trimmed.strip_prefix(&[0xEF, 0xBB, 0xBF][..]).unwrap_or(trimmed);
+        let trimmed = self
+            .iter()
+            .position(|b| !b.is_ascii_whitespace())
+            .map_or(&[][..], |i| &self[i..]);
+        let trimmed = trimmed
+            .strip_prefix(&[0xEF, 0xBB, 0xBF][..])
+            .unwrap_or(trimmed);
         trimmed.starts_with(b"<")
     }
 }
@@ -86,7 +94,11 @@ async fn get_queue(req: HttpRequest, usenet: web::Data<Usenet>) -> Result<impl R
 }
 
 #[post("/queue/{action}")]
-async fn pause_queue(req: HttpRequest, usenet: web::Data<Usenet>, path: web::Path<String>) -> Result<impl Responder> {
+async fn pause_queue(
+    req: HttpRequest,
+    usenet: web::Data<Usenet>,
+    path: web::Path<String>,
+) -> Result<impl Responder> {
     users::require(&req, Permission::DownloadsManage).await?;
     match path.as_str() {
         "pause" => usenet.set_paused(true)?,
@@ -99,7 +111,11 @@ async fn pause_queue(req: HttpRequest, usenet: web::Data<Usenet>, path: web::Pat
 /// Upload one or more NZBs (multipart, field `file`), with optional
 /// `category`, `priority`, `name`, `password` and `paused` fields.
 #[post("/jobs/upload")]
-async fn upload_jobs(req: HttpRequest, usenet: web::Data<Usenet>, payload: Multipart) -> Result<impl Responder> {
+async fn upload_jobs(
+    req: HttpRequest,
+    usenet: web::Data<Usenet>,
+    payload: Multipart,
+) -> Result<impl Responder> {
     users::require(&req, Permission::DownloadsManage).await?;
     let upload = read_multipart(payload, &["file"]).await?;
     if upload.files.is_empty() {
@@ -113,7 +129,10 @@ async fn upload_jobs(req: HttpRequest, usenet: web::Data<Usenet>, payload: Multi
         let new = NewJob {
             data,
             filename: filename.clone(),
-            name: single.then(|| f.get("name").cloned()).flatten().filter(|n| !n.trim().is_empty()),
+            name: single
+                .then(|| f.get("name").cloned())
+                .flatten()
+                .filter(|n| !n.trim().is_empty()),
             category: f.get("category").cloned(),
             priority: parse_priority(f.get("priority").map(String::as_str)),
             password: f.get("password").cloned().filter(|p| !p.is_empty()),
@@ -122,7 +141,11 @@ async fn upload_jobs(req: HttpRequest, usenet: web::Data<Usenet>, payload: Multi
         };
         match usenet.add_job(new).await {
             Ok(id) => ids.push(id),
-            Err(e) => errors.push(format!("{}: {}", filename.unwrap_or_else(|| "NZB".into()), e)),
+            Err(e) => errors.push(format!(
+                "{}: {}",
+                filename.unwrap_or_else(|| "NZB".into()),
+                e
+            )),
         }
     }
     if ids.is_empty() {
@@ -147,7 +170,11 @@ struct AddUrl {
 }
 
 #[post("/jobs/url")]
-async fn add_url(req: HttpRequest, usenet: web::Data<Usenet>, body: web::Json<AddUrl>) -> Result<impl Responder> {
+async fn add_url(
+    req: HttpRequest,
+    usenet: web::Data<Usenet>,
+    body: web::Json<AddUrl>,
+) -> Result<impl Responder> {
     users::require(&req, Permission::DownloadsManage).await?;
     let b = body.into_inner();
     let id = usenet
@@ -168,13 +195,21 @@ async fn add_url(req: HttpRequest, usenet: web::Data<Usenet>, body: web::Json<Ad
 }
 
 #[get("/jobs/{id}")]
-async fn get_job(req: HttpRequest, usenet: web::Data<Usenet>, path: web::Path<String>) -> Result<impl Responder> {
+async fn get_job(
+    req: HttpRequest,
+    usenet: web::Data<Usenet>,
+    path: web::Path<String>,
+) -> Result<impl Responder> {
     users::require(&req, Permission::ActivityView).await?;
     Ok(HttpResponse::Ok().json(usenet.job_detail(&path)?))
 }
 
 #[post("/jobs/{id}/{action}")]
-async fn job_action(req: HttpRequest, usenet: web::Data<Usenet>, path: web::Path<(String, String)>) -> Result<impl Responder> {
+async fn job_action(
+    req: HttpRequest,
+    usenet: web::Data<Usenet>,
+    path: web::Path<(String, String)>,
+) -> Result<impl Responder> {
     users::require(&req, Permission::DownloadsManage).await?;
     let (id, action) = path.into_inner();
     match action.as_str() {
@@ -214,7 +249,11 @@ async fn update_job(
     }
     if b.name.as_deref().is_some_and(|n| !n.trim().is_empty()) || b.password.is_some() {
         let name = b.name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| {
-            usenet.lock_queue().ok().and_then(|q| q.get(&path).map(|j| j.name.clone())).unwrap_or_default()
+            usenet
+                .lock_queue()
+                .ok()
+                .and_then(|q| q.get(&path).map(|j| j.name.clone()))
+                .unwrap_or_default()
         });
         usenet.rename_job(&path, &name, b.password)?;
     }
@@ -271,7 +310,11 @@ struct HistoryQuery {
 }
 
 #[get("/history")]
-async fn get_history(req: HttpRequest, usenet: web::Data<Usenet>, query: web::Query<HistoryQuery>) -> Result<impl Responder> {
+async fn get_history(
+    req: HttpRequest,
+    usenet: web::Data<Usenet>,
+    query: web::Query<HistoryQuery>,
+) -> Result<impl Responder> {
     users::require(&req, Permission::ActivityView).await?;
     let q = query.into_inner();
     let (items, total) = usenet
@@ -299,7 +342,11 @@ async fn delete_history(
 }
 
 #[post("/history/{id}/retry")]
-async fn retry_job(req: HttpRequest, usenet: web::Data<Usenet>, path: web::Path<String>) -> Result<impl Responder> {
+async fn retry_job(
+    req: HttpRequest,
+    usenet: web::Data<Usenet>,
+    path: web::Path<String>,
+) -> Result<impl Responder> {
     users::require(&req, Permission::DownloadsManage).await?;
     let id = usenet.retry_job(&path).await?;
     Ok(HttpResponse::Ok().json(serde_json::json!({ "id": id })))

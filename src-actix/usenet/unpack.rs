@@ -42,8 +42,11 @@ fn rar_part(lower: &str) -> Option<(String, u32)> {
 fn old_rar_volume(lower: &str) -> Option<String> {
     let (stem, ext) = lower.rsplit_once('.')?;
     let b = ext.as_bytes();
-    (b.len() == 3 && (b[0] == b'r' || b[0] == b's') && b[1].is_ascii_digit() && b[2].is_ascii_digit())
-        .then(|| stem.to_string())
+    (b.len() == 3
+        && (b[0] == b'r' || b[0] == b's')
+        && b[1].is_ascii_digit()
+        && b[2].is_ascii_digit())
+    .then(|| stem.to_string())
 }
 
 /// `name.7z.001` → "name"
@@ -62,12 +65,14 @@ pub fn archive_sets(names: &[String]) -> Vec<ArchiveSet> {
         if let Some((base, n)) = rar_part(&lower) {
             parts.entry(base).or_default().push((n, name.clone()));
         } else if let Some(base) = lower.strip_suffix(".rar") {
-            let set = sets.entry((base.to_string(), 0)).or_insert_with(|| ArchiveSet {
-                key: base.to_string(),
-                kind: ArchiveKind::Rar,
-                first: name.clone(),
-                volumes: Vec::new(),
-            });
+            let set = sets
+                .entry((base.to_string(), 0))
+                .or_insert_with(|| ArchiveSet {
+                    key: base.to_string(),
+                    kind: ArchiveKind::Rar,
+                    first: name.clone(),
+                    volumes: Vec::new(),
+                });
             set.first = name.clone();
             set.volumes.push(name.clone());
         } else if let Some(base) = old_rar_volume(&lower) {
@@ -89,12 +94,22 @@ pub fn archive_sets(names: &[String]) -> Vec<ArchiveSet> {
         } else if let Some(base) = lower.strip_suffix(".7z") {
             sets.insert(
                 (base.to_string(), 1),
-                ArchiveSet { key: base.to_string(), kind: ArchiveKind::SevenZip, first: name.clone(), volumes: vec![name.clone()] },
+                ArchiveSet {
+                    key: base.to_string(),
+                    kind: ArchiveKind::SevenZip,
+                    first: name.clone(),
+                    volumes: vec![name.clone()],
+                },
             );
         } else if let Some(base) = lower.strip_suffix(".zip") {
             sets.insert(
                 (base.to_string(), 2),
-                ArchiveSet { key: base.to_string(), kind: ArchiveKind::Zip, first: name.clone(), volumes: vec![name.clone()] },
+                ArchiveSet {
+                    key: base.to_string(),
+                    kind: ArchiveKind::Zip,
+                    first: name.clone(),
+                    volumes: vec![name.clone()],
+                },
             );
         }
     }
@@ -103,7 +118,12 @@ pub fn archive_sets(names: &[String]) -> Vec<ArchiveSet> {
         let first = vols[0].1.clone();
         sets.insert(
             (base.clone(), 0),
-            ArchiveSet { key: base, kind: ArchiveKind::Rar, first, volumes: vols.into_iter().map(|(_, n)| n).collect() },
+            ArchiveSet {
+                key: base,
+                kind: ArchiveKind::Rar,
+                first,
+                volumes: vols.into_iter().map(|(_, n)| n).collect(),
+            },
         );
     }
     let mut out: Vec<ArchiveSet> = sets.into_values().collect();
@@ -116,7 +136,9 @@ pub fn archive_sets(names: &[String]) -> Vec<ArchiveSet> {
     // An old-style set needs its .rar; split 7z needs .001.
     out.retain(|s| match s.kind {
         ArchiveKind::Rar => s.first.to_lowercase().ends_with(".rar"),
-        ArchiveKind::SevenZip => s.first.to_lowercase().ends_with(".7z") || s.first.ends_with(".001"),
+        ArchiveKind::SevenZip => {
+            s.first.to_lowercase().ends_with(".7z") || s.first.ends_with(".001")
+        }
         ArchiveKind::Zip => true,
     });
     out
@@ -133,9 +155,24 @@ impl Tools {
             sevenzip: find_program(
                 sevenzip,
                 &["7z", "7zz", "7za"],
-                &[r"C:\Program Files\7-Zip", r"C:\Program Files (x86)\7-Zip", "/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"],
+                &[
+                    r"C:\Program Files\7-Zip",
+                    r"C:\Program Files (x86)\7-Zip",
+                    "/usr/bin",
+                    "/usr/local/bin",
+                    "/opt/homebrew/bin",
+                ],
             ),
-            unrar: find_program(unrar, &["unrar", "UnRAR"], &[r"C:\Program Files\WinRAR", "/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"]),
+            unrar: find_program(
+                unrar,
+                &["unrar", "UnRAR"],
+                &[
+                    r"C:\Program Files\WinRAR",
+                    "/usr/bin",
+                    "/usr/local/bin",
+                    "/opt/homebrew/bin",
+                ],
+            ),
         }
     }
 }
@@ -150,7 +187,10 @@ pub enum UnpackError {
 impl std::fmt::Display for UnpackError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::NoTool(t) => write!(f, "{t} is not installed (set its path in the downloader settings)"),
+            Self::NoTool(t) => write!(
+                f,
+                "{t} is not installed (set its path in the downloader settings)"
+            ),
             Self::WrongPassword => write!(f, "the archive is encrypted and no password worked"),
             Self::Failed(m) => write!(f, "{m}"),
         }
@@ -172,8 +212,14 @@ pub async fn extract(
     } else {
         tools.sevenzip.clone()
     }
-    .ok_or(UnpackError::NoTool(if set.kind == ArchiveKind::Rar { "unrar or 7z" } else { "7z" }))?;
-    tokio::fs::create_dir_all(dest).await.map_err(|e| UnpackError::Failed(e.to_string()))?;
+    .ok_or(UnpackError::NoTool(if set.kind == ArchiveKind::Rar {
+        "unrar or 7z"
+    } else {
+        "7z"
+    }))?;
+    tokio::fs::create_dir_all(dest)
+        .await
+        .map_err(|e| UnpackError::Failed(e.to_string()))?;
     let archive = dir.join(&set.first);
     let mut tries: Vec<String> = vec![String::new()];
     for p in passwords {
@@ -191,11 +237,20 @@ pub async fn extract(
         let mut cmd = tokio::process::Command::new(&program);
         if use_unrar {
             cmd.arg("x").arg("-o+").arg("-y").arg("-idq");
-            cmd.arg(if password.is_empty() { "-p-".to_string() } else { format!("-p{password}") });
-            cmd.arg(&archive).arg(format!("{}{}", dest.display(), std::path::MAIN_SEPARATOR));
+            cmd.arg(if password.is_empty() {
+                "-p-".to_string()
+            } else {
+                format!("-p{password}")
+            });
+            cmd.arg(&archive)
+                .arg(format!("{}{}", dest.display(), std::path::MAIN_SEPARATOR));
         } else {
             // -p with an empty value stops 7z from asking on a terminal.
-            cmd.arg("x").arg("-y").arg("-aoa").arg("-bd").arg(format!("-p{password}"));
+            cmd.arg("x")
+                .arg("-y")
+                .arg("-aoa")
+                .arg("-bd")
+                .arg(format!("-p{password}"));
             cmd.arg(format!("-o{}", dest.display())).arg(&archive);
         }
         let out = cmd
@@ -206,11 +261,17 @@ pub async fn extract(
             .kill_on_drop(true)
             .output()
             .await
-            .map_err(|e| UnpackError::Failed(format!("could not start {}: {e}", program.display())))?;
+            .map_err(|e| {
+                UnpackError::Failed(format!("could not start {}: {e}", program.display()))
+            })?;
         if out.status.success() {
             return Ok((!password.is_empty()).then_some(password));
         }
-        let text = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        let text = format!(
+            "{}\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
         let lower = text.to_lowercase();
         // unrar exits 11 for a wrong password; 7z says so in its output.
         let wrong_password = out.status.code() == Some(11)
@@ -266,7 +327,10 @@ pub fn list_files(dir: &Path) -> Vec<String> {
 
 /// Folder an archive set extracts into before its files move up.
 pub fn staging_dir(dir: &Path, set: &ArchiveSet) -> PathBuf {
-    dir.join(format!("_UNPACK_{}", super::nzb::sanitize_file_name(&set.key)))
+    dir.join(format!(
+        "_UNPACK_{}",
+        super::nzb::sanitize_file_name(&set.key)
+    ))
 }
 
 #[cfg(test)]
@@ -298,11 +362,17 @@ mod tests {
         assert_eq!(find("show").first, "Show.part01.rar");
         assert_eq!(find("show").volumes.len(), 3);
         assert_eq!(find("old").first, "old.rar");
-        assert_eq!(find("old").volumes, names(&["old.r00", "old.r01", "old.rar"]));
+        assert_eq!(
+            find("old").volumes,
+            names(&["old.r00", "old.r01", "old.rar"])
+        );
         assert_eq!(find("pack").first, "pack.7z.001");
         assert_eq!(find("extras").kind, ArchiveKind::Zip);
         assert_eq!(find("single").kind, ArchiveKind::SevenZip);
-        assert!(sets.iter().all(|s| s.key != "orphan"), "no .rar: not extractable");
+        assert!(
+            sets.iter().all(|s| s.key != "orphan"),
+            "no .rar: not extractable"
+        );
         assert_eq!(sets.len(), 5);
     }
 
@@ -332,7 +402,15 @@ mod tests {
             .collect();
         std::fs::write(dir.join("video.mkv"), &payload).unwrap();
         let ok = std::process::Command::new(&sz)
-            .args(["a", "-t7z", "-psecret", "-mhe=on", "-v60k", "pack.7z", "video.mkv"])
+            .args([
+                "a",
+                "-t7z",
+                "-psecret",
+                "-mhe=on",
+                "-v60k",
+                "pack.7z",
+                "video.mkv",
+            ])
             .current_dir(&dir)
             .stdout(Stdio::null())
             .status()
@@ -347,7 +425,15 @@ mod tests {
 
         let none = extract(&tools, &sets[0], &dir, &dest, &[]).await;
         assert_eq!(none, Err(UnpackError::WrongPassword));
-        let pw = extract(&tools, &sets[0], &dir, &dest, &["wrong".into(), "secret".into()]).await.unwrap();
+        let pw = extract(
+            &tools,
+            &sets[0],
+            &dir,
+            &dest,
+            &["wrong".into(), "secret".into()],
+        )
+        .await
+        .unwrap();
         assert_eq!(pw.as_deref(), Some("secret"));
         move_contents(&dest, &dir).unwrap();
         assert_eq!(std::fs::read(dir.join("video.mkv")).unwrap(), payload);

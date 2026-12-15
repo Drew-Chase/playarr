@@ -42,7 +42,10 @@ pub fn health(job: &Job) -> (u64, u64) {
             }
             FileKind::Par2Index => {}
             FileKind::Data => {
-                missing += (0..f.segments()).filter(|i| f.missing.get(*i)).map(|i| f.nzb.segments[i].bytes).sum::<u64>();
+                missing += (0..f.segments())
+                    .filter(|i| f.missing.get(*i))
+                    .map(|i| f.nzb.segments[i].bytes)
+                    .sum::<u64>();
             }
         }
     }
@@ -52,7 +55,10 @@ pub fn health(job: &Job) -> (u64, u64) {
 /// Why a downloading job can't succeed, if it can't.
 pub fn unrecoverable(job: &Job) -> Option<String> {
     // Wait until the par2 index has been read before judging.
-    let has_index = job.files.iter().any(|f| f.kind == FileKind::Par2Index && f.missing.count() < f.segments());
+    let has_index = job
+        .files
+        .iter()
+        .any(|f| f.kind == FileKind::Par2Index && f.missing.count() < f.segments());
     if has_index && !job.par2_slice.is_some_and(|s| s > 0) {
         return None;
     }
@@ -74,7 +80,11 @@ fn human(bytes: u64) -> String {
         v /= 1024.0;
         u += 1;
     }
-    if u == 0 { format!("{bytes} B") } else { format!("{v:.1} {}", UNITS[u]) }
+    if u == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{v:.1} {}", UNITS[u])
+    }
 }
 
 impl Usenet {
@@ -88,7 +98,12 @@ impl Usenet {
                 .files
                 .iter()
                 .filter(|f| f.kind == FileKind::Data)
-                .flat_map(|f| f.nzb.segments.iter().map(|s| (s.message_id.clone(), s.bytes)))
+                .flat_map(|f| {
+                    f.nzb
+                        .segments
+                        .iter()
+                        .map(|s| (s.message_id.clone(), s.bytes))
+                })
                 .collect();
             let n = sample_size(data.len());
             let step = (data.len() / n.max(1)).max(1);
@@ -136,7 +151,8 @@ impl Usenet {
         match verdict {
             Some(reason) => {
                 info!("Availability check failed: {reason}");
-                self.finish(&id, JobStatus::Failed, Some(reason), None).await;
+                self.finish(&id, JobStatus::Failed, Some(reason), None)
+                    .await;
             }
             None => {
                 if let Ok(mut q) = self.queue.lock()
@@ -147,7 +163,14 @@ impl Usenet {
                         job.status = JobStatus::Queued;
                     }
                     if !unreachable {
-                        job.log("check", format!("{} of {checked} sampled articles available", checked - missing), missing == 0);
+                        job.log(
+                            "check",
+                            format!(
+                                "{} of {checked} sampled articles available",
+                                checked - missing
+                            ),
+                            missing == 0,
+                        );
                     }
                     job.dirty = true;
                 }
@@ -164,7 +187,9 @@ async fn stat_anywhere(servers: &[Arc<ServerPool>], message_id: &str) -> Option<
         if pool.backing_off() {
             continue;
         }
-        let Ok(mut conn) = pool.get().await else { continue };
+        let Ok(mut conn) = pool.get().await else {
+            continue;
+        };
         match conn.get().stat(message_id).await {
             Ok(true) => return Some(true),
             Ok(false) => asked = true,

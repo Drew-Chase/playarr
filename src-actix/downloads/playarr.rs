@@ -25,7 +25,10 @@ pub async fn fetch_downloads(usenet: &Usenet) -> Option<ClientDownloads> {
             progress: j.progress,
             speed: j.speed,
             eta: j.eta.map(eta),
-            status: serde_json::to_value(j.status).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default(),
+            status: serde_json::to_value(j.status)
+                .ok()
+                .and_then(|v| v.as_str().map(String::from))
+                .unwrap_or_default(),
             size: j.size,
             downloaded: j.downloaded,
             client_name: CLIENT_NAME.into(),
@@ -37,7 +40,10 @@ pub async fn fetch_downloads(usenet: &Usenet) -> Option<ClientDownloads> {
             .into_iter()
             .map(|h| DownloadHistoryItem {
                 name: h.name,
-                status: serde_json::to_value(h.status).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default(),
+                status: serde_json::to_value(h.status)
+                    .ok()
+                    .and_then(|v| v.as_str().map(String::from))
+                    .unwrap_or_default(),
                 size: h.size.max(0) as u64,
                 completed_at: h
                     .completed_at
@@ -52,7 +58,11 @@ pub async fn fetch_downloads(usenet: &Usenet) -> Option<ClientDownloads> {
             Vec::new()
         }
     };
-    Some(ClientDownloads { paused, queue, history })
+    Some(ClientDownloads {
+        paused,
+        queue,
+        history,
+    })
 }
 
 #[cfg(test)]

@@ -119,7 +119,12 @@ impl Usenet {
                 for pool in self.servers().iter() {
                     let want = pool.config.connections.clamp(1, 100);
                     let key = pool_key(pool);
-                    let running = self.engine.workers.lock().map(|w| *w.get(&key).unwrap_or(&0)).unwrap_or(want);
+                    let running = self
+                        .engine
+                        .workers
+                        .lock()
+                        .map(|w| *w.get(&key).unwrap_or(&0))
+                        .unwrap_or(want);
                     for _ in running..want {
                         if let Ok(mut w) = self.engine.workers.lock() {
                             *w.entry(key).or_insert(0) += 1;
@@ -170,20 +175,34 @@ impl Usenet {
                 // Read the par2 block size once the index is in, for the
                 // missing-data check.
                 if job.par2_slice.is_none()
-                    && let Some(f) = job.files.iter().find(|f| f.kind == super::queue::FileKind::Par2Index && f.is_complete() && f.inflight.count() == 0)
+                    && let Some(f) = job.files.iter().find(|f| {
+                        f.kind == super::queue::FileKind::Par2Index
+                            && f.is_complete()
+                            && f.inflight.count() == 0
+                    })
                 {
                     job.par2_slice = Some(0);
                     slices.push((job.id.clone(), job.work_dir.join(&f.name)));
                 }
-                if post.unpack && post.direct_unpack && job.status == JobStatus::Downloading && !job.download_complete() {
+                if post.unpack
+                    && post.direct_unpack
+                    && job.status == JobStatus::Downloading
+                    && !job.download_complete()
+                {
                     let names: Vec<String> = job.files.iter().map(|f| f.name.clone()).collect();
                     for set in super::unpack::archive_sets(&names) {
-                        if job.unpacked_sets.contains(&set.key) || job.direct_tried.contains(&set.key) {
+                        if job.unpacked_sets.contains(&set.key)
+                            || job.direct_tried.contains(&set.key)
+                        {
                             continue;
                         }
                         let complete = set.volumes.iter().all(|v| {
                             job.files.iter().any(|f| {
-                                &f.name == v && f.is_complete() && f.missing.count() == 0 && f.crc_errors == 0 && f.inflight.count() == 0
+                                &f.name == v
+                                    && f.is_complete()
+                                    && f.missing.count() == 0
+                                    && f.crc_errors == 0
+                                    && f.inflight.count() == 0
                             })
                         });
                         if complete {
@@ -215,9 +234,11 @@ impl Usenet {
         for (id, path) in slices {
             let this = self.clone();
             actix_web::rt::spawn(async move {
-                let slice = tokio::task::spawn_blocking(move || super::par2::parse(&path).map(|s| s.slice_size).unwrap_or(0))
-                    .await
-                    .unwrap_or(0);
+                let slice = tokio::task::spawn_blocking(move || {
+                    super::par2::parse(&path).map(|s| s.slice_size).unwrap_or(0)
+                })
+                .await
+                .unwrap_or(0);
                 if let Ok(mut q) = this.queue.lock()
                     && let Some(job) = q.get_mut(&id)
                 {
@@ -231,14 +252,22 @@ impl Usenet {
         }
         for (id, reason) in failed {
             let this = self.clone();
-            actix_web::rt::spawn(async move { this.finish(&id, JobStatus::Failed, Some(reason), None).await });
+            actix_web::rt::spawn(async move {
+                this.finish(&id, JobStatus::Failed, Some(reason), None)
+                    .await
+            });
         }
         for (id, set, dir) in direct {
             let this = self.clone();
             actix_web::rt::spawn(async move { this.direct_unpack(id, set, dir).await });
         }
         for id in ready {
-            let started = self.engine.post_running.lock().map(|mut r| r.insert(id.clone())).unwrap_or(false);
+            let started = self
+                .engine
+                .post_running
+                .lock()
+                .map(|mut r| r.insert(id.clone()))
+                .unwrap_or(false);
             if started {
                 let this = self.clone();
                 actix_web::rt::spawn(async move { this.post_process(id).await });
@@ -250,12 +279,18 @@ impl Usenet {
         let key = pool_key(&pool);
         loop {
             let servers = self.servers();
-            let Some(index) = servers.iter().position(|p| Arc::ptr_eq(p, &pool)) else { break };
+            let Some(index) = servers.iter().position(|p| Arc::ptr_eq(p, &pool)) else {
+                break;
+            };
             if !self.usenet_config().enabled {
                 break;
             }
             let wakeup = self.work.notified();
-            let batch = self.pick(&servers, index, pool.config.pipelining.clamp(1, 16) as usize);
+            let batch = self.pick(
+                &servers,
+                index,
+                pool.config.pipelining.clamp(1, 16) as usize,
+            );
             if batch.is_empty() {
                 tokio::select! {
                     _ = wakeup => {}
@@ -269,7 +304,14 @@ impl Usenet {
                     // Down: an optional server is skipped for these articles;
                     // a required one is waited for.
                     for w in batch {
-                        self.release(w, if pool.config.optional { Some(index) } else { None });
+                        self.release(
+                            w,
+                            if pool.config.optional {
+                                Some(index)
+                            } else {
+                                None
+                            },
+                        );
                     }
                     tokio::time::sleep(Duration::from_secs(1)).await;
                     continue;
@@ -306,7 +348,10 @@ impl Usenet {
     /// Choose up to `max` articles for server `s`.
     pub(crate) fn pick(&self, servers: &[Arc<ServerPool>], s: usize, max: usize) -> Vec<Work> {
         let me = &servers[s];
-        let available: Vec<bool> = servers.iter().map(|p| !(p.backing_off() && p.config.optional)).collect();
+        let available: Vec<bool> = servers
+            .iter()
+            .map(|p| !(p.backing_off() && p.config.optional))
+            .collect();
         let primary = servers
             .iter()
             .zip(&available)
@@ -315,19 +360,26 @@ impl Usenet {
             .min();
         let my_priority = me.config.priority;
         let bit = 1u64 << s;
-        let all_bits: u64 = available.iter().enumerate().filter(|(_, a)| **a).map(|(i, _)| 1u64 << i).sum();
+        let all_bits: u64 = available
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| **a)
+            .map(|(i, _)| 1u64 << i)
+            .sum();
         let exhausted = |tried: u64| tried & all_bits == all_bits;
         let my_turn = |tried: u64| {
-            servers
-                .iter()
-                .enumerate()
-                .all(|(i, p)| p.config.priority >= my_priority || tried & (1 << i) != 0 || !available[i])
+            servers.iter().enumerate().all(|(i, p)| {
+                p.config.priority >= my_priority || tried & (1 << i) != 0 || !available[i]
+            })
         };
-        let retention = (me.config.retention_days > 0).then(|| me.config.retention_days as i64 * 86_400);
+        let retention =
+            (me.config.retention_days > 0).then(|| me.config.retention_days as i64 * 86_400);
         let now = chrono::Utc::now().timestamp();
 
         let mut out = Vec::new();
-        let Ok(mut q) = self.queue.lock() else { return out };
+        let Ok(mut q) = self.queue.lock() else {
+            return out;
+        };
         let paused = q.paused;
         for job in q.jobs.iter_mut() {
             if !matches!(job.status, JobStatus::Queued | JobStatus::Downloading)
@@ -375,7 +427,11 @@ impl Usenet {
                         }
                         if too_old {
                             // Past this server's retention: straight to the next server.
-                            job.retry.push_back(Retry { file: fi, segment: si, tried: bit });
+                            job.retry.push_back(Retry {
+                                file: fi,
+                                segment: si,
+                                tried: bit,
+                            });
                             continue;
                         }
                         f.inflight.set(si, true);
@@ -413,15 +469,28 @@ impl Usenet {
         {
             f.inflight.set(work.segment, false);
             let tried = work.tried | skip.map_or(0, |s| 1 << s);
-            job.retry.push_front(Retry { file: work.file, segment: work.segment, tried });
+            job.retry.push_front(Retry {
+                file: work.file,
+                segment: work.segment,
+                tried,
+            });
         }
         self.wake();
     }
 
-    fn article_missing(&self, servers: &[Arc<ServerPool>], pool: &ServerPool, work: Work, s: usize) {
+    fn article_missing(
+        &self,
+        servers: &[Arc<ServerPool>],
+        pool: &ServerPool,
+        work: Work,
+        s: usize,
+    ) {
         pool.counters.missing.fetch_add(1, Ordering::Relaxed);
         let tried = work.tried | (1 << s);
-        let all = servers.iter().enumerate().fold(0u64, |acc, (i, _)| acc | 1 << i);
+        let all = servers
+            .iter()
+            .enumerate()
+            .fold(0u64, |acc, (i, _)| acc | 1 << i);
         if let Ok(mut q) = self.queue.lock()
             && let Some(job) = q.get_mut(&work.job_id)
             && let Some(f) = job.files.get_mut(work.file)
@@ -431,7 +500,11 @@ impl Usenet {
                 f.missing.set(work.segment, true);
                 job.dirty = true;
             } else {
-                job.retry.push_back(Retry { file: work.file, segment: work.segment, tried });
+                job.retry.push_back(Retry {
+                    file: work.file,
+                    segment: work.segment,
+                    tried,
+                });
             }
         }
         self.wake();
@@ -458,23 +531,38 @@ impl Usenet {
         };
         let kib = (decoded.data.len() as u32).div_ceil(1024).max(1);
         let total = self.engine.cache_kib.load(Ordering::Relaxed);
-        let Ok(permit) = self.engine.cache.clone().acquire_many_owned(kib.min(total)).await else {
+        let Ok(permit) = self
+            .engine
+            .cache
+            .clone()
+            .acquire_many_owned(kib.min(total))
+            .await
+        else {
             self.release(work, None);
             return;
         };
         let path = {
             let Ok(q) = self.queue.lock() else { return };
-            let Some(job) = q.get(&work.job_id) else { return };
-            let Some(f) = job.files.get(work.file) else { return };
+            let Some(job) = q.get(&work.job_id) else {
+                return;
+            };
+            let Some(f) = job.files.get(work.file) else {
+                return;
+            };
             job.work_dir.join(&f.name)
         };
-        let sent = self
-            .engine
-            .writer
-            .lock()
-            .ok()
-            .and_then(|w| w.as_ref().map(|tx| tx.send(WriterMsg::Write { work: work.clone(), path, decoded, _permit: permit })));
-        if !matches!(sent, Some(Ok(()))) {
+        let sent = self.engine.writer.lock().ok().and_then(|w| {
+            w.as_ref().map(|tx| {
+                tx.send(WriterMsg::Write {
+                    work: work.clone(),
+                    path,
+                    decoded,
+                    _permit: permit,
+                })
+                .is_ok()
+            })
+        });
+        if sent != Some(true) {
             self.release(work, None);
         }
     }
@@ -503,7 +591,12 @@ impl Usenet {
                     }
                     let _ = done.send(());
                 }
-                WriterMsg::Write { work, path, decoded, _permit } => {
+                WriterMsg::Write {
+                    work,
+                    path,
+                    decoded,
+                    _permit,
+                } => {
                     let still_queued = self
                         .queue
                         .lock()
@@ -520,7 +613,11 @@ impl Usenet {
                             if let Some(parent) = path.parent() {
                                 std::fs::create_dir_all(parent)?;
                             }
-                            let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path)?;
+                            let f = std::fs::OpenOptions::new()
+                                .create(true)
+                                .truncate(false)
+                                .write(true)
+                                .open(&path)?;
                             open.insert(path.clone(), f);
                         }
                         let f = open.get_mut(&path).expect("just opened");
@@ -566,9 +663,17 @@ impl Usenet {
             if let Some(f) = job.files.get_mut(work.file) {
                 f.inflight.set(work.segment, false);
             }
-            job.retry.push_front(Retry { file: work.file, segment: work.segment, tried: work.tried });
+            job.retry.push_front(Retry {
+                file: work.file,
+                segment: work.segment,
+                tried: work.tried,
+            });
             job.status = JobStatus::Paused;
-            job.log("download", format!("Paused: writing to disk failed ({error})"), false);
+            job.log(
+                "download",
+                format!("Paused: writing to disk failed ({error})"),
+                false,
+            );
             job.dirty = true;
         }
         self.persist_soon();
@@ -598,7 +703,11 @@ impl Usenet {
             let articles = pool.counters.articles.load(Ordering::Relaxed);
             let (pb, pa) = flushed.get(&pool.config.id).copied().unwrap_or((0, 0));
             // Counters restart with a new pool after a settings change.
-            let (db, da) = if bytes < pb { (bytes, articles) } else { (bytes - pb, articles.saturating_sub(pa)) };
+            let (db, da) = if bytes < pb {
+                (bytes, articles)
+            } else {
+                (bytes - pb, articles.saturating_sub(pa))
+            };
             flushed.insert(pool.config.id.clone(), (bytes, articles));
             if db > 0 {
                 rows.push((pool.config.id.clone(), db as i64, da as i64));
