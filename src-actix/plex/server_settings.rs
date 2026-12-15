@@ -19,24 +19,24 @@ use crate::users::{Permission, require};
 
 #[derive(Serialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
-struct ServerSetting {
-    id: String,
-    label: String,
+pub(crate) struct ServerSetting {
+    pub(crate) id: String,
+    pub(crate) label: String,
     summary: String,
     /// bool, int, double or text.
     #[serde(rename = "type")]
-    kind: String,
+    pub(crate) kind: String,
     value: Value,
     default: Value,
     group: String,
     advanced: bool,
     /// For settings with a fixed list of choices.
-    options: Vec<SettingOption>,
+    pub(crate) options: Vec<SettingOption>,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
-struct SettingOption {
-    value: String,
+pub(crate) struct SettingOption {
+    pub(crate) value: String,
     label: String,
 }
 
@@ -73,7 +73,7 @@ fn options(enum_values: &str) -> Vec<SettingOption> {
         .collect()
 }
 
-fn settings(body: &Value) -> Vec<ServerSetting> {
+pub(crate) fn settings(body: &Value) -> Vec<ServerSetting> {
     body.pointer("/MediaContainer/Setting")
         .and_then(Value::as_array)
         .map(Vec::as_slice)
@@ -112,7 +112,7 @@ async fn list(req: HttpRequest, plex: web::Data<PlexClient>) -> Result<HttpRespo
 }
 
 /// The query value Plex expects for a setting of this type.
-fn encode(kind: &str, value: &Value) -> Option<String> {
+pub(crate) fn encode(kind: &str, value: &Value) -> Option<String> {
     match (kind, value) {
         ("bool", Value::Bool(b)) => Some(if *b { "1" } else { "0" }.into()),
         ("bool", Value::String(s)) if matches!(s.as_str(), "0" | "1" | "true" | "false") => {

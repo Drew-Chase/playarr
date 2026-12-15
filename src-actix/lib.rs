@@ -215,6 +215,7 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
                     .configure(plex::sessions::configure)
                     .configure(plex::statistics::configure)
                     .configure(plex::server_settings::configure)
+                    .configure(plex::library_admin::configure)
                     .configure(users::endpoints::configure),
             )
             .configure_frontend_routes()

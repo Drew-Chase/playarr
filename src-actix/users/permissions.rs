@@ -12,6 +12,8 @@ pub enum Permission {
     CollectionsManage,
     #[serde(rename = "libraries.manage")]
     LibrariesManage,
+    #[serde(rename = "libraries.edit")]
+    LibrariesEdit,
     #[serde(rename = "media.delete")]
     MediaDelete,
     #[serde(rename = "arr.request")]
@@ -39,6 +41,7 @@ pub const ALL: &[Permission] = &[
     MetadataEdit,
     CollectionsManage,
     LibrariesManage,
+    LibrariesEdit,
     MediaDelete,
     ArrRequest,
     ArrManage,
@@ -56,6 +59,7 @@ impl Permission {
             MetadataEdit => "metadata.edit",
             CollectionsManage => "collections.manage",
             LibrariesManage => "libraries.manage",
+            LibrariesEdit => "libraries.edit",
             MediaDelete => "media.delete",
             ArrRequest => "arr.request",
             ArrManage => "arr.manage",
@@ -78,6 +82,7 @@ impl Permission {
             MetadataEdit => "Edit metadata and artwork",
             CollectionsManage => "Manage collections",
             LibrariesManage => "Scan and refresh libraries",
+            LibrariesEdit => "Add, change and remove libraries",
             MediaDelete => "Delete media files",
             ArrRequest => "Add titles to Sonarr and Radarr",
             ArrManage => "Manage Sonarr and Radarr",
@@ -97,6 +102,9 @@ impl Permission {
             }
             CollectionsManage => "Create and delete collections and change what is in them.",
             LibrariesManage => "Scan library folders, refresh all metadata and analyze libraries.",
+            LibrariesEdit => {
+                "Create libraries, change their folders, agent and options, and delete them."
+            }
             MediaDelete => "Delete files from disk through Plex.",
             ArrRequest => "Add new series and movies to Sonarr and Radarr.",
             ArrManage => {
@@ -114,7 +122,9 @@ impl Permission {
     /// Section of the roles editor.
     pub fn group(self) -> &'static str {
         match self {
-            MetadataEdit | CollectionsManage | LibrariesManage | MediaDelete => "Library",
+            MetadataEdit | CollectionsManage | LibrariesManage | LibrariesEdit | MediaDelete => {
+                "Library"
+            },
             ArrRequest | ArrManage | DownloadsManage | ActivityView => "Downloads",
             DashboardView | StreamsTerminate => "Server",
             SettingsManage | UsersManage => "Administration",

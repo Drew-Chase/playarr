@@ -101,6 +101,7 @@ macro_rules! test_app {
                         .configure(crate::plex::sessions::configure)
                         .configure(crate::plex::statistics::configure)
                         .configure(crate::plex::server_settings::configure)
+                        .configure(crate::plex::library_admin::configure)
                         .configure(|cfg: &mut web::ServiceConfig| {
                             cfg.service(
                                 web::scope("/sonarr")
@@ -2054,6 +2055,106 @@ async fn collection_create_uses_admin_token_and_section() {
     assert_eq!(resp.status(), 200);
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["ratingKey"], "77");
+}
+
+#[actix_rt::test]
+async fn smart_collection_is_built_from_checked_rules() {
+    let mock_server = MockServer::start().await;
+    mount_machine_id(&mock_server).await;
+    Mock::given(method("POST"))
+        .and(path("/library/collections"))
+        .and(header("X-Plex-Token", "admin-token"))
+        .and(query_param("smart", "1"))
+        .and(query_param("sectionId", "3"))
+        .and(query_param(
+            "uri",
+            "server://mid123/com.plexapp.plugins.library/library/sections/3/all?type=1&sort=year%3Adesc&limit=20&push=1&genre=4&or=1&year>>=1990&pop=1",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "MediaContainer": { "Metadata": [{ "ratingKey": "78", "title": "Recent sci-fi" }] }
+        })))
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+
+    let app = test_app!(mock_config(&mock_server.uri(), "admin-token"));
+    let filter = json!({
+        "sectionId": "3", "itemType": "movie", "matchAny": true, "sort": "year:desc", "limit": 20,
+        "rules": [{ "field": "genre", "op": "=", "value": "4" }, { "field": "year", "op": ">>=", "value": "1990" }]
+    });
+    let req = test::TestRequest::post()
+        .cookie(admin_cookie())
+        .uri("/api/collections/smart")
+        .set_json(json!({ "title": "Recent sci-fi", "filter": filter }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+
+    // A rule that would smuggle extra query parameters is refused before Plex sees it.
+    let req = test::TestRequest::post()
+        .cookie(admin_cookie())
+        .uri("/api/collections/smart")
+        .set_json(json!({ "title": "X", "filter": { "sectionId": "3", "itemType": "movie",
+            "rules": [{ "field": "genre&X-Plex-Token=1", "op": "=", "value": "4" }] } }))
+        .to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 400);
+
+    // Smart collections, collection settings and library setup need their permissions.
+    let requests = [
+        test::TestRequest::post().uri("/api/collections/smart").set_json(json!({ "title": "X", "filter": filter })),
+        test::TestRequest::get().uri("/api/collections/5/settings"),
+        test::TestRequest::get().uri("/api/plex/libraries/browse"),
+        test::TestRequest::delete().uri("/api/plex/libraries/3"),
+    ];
+    for req in requests {
+        let resp = test::call_service(&app, req.cookie(shared_user_cookie()).to_request()).await;
+        assert_eq!(resp.status(), 403);
+    }
+}
+
+#[actix_rt::test]
+async fn library_create_sends_every_folder_and_checked_settings() {
+    let mock_server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/library/sections/prefs"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Setting": [
+            { "id": "enableCinemaTrailers", "label": "Cinema trailers", "type": "bool", "value": true, "default": true, "hidden": false, "advanced": false, "group": "" }
+        ] } })))
+        .mount(&mock_server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/library/sections"))
+        .and(header("X-Plex-Token", "admin-token"))
+        .and(query_param("name", "Films"))
+        .and(query_param("type", "movie"))
+        .and(query_param("agent", "tv.plex.agents.movie"))
+        .and(query_param("scanner", "Plex Movie"))
+        .and(query_param("location", "/media/films"))
+        .and(query_param("location", "/media/more films"))
+        .and(query_param("prefs[enableCinemaTrailers]", "0"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "MediaContainer": { "Directory": [{ "key": "9", "title": "Films" }] }
+        })))
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+
+    let app = test_app!(mock_config(&mock_server.uri(), "admin-token"));
+    let req = test::TestRequest::post()
+        .cookie(admin_cookie())
+        .uri("/api/plex/libraries")
+        .set_json(json!({ "name": " Films ", "type": "movie", "locations": ["/media/films", "/media/more films"],
+            "settings": { "enableCinemaTrailers": false } }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+
+    let req = test::TestRequest::post()
+        .cookie(admin_cookie())
+        .uri("/api/plex/libraries")
+        .set_json(json!({ "name": "Films", "type": "movie", "locations": ["/media/films"], "settings": { "PlexOnlineToken": "x" } }))
+        .to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 400);
 }
 
 #[actix_rt::test]
