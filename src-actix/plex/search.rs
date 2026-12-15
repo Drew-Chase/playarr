@@ -1,8 +1,12 @@
-use actix_web::{get, web, HttpResponse, Responder};
+use actix_web::{get, web, HttpRequest, HttpResponse, Responder};
 use serde::Deserialize;
 use serde_json::json;
 use crate::http_error::Result;
 use crate::plex::client::PlexClient;
+
+fn user_token(req: &HttpRequest) -> String {
+    PlexClient::user_token_from_request(req).unwrap_or_default()
+}
 
 #[derive(Deserialize)]
 struct SearchQuery {
@@ -11,19 +15,17 @@ struct SearchQuery {
 
 #[get("")]
 async fn search(
+    req: HttpRequest,
     plex: web::Data<PlexClient>,
     query: web::Query<SearchQuery>,
 ) -> Result<impl Responder> {
-    let req = plex
-        .get("/hubs/search")?
-        .query(&[
+    let body = plex.get_json_as_user("/hubs/search", &user_token(&req), &[
             ("query", query.q.as_str()),
             ("limit", "20"),
             ("includeCollections", "1"),
             // Lets the client match results to TMDB titles
             ("includeGuids", "1"),
-        ]);
-    let body = plex.send_json(req).await?;
+        ]).await?;
     Ok(HttpResponse::Ok().json(&body["MediaContainer"]["Hub"]))
 }
 
@@ -40,6 +42,7 @@ struct ByTmdbQuery {
 /// the item's TMDB guid. Responds `{"ratingKey": null}` when Plex doesn't have it.
 #[get("/by-tmdb")]
 async fn by_tmdb(
+    req: HttpRequest,
     plex: web::Data<PlexClient>,
     query: web::Query<ByTmdbQuery>,
 ) -> Result<impl Responder> {
@@ -50,14 +53,11 @@ async fn by_tmdb(
     };
     let wanted_guid = format!("tmdb://{}", query.tmdb_id);
 
-    let req = plex
-        .get("/hubs/search")?
-        .query(&[
+    let body = plex.get_json_as_user("/hubs/search", &user_token(&req), &[
             ("query", query.title.as_str()),
             ("limit", "30"),
             ("includeGuids", "1"),
-        ]);
-    let body = plex.send_json(req).await?;
+        ]).await?;
 
     let rating_key = body["MediaContainer"]["Hub"]
         .as_array()
@@ -81,8 +81,9 @@ async fn by_tmdb(
 /// key: `{"movie": {"603": "1234"}, "tv": {...}}`. Lets a page mark many
 /// TMDB titles as in-library with one request.
 #[get("/library-tmdb")]
-async fn library_tmdb(plex: web::Data<PlexClient>) -> Result<impl Responder> {
-    let sections = plex.send_json(plex.get("/library/sections")?).await?;
+async fn library_tmdb(req: HttpRequest, plex: web::Data<PlexClient>) -> Result<impl Responder> {
+    let token = user_token(&req);
+    let sections = plex.get_json_as_user("/library/sections", &token, &[]).await?;
     let wanted: Vec<(String, &'static str)> = sections["MediaContainer"]["Directory"]
         .as_array()
         .into_iter()
@@ -99,12 +100,12 @@ async fn library_tmdb(plex: web::Data<PlexClient>) -> Result<impl Responder> {
 
     let fetches = wanted.into_iter().map(|(key, kind)| {
         let plex = plex.clone();
+        let token = token.clone();
         async move {
-            let req = plex
-                .get(&format!("/library/sections/{}/all", key))
-                .ok()?
-                .query(&[("includeGuids", "1")]);
-            let body = plex.send_json(req).await.ok()?;
+            let body = plex
+                .get_json_as_user(&format!("/library/sections/{key}/all"), &token, &[("includeGuids", "1")])
+                .await
+                .ok()?;
             Some((kind, body))
         }
     });

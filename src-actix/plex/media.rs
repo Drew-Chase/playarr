@@ -94,13 +94,15 @@ async fn get_on_deck(
 
 #[get("/{id}/related")]
 async fn get_related(
+    req: HttpRequest,
     plex: web::Data<PlexClient>,
     path: web::Path<String>,
 ) -> Result<impl Responder> {
     let id = path.into_inner();
-    let req = plex.get(&format!("/library/metadata/{}/similar", id))?;
-    let resp = req.send().await
-        .map_err(|e| color_eyre::eyre::eyre!("Plex request failed: {}", e))?;
+    let user_token = PlexClient::user_token_from_request(&req).unwrap_or_default();
+    let resp = plex
+        .send_as_user(&format!("/library/metadata/{id}/similar"), &user_token, &[])
+        .await?;
 
     if !resp.status().is_success() {
         return Ok(HttpResponse::Ok().json(serde_json::json!([])));
@@ -135,8 +137,12 @@ async fn get_stream_url(
     let client_id = plex.playback_client_id(&req);
     let session = Uuid::new_v4().to_string();
 
-    let req = plex.get(&format!("/library/metadata/{}", id))?;
-    let body = plex.send_json(req).await?;
+    // Read as the viewer: Plex refuses titles they have no access to, so
+    // nobody streams from a library that isn't shared with them.
+    let user_token = PlexClient::user_token_from_request(&req).unwrap_or_default();
+    let body = plex
+        .get_json_as_user(&format!("/library/metadata/{id}"), &user_token, &[])
+        .await?;
 
     let metadata = &body["MediaContainer"]["Metadata"][0];
     let media = &metadata["Media"][0];
@@ -365,13 +371,16 @@ async fn get_stream_url(
 
 #[get("/{id}/bif")]
 async fn get_bif(
+    req: HttpRequest,
     plex: web::Data<PlexClient>,
     path: web::Path<String>,
 ) -> Result<impl Responder> {
     let id = path.into_inner();
 
-    let req = plex.get(&format!("/library/metadata/{}", id))?;
-    let body = plex.send_json(req).await?;
+    let user_token = PlexClient::user_token_from_request(&req).unwrap_or_default();
+    let body = plex
+        .get_json_as_user(&format!("/library/metadata/{id}"), &user_token, &[])
+        .await?;
 
     let part_id = body["MediaContainer"]["Metadata"][0]["Media"][0]["Part"][0]["id"]
         .as_i64()

@@ -1,15 +1,23 @@
-use actix_web::{get, web, HttpResponse, Responder};
+use actix_web::{get, web, HttpRequest, HttpResponse, Responder};
 use rand::seq::SliceRandom;
 use serde::Deserialize;
 use crate::http_error::Result;
 use crate::plex::client::PlexClient;
 
+/// The signed-in user's Plex token. Every route here uses it, never the
+/// owner's, so people only see the libraries and watched state that are theirs.
+fn user_token(req: &HttpRequest) -> String {
+    PlexClient::user_token_from_request(req).unwrap_or_default()
+}
+
 #[get("")]
 async fn list_libraries(
+    req: HttpRequest,
     plex: web::Data<PlexClient>,
 ) -> Result<impl Responder> {
-    let req = plex.get("/library/sections")?;
-    let body = plex.send_json(req).await?;
+    let body = plex
+        .get_json_as_user("/library/sections", &user_token(&req), &[])
+        .await?;
     Ok(HttpResponse::Ok().json(&body["MediaContainer"]["Directory"]))
 }
 
@@ -22,25 +30,26 @@ struct LibraryItemsQuery {
 
 #[get("/{key}/items")]
 async fn library_items(
+    req: HttpRequest,
     plex: web::Data<PlexClient>,
     path: web::Path<String>,
     query: web::Query<LibraryItemsQuery>,
 ) -> Result<impl Responder> {
-    let key = path.into_inner();
-    let start = query.start.unwrap_or(0);
-    let size = query.size.unwrap_or(50);
+    let key = super::plex_id(&path)?.to_string();
+    let start = query.start.unwrap_or(0).to_string();
+    let size = query.size.unwrap_or(50).to_string();
 
-    let mut req = plex.get(&format!("/library/sections/{}/all", key))?;
-    req = req.query(&[
-        ("X-Plex-Container-Start", start.to_string()),
-        ("X-Plex-Container-Size", size.to_string()),
-    ]);
-
+    let mut params = vec![
+        ("X-Plex-Container-Start", start.as_str()),
+        ("X-Plex-Container-Size", size.as_str()),
+    ];
     if let Some(ref sort) = query.sort {
-        req = req.query(&[("sort", sort.as_str())]);
+        params.push(("sort", sort.as_str()));
     }
 
-    let body = plex.send_json(req).await?;
+    let body = plex
+        .get_json_as_user(&format!("/library/sections/{key}/all"), &user_token(&req), &params)
+        .await?;
 
     let container = &body["MediaContainer"];
     Ok(HttpResponse::Ok().json(serde_json::json!({
@@ -53,36 +62,44 @@ async fn library_items(
 
 #[get("/{key}/recent")]
 async fn library_recent(
+    req: HttpRequest,
     plex: web::Data<PlexClient>,
     path: web::Path<String>,
 ) -> Result<impl Responder> {
-    let key = path.into_inner();
-    let req = plex
-        .get(&format!("/library/sections/{}/recentlyAdded", key))?
-        .query(&[("X-Plex-Container-Size", "20")]);
-    let body = plex.send_json(req).await?;
+    let key = super::plex_id(&path)?.to_string();
+    let body = plex
+        .get_json_as_user(
+            &format!("/library/sections/{key}/recentlyAdded"),
+            &user_token(&req),
+            &[("X-Plex-Container-Size", "20")],
+        )
+        .await?;
     Ok(HttpResponse::Ok().json(&body["MediaContainer"]["Metadata"]))
 }
 
 #[get("/{key}/folders")]
 async fn library_folders(
+    req: HttpRequest,
     plex: web::Data<PlexClient>,
     path: web::Path<String>,
 ) -> Result<impl Responder> {
-    let key = path.into_inner();
-    let req = plex.get(&format!("/library/sections/{}/folder", key))?;
-    let body = plex.send_json(req).await?;
+    let key = super::plex_id(&path)?.to_string();
+    let body = plex
+        .get_json_as_user(&format!("/library/sections/{key}/folder"), &user_token(&req), &[])
+        .await?;
     Ok(HttpResponse::Ok().json(&body["MediaContainer"]["Metadata"]))
 }
 
 #[get("/{key}/genres")]
 async fn library_genres(
+    req: HttpRequest,
     plex: web::Data<PlexClient>,
     path: web::Path<String>,
 ) -> Result<impl Responder> {
-    let key = path.into_inner();
-    let req = plex.get(&format!("/library/sections/{}/genre", key))?;
-    let body = plex.send_json(req).await?;
+    let key = super::plex_id(&path)?.to_string();
+    let body = plex
+        .get_json_as_user(&format!("/library/sections/{key}/genre"), &user_token(&req), &[])
+        .await?;
     Ok(HttpResponse::Ok().json(&body["MediaContainer"]["Directory"]))
 }
 
@@ -96,31 +113,37 @@ struct ByGenreQuery {
 /// Query: `?genres=Action,Comedy,Drama&size=20`
 #[get("/{key}/by-genre")]
 async fn library_by_genre(
+    req: HttpRequest,
     plex: web::Data<PlexClient>,
     path: web::Path<String>,
     query: web::Query<ByGenreQuery>,
 ) -> Result<impl Responder> {
-    let key = path.into_inner();
+    let key = super::plex_id(&path)?.to_string();
     let size = query.size.unwrap_or(20).min(50) as usize;
     // Fetch extra items so we can shuffle and still return enough variety
     let fetch_size = (size * 3).min(150).to_string();
     let genre_names: Vec<&str> = query.genres.split(',').take(4).collect();
 
+    let token = user_token(&req);
     let futures: Vec<_> = genre_names.iter().map(|genre| {
         let plex = plex.clone();
         let key = key.clone();
         let fetch_size = fetch_size.clone();
         let genre = genre.to_string();
+        let token = token.clone();
         async move {
-            let req = match plex.get(&format!("/library/sections/{}/all", key)) {
-                Ok(r) => r.query(&[
-                    ("genre", genre.as_str()),
-                    ("sort", "addedAt:desc"),
-                    ("X-Plex-Container-Size", &fetch_size),
-                ]),
-                Err(_) => return None,
-            };
-            match plex.send_json(req).await {
+            let fetched = plex
+                .get_json_as_user(
+                    &format!("/library/sections/{key}/all"),
+                    &token,
+                    &[
+                        ("genre", genre.as_str()),
+                        ("sort", "addedAt:desc"),
+                        ("X-Plex-Container-Size", &fetch_size),
+                    ],
+                )
+                .await;
+            match fetched {
                 Ok(body) => {
                     let items = &body["MediaContainer"]["Metadata"];
                     if let Some(arr) = items.as_array() {
@@ -148,12 +171,14 @@ async fn library_by_genre(
 
 #[get("/{key}/collections")]
 async fn library_collections(
+    req: HttpRequest,
     plex: web::Data<PlexClient>,
     path: web::Path<String>,
 ) -> Result<impl Responder> {
-    let key = path.into_inner();
-    let req = plex.get(&format!("/library/sections/{}/collections", key))?;
-    let body = plex.send_json(req).await?;
+    let key = super::plex_id(&path)?.to_string();
+    let body = plex
+        .get_json_as_user(&format!("/library/sections/{key}/collections"), &user_token(&req), &[])
+        .await?;
     let items = &body["MediaContainer"]["Metadata"];
     if items.is_null() {
         Ok(HttpResponse::Ok().json(serde_json::json!([])))

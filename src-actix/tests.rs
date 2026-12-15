@@ -197,6 +197,20 @@ async fn settings_update_plex_with_url_and_token() {
     assert_eq!(cfg.plex.token, "manually-entered-token");
 }
 
+/// How Plex answers a request made with the owner's token from the config.
+async fn owner_token_status(config: &SharedConfig) -> u16 {
+    use actix_web::ResponseError;
+    let plex = PlexClient::new(config.clone());
+    let sent = match plex.get("/library/sections") {
+        Ok(req) => plex.send_json(req).await,
+        Err(e) => Err(e),
+    };
+    match sent {
+        Ok(_) => 200,
+        Err(e) => e.status_code().as_u16(),
+    }
+}
+
 // Simulate the real bug scenario:
 // 1. Token exists (from PIN auth)
 // 2. User saves settings (URL only) — token must survive
@@ -228,9 +242,7 @@ async fn settings_save_preserves_token_for_plex_api_calls() {
     let app = test_app!(config.clone());
 
     // Step 1: Verify libraries work BEFORE settings save
-    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/libraries").to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200, "Libraries should work before settings save");
+    assert_eq!(owner_token_status(&config).await, 200, "Libraries should work before settings save");
 
     // Step 2: Save settings with URL only (no token) — mimics frontend
     let req = test::TestRequest::put().cookie(admin_cookie())
@@ -247,9 +259,7 @@ async fn settings_save_preserves_token_for_plex_api_calls() {
     }
 
     // Step 4: Verify libraries STILL work AFTER settings save (token sent correctly)
-    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/libraries").to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200, "Libraries must still work after settings save — token must be sent in X-Plex-Token header");
+    assert_eq!(owner_token_status(&config).await, 200, "Libraries must still work after settings save — token must be sent in X-Plex-Token header");
 }
 
 // Simulate PIN auth writing token, then settings save, then Plex API
@@ -279,9 +289,7 @@ async fn pin_auth_then_settings_save_then_plex_api() {
     let app = test_app!(config.clone());
 
     // Step 1: Libraries should fail (no token)
-    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/libraries").to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 401, "Should fail without token");
+    assert_eq!(owner_token_status(&config).await, 401, "Should fail without token");
 
     // Step 2: Simulate what poll_pin does — write token directly to shared config
     {
@@ -290,9 +298,7 @@ async fn pin_auth_then_settings_save_then_plex_api() {
     }
 
     // Step 3: Libraries should now work
-    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/libraries").to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200, "Should work after PIN auth sets token");
+    assert_eq!(owner_token_status(&config).await, 200, "Should work after PIN auth sets token");
 
     // Step 4: Frontend saves settings (URL only) — this is the bug scenario
     let req = test::TestRequest::put().cookie(admin_cookie())
@@ -303,9 +309,7 @@ async fn pin_auth_then_settings_save_then_plex_api() {
     assert_eq!(resp.status(), 200);
 
     // Step 5: Libraries must STILL work after settings save
-    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/libraries").to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200, "BUG: Settings save wiped the auth token — libraries return 401 after saving URL");
+    assert_eq!(owner_token_status(&config).await, 200, "BUG: Settings save wiped the auth token — libraries return 401 after saving URL");
 }
 
 #[actix_rt::test]
@@ -543,7 +547,7 @@ async fn media_proxies_reject_path_traversal() {
 async fn libraries_without_token_returns_401() {
     let app = test_app!(mock_config("http://plex.local:32400", ""));
 
-    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/libraries").to_request();
+    let req = test::TestRequest::get().cookie(crate::auth::session::session_cookie(&test_session_key(), 42, "", "")).uri("/api/libraries").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 401);
 }
@@ -3571,4 +3575,59 @@ async fn current_user_is_signed_out_when_plex_rejects_the_token() {
     let req = test::TestRequest::get().cookie(shared_user_cookie()).uri("/api/auth/user").to_request();
     assert_eq!(test::call_service(&app, req).await.status(), 401);
     crate::plex::client::PLEX_TV_URL.with(|u| *u.borrow_mut() = None);
+}
+
+#[actix_rt::test]
+async fn libraries_are_read_with_the_viewers_token() {
+    let server = MockServer::start().await;
+    // Only the user's token is answered, so any use of the owner's fails.
+    for p in [
+        "/library/sections",
+        "/library/sections/1/all",
+        "/library/sections/1/genre",
+        "/library/sections/1/folder",
+        "/library/sections/1/collections",
+        "/library/metadata/9/similar",
+    ] {
+        Mock::given(method("GET"))
+            .and(path(p))
+            .and(header("X-Plex-Token", "user-token"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "MediaContainer": { "Directory": [{"key": "1"}], "Metadata": [{"ratingKey": "9"}] }
+            })))
+            .expect(1..)
+            .mount(&server)
+            .await;
+    }
+    let app = test_app!(mock_config(&server.uri(), "admin-token"));
+    for uri in [
+        "/api/libraries",
+        "/api/libraries/1/items",
+        "/api/libraries/1/genres",
+        "/api/libraries/1/by-genre?genres=Action",
+        "/api/libraries/1/folders",
+        "/api/libraries/1/collections",
+        "/api/media/9/related",
+    ] {
+        let req = test::TestRequest::get().cookie(shared_user_cookie()).uri(uri).to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 200, "{uri}");
+        let body: Value = test::read_body_json(resp).await;
+        assert_ne!(body, json!([]), "{uri} fell back to nothing");
+    }
+}
+
+#[actix_rt::test]
+async fn titles_the_viewer_cannot_see_do_not_stream() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/library/metadata/9"))
+        .and(header("X-Plex-Token", "admin-token"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(0)
+        .mount(&server)
+        .await;
+    let app = test_app!(mock_config(&server.uri(), "admin-token"));
+    let req = test::TestRequest::get().cookie(shared_user_cookie()).uri("/api/media/9/stream").to_request();
+    assert!(!test::call_service(&app, req).await.status().is_success());
 }

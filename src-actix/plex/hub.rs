@@ -302,15 +302,16 @@ async fn recommendations(
             let id = id.clone();
             let title = title.clone();
             let container_size = container_size.clone();
+            let user_token = user_token.clone();
             async move {
-                let req = match plex.get(&format!("/library/metadata/{}/similar", id)) {
-                    Ok(r) => r.query(&[("X-Plex-Container-Size", &container_size)]),
-                    Err(_) => return None,
-                };
-                let body = match plex.send_json(req).await {
-                    Ok(b) => b,
-                    Err(_) => return None,
-                };
+                let body = plex
+                    .get_json_as_user(
+                        &format!("/library/metadata/{id}/similar"),
+                        &user_token,
+                        &[("X-Plex-Container-Size", &container_size)],
+                    )
+                    .await
+                    .ok()?;
                 let metadata = &body["MediaContainer"]["Metadata"];
                 if let Some(arr) = metadata.as_array()
                     && !arr.is_empty()
