@@ -157,6 +157,15 @@ export function useLibraryCollections(key: string) {
     });
 }
 
+/** The signed-in user's playlists holding items from one library. */
+export function useLibraryPlaylists(sectionId: string, kind: "video" | "audio" = "video") {
+    return useQuery({
+        queryKey: ["plex", "playlists", "section", sectionId, kind],
+        queryFn: () => plexApi.getLibraryPlaylists(sectionId, kind),
+        enabled: !!sectionId,
+    });
+}
+
 export function usePlaylists() {
     return useQuery({
         queryKey: ["plex", "playlists"],

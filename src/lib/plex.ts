@@ -140,6 +140,8 @@ export const plexApi = {
         api.get<PlexCollection[]>(`/libraries/${key}/collections`),
 
     getPlaylists: () => api.get<PlexPlaylist[]>("/hubs/playlists"),
+    getLibraryPlaylists: (section: string, kind: "video" | "audio") =>
+        api.get<PlexPlaylist[]>("/hubs/playlists", {section, kind}),
 
     getPlaylistMetadata: (id: string) => api.get<PlexPlaylist>(`/hubs/playlists/${id}`),
 

@@ -331,16 +331,35 @@ async fn recommendations(
     Ok(HttpResponse::Ok().json(recommendations))
 }
 
+#[derive(serde::Deserialize)]
+struct PlaylistsQuery {
+    /// Only playlists holding items from this library section.
+    section: Option<String>,
+    /// `video` (the default) or `audio`.
+    kind: Option<String>,
+}
+
 #[get("/playlists")]
-async fn playlists(req: HttpRequest, plex: web::Data<PlexClient>) -> Result<impl Responder> {
+async fn playlists(
+    req: HttpRequest,
+    plex: web::Data<PlexClient>,
+    query: web::Query<PlaylistsQuery>,
+) -> Result<impl Responder> {
     let user_token = PlexClient::user_token_from_request(&req).unwrap_or_default();
-    let body = plex
-        .get_json_as_user(
-            "/playlists",
-            &user_token,
-            &[("playlistType", "video"), ("X-Plex-Container-Size", "50")],
-        )
-        .await?;
+    let kind = match query.kind.as_deref() {
+        None | Some("video") => "video",
+        Some("audio") => "audio",
+        Some(other) => {
+            return Err(crate::http_error::Error::BadRequest(format!(
+                "Unknown playlist type {other:?}"
+            )));
+        }
+    };
+    let mut params = vec![("playlistType", kind), ("X-Plex-Container-Size", "200")];
+    if let Some(section) = query.section.as_deref() {
+        params.push(("sectionID", super::plex_id(section)?));
+    }
+    let body = plex.get_json_as_user("/playlists", &user_token, &params).await?;
     let items = &body["MediaContainer"]["Metadata"];
     if items.is_null() {
         Ok(HttpResponse::Ok().json(serde_json::json!([])))

@@ -3348,6 +3348,59 @@
           }
         }
       }
+    },
+    "/hubs/playlists": {
+      "get": {
+        "tags": [
+          "Playlists"
+        ],
+        "operationId": "listPlaylists",
+        "summary": "The signed-in user's playlists",
+        "description": "Read with the user's own token. Pass section to list only playlists holding items from that library.",
+        "parameters": [
+          {
+            "name": "section",
+            "in": "query",
+            "required": false,
+            "description": "Library section id",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "description": "video (default) or audio",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "video",
+                "audio"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Playlists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          }
+        }
+      }
     }
   },
   "components": {

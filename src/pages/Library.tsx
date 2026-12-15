@@ -13,13 +13,14 @@ import {Icon} from "@iconify-icon/react";
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {useQuery, keepPreviousData} from "@tanstack/react-query";
 import {plexApi} from "../lib/plex.ts";
-import {useLibraries} from "../hooks/usePlex.ts";
+import {useLibraries, useLibraryPlaylists} from "../hooks/usePlex.ts";
 import MediaCard from "../components/media/MediaCard.tsx";
 import {useLibraryMaintenance} from "../hooks/useArr.ts";
 import {useAuth} from "../providers/AuthProvider.tsx";
 import CollectionsGrid from "../components/media/CollectionsGrid.tsx";
 import SmartListModal from "../components/media/SmartListModal.tsx";
 import SelectionBar, {SelectOverlay, useSelection} from "../components/media/SelectionBar.tsx";
+import PlaylistsGrid from "../components/media/PlaylistsGrid.tsx";
 
 /** Scan, refresh and analyze a whole library (owner only). */
 function LibraryManageMenu({sectionKey, title}: { sectionKey: string; title: string }) {
@@ -84,9 +85,12 @@ export default function Library() {
     const {data: libraries} = useLibraries();
     const library = libraries?.find(l => l.key === key);
     const [params, setParams] = useSearchParams();
-    const view = params.get("tab") === "collections" ? "collections" : "library";
-    const [newSmart, setNewSmart] = useState(false);
     const hasCollections = library?.type === "movie" || library?.type === "show";
+    const hasPlaylists = hasCollections || library?.type === "artist";
+    const tab = params.get("tab");
+    const view = tab === "collections" && hasCollections ? "collections" : tab === "playlists" && hasPlaylists ? "playlists" : "library";
+    const [newSmart, setNewSmart] = useState<"collection" | "playlist" | null>(null);
+    const playlists = useLibraryPlaylists(view === "playlists" ? key ?? "" : "", library?.type === "artist" ? "audio" : "video");
 
     const [sort, setSort] = useState("titleSort");
     const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
@@ -231,24 +235,34 @@ export default function Library() {
                     <div className="flex items-center gap-2">
                         {view === "collections" && can("collections.manage") && (
                             <Button size="sm" radius="full" color="primary" variant="flat" className="h-9 px-4 font-semibold"
-                                    startContent={<Icon icon="mdi:auto-fix" width="16"/>} onPress={() => setNewSmart(true)}>
+                                    startContent={<Icon icon="mdi:auto-fix" width="16"/>} onPress={() => setNewSmart("collection")}>
                                 New smart collection
+                            </Button>
+                        )}
+                        {view === "playlists" && !isGuest && (
+                            <Button size="sm" radius="full" color="primary" variant="flat" className="h-9 px-4 font-semibold"
+                                    startContent={<Icon icon="mdi:auto-fix" width="16"/>} onPress={() => setNewSmart("playlist")}>
+                                New smart playlist
                             </Button>
                         )}
                         {can("libraries.manage") && key && <LibraryManageMenu sectionKey={key} title={library?.title ?? "the library"}/>}
                     </div>
                 </div>
 
-                {hasCollections && (
+                {hasPlaylists && (
                     <Tabs aria-label="Library view" variant="underlined" color="primary" selectedKey={view} className="mb-2 -mt-2"
                           classNames={{tab: "px-0 mr-6 h-10", tabContent: "font-semibold", cursor: "w-full"}}
-                          onSelectionChange={(k) => setParams(k === "collections" ? {tab: "collections"} : {}, {replace: true})}>
+                          onSelectionChange={(k) => setParams(k === "library" ? {} : {tab: String(k)}, {replace: true})}>
                         <Tab key="library" title="Library"/>
-                        <Tab key="collections" title="Collections"/>
+                        {hasCollections ? <Tab key="collections" title="Collections"/> : null}
+                        <Tab key="playlists" title="Playlists"/>
                     </Tabs>
                 )}
 
-                {view === "collections" && key ? <CollectionsGrid sectionId={key}/> : <>
+                {view === "collections" && key ? <CollectionsGrid sectionId={key}/> : view === "playlists" ? (
+                    <PlaylistsGrid playlists={playlists.data ?? []} isLoading={playlists.isLoading}
+                                   emptyHint={`Choose Select to pick titles and add them to a new playlist, or make a smart playlist that fills itself from rules.`}/>
+                ) : <>
 
                 {/* Toolbar — sticks under the navbar */}
                 <div className="sticky top-16 z-[15] -mx-4 md:-mx-12 lg:-mx-16 px-4 md:px-12 lg:px-16 py-3 mb-6 glass border-y border-white/5">
@@ -381,7 +395,7 @@ export default function Library() {
             </div>
 
             {view === "library" && <SelectionBar selection={selection} total={filteredItems.length}/>}
-            {newSmart && key && <SmartListModal kind="collection" sectionId={key} onClose={() => setNewSmart(false)}/>}
+            {newSmart && key && <SmartListModal kind={newSmart} sectionId={key} onClose={() => setNewSmart(null)}/>}
 
             {/* Alphabet sidebar */}
             {view === "library" && letterMap && (

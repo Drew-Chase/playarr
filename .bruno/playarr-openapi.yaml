@@ -2794,6 +2794,16 @@ servers:
           description: ''
           required: true
           example: ''
+  /api/hubs/playlists:
+    get:
+      summary: List playlists
+      operationId: List playlists
+      description: ''
+      tags:
+        - hubs
+      responses:
+        '200':
+          description: ''
 components:
   schemas:
     status_response:
