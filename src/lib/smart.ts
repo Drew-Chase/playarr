@@ -120,7 +120,25 @@ export const libraryAdminApi = {
     create: (body: LibraryBody) => api.post<unknown>("/plex/libraries", body),
     edit: (id: string, body: LibraryBody) => api.put<{ success: boolean }>(`/plex/libraries/${id}`, body),
     remove: (id: string) => api.delete<{ success: boolean }>(`/plex/libraries/${id}`),
+    hubs: (id: string) => api.get<ManagedHub[]>(`/plex/libraries/${id}/hubs`),
+    updateHub: (id: string, hub: string, where: Pick<ManagedHub, "recommended" | "own_home" | "shared_home">) =>
+        api.put<{ success: boolean }>(`/plex/libraries/${id}/hubs/${encodeURIComponent(hub)}`, where),
+    moveHub: (id: string, hub: string, after: string | null) =>
+        api.put<{ success: boolean }>(`/plex/libraries/${id}/hubs/${encodeURIComponent(hub)}/move`, {after}),
 };
+
+/** One of a library's recommendation rows in Plex, and where it shows. */
+export interface ManagedHub {
+    identifier: string;
+    title: string;
+    /** On the library's Recommended tab. */
+    recommended: boolean;
+    /** On the owner's Home. */
+    own_home: boolean;
+    /** On Home for people the server is shared with. */
+    shared_home: boolean;
+    deletable: boolean;
+}
 
 /* Reading a saved filter ─────────────────────────────────────────────────── */
 

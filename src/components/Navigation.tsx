@@ -7,6 +7,7 @@ import {useNowPlaying} from "../hooks/useArr.ts";
 import {countActiveDownloads, useDownloads} from "../hooks/useDownloads.ts";
 import {useWatchPartyContext} from "../providers/WatchPartyProvider.tsx";
 import {useLibraries} from "../hooks/usePlex.ts";
+import {navigationLibraries, usePreferences} from "../lib/preferences.ts";
 import {useServerHome} from "../pages/Server.tsx";
 import DownloadsModal from "./downloads/DownloadsModal.tsx";
 import Logo from "./Logo.tsx";
@@ -82,8 +83,11 @@ export default function Navigation()
     const scrolled = useScrolled();
     const solid = scrolled || isMenuOpen;
 
-    const movieLibraries = libraries?.filter(l => l.type === "movie") || [];
-    const tvLibraries = libraries?.filter(l => l.type === "show") || [];
+    // The user's order, pins and hidden libraries (Server › Home & navigation).
+    const {navigation: navPrefs} = usePreferences();
+    const {visible: navLibraries, pinned: pinnedLibraries, unpinned} = navigationLibraries(libraries, navPrefs);
+    const movieLibraries = unpinned.filter(l => l.type === "movie");
+    const tvLibraries = unpinned.filter(l => l.type === "show");
 
     return (
         <>
@@ -116,6 +120,14 @@ export default function Navigation()
                             Home
                         </Link>
                     </NavbarItem>
+
+                    {pinnedLibraries.map(lib => (
+                        <NavbarItem key={`pin-${lib.key}`}>
+                            <Link to={`/library/${lib.key}`} className={pillClass(location.pathname === `/library/${lib.key}`)}>
+                                {lib.title}
+                            </Link>
+                        </NavbarItem>
+                    ))}
 
                     {movieLibraries.length === 1 ? (
                         <NavbarItem>
@@ -284,6 +296,12 @@ export default function Navigation()
                                         </DropdownItem>
                                     ),
                                     (
+                                        <DropdownItem key="customize" onPress={() => navigate("/server/customize")}
+                                                      startContent={<Icon icon="mdi:view-dashboard-edit-outline" width="18"/>}>
+                                            Customize Home &amp; navigation
+                                        </DropdownItem>
+                                    ),
+                                    (
                                         <DropdownItem key="settings" onPress={() => navigate(settingsPath)}
                                                       startContent={<Icon icon="mdi:cog" width="18"/>}>
                                             Settings
@@ -312,7 +330,7 @@ export default function Navigation()
                             Home
                         </Link>
                     </NavbarMenuItem>
-                    {libraries?.map((lib) => (
+                    {navLibraries.map((lib) => (
                         <NavbarMenuItem key={lib.key}>
                             <Link
                                 to={`/library/${lib.key}`}

@@ -1,11 +1,13 @@
-import {useEffect, useLayoutEffect, useMemo, useRef, useState} from "react";
-import {Chip, Skeleton} from "@heroui/react";
+import {Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState} from "react";
+import type {ReactNode} from "react";
+import {Button, Chip, Skeleton} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useQuery} from "@tanstack/react-query";
 import {useCollectionItems, useContinueWatching, useLibraries, useLibraryByGenre, useLibraryCollections, useLibraryGenres, useOnDeck, usePlaylists, useRecentlyAdded, useRecentlyAired, useRecentlyReleasedMovies, useRecommendations} from "../hooks/usePlex.ts";
 import {useRadarrMovies} from "../hooks/useDiscover.ts";
 import {useAuth} from "../providers/AuthProvider.tsx";
-import {useNavigate} from "react-router-dom";
+import {Link, useNavigate} from "react-router-dom";
+import {HOME_ROWS, homeRows, usePreferences} from "../lib/preferences.ts";
 import {api} from "../lib/api.ts";
 import type {DiscoverResults, PlexCollection, PlexLibrary, PlexMediaItem, PlexPlaylist, TmdbGenreGroup} from "../lib/types.ts";
 import {plexImage} from "../lib/utils.ts";
@@ -177,6 +179,7 @@ export default function Home()
 {
     const {isGuest} = useAuth();
     const navigate = useNavigate();
+    const {home: homePrefs} = usePreferences();
     const [cwView, setCwView] = useState<ViewMode>(() =>
         (localStorage.getItem("playarr-view-continue-watching-v2") as ViewMode) || "portrait"
     );
@@ -307,12 +310,10 @@ export default function Home()
     // Filter libraries to movie + show types for genre rows
     const genreLibraries = libraries?.filter(l => l.type === "movie" || l.type === "show") ?? [];
 
-    return (
-        <div>
-            {featured.length > 0 && <HeroCarousel items={featured}/>}
-
-            <div className="-mt-32 relative z-10">
-                {/* Continue Watching */}
+    // Every Home row by id; shown in the order the user chose (Server › Home & navigation).
+    const rows: Record<string, ReactNode> = {
+        "continue-watching": (
+            <>
                 {!isGuest && !cwReady && (
                     <SkeletonRow
                         title="Continue Watching"
@@ -339,8 +340,10 @@ export default function Home()
                     </ContentRow>
                     </div>
                 )}
-
-                {/* Recently Aired Episodes */}
+            </>
+        ),
+        "recently-aired": (
+            <>
                 {recentAiredLoading && !recentAired && (
                     <SkeletonRow
                         title="Recently Aired Episodes"
@@ -365,7 +368,10 @@ export default function Home()
                         ))}
                     </ContentRow>
                 )}
-                {/* Recently Added TV Shows */}
+            </>
+        ),
+        "recently-added-tv": (
+            <>
                 {recentTV.length > 0 && (
                     <ContentRow title="Recently Added TV Shows">
                         {recentTV.map((item) => (
@@ -373,8 +379,11 @@ export default function Home()
                         ))}
                     </ContentRow>
                 )}
-
-                {/* Recently Released Movies (Plex) */}
+{raLoading && !recentlyAdded && <SkeletonRow title="Recently Added TV Shows"/>}
+            </>
+        ),
+        "recently-released-movies": (
+            <>
                 {releasedMoviesLoading && !recentlyReleasedMovies && (
                     <SkeletonRow title="Recently Released Movies"/>
                 )}
@@ -385,9 +394,10 @@ export default function Home()
                         ))}
                     </ContentRow>
                 )}
-
-
-                {/* Recently Added Movies */}
+            </>
+        ),
+        "recently-added-movies": (
+            <>
                 {recentMovies.length > 0 && (
                     <ContentRow title="Recently Added Movies">
                         {recentMovies.map((item) => (
@@ -396,15 +406,17 @@ export default function Home()
                     </ContentRow>
                 )}
                 {raLoading && !recentlyAdded && <SkeletonRow title="Recently Added Movies"/>}
-
-                {raLoading && !recentlyAdded && <SkeletonRow title="Recently Added TV Shows"/>}
-
-                {/* Collections per library */}
+            </>
+        ),
+        "collections": (
+            <>
                 {genreLibraries.map((lib) => (
                     <CollectionRows key={`col-${lib.key}`} library={lib}/>
                 ))}
-
-                {/* Playlists */}
+            </>
+        ),
+        "playlists": (
+            <>
                 {playlistsLoading && !playlists && <SkeletonRow title="Your Playlists"/>}
                 {playlists && playlists.length > 0 && (
                     <ContentRow title="Your Playlists" onSeeAll={() => navigate("/playlists")}>
@@ -413,8 +425,10 @@ export default function Home()
                         ))}
                     </ContentRow>
                 )}
-
-                {/* Recommendations: "Because You Watched X" rows */}
+            </>
+        ),
+        "recommendations": (
+            <>
                 {!isGuest && recLoading && !recommendations && (
                     <>
                         <SkeletonRow title="Recommended For You"/>
@@ -430,15 +444,17 @@ export default function Home()
                         </ContentRow>
                     )
                 ))}
-
-                {/* Genre rows per library */}
+            </>
+        ),
+        "genres": (
+            <>
                 {genreLibraries.map((lib) => (
                     <GenreRows key={lib.key} library={lib}/>
                 ))}
-
-                <h2 className={"text-4xl ml-14 font-black mt-16 mb-8"}>Discover</h2>
-
-                {/* Recently Released in Discover */}
+            </>
+        ),
+        "discover-recent": (
+            <>
                 {discoverRecentLoading && !discoverRecent && (
                     <SkeletonDiscoverRow title="Recently Released in Discover"/>
                 )}
@@ -449,8 +465,10 @@ export default function Home()
                         ))}
                     </ContentRow>
                 )}
-
-                {/* Trending Movies */}
+            </>
+        ),
+        "trending-movies": (
+            <>
                 {trendingLoading && !trending && <SkeletonDiscoverRow title="Trending Movies"/>}
                 {trending?.movies && trending.movies.length > 0 && (
                     <ContentRow title="Trending Movies">
@@ -459,8 +477,10 @@ export default function Home()
                         ))}
                     </ContentRow>
                 )}
-
-                {/* Trending TV Shows */}
+            </>
+        ),
+        "trending-tv": (
+            <>
                 {trendingLoading && !trending && <SkeletonDiscoverRow title="Trending TV Shows"/>}
                 {trending?.tv && trending.tv.length > 0 && (
                     <ContentRow title="Trending TV Shows">
@@ -469,8 +489,10 @@ export default function Home()
                         ))}
                     </ContentRow>
                 )}
-
-                {/* Discover by Genre (TMDB) */}
+            </>
+        ),
+        "discover-genres": (
+            <>
                 {discoverGenresLoading && !discoverGenres && (
                     <>
                         <SkeletonDiscoverRow title="Action Movies"/>
@@ -487,8 +509,10 @@ export default function Home()
                         </ContentRow>
                     )
                 ))}
-
-                {/* Upcoming Movies */}
+            </>
+        ),
+        "upcoming": (
+            <>
                 {upcomingLoading && !upcoming && <SkeletonDiscoverRow title="Upcoming Movies"/>}
                 {upcoming?.movies && upcoming.movies.length > 0 && (
                     <ContentRow title="Upcoming Movies">
@@ -497,6 +521,34 @@ export default function Home()
                         ))}
                     </ContentRow>
                 )}
+            </>
+        ),
+    };
+    let discoverHeading = false;
+
+    return (
+        <div>
+            {featured.length > 0 && <HeroCarousel items={featured}/>}
+
+            <div className="-mt-32 relative z-10">
+                {homeRows(homePrefs).map(id => {
+                    const isDiscover = HOME_ROWS.find(r => r.id === id)?.discover;
+                    const heading = isDiscover && !discoverHeading;
+                    if (heading) discoverHeading = true;
+                    return (
+                        <Fragment key={id}>
+                            {heading && <h2 className={"text-4xl ml-14 font-black mt-16 mb-8"}>Discover</h2>}
+                            {rows[id]}
+                        </Fragment>
+                    );
+                })}
+
+                <div className="flex justify-center mt-16 mb-8">
+                    <Button as={Link} to="/server/customize" variant="flat" radius="full" size="sm"
+                            startContent={<Icon icon="mdi:view-dashboard-edit-outline" width="16"/>}>
+                        Customize Home
+                    </Button>
+                </div>
             </div>
         </div>
     );

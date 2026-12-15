@@ -19,6 +19,7 @@ import IndexersSettingsPage from "../components/usenet/IndexersSettingsPage.tsx"
 import IndexerSearch from "../components/usenet/IndexerSearch.tsx";
 import WatchHistory from "../components/activity/WatchHistory.tsx";
 import PlexTasks from "../components/activity/PlexTasks.tsx";
+import CustomizePage from "../components/settings/CustomizePage.tsx";
 import WatchStats from "../components/activity/WatchStats.tsx";
 
 type Section = {
@@ -97,6 +98,13 @@ const GROUPS: Group[] = [
         ],
     },
     {
+        title: "Your account",
+        sections: [
+            {key: "customize", label: "Home & navigation", icon: "mdi:view-dashboard-edit-outline",
+                description: "Arrange your libraries and Home rows. Saved to your account, so it follows you to every browser"},
+        ],
+    },
+    {
         title: "This browser",
         sections: [
             {key: "playback", label: "Playback", icon: "mdi:play-speed",
@@ -144,6 +152,7 @@ function SectionContent({section}: { section: string }) {
     if (section === "libraries") return <LibrariesPage/>;
     if (section === "watch-history") return <WatchHistory/>;
     if (section === "tasks") return <PlexTasks/>;
+    if (section === "customize") return <CustomizePage/>;
     if (section === "statistics") return <WatchStats/>;
     if (section === "downloader") return <DownloaderPage/>;
     if (section === "indexer-search") return <IndexerSearch/>;

@@ -18,6 +18,7 @@ import {toast} from "sonner";
 import {useLibraries} from "../../hooks/usePlex.ts";
 import {useServerMaintenance} from "../../hooks/useArr.ts";
 import {RunningActivities} from "../activity/PlexTasks.tsx";
+import LibraryRecommendations from "./LibraryRecommendations.tsx";
 import {libraryAdminApi, type LibraryType, type ServerFolder} from "../../lib/smart.ts";
 import {Loading, Problem, SettingControl, SettingsCard, SettingsList, plexSettingField, plexSettingValue} from "./SettingsKit.tsx";
 
@@ -333,6 +334,8 @@ export default function LibrariesPage() {
                     </ul>
                 )}
             </SettingsCard>
+
+            <LibraryRecommendations/>
 
             <MaintenanceCard/>
 
