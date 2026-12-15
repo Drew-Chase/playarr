@@ -296,7 +296,7 @@ export default function Navigation()
                                         </DropdownItem>
                                     ),
                                     (
-                                        <DropdownItem key="customize" onPress={() => navigate("/server/customize")}
+                                        <DropdownItem key="customize" onPress={() => navigate("/?edit=1")}
                                                       startContent={<Icon icon="mdi:view-dashboard-edit-outline" width="18"/>}>
                                             Customize Home &amp; navigation
                                         </DropdownItem>

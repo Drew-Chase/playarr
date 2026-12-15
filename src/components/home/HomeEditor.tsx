@@ -1,6 +1,7 @@
 import {Button, Chip, Switch, Tooltip} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {motion, Reorder, useDragControls} from "framer-motion";
+import {useEffect} from "react";
 import type {PointerEvent as ReactPointerEvent, ReactNode} from "react";
 import {Link} from "react-router-dom";
 import {useEdgeAutoScroll} from "../../hooks/useEdgeAutoScroll.ts";
@@ -86,6 +87,10 @@ export default function HomeEditor({rows, onDone}: { rows: Record<string, ReactN
     const byId = new Map(HOME_ROWS.map(r => [r.id, r]));
     const persist = (hidden = home.hidden) => save.mutate({order: ref.current, hidden});
     const shown = order.filter(id => !home.hidden.includes(id)).length;
+    // Opened from the user menu while Home was scrolled: start at the top
+    useEffect(() => {
+        window.scrollTo({top: 0});
+    }, []);
 
     return (
         <div className="pb-16">
