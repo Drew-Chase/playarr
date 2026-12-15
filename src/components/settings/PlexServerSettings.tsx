@@ -5,7 +5,7 @@ import {toast} from "sonner";
 import {serverSettingsApi, type PlexServerSetting} from "../../lib/serverSettings.ts";
 import type {RedactedSettings} from "../../lib/types.ts";
 import PlexSettings from "./PlexSettings.tsx";
-import {type Field, Loading, Problem, SaveBar, SettingControl, SettingsCard, SettingsList, SettingsPage, humanize, useDraft} from "./SettingsKit.tsx";
+import {Loading, Problem, SaveBar, SettingControl, SettingsCard, SettingsList, SettingsPage, humanize, plexSettingField, plexSettingValue, useDraft} from "./SettingsKit.tsx";
 
 /** Plex's setting groups, in the order Plex Web shows them. */
 const GROUPS: Record<string, { title: string; description: string }> = {
@@ -20,29 +20,12 @@ const GROUPS: Record<string, { title: string; description: string }> = {
 };
 const ORDER = Object.keys(GROUPS);
 
-function field(s: PlexServerSetting): Field {
-    return {
-        key: s.id,
-        label: s.label || humanize(s.id),
-        help: s.summary || undefined,
-        kind: s.options.length ? "select" : s.type === "bool" ? "bool" : s.type === "text" ? "text" : "number",
-        options: s.options,
-    };
-}
-
-/** Plex's values for a draft: choices as strings, flags as booleans. */
-function normalise(s: PlexServerSetting): unknown {
-    if (s.options.length) return s.value == null ? "" : String(s.value);
-    if (s.type === "bool") return s.value === true || s.value === "1" || s.value === "true";
-    return s.value;
-}
-
 /** The connection to Plex, then every server setting Plex lets owners change. */
 export default function PlexServerSettings({connection, onSaved}: { connection?: RedactedSettings["plex"]; onSaved: () => void }) {
     const queryClient = useQueryClient();
     const [advanced, setAdvanced] = useState(false);
     const {data, isLoading, isError, error} = useQuery({queryKey: ["plex", "server-settings"], queryFn: serverSettingsApi.plex, retry: false});
-    const source = useMemo(() => data && Object.fromEntries(data.map(s => [s.id, normalise(s)])), [data]);
+    const source = useMemo(() => data && Object.fromEntries(data.map(s => [s.id, plexSettingValue(s)])), [data]);
     const {draft, set, changes, reset} = useDraft(source);
     const save = useMutation({
         mutationFn: serverSettingsApi.savePlex,
@@ -88,7 +71,7 @@ export default function PlexServerSettings({connection, onSaved}: { connection?:
                                                             onSave={() => save.mutate(groupChanges)} onReset={reset}/>}>
                                 <SettingsList>
                                     {list.map(s => (
-                                        <SettingControl key={s.id} field={field(s)} value={draft?.[s.id]} onChange={v => set(s.id, v)}/>
+                                        <SettingControl key={s.id} field={plexSettingField(s)} value={draft?.[s.id]} onChange={v => set(s.id, v)}/>
                                     ))}
                                 </SettingsList>
                             </SettingsCard>

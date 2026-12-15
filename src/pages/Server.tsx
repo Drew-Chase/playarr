@@ -12,6 +12,7 @@ import PlexServerSettings from "../components/settings/PlexServerSettings.tsx";
 import ArrSettingsPage from "../components/settings/ArrSettingsPage.tsx";
 import DownloadClientsPage from "../components/settings/DownloadClientsPage.tsx";
 import PlaybackSettings from "../components/settings/PlaybackSettings.tsx";
+import LibrariesPage from "../components/settings/LibrariesPage.tsx";
 
 type Section = {
     key: string;
@@ -62,6 +63,8 @@ const GROUPS: Group[] = [
     {
         title: "Settings",
         sections: [
+            {key: "libraries", label: "Libraries", icon: "mdi:bookshelf", permission: "libraries.edit",
+                description: "Add, change and remove the Plex server's libraries"},
             {key: "plex", label: "Plex", icon: "mdi:plex", permission: "settings.manage",
                 description: "The connection to Plex and the Plex Media Server's own settings"},
             {key: "sonarr", label: "Sonarr", icon: "mdi:television-classic", permission: "settings.manage",
@@ -117,6 +120,7 @@ function SectionContent({section}: { section: string }) {
     if (ACTIVITY[section]) return <Activity tab={ACTIVITY[section]}/>;
     if (section === "users" || section === "roles" || section === "audit") return <Users tab={section}/>;
     if (section === "playback") return <div className="max-w-2xl"><PlaybackSettings/></div>;
+    if (section === "libraries") return <LibrariesPage/>;
     return <ServiceSettings key={section} service={section}/>;
 }
 

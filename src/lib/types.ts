@@ -291,6 +291,7 @@ export type Permission =
     | "metadata.edit"
     | "collections.manage"
     | "libraries.manage"
+    | "libraries.edit"
     | "media.delete"
     | "arr.request"
     | "arr.manage"
@@ -556,6 +557,13 @@ export interface PlexCollection {
     childCount?: number;
     minYear?: number;
     maxYear?: number;
+    summary?: string;
+    /** Smart collections are filled from a saved filter (`content`). */
+    smart?: boolean | string;
+    content?: string;
+    librarySectionID?: number | string;
+    librarySectionTitle?: string;
+    titleSort?: string;
 }
 
 export interface PlexPlaylist {
@@ -565,6 +573,8 @@ export interface PlexPlaylist {
     summary?: string;
     /** Smart playlists are built from a filter; their items cannot be edited. */
     smart?: boolean;
+    /** A smart playlist's filter, as a `server://` URI. */
+    content?: string;
     type: string;
     playlistType?: string;
     thumb?: string;

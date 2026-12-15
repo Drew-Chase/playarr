@@ -3,7 +3,7 @@ import {useRef, useState} from "react";
 import {AnimatePresence} from "framer-motion";
 import {Button, Chip, Dropdown, DropdownItem, DropdownMenu, DropdownSection, DropdownTrigger, Progress, Spinner, Tooltip} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
-import {useAllEpisodes, useChildren, useMetadata, useShowOnDeck, useTmdbTrailer} from "../hooks/usePlex.ts";
+import {useAllEpisodes, useChildren, useLibraryCollections, useMetadata, useShowOnDeck, useTmdbTrailer} from "../hooks/usePlex.ts";
 import {useRadarrMovieByTmdb, useServiceUrls, useSonarrEpisodes, useSonarrSeries, useSonarrSeriesByTmdb} from "../hooks/useDiscover.ts";
 import SeasonCard from "../components/media/SeasonCard.tsx";
 import {BreadcrumbTrail, CastRow, type Crumb, DetailHero} from "../components/media/DetailLayout.tsx";
@@ -144,6 +144,29 @@ function GenreTags({item}: { item: PlexMediaItem }) {
                     {genre.tag}
                 </Chip>
             ))}
+        </div>
+    );
+}
+
+/** The collections a movie or show is in, each linking to its page. */
+function CollectionTags({item}: { item: PlexMediaItem }) {
+    const navigate = useNavigate();
+    const tags = item.Collection ?? [];
+    const {data: collections} = useLibraryCollections(tags.length && item.librarySectionID ? String(item.librarySectionID) : "");
+    if (!tags.length) return null;
+    return (
+        <div className="flex flex-wrap items-center gap-2 mt-2">
+            <Icon icon="mdi:folder-multiple-image" width="16" className="text-default-400" aria-label="Collections"/>
+            {tags.map(tag => {
+                const match = collections?.find(c => c.title.toLowerCase() === tag.tag.toLowerCase());
+                const cls = "inline-flex items-center h-6 px-2.5 rounded-full border border-white/10 text-xs";
+                return match ? (
+                    <button key={tag.tag} type="button" onClick={() => navigate(`/collection/${match.ratingKey}`)}
+                            className={`${cls} hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors`}>
+                        {tag.tag}
+                    </button>
+                ) : <span key={tag.tag} className={`${cls} text-default-500`}>{tag.tag}</span>;
+            })}
         </div>
     );
 }
@@ -871,6 +894,7 @@ export default function Detail() {
                                 )}
                                 <CrewInfo item={item}/>
                                 <GenreTags item={item}/>
+                                <CollectionTags item={item}/>
                                 <MediaInfo item={item}/>
                                 {(item.type === "movie" || item.type === "show" || item.type === "season") && (
                                     <ActionButtons item={item} progress={progress} onDeckEpisode={onDeckEpisode} plexTrailer={plexTrailer} tmdbTrailer={tmdbTrailer} onAutoSearch={canSearch ? handleAutoSearch : undefined} onManualSearch={canSearch ? () => setSearchModalOpen(true) : undefined} serviceName={searchService} plexUrl={plexExternalUrl} serviceUrl={serviceExternalUrl} arr={arrEntry}/>

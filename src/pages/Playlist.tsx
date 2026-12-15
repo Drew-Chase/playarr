@@ -24,6 +24,8 @@ import {formatDuration, plexImage, shuffleArray} from "../lib/utils.ts";
 import {usePlayer} from "../providers/PlayerProvider.tsx";
 import {useAuth} from "../providers/AuthProvider.tsx";
 import type {PlexMediaItem, PlexPlaylist} from "../lib/types.ts";
+import SmartListModal from "../components/media/SmartListModal.tsx";
+import {parseSmartContent} from "../lib/smart.ts";
 
 /* Dialogs ───────────────────────────────────────────────────────────────── */
 
@@ -201,7 +203,7 @@ export default function Playlist() {
     const {data: playlist, isLoading: metaLoading} = usePlaylistMetadata(id);
     const {data: items, isLoading: itemsLoading} = usePlaylistItems(id);
     const {removeItem, move} = usePlaylistEdits();
-    const [dialog, setDialog] = useState<"edit" | "delete" | null>(null);
+    const [dialog, setDialog] = useState<"edit" | "rules" | "delete" | null>(null);
 
     // Local order while dragging; follows the server list otherwise.
     const [order, setOrder] = useState<PlexMediaItem[]>([]);
@@ -315,6 +317,11 @@ export default function Playlist() {
                             <Button variant="flat" startContent={<Icon icon="mdi:pencil" width="18"/>} onPress={() => setDialog("edit")}>
                                 Edit
                             </Button>
+                            {playlist.smart && (
+                                <Button variant="flat" startContent={<Icon icon="mdi:filter-cog-outline" width="18"/>} onPress={() => setDialog("rules")}>
+                                    Edit rules
+                                </Button>
+                            )}
                             <Button variant="flat" color="danger" startContent={<Icon icon="mdi:trash-can-outline" width="18"/>} onPress={() => setDialog("delete")}>
                                 Delete
                             </Button>
@@ -363,6 +370,10 @@ export default function Playlist() {
             </div>
 
             {dialog === "edit" && <EditPlaylistModal playlist={playlist} onClose={() => setDialog(null)}/>}
+            {dialog === "rules" && (
+                <SmartListModal kind="playlist" onClose={() => setDialog(null)}
+                                existing={{id: playlist.ratingKey, title: playlist.title, filter: parseSmartContent(playlist.content)}}/>
+            )}
             {dialog === "delete" && (
                 <DeletePlaylistModal playlist={playlist} onClose={() => setDialog(null)} onDeleted={() => navigate("/")}/>
             )}

@@ -1,6 +1,7 @@
 import {Button, Card, CardBody, Input, Select, SelectItem, Spinner, Switch, Textarea} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {createContext, type ReactNode, useContext, useEffect, useMemo, useState} from "react";
+import type {PlexServerSetting} from "../../lib/serverSettings.ts";
 
 /** Whether settings show as list rows (label left, control right) or stacked in a grid. */
 const Stacked = createContext(false);
@@ -236,4 +237,22 @@ export function inferField(key: string, value: unknown, overrides: Partial<Field
     const kind: Kind = typeof value === "boolean" ? "bool" : typeof value === "number" ? "number"
         : typeof value === "string" && value.length > 80 ? "longtext" : "text";
     return {key, label: humanize(key), kind, ...overrides};
+}
+
+/** A Plex setting (server or library) as a form field. */
+export function plexSettingField(s: PlexServerSetting): Field {
+    return {
+        key: s.id,
+        label: s.label || humanize(s.id),
+        help: s.summary || undefined,
+        kind: s.options.length ? "select" : s.type === "bool" ? "bool" : s.type === "text" ? "text" : "number",
+        options: s.options,
+    };
+}
+
+/** A Plex setting's value for a draft: choices as strings, flags as booleans. */
+export function plexSettingValue(s: PlexServerSetting): unknown {
+    if (s.options.length) return s.value == null ? "" : String(s.value);
+    if (s.type === "bool") return s.value === true || s.value === "1" || s.value === "true";
+    return s.value;
 }

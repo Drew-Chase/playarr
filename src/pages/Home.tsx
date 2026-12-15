@@ -108,13 +108,14 @@ function GenreRows({library}: { library: PlexLibrary })
 
 function CollectionRow({collection}: { collection: PlexCollection })
 {
+    const navigate = useNavigate();
     const {data: items, isLoading} = useChildren(collection.ratingKey);
 
     if (isLoading) return <SkeletonRow title={collection.title}/>;
     if (!items || items.length === 0) return null;
 
     return (
-        <ContentRow title={collection.title}>
+        <ContentRow title={collection.title} onSeeAll={() => navigate(`/collection/${collection.ratingKey}`)}>
             {items.map((item) => (
                 <MediaCard key={item.ratingKey} item={item} variant="portrait" width={250}/>
             ))}

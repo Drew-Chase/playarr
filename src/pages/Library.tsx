@@ -1,4 +1,4 @@
-import {useParams} from "react-router-dom";
+import {useParams, useSearchParams} from "react-router-dom";
 import {
     Button,
     Dropdown,
@@ -17,6 +17,8 @@ import {useLibraries} from "../hooks/usePlex.ts";
 import MediaCard from "../components/media/MediaCard.tsx";
 import {useLibraryMaintenance} from "../hooks/useArr.ts";
 import {useAuth} from "../providers/AuthProvider.tsx";
+import CollectionsGrid from "../components/media/CollectionsGrid.tsx";
+import SmartListModal from "../components/media/SmartListModal.tsx";
 
 /** Scan, refresh and analyze a whole library (owner only). */
 function LibraryManageMenu({sectionKey, title}: { sectionKey: string; title: string }) {
@@ -80,6 +82,10 @@ export default function Library() {
     const {can} = useAuth();
     const {data: libraries} = useLibraries();
     const library = libraries?.find(l => l.key === key);
+    const [params, setParams] = useSearchParams();
+    const view = params.get("tab") === "collections" ? "collections" : "library";
+    const [newSmart, setNewSmart] = useState(false);
+    const hasCollections = library?.type === "movie" || library?.type === "show";
 
     const [sort, setSort] = useState("titleSort");
     const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
@@ -217,8 +223,27 @@ export default function Library() {
                             </p>
                         </div>
                     </div>
-                    {can("libraries.manage") && key && <LibraryManageMenu sectionKey={key} title={library?.title ?? "the library"}/>}
+                    <div className="flex items-center gap-2">
+                        {view === "collections" && can("collections.manage") && (
+                            <Button size="sm" radius="full" color="primary" variant="flat" className="h-9 px-4 font-semibold"
+                                    startContent={<Icon icon="mdi:auto-fix" width="16"/>} onPress={() => setNewSmart(true)}>
+                                New smart collection
+                            </Button>
+                        )}
+                        {can("libraries.manage") && key && <LibraryManageMenu sectionKey={key} title={library?.title ?? "the library"}/>}
+                    </div>
                 </div>
+
+                {hasCollections && (
+                    <Tabs aria-label="Library view" variant="underlined" color="primary" selectedKey={view} className="mb-2 -mt-2"
+                          classNames={{tab: "px-0 mr-6 h-10", tabContent: "font-semibold", cursor: "w-full"}}
+                          onSelectionChange={(k) => setParams(k === "collections" ? {tab: "collections"} : {}, {replace: true})}>
+                        <Tab key="library" title="Library"/>
+                        <Tab key="collections" title="Collections"/>
+                    </Tabs>
+                )}
+
+                {view === "collections" && key ? <CollectionsGrid sectionId={key}/> : <>
 
                 {/* Toolbar — sticks under the navbar */}
                 <div className="sticky top-16 z-[15] -mx-4 md:-mx-12 lg:-mx-16 px-4 md:px-12 lg:px-16 py-3 mb-6 glass border-y border-white/5">
@@ -338,10 +363,13 @@ export default function Library() {
                         )}
                     </div>
                 )}
+                </>}
             </div>
 
+            {newSmart && key && <SmartListModal kind="collection" sectionId={key} onClose={() => setNewSmart(false)}/>}
+
             {/* Alphabet sidebar */}
-            {letterMap && (
+            {view === "library" && letterMap && (
                 <div className="hidden md:flex fixed right-2 top-1/2 -translate-y-1/2 flex-col items-center z-30 select-none py-2 px-0.5 rounded-full glass ring-1 ring-white/5">
                     {ALPHABET.map(letter => {
                         const hasItems = letterMap.has(letter);

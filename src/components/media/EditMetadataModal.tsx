@@ -20,7 +20,8 @@ import {type ArtworkChange, useArtworkOptions, useItemSave} from "../../hooks/us
 import {plexThumb} from "../../lib/utils.ts";
 import type {ArtworkKind, MetadataEdit, PlexArtwork, PlexMediaItem, PlexTag} from "../../lib/types.ts";
 
-type ItemType = PlexMediaItem["type"];
+/** Collections share the editor for their title, summary and artwork. */
+type ItemType = PlexMediaItem["type"] | "collection";
 type EditTab = "details" | "tags" | "artwork";
 
 interface FieldDef {
@@ -31,14 +32,14 @@ interface FieldDef {
 }
 
 const FIELDS: FieldDef[] = [
-    {key: "title", label: "Title", kind: "text", types: ["movie", "show", "season", "episode"]},
-    {key: "titleSort", label: "Sort title", kind: "text", types: ["movie", "show", "episode"]},
+    {key: "title", label: "Title", kind: "text", types: ["movie", "show", "season", "episode", "collection"]},
+    {key: "titleSort", label: "Sort title", kind: "text", types: ["movie", "show", "episode", "collection"]},
     {key: "originalTitle", label: "Original title", kind: "text", types: ["movie", "show"]},
     {key: "originallyAvailableAt", label: (t) => t === "movie" ? "Release date" : t === "show" ? "First aired" : "Air date", kind: "date", types: ["movie", "show", "episode"]},
     {key: "contentRating", label: "Content rating", kind: "text", types: ["movie", "show", "episode"]},
     {key: "studio", label: (t) => t === "show" ? "Network" : "Studio", kind: "text", types: ["movie", "show"]},
     {key: "tagline", label: "Tagline", kind: "text", types: ["movie", "show"]},
-    {key: "summary", label: "Summary", kind: "textarea", types: ["movie", "show", "season", "episode"]},
+    {key: "summary", label: "Summary", kind: "textarea", types: ["movie", "show", "season", "episode", "collection"]},
 ];
 
 /** Tag fields: API name, label, key in Plex metadata, item types that have it. */
@@ -52,8 +53,8 @@ const TAGS: { key: string; label: string; json: keyof PlexMediaItem; types: Item
 ];
 
 const ARTWORK: { kind: ArtworkKind; label: string; types: ItemType[] }[] = [
-    {kind: "poster", label: "Poster", types: ["movie", "show", "season", "episode"]},
-    {kind: "art", label: "Background", types: ["movie", "show", "season", "episode"]},
+    {kind: "poster", label: "Poster", types: ["movie", "show", "season", "episode", "collection"]},
+    {kind: "art", label: "Background", types: ["movie", "show", "season", "episode", "collection"]},
     {kind: "logo", label: "Logo", types: ["movie", "show"]},
     {kind: "theme", label: "Theme music", types: ["movie", "show"]},
 ];
