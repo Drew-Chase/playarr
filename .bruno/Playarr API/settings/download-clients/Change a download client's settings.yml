@@ -1,0 +1,27 @@
+info:
+  name: Change a download client's settings
+  type: http
+  seq: 2
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/downloads/clients/:index/settings"
+  params:
+    - name: index
+      value: ""
+      type: path
+  body:
+    type: json
+    data: |-
+      {
+        "changes": {
+          "dht": true
+        }
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

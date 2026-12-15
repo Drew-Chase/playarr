@@ -1,0 +1,21 @@
+info:
+  name: Change Plex server settings
+  type: http
+  seq: 2
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/plex/settings"
+  body:
+    type: json
+    data: |-
+      {
+        "FriendlyName": "Living room"
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

@@ -1,0 +1,23 @@
+info:
+  name: Add or test Sonarr settings
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: "{{baseUrl}}/sonarr/settings/:path"
+  params:
+    - name: path
+      value: ""
+      type: path
+  body:
+    type: json
+    data: |-
+      {}
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

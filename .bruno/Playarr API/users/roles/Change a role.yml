@@ -1,0 +1,29 @@
+info:
+  name: Change a role
+  type: http
+  seq: 3
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/users/roles/:id"
+  params:
+    - name: id
+      value: ""
+      type: path
+  body:
+    type: json
+    data: |-
+      {
+        "name": "Curator",
+        "description": "",
+        "permissions": [
+          "metadata.edit"
+        ]
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

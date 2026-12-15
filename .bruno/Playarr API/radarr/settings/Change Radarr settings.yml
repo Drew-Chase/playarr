@@ -1,0 +1,23 @@
+info:
+  name: Change Radarr settings
+  type: http
+  seq: 3
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/radarr/settings/:path"
+  params:
+    - name: path
+      value: ""
+      type: path
+  body:
+    type: json
+    data: |-
+      {}
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

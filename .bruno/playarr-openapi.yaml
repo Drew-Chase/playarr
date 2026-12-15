@@ -2243,6 +2243,331 @@ paths:
       responses:
         '200':
           description: ''
+  /api/plex/sessions/rooms:
+    get:
+      summary: List watch party rooms
+      operationId: List watch party rooms
+      description: ''
+      tags:
+        - plex
+      responses:
+        '200':
+          description: ''
+  /api/plex/statistics/resources:
+    get:
+      summary: Server CPU and memory
+      operationId: Server CPU and memory
+      description: ''
+      tags:
+        - plex
+      responses:
+        '200':
+          description: ''
+  /api/plex/statistics/bandwidth:
+    get:
+      summary: Server bandwidth
+      operationId: Server bandwidth
+      description: ''
+      tags:
+        - plex
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: range
+          in: query
+          description: ''
+          required: false
+          example: ''
+  /api/users:
+    get:
+      summary: List users
+      operationId: List users
+      description: ''
+      tags:
+        - users
+      responses:
+        '200':
+          description: ''
+  /api/users/sync:
+    post:
+      summary: Find Plex users
+      operationId: Find Plex users
+      description: ''
+      tags:
+        - users
+      responses:
+        '200':
+          description: ''
+  /api/users/:id:
+    put:
+      summary: Change a user
+      operationId: Change a user
+      description: ''
+      tags:
+        - users
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/users/roles:
+    get:
+      summary: List roles
+      operationId: List roles
+      description: ''
+      tags:
+        - users
+      responses:
+        '200':
+          description: ''
+    post:
+      summary: Create a role
+      operationId: Create a role
+      description: ''
+      tags:
+        - users
+      responses:
+        '200':
+          description: ''
+  /api/users/roles/:id:
+    put:
+      summary: Change a role
+      operationId: Change a role
+      description: ''
+      tags:
+        - users
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+    delete:
+      summary: Delete a role
+      operationId: Delete a role
+      description: ''
+      tags:
+        - users
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: id
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/users/default-role:
+    put:
+      summary: Set the default role
+      operationId: Set the default role
+      description: ''
+      tags:
+        - users
+      responses:
+        '200':
+          description: ''
+  /api/users/audit:
+    get:
+      summary: Read the audit log
+      operationId: Read the audit log
+      description: ''
+      tags:
+        - users
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: page
+          in: query
+          description: ''
+          required: false
+          example: ''
+        - name: pageSize
+          in: query
+          description: ''
+          required: false
+          example: ''
+  /api/plex/settings:
+    get:
+      summary: Read Plex server settings
+      operationId: Read Plex server settings
+      description: ''
+      tags:
+        - settings
+      responses:
+        '200':
+          description: ''
+    put:
+      summary: Change Plex server settings
+      operationId: Change Plex server settings
+      description: ''
+      tags:
+        - settings
+      responses:
+        '200':
+          description: ''
+  /api/downloads/clients/:index/settings:
+    get:
+      summary: Read a download client's settings
+      operationId: Read a download client's settings
+      description: ''
+      tags:
+        - settings
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: index
+          in: query
+          description: ''
+          required: true
+          example: ''
+    put:
+      summary: Change a download client's settings
+      operationId: Change a download client's settings
+      description: ''
+      tags:
+        - settings
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: index
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/sonarr/settings/:path:
+    get:
+      summary: Read Sonarr settings
+      operationId: Read Sonarr settings
+      description: ''
+      tags:
+        - sonarr
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: path
+          in: query
+          description: ''
+          required: true
+          example: ''
+    post:
+      summary: Add or test Sonarr settings
+      operationId: Add or test Sonarr settings
+      description: ''
+      tags:
+        - sonarr
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: path
+          in: query
+          description: ''
+          required: true
+          example: ''
+    put:
+      summary: Change Sonarr settings
+      operationId: Change Sonarr settings
+      description: ''
+      tags:
+        - sonarr
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: path
+          in: query
+          description: ''
+          required: true
+          example: ''
+    delete:
+      summary: Delete Sonarr settings
+      operationId: Delete Sonarr settings
+      description: ''
+      tags:
+        - sonarr
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: path
+          in: query
+          description: ''
+          required: true
+          example: ''
+  /api/radarr/settings/:path:
+    get:
+      summary: Read Radarr settings
+      operationId: Read Radarr settings
+      description: ''
+      tags:
+        - radarr
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: path
+          in: query
+          description: ''
+          required: true
+          example: ''
+    post:
+      summary: Add or test Radarr settings
+      operationId: Add or test Radarr settings
+      description: ''
+      tags:
+        - radarr
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: path
+          in: query
+          description: ''
+          required: true
+          example: ''
+    put:
+      summary: Change Radarr settings
+      operationId: Change Radarr settings
+      description: ''
+      tags:
+        - radarr
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: path
+          in: query
+          description: ''
+          required: true
+          example: ''
+    delete:
+      summary: Delete Radarr settings
+      operationId: Delete Radarr settings
+      description: ''
+      tags:
+        - radarr
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: path
+          in: query
+          description: ''
+          required: true
+          example: ''
 servers:
   - url: http://127.0.0.1:8080
 components:

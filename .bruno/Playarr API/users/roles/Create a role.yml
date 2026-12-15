@@ -1,0 +1,26 @@
+info:
+  name: Create a role
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: "{{baseUrl}}/users/roles"
+  body:
+    type: json
+    data: |-
+      {
+        "name": "Curator",
+        "description": "Looks after metadata and collections",
+        "permissions": [
+          "metadata.edit",
+          "collections.manage"
+        ]
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

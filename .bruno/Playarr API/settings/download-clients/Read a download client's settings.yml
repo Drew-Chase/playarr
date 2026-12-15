@@ -1,0 +1,19 @@
+info:
+  name: Read a download client's settings
+  type: http
+  seq: 1
+
+http:
+  method: GET
+  url: "{{baseUrl}}/downloads/clients/:index/settings"
+  params:
+    - name: index
+      value: ""
+      type: path
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

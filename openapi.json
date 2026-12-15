@@ -17,8 +17,8 @@
     { "name": "Media", "description": "Plex media metadata and streaming" },
     { "name": "Hubs", "description": "Plex content hubs (continue watching, on deck, etc.)" },
     { "name": "Playlists", "description": "Create and edit the signed-in user's playlists" },
-    { "name": "Collections", "description": "Create and edit library collections (admin only)" },
-    { "name": "Metadata", "description": "Edit item details, tags and artwork (admin only)" },
+    { "name": "Collections", "description": "Create and edit library collections (collections.manage)" },
+    { "name": "Metadata", "description": "Edit item details, tags and artwork (metadata.edit)" },
     { "name": "Search", "description": "Plex search" },
     { "name": "Player", "description": "Playback timeline reporting and scrobble" },
     { "name": "Sonarr", "description": "Sonarr TV series management" },
@@ -26,6 +26,7 @@
     { "name": "Discover", "description": "TMDB trending, upcoming, and recent content" },
     { "name": "Downloads", "description": "Aggregated download client monitoring" },
     { "name": "Watch Party", "description": "Synchronized group viewing rooms" },
+    { "name": "Users", "description": "Users, roles, permissions and the audit log (users.manage)" },
     { "name": "Settings", "description": "Application configuration" },
     { "name": "Status", "description": "Health and service status" }
   ],
@@ -108,7 +109,7 @@
         "tags": ["Auth"],
         "operationId": "getUser",
         "summary": "Get current Plex user info",
-        "description": "Fetches user information from plex.tv using the stored auth token.",
+        "description": "Fetches user information from plex.tv using the stored auth token, plus Playarr's role and permissions for the user (role, permissions). isAdmin is true for the Plex server owner.",
         "responses": {
           "200": {
             "description": "User info from plex.tv",
@@ -169,7 +170,7 @@
       "put": {
         "tags": ["Libraries"],
         "operationId": "refreshLibrary",
-        "summary": "Scan a library for new and removed files (admin only)",
+        "summary": "Scan a library for new and removed files (needs the libraries.manage permission)",
         "description": "With force, Plex also refreshes all metadata that isn't locked.",
         "parameters": [
           { "name": "key", "in": "path", "required": true, "description": "Library section key", "schema": { "type": "string", "pattern": "^[0-9]+$" } },
@@ -185,7 +186,7 @@
       "put": {
         "tags": ["Libraries"],
         "operationId": "analyzeLibrary",
-        "summary": "Analyze every item in a library (admin only)",
+        "summary": "Analyze every item in a library (needs the libraries.manage permission)",
         "parameters": [
           { "name": "key", "in": "path", "required": true, "description": "Library section key", "schema": { "type": "string", "pattern": "^[0-9]+$" } }
         ],
@@ -695,7 +696,7 @@
       "post": {
         "tags": ["Sonarr"],
         "operationId": "sonarrAddSeries",
-        "summary": "Add/request a TV show in Sonarr",
+        "summary": "Add/request a TV show in Sonarr (needs the arr.request permission)",
         "requestBody": {
           "required": true,
           "content": {
@@ -784,7 +785,7 @@
       "get": {
         "tags": ["Sonarr"],
         "operationId": "sonarrQueue",
-        "summary": "Get Sonarr download queue",
+        "summary": "Get Sonarr download queue (needs the activity.view permission)",
         "description": "Returns a page of the Sonarr download queue with series and episode info.",
         "parameters": [
           { "name": "page", "in": "query", "required": false, "description": "Page number", "schema": { "type": "integer", "default": 1, "minimum": 1 } },
@@ -807,7 +808,7 @@
       "delete": {
         "tags": ["Sonarr"],
         "operationId": "sonarrRemoveQueueItem",
-        "summary": "Remove an item from the Sonarr queue (admin only)",
+        "summary": "Remove an item from the Sonarr queue (needs the arr.manage permission)",
         "parameters": [
           { "name": "id", "in": "path", "required": true, "description": "Queue item id", "schema": { "type": "integer" } },
           { "name": "removeFromClient", "in": "query", "required": false, "description": "Also delete it from the download client", "schema": { "type": "boolean", "default": true } },
@@ -826,7 +827,7 @@
       "post": {
         "tags": ["Sonarr"],
         "operationId": "sonarrGrabQueueItem",
-        "summary": "Grab a delayed Sonarr queue item now (admin only)",
+        "summary": "Grab a delayed Sonarr queue item now (needs the arr.manage permission)",
         "parameters": [
           { "name": "id", "in": "path", "required": true, "description": "Queue item id", "schema": { "type": "integer" } }
         ],
@@ -841,7 +842,7 @@
       "get": {
         "tags": ["Sonarr"],
         "operationId": "sonarrWanted",
-        "summary": "List Sonarr's missing or cutoff-unmet episodes",
+        "summary": "List Sonarr's missing or cutoff-unmet episodes (needs the activity.view permission)",
         "parameters": [
           { "name": "list", "in": "path", "required": true, "description": "missing (no file) or cutoff (a file below the profile's cutoff)", "schema": { "type": "string", "enum": ["missing", "cutoff"] } },
           { "name": "page", "in": "query", "required": false, "description": "Page number", "schema": { "type": "integer", "default": 1, "minimum": 1 } },
@@ -861,7 +862,7 @@
       "get": {
         "tags": ["Sonarr"],
         "operationId": "sonarrHistory",
-        "summary": "List Sonarr history, newest first",
+        "summary": "List Sonarr history, newest first (needs the activity.view permission)",
         "description": "Grabs, imports, failures, deletions and renames, with each record's series and episode.",
         "parameters": [
           { "name": "page", "in": "query", "required": false, "description": "Page number", "schema": { "type": "integer", "default": 1, "minimum": 1 } },
@@ -881,7 +882,7 @@
       "post": {
         "tags": ["Sonarr"],
         "operationId": "sonarrMarkFailed",
-        "summary": "Mark a grab as failed (admin only)",
+        "summary": "Mark a grab as failed (needs the arr.manage permission)",
         "description": "Sonarr blocklists the release and searches for another.",
         "parameters": [
           { "name": "id", "in": "path", "required": true, "description": "History record id", "schema": { "type": "integer" } }
@@ -897,7 +898,7 @@
       "get": {
         "tags": ["Sonarr"],
         "operationId": "sonarrManualImportCandidates",
-        "summary": "List files Sonarr can import by hand (admin only)",
+        "summary": "List files Sonarr can import by hand (needs the arr.manage permission)",
         "description": "Give a queue item's downloadId or a folder on the server. Each file carries what the arr detected and why it would reject it.",
         "parameters": [
           { "name": "downloadId", "in": "query", "required": false, "description": "A queue item's download id", "schema": { "type": "string" } },
@@ -913,7 +914,7 @@
       "post": {
         "tags": ["Sonarr"],
         "operationId": "sonarrManualImport",
-        "summary": "Import files by hand (admin only)",
+        "summary": "Import files by hand (needs the arr.manage permission)",
         "description": "Sends Sonarr's ManualImport command. Each file needs its path and seriesId and episodeIds, plus quality, languages and releaseGroup.",
         "requestBody": {
           "required": true,
@@ -950,7 +951,7 @@
       "post": {
         "tags": ["Sonarr"],
         "operationId": "sonarrCreateTag",
-        "summary": "Create a Sonarr tag (admin only)",
+        "summary": "Create a Sonarr tag (needs the arr.manage permission)",
         "description": "The label is lower-cased and spaces become dashes, as the arrs expect.",
         "requestBody": {
           "required": true,
@@ -967,7 +968,7 @@
       "delete": {
         "tags": ["Sonarr"],
         "operationId": "sonarrDeleteSeries",
-        "summary": "Delete a series from Sonarr (admin only)",
+        "summary": "Delete a series from Sonarr (needs the arr.manage permission)",
         "parameters": [
           { "name": "id", "in": "path", "required": true, "description": "Sonarr series id", "schema": { "type": "integer" } },
           { "name": "deleteFiles", "in": "query", "required": false, "description": "Also delete its files from disk", "schema": { "type": "boolean", "default": false } },
@@ -1014,7 +1015,7 @@
       "post": {
         "tags": ["Radarr"],
         "operationId": "radarrAddMovie",
-        "summary": "Add/request a movie in Radarr",
+        "summary": "Add/request a movie in Radarr (needs the arr.request permission)",
         "requestBody": {
           "required": true,
           "content": {
@@ -1073,7 +1074,7 @@
       "get": {
         "tags": ["Radarr"],
         "operationId": "radarrQueue",
-        "summary": "Get Radarr download queue",
+        "summary": "Get Radarr download queue (needs the activity.view permission)",
         "description": "Returns a page of the Radarr download queue with movie info.",
         "parameters": [
           { "name": "page", "in": "query", "required": false, "description": "Page number", "schema": { "type": "integer", "default": 1, "minimum": 1 } },
@@ -1096,7 +1097,7 @@
       "delete": {
         "tags": ["Radarr"],
         "operationId": "radarrRemoveQueueItem",
-        "summary": "Remove an item from the Radarr queue (admin only)",
+        "summary": "Remove an item from the Radarr queue (needs the arr.manage permission)",
         "parameters": [
           { "name": "id", "in": "path", "required": true, "description": "Queue item id", "schema": { "type": "integer" } },
           { "name": "removeFromClient", "in": "query", "required": false, "description": "Also delete it from the download client", "schema": { "type": "boolean", "default": true } },
@@ -1115,7 +1116,7 @@
       "post": {
         "tags": ["Radarr"],
         "operationId": "radarrGrabQueueItem",
-        "summary": "Grab a delayed Radarr queue item now (admin only)",
+        "summary": "Grab a delayed Radarr queue item now (needs the arr.manage permission)",
         "parameters": [
           { "name": "id", "in": "path", "required": true, "description": "Queue item id", "schema": { "type": "integer" } }
         ],
@@ -1130,7 +1131,7 @@
       "get": {
         "tags": ["Radarr"],
         "operationId": "radarrWanted",
-        "summary": "List Radarr's missing or cutoff-unmet movies",
+        "summary": "List Radarr's missing or cutoff-unmet movies (needs the activity.view permission)",
         "parameters": [
           { "name": "list", "in": "path", "required": true, "description": "missing (no file) or cutoff (a file below the profile's cutoff)", "schema": { "type": "string", "enum": ["missing", "cutoff"] } },
           { "name": "page", "in": "query", "required": false, "description": "Page number", "schema": { "type": "integer", "default": 1, "minimum": 1 } },
@@ -1150,7 +1151,7 @@
       "get": {
         "tags": ["Radarr"],
         "operationId": "radarrHistory",
-        "summary": "List Radarr history, newest first",
+        "summary": "List Radarr history, newest first (needs the activity.view permission)",
         "description": "Grabs, imports, failures, deletions and renames, with each record's movie.",
         "parameters": [
           { "name": "page", "in": "query", "required": false, "description": "Page number", "schema": { "type": "integer", "default": 1, "minimum": 1 } },
@@ -1169,7 +1170,7 @@
       "post": {
         "tags": ["Radarr"],
         "operationId": "radarrMarkFailed",
-        "summary": "Mark a grab as failed (admin only)",
+        "summary": "Mark a grab as failed (needs the arr.manage permission)",
         "description": "Radarr blocklists the release and searches for another.",
         "parameters": [
           { "name": "id", "in": "path", "required": true, "description": "History record id", "schema": { "type": "integer" } }
@@ -1185,7 +1186,7 @@
       "get": {
         "tags": ["Radarr"],
         "operationId": "radarrManualImportCandidates",
-        "summary": "List files Radarr can import by hand (admin only)",
+        "summary": "List files Radarr can import by hand (needs the arr.manage permission)",
         "description": "Give a queue item's downloadId or a folder on the server. Each file carries what the arr detected and why it would reject it.",
         "parameters": [
           { "name": "downloadId", "in": "query", "required": false, "description": "A queue item's download id", "schema": { "type": "string" } },
@@ -1201,7 +1202,7 @@
       "post": {
         "tags": ["Radarr"],
         "operationId": "radarrManualImport",
-        "summary": "Import files by hand (admin only)",
+        "summary": "Import files by hand (needs the arr.manage permission)",
         "description": "Sends Radarr's ManualImport command. Each file needs its path and movieId, plus quality, languages and releaseGroup.",
         "requestBody": {
           "required": true,
@@ -1238,7 +1239,7 @@
       "post": {
         "tags": ["Radarr"],
         "operationId": "radarrCreateTag",
-        "summary": "Create a Radarr tag (admin only)",
+        "summary": "Create a Radarr tag (needs the arr.manage permission)",
         "description": "The label is lower-cased and spaces become dashes, as the arrs expect.",
         "requestBody": {
           "required": true,
@@ -1255,7 +1256,7 @@
       "delete": {
         "tags": ["Radarr"],
         "operationId": "radarrDeleteMovie",
-        "summary": "Delete a movie from Radarr (admin only)",
+        "summary": "Delete a movie from Radarr (needs the arr.manage permission)",
         "parameters": [
           { "name": "id", "in": "path", "required": true, "description": "Radarr movie id", "schema": { "type": "integer" } },
           { "name": "deleteFiles", "in": "query", "required": false, "description": "Also delete its files from disk", "schema": { "type": "boolean", "default": false } },
@@ -1389,7 +1390,7 @@
       "get": {
         "tags": ["Downloads"],
         "operationId": "getDownloads",
-        "summary": "Get aggregated downloads from all configured clients",
+        "summary": "Get aggregated downloads from all configured clients (needs the activity.view permission)",
         "description": "Polls all enabled download clients (SABnzbd, NZBGet, qBittorrent, Transmission) and returns a unified list of active downloads.",
         "responses": {
           "200": {
@@ -1521,7 +1522,7 @@
       "get": {
         "tags": ["Settings"],
         "operationId": "getSettings",
-        "summary": "Get all application settings",
+        "summary": "Get all application settings (needs the settings.manage permission)",
         "description": "Returns all settings with secrets redacted (shows has_token/has_api_key booleans instead of actual values).",
         "responses": {
           "200": {
@@ -1542,7 +1543,7 @@
       "put": {
         "tags": ["Settings"],
         "operationId": "updatePlex",
-        "summary": "Update Plex server configuration",
+        "summary": "Update Plex server configuration (needs the settings.manage permission)",
         "requestBody": {
           "required": true,
           "content": {
@@ -1572,7 +1573,7 @@
       "put": {
         "tags": ["Settings"],
         "operationId": "updateSonarr",
-        "summary": "Update Sonarr configuration",
+        "summary": "Update Sonarr configuration (needs the settings.manage permission)",
         "requestBody": {
           "required": true,
           "content": {
@@ -1602,7 +1603,7 @@
       "put": {
         "tags": ["Settings"],
         "operationId": "updateRadarr",
-        "summary": "Update Radarr configuration",
+        "summary": "Update Radarr configuration (needs the settings.manage permission)",
         "requestBody": {
           "required": true,
           "content": {
@@ -1662,7 +1663,7 @@
       "put": {
         "tags": ["Settings"],
         "operationId": "updateDownloadClients",
-        "summary": "Update download client configurations",
+        "summary": "Update download client configurations (needs the settings.manage permission)",
         "requestBody": {
           "required": true,
           "content": {
@@ -1695,7 +1696,7 @@
       "post": {
         "tags": ["Settings"],
         "operationId": "testConnection",
-        "summary": "Test connection to an external service",
+        "summary": "Test connection to an external service (needs the settings.manage permission)",
         "parameters": [
           {
             "name": "service",
@@ -1851,7 +1852,7 @@
       "post": {
         "tags": ["Collections"],
         "operationId": "createCollection",
-        "summary": "Create a collection in a library (admin only)",
+        "summary": "Create a collection in a library (needs the collections.manage permission)",
         "requestBody": {
           "required": true,
           "content": {
@@ -1880,7 +1881,7 @@
       "delete": {
         "tags": ["Collections"],
         "operationId": "deleteCollection",
-        "summary": "Delete a collection (admin only; its items stay in the library)",
+        "summary": "Delete a collection (its items stay in the library) (needs the collections.manage permission)",
         "parameters": [{ "name": "id", "in": "path", "required": true, "description": "Collection rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } }],
         "responses": {
           "200": { "description": "Deleted", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
@@ -1892,7 +1893,7 @@
       "put": {
         "tags": ["Collections"],
         "operationId": "addCollectionItems",
-        "summary": "Add items to a collection (admin only)",
+        "summary": "Add items to a collection (needs the collections.manage permission)",
         "parameters": [{ "name": "id", "in": "path", "required": true, "description": "Collection rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RatingKeys" } } } },
         "responses": {
@@ -1905,7 +1906,7 @@
       "delete": {
         "tags": ["Collections"],
         "operationId": "removeCollectionItem",
-        "summary": "Remove an item from a collection (admin only)",
+        "summary": "Remove an item from a collection (needs the collections.manage permission)",
         "parameters": [
           { "name": "id", "in": "path", "required": true, "description": "Collection rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } },
           { "name": "ratingKey", "in": "path", "required": true, "description": "The item's rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } }
@@ -1920,7 +1921,7 @@
       "put": {
         "tags": ["Collections"],
         "operationId": "moveCollectionItem",
-        "summary": "Move an item within a collection (admin only)",
+        "summary": "Move an item within a collection (needs the collections.manage permission)",
         "description": "Switches the collection's sort to custom first, since Plex ignores manual order otherwise.",
         "parameters": [
           { "name": "id", "in": "path", "required": true, "description": "Collection rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } },
@@ -1940,10 +1941,10 @@
       "get": {
         "tags": ["Media"],
         "operationId": "nowPlaying",
-        "summary": "List the streams playing on the Plex server now (admin only)",
+        "summary": "List the streams playing on the Plex server now (needs the dashboard.view permission)",
         "description": "Every user's current sessions from Plex's /status/sessions, longest-running first. Drives the Activity page and the navigation's now-watching count.",
         "responses": {
-          "200": { "description": "Current sessions", "content": { "application/json": { "schema": { "type": "array", "items": { "type": "object", "properties": { "sessionKey": { "type": "string" }, "sessionId": { "type": ["string", "null"], "description": "Needed to stop the stream" }, "ratingKey": { "type": "string" }, "grandparentRatingKey": { "type": ["string", "null"] }, "type": { "type": "string" }, "title": { "type": "string" }, "grandparentTitle": { "type": ["string", "null"] }, "parentIndex": { "type": ["integer", "null"] }, "index": { "type": ["integer", "null"] }, "year": { "type": ["integer", "null"] }, "thumb": { "type": ["string", "null"], "description": "Plex image path; the show's poster for an episode" }, "duration": { "type": "integer" }, "viewOffset": { "type": "integer" }, "state": { "type": "string", "enum": ["playing", "paused", "buffering"] }, "user": { "type": "string" }, "userThumb": { "type": ["string", "null"] }, "player": { "type": "string" }, "product": { "type": ["string", "null"] }, "local": { "type": "boolean" }, "decision": { "type": "string", "enum": ["directplay", "copy", "transcode"] }, "bandwidthKbps": { "type": ["integer", "null"] } } } } } } },
+          "200": { "description": "Current sessions", "content": { "application/json": { "schema": { "type": "array", "items": { "type": "object", "properties": { "sessionKey": { "type": "string" }, "sessionId": { "type": ["string", "null"], "description": "Needed to stop the stream" }, "details": { "type": "object", "description": "Player, address, local or remote, bandwidth, and for video, audio and subtitles the title, decision (directplay, copy, transcode, burn), target and reasons; transcoder speed, throttling and hardware" }, "ratingKey": { "type": "string" }, "grandparentRatingKey": { "type": ["string", "null"] }, "type": { "type": "string" }, "title": { "type": "string" }, "grandparentTitle": { "type": ["string", "null"] }, "parentIndex": { "type": ["integer", "null"] }, "index": { "type": ["integer", "null"] }, "year": { "type": ["integer", "null"] }, "thumb": { "type": ["string", "null"], "description": "Plex image path; the show's poster for an episode" }, "duration": { "type": "integer" }, "viewOffset": { "type": "integer" }, "state": { "type": "string", "enum": ["playing", "paused", "buffering"] }, "user": { "type": "string" }, "userThumb": { "type": ["string", "null"] }, "player": { "type": "string" }, "product": { "type": ["string", "null"] }, "local": { "type": "boolean" }, "decision": { "type": "string", "enum": ["directplay", "copy", "transcode"] }, "bandwidthKbps": { "type": ["integer", "null"] } } } } } } },
           "403": { "$ref": "#/components/responses/Forbidden" }
         }
       }
@@ -1952,7 +1953,7 @@
       "post": {
         "tags": ["Media"],
         "operationId": "terminateSession",
-        "summary": "Stop a stream, showing a message to the viewer (admin only)",
+        "summary": "Stop a stream, showing a message to the viewer (needs the streams.terminate permission)",
         "description": "Needs Plex Pass on the server. The id is a session's sessionId from GET /plex/sessions.",
         "parameters": [
           { "name": "id", "in": "path", "required": true, "description": "Plex session id", "schema": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" } }
@@ -1968,11 +1969,404 @@
         }
       }
     },
+    "/plex/sessions/rooms": {
+      "get": {
+        "tags": ["Media"],
+        "operationId": "dashboardRooms",
+        "summary": "List Playarr's watch party rooms for the dashboard (needs the dashboard.view permission)",
+        "responses": {
+          "200": { "description": "Rooms, newest first", "content": { "application/json": { "schema": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string", "format": "uuid" }, "name": { "type": ["string", "null"] }, "host": { "type": "string" }, "mediaId": { "type": "string" }, "mediaTitle": { "type": ["string", "null"] }, "status": { "type": "string" }, "positionMs": { "type": "integer" }, "durationMs": { "type": "integer" }, "participants": { "type": "array", "items": { "type": "object", "properties": { "userId": { "type": "integer" }, "username": { "type": "string" }, "thumb": { "type": "string" } } } }, "createdAt": { "type": "string", "format": "date-time" } } } } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/plex/statistics/resources": {
+      "get": {
+        "tags": ["Media"],
+        "operationId": "serverResources",
+        "summary": "CPU and memory use of the Plex host and of Plex Media Server (needs the dashboard.view permission)",
+        "description": "Plex samples every few seconds and keeps the last few minutes. Values are percentages; at is Unix seconds.",
+        "responses": {
+          "200": { "description": "Samples, oldest first", "content": { "application/json": { "schema": { "type": "array", "items": { "type": "object", "properties": { "at": { "type": "integer" }, "hostCpu": { "type": "number" }, "processCpu": { "type": "number" }, "hostMemory": { "type": "number" }, "processMemory": { "type": "number" } } } } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/plex/statistics/bandwidth": {
+      "get": {
+        "tags": ["Media"],
+        "operationId": "serverBandwidth",
+        "summary": "Bytes the Plex server sent, local and remote (needs the dashboard.view permission)",
+        "description": "Summed per sample time, and per user and per device (largest first).",
+        "parameters": [
+          { "name": "range", "in": "query", "required": false, "description": "How far back: live (15 minutes), day, month (30 days), quarter (13 weeks) or year", "schema": { "type": "string", "enum": ["live", "day", "month", "quarter", "year"], "default": "day" } }
+        ],
+        "responses": {
+          "200": { "description": "Bandwidth summary", "content": { "application/json": { "schema": { "type": "object", "properties": { "points": { "type": "array", "items": { "type": "object", "properties": { "at": { "type": "integer" }, "local": { "type": "integer" }, "remote": { "type": "integer" } } } }, "byUser": { "type": "array", "items": { "$ref": "#/components/schemas/BandwidthShare" } }, "byDevice": { "type": "array", "items": { "$ref": "#/components/schemas/BandwidthShare" } }, "totalLocal": { "type": "integer" }, "totalRemote": { "type": "integer" } } } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/users": {
+      "get": {
+        "tags": ["Users"],
+        "operationId": "listUsers",
+        "summary": "Everyone Playarr knows about, with their role and permissions (needs the users.manage permission)",
+        "description": "Syncs with plex.tv first when the last sync is over 15 minutes old, so everyone the server is shared with is listed.",
+        "description": "The owner first, then by most recently seen. permissions is what the user can do after the role and their exceptions.",
+        "responses": {
+          "200": { "description": "Users", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/PlayarrUser" } } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/users/sync": {
+      "post": {
+        "tags": ["Users"],
+        "operationId": "syncUsers",
+        "summary": "Add the owner, Plex Home members and friends the server is shared with (needs the users.manage permission)",
+        "description": "Reads plex.tv with the owner's token. Existing users keep their role and access.",
+        "responses": {
+          "200": { "description": "What was found", "content": { "application/json": { "schema": { "type": "object", "properties": { "found": { "type": "integer" }, "added": { "type": "integer" }, "warnings": { "type": "array", "items": { "type": "string" } } } } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/users/{id}": {
+      "put": {
+        "tags": ["Users"],
+        "operationId": "updateUser",
+        "summary": "Change a user's role, access or permission exceptions (needs the users.manage permission)",
+        "description": "The owner's access and your own can't be changed. roleId null puts the user on the default role. overrides replaces every exception: true always allows, false always denies.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Plex account id", "schema": { "type": "integer" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "type": "object", "properties": { "roleId": { "type": ["string", "null"] }, "disabled": { "type": "boolean" }, "overrides": { "type": "object", "additionalProperties": { "type": "boolean" }, "description": "Permission name → allowed" } } } } }
+        },
+        "responses": {
+          "200": { "description": "Saved", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/users/roles": {
+      "get": {
+        "tags": ["Users"],
+        "operationId": "listRoles",
+        "summary": "Preset and custom roles, the permission catalog and the default role (needs the users.manage permission)",
+        "responses": {
+          "200": { "description": "Roles", "content": { "application/json": { "schema": { "type": "object", "properties": { "roles": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "description": { "type": "string" }, "preset": { "type": "boolean" }, "permissions": { "type": "array", "items": { "$ref": "#/components/schemas/Permission" } }, "userCount": { "type": "integer" } } } }, "permissions": { "type": "array", "items": { "type": "object", "properties": { "key": { "$ref": "#/components/schemas/Permission" }, "label": { "type": "string" }, "description": { "type": "string" }, "group": { "type": "string" } } } }, "defaultRoleId": { "type": "string" } } } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      },
+      "post": {
+        "tags": ["Users"],
+        "operationId": "createRole",
+        "summary": "Create a custom role (needs the users.manage permission)",
+        "description": "Names are unique, ignoring case, and can't be a preset's name.",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "type": "object", "required": ["name", "permissions"], "properties": { "name": { "type": "string", "maxLength": 40 }, "description": { "type": "string", "maxLength": 200 }, "permissions": { "type": "array", "items": { "$ref": "#/components/schemas/Permission" } } } } } }
+        },
+        "responses": {
+          "200": { "description": "Created", "content": { "application/json": { "schema": { "type": "object", "properties": { "id": { "type": "string" } } } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/users/roles/{id}": {
+      "put": {
+        "tags": ["Users"],
+        "operationId": "updateRole",
+        "summary": "Change a custom role (needs the users.manage permission)",
+        "description": "Preset roles can't be changed.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Custom role id", "schema": { "type": "string", "pattern": "^[A-Za-z0-9-]{1,64}$" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "type": "object", "required": ["name", "permissions"], "properties": { "name": { "type": "string", "maxLength": 40 }, "description": { "type": "string", "maxLength": 200 }, "permissions": { "type": "array", "items": { "$ref": "#/components/schemas/Permission" } } } } } }
+        },
+        "responses": {
+          "200": { "description": "Saved", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "delete": {
+        "tags": ["Users"],
+        "operationId": "deleteRole",
+        "summary": "Delete a custom role (needs the users.manage permission)",
+        "description": "Its users move to the default role; if it was the default, the User preset becomes the default.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Custom role id", "schema": { "type": "string", "pattern": "^[A-Za-z0-9-]{1,64}$" } }
+        ],
+        "responses": {
+          "200": { "description": "Deleted", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/users/default-role": {
+      "put": {
+        "tags": ["Users"],
+        "operationId": "setDefaultRole",
+        "summary": "Set the role of users who have none assigned, including new ones (needs the users.manage permission)",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "type": "object", "required": ["roleId"], "properties": { "roleId": { "type": "string" } } } } }
+        },
+        "responses": {
+          "200": { "description": "Saved", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/users/audit": {
+      "get": {
+        "tags": ["Users"],
+        "operationId": "auditLog",
+        "summary": "The audit log, newest first (needs the users.manage permission)",
+        "description": "Every successful change made under a permission, and every change to users and roles. The newest 20,000 entries are kept.",
+        "parameters": [
+          { "name": "page", "in": "query", "required": false, "description": "Page number", "schema": { "type": "integer", "default": 1, "minimum": 1 } },
+          { "name": "pageSize", "in": "query", "required": false, "description": "Entries per page", "schema": { "type": "integer", "default": 50, "minimum": 1, "maximum": 200 } },
+          { "name": "userId", "in": "query", "required": false, "description": "Only this user's actions", "schema": { "type": "integer" } }
+        ],
+        "responses": {
+          "200": { "description": "Page of entries", "content": { "application/json": { "schema": { "type": "object", "properties": { "page": { "type": "integer" }, "pageSize": { "type": "integer" }, "total": { "type": "integer" }, "records": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "integer" }, "at": { "type": "integer", "description": "Unix milliseconds" }, "userId": { "type": ["integer", "null"] }, "userTitle": { "type": "string" }, "action": { "type": "string" }, "target": { "type": "string" }, "detail": { "type": "string" } } } } } } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/plex/settings": {
+      "get": {
+        "tags": ["Settings"],
+        "operationId": "plexServerSettings",
+        "summary": "The Plex Media Server's own settings (needs the settings.manage permission)",
+        "description": "From the server's /:/prefs. Hidden settings and anything holding a token, password, certificate or identifier are left out.",
+        "responses": {
+          "200": { "description": "Settings in Plex's order", "content": { "application/json": { "schema": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "label": { "type": "string" }, "summary": { "type": "string" }, "type": { "type": "string", "enum": ["bool", "int", "double", "text"] }, "value": {  }, "default": {  }, "group": { "type": "string", "description": "general, library, network, transcoder, dlna, extras, butler, channels" }, "advanced": { "type": "boolean" }, "options": { "type": "array", "items": { "type": "object", "properties": { "value": { "type": "string" }, "label": { "type": "string" } } } } } } } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      },
+      "put": {
+        "tags": ["Settings"],
+        "operationId": "savePlexServerSettings",
+        "summary": "Change Plex Media Server settings (needs the settings.manage permission)",
+        "description": "Only settings GET returns can be changed, with values of their type; a setting with options takes one of them.",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "type": "object", "additionalProperties": {  }, "description": "Setting id → new value" } } }
+        },
+        "responses": {
+          "200": { "description": "Saved", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/downloads/clients/{index}/settings": {
+      "get": {
+        "tags": ["Settings"],
+        "operationId": "downloadClientSettings",
+        "summary": "A download client's own settings, in sections (needs the settings.manage permission)",
+        "description": "qBittorrent preferences, Transmission session settings, SABnzbd config (general settings and servers) or NZBGet options. Passwords, API keys and the client's web UI address and login are left out.",
+        "parameters": [
+          { "name": "index", "in": "path", "required": true, "description": "Position of the client in GET /settings' download_clients", "schema": { "type": "integer", "minimum": 0 } }
+        ],
+        "responses": {
+          "200": { "description": "Settings", "content": { "application/json": { "schema": { "type": "object", "properties": { "name": { "type": "string" }, "type": { "type": "string" }, "sections": { "type": "array", "items": { "type": "object", "properties": { "title": { "type": "string" }, "settings": { "type": "array", "items": { "type": "object", "properties": { "key": { "type": "string" }, "label": { "type": "string" }, "kind": { "type": "string", "enum": ["bool", "number", "text", "select"] }, "value": {  }, "options": { "type": "array", "items": { "type": "array", "items": { "type": "string" } }, "description": "[value, label] pairs" } } } } } } } } } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "502": { "$ref": "#/components/responses/BadGateway" }
+        }
+      },
+      "put": {
+        "tags": ["Settings"],
+        "operationId": "saveDownloadClientSettings",
+        "summary": "Change a download client's settings (needs the settings.manage permission)",
+        "description": "Only settings GET returns, with values of their kind. NZBGet reloads to apply the change.",
+        "parameters": [
+          { "name": "index", "in": "path", "required": true, "description": "Position of the client in GET /settings' download_clients", "schema": { "type": "integer", "minimum": 0 } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "type": "object", "required": ["changes"], "properties": { "changes": { "type": "object", "additionalProperties": {  } } } } } }
+        },
+        "responses": {
+          "200": { "description": "Saved", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "502": { "$ref": "#/components/responses/BadGateway" }
+        }
+      }
+    },
+    "/sonarr/settings/{path}": {
+      "get": {
+        "tags": ["Sonarr"],
+        "operationId": "sonarrSettingsGet",
+        "summary": "Read Sonarr settings (needs the settings.manage permission)",
+        "description": "Proxies Sonarr's own API for its Settings pages. Other resources, including config/host (the arr's API key and address), return 404. Secret provider fields come back as ********; sending ******** back keeps the stored value.",
+        "parameters": [
+          { "name": "path", "in": "path", "required": true, "description": "An arr v3 settings resource: config/mediamanagement, config/naming, config/ui, config/indexer, config/downloadclient, indexer, downloadclient, notification, importlist, importlistexclusion, metadata, qualityprofile, qualitydefinition, customformat, delayprofile, releaseprofile, remotepathmapping, rootfolder or tag, followed by an id, schema, test or update", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Sonarr's answer", "content": { "application/json": { "schema": {  } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      },
+      "post": {
+        "tags": ["Sonarr"],
+        "operationId": "sonarrSettingsPost",
+        "summary": "Add or test Sonarr settings (needs the settings.manage permission)",
+        "description": "Proxies Sonarr's own API for its Settings pages. Other resources, including config/host (the arr's API key and address), return 404. Secret provider fields come back as ********; sending ******** back keeps the stored value.",
+        "parameters": [
+          { "name": "path", "in": "path", "required": true, "description": "An arr v3 settings resource: config/mediamanagement, config/naming, config/ui, config/indexer, config/downloadclient, indexer, downloadclient, notification, importlist, importlistexclusion, metadata, qualityprofile, qualitydefinition, customformat, delayprofile, releaseprofile, remotepathmapping, rootfolder or tag, followed by an id, schema, test or update", "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": { "application/json": { "schema": {  } } }
+        },
+        "responses": {
+          "200": { "description": "Sonarr's answer", "content": { "application/json": { "schema": {  } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      },
+      "put": {
+        "tags": ["Sonarr"],
+        "operationId": "sonarrSettingsPut",
+        "summary": "Change Sonarr settings (needs the settings.manage permission)",
+        "description": "Proxies Sonarr's own API for its Settings pages. Other resources, including config/host (the arr's API key and address), return 404. Secret provider fields come back as ********; sending ******** back keeps the stored value.",
+        "parameters": [
+          { "name": "path", "in": "path", "required": true, "description": "An arr v3 settings resource: config/mediamanagement, config/naming, config/ui, config/indexer, config/downloadclient, indexer, downloadclient, notification, importlist, importlistexclusion, metadata, qualityprofile, qualitydefinition, customformat, delayprofile, releaseprofile, remotepathmapping, rootfolder or tag, followed by an id, schema, test or update", "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": { "application/json": { "schema": {  } } }
+        },
+        "responses": {
+          "200": { "description": "Sonarr's answer", "content": { "application/json": { "schema": {  } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      },
+      "delete": {
+        "tags": ["Sonarr"],
+        "operationId": "sonarrSettingsDelete",
+        "summary": "Delete Sonarr settings (needs the settings.manage permission)",
+        "description": "Proxies Sonarr's own API for its Settings pages. Other resources, including config/host (the arr's API key and address), return 404. Secret provider fields come back as ********; sending ******** back keeps the stored value.",
+        "parameters": [
+          { "name": "path", "in": "path", "required": true, "description": "An arr v3 settings resource: config/mediamanagement, config/naming, config/ui, config/indexer, config/downloadclient, indexer, downloadclient, notification, importlist, importlistexclusion, metadata, qualityprofile, qualitydefinition, customformat, delayprofile, releaseprofile, remotepathmapping, rootfolder or tag, followed by an id, schema, test or update", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Sonarr's answer", "content": { "application/json": { "schema": {  } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/radarr/settings/{path}": {
+      "get": {
+        "tags": ["Radarr"],
+        "operationId": "radarrSettingsGet",
+        "summary": "Read Radarr settings (needs the settings.manage permission)",
+        "description": "Proxies Radarr's own API for its Settings pages. Other resources, including config/host (the arr's API key and address), return 404. Secret provider fields come back as ********; sending ******** back keeps the stored value.",
+        "parameters": [
+          { "name": "path", "in": "path", "required": true, "description": "An arr v3 settings resource: config/mediamanagement, config/naming, config/ui, config/indexer, config/downloadclient, indexer, downloadclient, notification, importlist, importlistexclusion, metadata, qualityprofile, qualitydefinition, customformat, delayprofile, releaseprofile, remotepathmapping, rootfolder or tag, followed by an id, schema, test or update", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Radarr's answer", "content": { "application/json": { "schema": {  } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      },
+      "post": {
+        "tags": ["Radarr"],
+        "operationId": "radarrSettingsPost",
+        "summary": "Add or test Radarr settings (needs the settings.manage permission)",
+        "description": "Proxies Radarr's own API for its Settings pages. Other resources, including config/host (the arr's API key and address), return 404. Secret provider fields come back as ********; sending ******** back keeps the stored value.",
+        "parameters": [
+          { "name": "path", "in": "path", "required": true, "description": "An arr v3 settings resource: config/mediamanagement, config/naming, config/ui, config/indexer, config/downloadclient, indexer, downloadclient, notification, importlist, importlistexclusion, metadata, qualityprofile, qualitydefinition, customformat, delayprofile, releaseprofile, remotepathmapping, rootfolder or tag, followed by an id, schema, test or update", "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": { "application/json": { "schema": {  } } }
+        },
+        "responses": {
+          "200": { "description": "Radarr's answer", "content": { "application/json": { "schema": {  } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      },
+      "put": {
+        "tags": ["Radarr"],
+        "operationId": "radarrSettingsPut",
+        "summary": "Change Radarr settings (needs the settings.manage permission)",
+        "description": "Proxies Radarr's own API for its Settings pages. Other resources, including config/host (the arr's API key and address), return 404. Secret provider fields come back as ********; sending ******** back keeps the stored value.",
+        "parameters": [
+          { "name": "path", "in": "path", "required": true, "description": "An arr v3 settings resource: config/mediamanagement, config/naming, config/ui, config/indexer, config/downloadclient, indexer, downloadclient, notification, importlist, importlistexclusion, metadata, qualityprofile, qualitydefinition, customformat, delayprofile, releaseprofile, remotepathmapping, rootfolder or tag, followed by an id, schema, test or update", "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": { "application/json": { "schema": {  } } }
+        },
+        "responses": {
+          "200": { "description": "Radarr's answer", "content": { "application/json": { "schema": {  } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      },
+      "delete": {
+        "tags": ["Radarr"],
+        "operationId": "radarrSettingsDelete",
+        "summary": "Delete Radarr settings (needs the settings.manage permission)",
+        "description": "Proxies Radarr's own API for its Settings pages. Other resources, including config/host (the arr's API key and address), return 404. Secret provider fields come back as ********; sending ******** back keeps the stored value.",
+        "parameters": [
+          { "name": "path", "in": "path", "required": true, "description": "An arr v3 settings resource: config/mediamanagement, config/naming, config/ui, config/indexer, config/downloadclient, indexer, downloadclient, notification, importlist, importlistexclusion, metadata, qualityprofile, qualitydefinition, customformat, delayprofile, releaseprofile, remotepathmapping, rootfolder or tag, followed by an id, schema, test or update", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Radarr's answer", "content": { "application/json": { "schema": {  } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
     "/metadata/{id}": {
       "delete": {
         "tags": ["Metadata"],
         "operationId": "deleteItem",
-        "summary": "Delete an item and its files from disk (admin only)",
+        "summary": "Delete an item and its files from disk (needs the media.delete permission)",
         "description": "Cannot be undone. Refused unless the Plex server's \"Allow media deletion\" setting is on. Logged with the user who did it.",
         "parameters": [
           { "name": "id", "in": "path", "required": true, "description": "Plex rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } }
@@ -1987,7 +2381,7 @@
       "put": {
         "tags": ["Metadata"],
         "operationId": "editMetadata",
-        "summary": "Edit an item's fields and tags, and lock or unlock them (admin only)",
+        "summary": "Edit an item's fields and tags, and lock or unlock them (needs the metadata.edit permission)",
         "parameters": [{ "name": "id", "in": "path", "required": true, "description": "Plex rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MetadataEdit" } } } },
         "responses": {
@@ -2002,7 +2396,7 @@
       "put": {
         "tags": ["Metadata"],
         "operationId": "refreshItem",
-        "summary": "Refresh an item's metadata (admin only)",
+        "summary": "Refresh an item's metadata (needs the metadata.edit permission)",
         "parameters": [
           { "name": "id", "in": "path", "required": true, "description": "Plex rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } },
           { "name": "force", "in": "query", "required": false, "description": "Replace all metadata that isn't locked, not only what is missing", "schema": { "type": "boolean", "default": false } }
@@ -2017,7 +2411,7 @@
       "put": {
         "tags": ["Metadata"],
         "operationId": "analyzeItem",
-        "summary": "Analyze an item's media (admin only)",
+        "summary": "Analyze an item's media (needs the metadata.edit permission)",
         "parameters": [
           { "name": "id", "in": "path", "required": true, "description": "Plex rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } }
         ],
@@ -2031,7 +2425,7 @@
       "get": {
         "tags": ["Metadata"],
         "operationId": "deletionPreview",
-        "summary": "Files that deleting an item would remove (admin only)",
+        "summary": "Files that deleting an item would remove (needs the media.delete permission)",
         "description": "For a show or season, every episode's files. Lists up to 200 files; fileCount and totalSize cover them all.",
         "parameters": [
           { "name": "id", "in": "path", "required": true, "description": "Plex rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } }
@@ -2047,7 +2441,7 @@
       "get": {
         "tags": ["Metadata"],
         "operationId": "listArtwork",
-        "summary": "List artwork options Plex has for an item (admin only)",
+        "summary": "List artwork options Plex has for an item (needs the metadata.edit permission)",
         "parameters": [
           { "name": "id", "in": "path", "required": true, "description": "Plex rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } },
           { "$ref": "#/components/parameters/ArtworkKind" }
@@ -2060,7 +2454,7 @@
       "put": {
         "tags": ["Metadata"],
         "operationId": "selectArtwork",
-        "summary": "Select one of the listed options and lock it (admin only)",
+        "summary": "Select one of the listed options and lock it (needs the metadata.edit permission)",
         "parameters": [
           { "name": "id", "in": "path", "required": true, "description": "Plex rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } },
           { "$ref": "#/components/parameters/ArtworkKind" }
@@ -2080,7 +2474,7 @@
       "get": {
         "tags": ["Metadata"],
         "operationId": "previewArtwork",
-        "summary": "Resized image of one artwork option (admin only; not for themes)",
+        "summary": "Resized image of one artwork option (not for themes) (needs the metadata.edit permission)",
         "parameters": [
           { "name": "id", "in": "path", "required": true, "description": "Plex rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } },
           { "$ref": "#/components/parameters/ArtworkKind" },
@@ -2099,7 +2493,7 @@
       "post": {
         "tags": ["Metadata"],
         "operationId": "artworkFromUrl",
-        "summary": "Have Plex download artwork from a web address and select it (admin only)",
+        "summary": "Have Plex download artwork from a web address and select it (needs the metadata.edit permission)",
         "parameters": [
           { "name": "id", "in": "path", "required": true, "description": "Plex rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } },
           { "$ref": "#/components/parameters/ArtworkKind" }
@@ -2119,7 +2513,7 @@
       "post": {
         "tags": ["Metadata"],
         "operationId": "uploadArtwork",
-        "summary": "Upload an image (or, for theme, an audio file) and select it (admin only)",
+        "summary": "Upload an image (or, for theme, an audio file) and select it (needs the metadata.edit permission)",
         "description": "The file is the raw request body, up to 20 MiB, with its own Content-Type (image/* or, for theme, audio/*).",
         "parameters": [
           { "name": "id", "in": "path", "required": true, "description": "Plex rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } },
@@ -2144,7 +2538,7 @@
       "get": {
         "tags": ["Metadata"],
         "operationId": "searchMatches",
-        "summary": "Search the item's agent for candidate matches (admin only)",
+        "summary": "Search the item's agent for candidate matches (needs the metadata.edit permission)",
         "description": "With no title Plex searches the item's own title, as Fix match does when it opens.",
         "parameters": [
           { "name": "id", "in": "path", "required": true, "description": "Plex rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } },
@@ -2163,7 +2557,7 @@
       "put": {
         "tags": ["Metadata"],
         "operationId": "applyMatch",
-        "summary": "Match the item to an agent result (admin only)",
+        "summary": "Match the item to an agent result (needs the metadata.edit permission)",
         "parameters": [
           { "name": "id", "in": "path", "required": true, "description": "Plex rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } }
         ],
@@ -2182,7 +2576,7 @@
       "put": {
         "tags": ["Metadata"],
         "operationId": "unmatch",
-        "summary": "Unmatch the item, clearing its agent metadata (admin only)",
+        "summary": "Unmatch the item, clearing its agent metadata (needs the metadata.edit permission)",
         "parameters": [
           { "name": "id", "in": "path", "required": true, "description": "Plex rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } }
         ],
@@ -2196,7 +2590,7 @@
       "get": {
         "tags": ["Metadata"],
         "operationId": "getItemSettings",
-        "summary": "List a movie's or show's advanced settings (admin only)",
+        "summary": "List a movie's or show's advanced settings (needs the metadata.edit permission)",
         "description": "The visible Plex item preferences, such as episode ordering, with their type, default, current value and choices.",
         "parameters": [
           { "name": "id", "in": "path", "required": true, "description": "Plex rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } }
@@ -2210,7 +2604,7 @@
       "put": {
         "tags": ["Metadata"],
         "operationId": "setItemSettings",
-        "summary": "Change a movie's or show's advanced settings (admin only)",
+        "summary": "Change a movie's or show's advanced settings (needs the metadata.edit permission)",
         "description": "Only keys the server lists for the item are accepted, and each value must fit the setting's type or choices.",
         "parameters": [
           { "name": "id", "in": "path", "required": true, "description": "Plex rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } }
@@ -2782,7 +3176,10 @@
         },
         "required": ["success", "message"]
       },
-      "ErrorResponse": {
+      "Permission": { "type": "string", "enum": ["metadata.edit", "collections.manage", "libraries.manage", "media.delete", "arr.request", "arr.manage", "downloads.manage", "activity.view", "dashboard.view", "streams.terminate", "settings.manage", "users.manage"] },
+    "BandwidthShare": { "type": "object", "properties": { "name": { "type": "string" }, "platform": { "type": ["string", "null"] }, "local": { "type": "integer" }, "remote": { "type": "integer" } } },
+    "PlayarrUser": { "type": "object", "properties": { "id": { "type": "integer" }, "title": { "type": "string" }, "username": { "type": ["string", "null"] }, "email": { "type": ["string", "null"] }, "thumb": { "type": ["string", "null"] }, "kind": { "type": "string", "enum": ["owner", "home", "shared", "guest"] }, "assignedRoleId": { "type": ["string", "null"], "description": "null: the default role" }, "roleId": { "type": "string" }, "roleName": { "type": "string" }, "disabled": { "type": "boolean" }, "firstSeen": { "type": ["integer", "null"] }, "lastSeen": { "type": ["integer", "null"] }, "overrides": { "type": "object", "additionalProperties": { "type": "boolean" } }, "permissions": { "type": "array", "items": { "$ref": "#/components/schemas/Permission" } } } },
+    "ErrorResponse": {
         "type": "object",
         "properties": {
           "error": {
@@ -2832,6 +3229,14 @@
       },
       "Unauthorized": {
         "description": "Authentication required",
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+          }
+        }
+      },
+      "BadGateway": {
+        "description": "The external service answered with an error",
         "content": {
           "application/json": {
             "schema": { "$ref": "#/components/schemas/ErrorResponse" }

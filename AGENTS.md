@@ -46,6 +46,21 @@ Key facts:
     `~/.config/playarr/config.toml` (resolved with `dirs::config_dir()`).
     `PLAYARR_CONFIG_DIR` overrides the directory; the Docker image sets it to
     `/config`, runs as UID/GID 568 and probes `/api/health`.
+  - State lives in SQLite at `playarr.db`, next to `config.toml`
+    (`src-actix/db/`, rusqlite with bundled SQLite). One writer thread owns
+    the only write connection (`Db::write`); reads use read-only connections
+    on the blocking pool (`Db::read`). WAL mode, versioned migrations in
+    `db/migrations.rs` (never edit a shipped migration; add one). Service
+    settings stay in `config.toml`.
+  - Permissions: `users::require(&req, Permission::X).await?` guards every
+    route that changes something or shows other people's data. The Plex
+    server owner (`plex.admin_user_id`) can always do everything; everyone
+    else gets a preset or custom role plus per-user exceptions
+    (`src-actix/users/`). `/api/auth/user` returns `permissions`, and the
+    UI uses `useAuth().can("…")` to hide what a user can't do. New routes
+    need a permission check, a `Permission` entry when none fits (mirrored in
+    `Permission` in `src/lib/types.ts`), and a note in `openapi.json`.
+    Successful non-GET requests made under a permission land in the audit log.
   - REST JSON under `/api`; errors use the `http_error::Error` enum and return
     `{ error, status }`.
   - Watch party messages are the `WsMessage` enum in
@@ -103,6 +118,8 @@ All endpoints are scoped under `/api`. Shared state is passed with Actix
 - `PlexClient`, `SonarrClient`, `RadarrClient`: reqwest-based HTTP clients that
   read URLs and tokens from the config
 - `RoomManager` (`DashMap`): in-memory watch party room state
+- `Users` (`src-actix/users/`): roles, permissions and the audit log in the
+  database, with a per-user access cache
 
 Module → routes, as registered in `lib.rs::run()`:
 
@@ -116,7 +133,12 @@ Module → routes, as registered in `lib.rs::run()`:
   trailer streaming
 - `downloads/`: aggregates SABnzbd, NZBGet, qBittorrent and Transmission
 - `watch_party/`: WebSocket rooms with play/pause/seek sync
-- `settings/`: CRUD for all service configs; GET responses are redacted
+- `settings/`: CRUD for all service configs; GET responses are redacted.
+  Each service's own settings: `plex/server_settings.rs` (`/plex/settings`),
+  `arr/settings.rs` (`/{sonarr|radarr}/settings/{path}`, an allowlisted proxy
+  that masks secret provider fields) and `downloads/settings.rs`
+  (`/downloads/clients/{index}/settings`)
+- `users/`: users list, Plex user sync, roles, default role, audit log
 - `introdb/`, `status_endpoints.rs`: intro markers and service health
 
 ### Frontend (`src/`)
@@ -136,7 +158,9 @@ Routes: `/` (Home), `/library/:key`, `/detail/:id` (Plex),
 `/detail/tmdb/:mediaType/:tmdbId` and
 `/detail/tmdb/tv/:tmdbId/season/:season` (titles not in Plex),
 `/person/:personId` and `/person/lookup` (cast profiles), `/search`,
-`/calendar`, `/playlist/:id`, `/player/:id`. The legacy
+`/calendar`, `/playlist/:id`, `/player/:id`, and the Server area at
+`/server/:section` (Status, Downloads, Users, Settings and This browser
+groups in a sidebar; `/activity?tab=` and `/users?tab=` redirect into it). The legacy
 `/discover/:mediaType/:tmdbId` redirects to the TMDB detail route.
 
 TV navigation: Show → Seasons grid → Episodes grid → Episode detail → Player.
@@ -202,7 +226,7 @@ When reasoning about a change or answering a question about impact, work through
    - Type and response shape changes and their propagation into frontend types
      and query hooks
    - Behavioral changes (return values, error conditions, status codes, timing)
-   - State management (config TOML on disk, in-memory `DashMap` rooms, React
+   - State management (config TOML and `playarr.db` on disk, in-memory `DashMap` rooms, React
      context, react-query cache, `sessionStorage`/`localStorage`)
    - Concurrency (DashMap locking, `RwLock` config, async vs blocking, races
      between WebSocket connections)
@@ -218,8 +242,10 @@ When reasoning about a change or answering a question about impact, work through
   system libraries the image lacks.
 - **Development is on Linux and Windows:** watch path separators and line
   endings. Never create `nul` files, which break Windows checkouts.
-- **File system / permissions:** the only file the app writes is its config
-  TOML in the per-OS config directory. Resolve paths per OS; do not hard-code
+- **File system / permissions:** the app writes only to its config directory:
+  `config.toml` and the SQLite database `playarr.db` (with its `-wal` and
+  `-shm` files). Back the database up with `Db::backup` (`VACUUM INTO`),
+  never by copying the file while Playarr runs. Resolve paths per OS; do not hard-code
   separators.
 - **Failure modes:** upstream services (Plex, Sonarr, Radarr, TMDB, download
   clients) may be unreachable or slow; watch party clients may have flaky
@@ -265,6 +291,22 @@ When reasoning about a change or answering a question about impact, work through
 - Never commit secrets: `TMDB_API_KEY`, `OPENSUBTITLES_API_KEY`, or any
   `config.toml`.
 - Never use Python for any tooling or scripts
+
+## Roadmap
+
+The roadmap is the GitHub user project
+[Playarr roadmap](https://github.com/users/Drew-Chase/projects/9) (project 9
+of `Drew-Chase`; edit it with `gh project item-*` and `gh project field-list`).
+
+- Every feature or change you implement goes on the roadmap. Before starting,
+  find its item (`gh project item-list 9 --owner Drew-Chase`) or create one
+  (`gh project item-create`) with a one-line title and a short body saying
+  what it covers.
+- Set its Status as the work moves: **In progress** while you build it,
+  **In review** once it is done and checked (built, tested and seen working).
+  Never set **Released**; that happens when a version ships.
+- Work the user asks for mid-task (an addition or a follow-up) gets its own
+  item unless it is part of an existing one.
 
 ## Release Notes
 
