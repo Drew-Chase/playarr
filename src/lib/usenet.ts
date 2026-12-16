@@ -33,11 +33,36 @@ export interface QueueJob {
     source: string;
 }
 
+/** A speed limit; 0 (or 100 percent) means none. */
+export interface SpeedLimit { value: number; unit: "mbs" | "percent" }
+
+export type ScheduleAction = "pause" | "resume" | "limit";
+
+export interface ScheduleEntry {
+    enabled: boolean;
+    /** 1 (Monday) to 7; empty means every day. */
+    days: number[];
+    /** "HH:MM" in the server's time zone. */
+    time: string;
+    action: ScheduleAction;
+    limit?: SpeedLimit | null;
+}
+
+export interface LimitStatus extends SpeedLimit {
+    /** Bytes per second; 0 means no limit. */
+    bytes: number;
+    /** MB per second; 0 when not known. */
+    line_speed: number;
+    /** What the schedule does next. */
+    next: { at: number; action: ScheduleAction; limit: SpeedLimit | null } | null;
+}
+
 export interface UsenetQueue {
     enabled: boolean;
     paused: boolean;
     /** Why nothing downloads, such as a full disk. */
     hold: string | null;
+    limit: LimitStatus;
     speed: number;
     jobs: QueueJob[];
 }
@@ -116,6 +141,7 @@ export interface ServerStatus {
     available: boolean;
     last_error: string | null;
     retry_in: number | null;
+    quota: { used: number; limit: number; resets_at: number | null } | null;
 }
 
 export interface UsenetStats {
@@ -149,6 +175,11 @@ export interface NewsServer {
     optional: boolean;
     enabled: boolean;
     pipelining: number;
+    /** 0: no quota. */
+    quota_gb: number;
+    quota_period: "day" | "week" | "month" | "total";
+    /** Day of the week (1 is Monday) or month it starts over. */
+    quota_reset_day: number;
 }
 
 export interface PostProcessing {
@@ -187,6 +218,12 @@ export interface UsenetSettings {
     min_free_gb: number;
     /** Octal, such as "775"; empty leaves them as they are. */
     permissions: string;
+    /** MB per second; 0 when not known. */
+    line_speed: number;
+    speed_limit: SpeedLimit;
+    schedule: ScheduleEntry[];
+    /** The server's clock when the settings were read. */
+    server_time: string;
     post: PostProcessing;
 }
 
@@ -348,6 +385,7 @@ async function upload<T>(path: string, form: FormData): Promise<T> {
 export const usenetApi = {
     queue: () => api.get<UsenetQueue>("/usenet/queue"),
     setPaused: (paused: boolean) => api.post(`/usenet/queue/${paused ? "pause" : "resume"}`),
+    setLimit: (limit: SpeedLimit) => api.put<LimitStatus>("/usenet/limit", limit),
     job: (id: string) => api.get<JobDetail>(`/usenet/jobs/${encodeURIComponent(id)}`),
     jobAction: (id: string, action: "pause" | "resume") => api.post(`/usenet/jobs/${encodeURIComponent(id)}/${action}`),
     updateJob: (id: string, body: { priority?: UsenetPriority; category?: string; name?: string; password?: string }) =>
@@ -373,7 +411,7 @@ export const usenetApi = {
     },
     addUrl: (url: string, opts: AddOptions) => api.post<{ ids: string[] }>("/usenet/jobs/url", {url, ...opts}),
     settings: () => api.get<UsenetSettings>("/usenet/settings"),
-    saveSettings: (s: Omit<UsenetSettings, "has_api_key">) => api.put<UsenetSettings>("/usenet/settings", s),
+    saveSettings: (s: Omit<UsenetSettings, "has_api_key" | "server_time">) => api.put<UsenetSettings>("/usenet/settings", s),
     apiKey: () => api.get<{ api_key: string }>("/usenet/settings/api-key"),
     regenerateApiKey: () => api.post<{ api_key: string }>("/usenet/settings/api-key"),
     folders: () => api.get<UsenetFolders>("/usenet/folders"),
@@ -401,6 +439,19 @@ export const indexerApi = {
     grab: (body: { id: string; target: GrabTarget; category?: string; priority?: UsenetPriority; paused?: boolean }) =>
         api.post<{ target: GrabTarget; job_id: string | null; message: string }>("/indexers/grab", body),
 };
+
+/** "No limit", "60%" or "12 MB/s". */
+export function limitLabel(l: SpeedLimit | null | undefined): string {
+    if (!l || l.value <= 0 || (l.unit === "percent" && l.value >= 100)) return "No limit";
+    return l.unit === "percent" ? `${l.value}%` : `${l.value} MB/s`;
+}
+
+/** What a schedule entry does, as "Limit to 25%". */
+export function scheduleLabel(action: ScheduleAction, limit?: SpeedLimit | null): string {
+    if (action !== "limit") return action === "pause" ? "Pause" : "Resume";
+    const label = limitLabel(limit);
+    return label === "No limit" ? label : `Limit to ${label}`;
+}
 
 /** "1:02:05" from seconds. */
 export function formatEta(secs: number | null | undefined): string | null {

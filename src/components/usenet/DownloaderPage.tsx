@@ -1,6 +1,6 @@
 import {Button, Chip, Dropdown, DropdownItem, DropdownMenu, DropdownSection, DropdownTrigger, Input, Switch, Tab, Tabs, Tooltip} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
-import {formatDistanceToNowStrict} from "date-fns";
+import {format, formatDistanceToNowStrict} from "date-fns";
 import {Reorder, useDragControls} from "framer-motion";
 import {useEffect, useMemo, useRef, useState} from "react";
 import {useNavigate} from "react-router-dom";
@@ -12,6 +12,7 @@ import {useAuth} from "../../providers/AuthProvider.tsx";
 import {EmptyState, ReleaseTitle, Stat, TONE_STYLE, toneOf} from "../downloads/DownloadsModal.tsx";
 import AddNzbModal from "./AddNzbModal.tsx";
 import JobDetailModal from "./JobDetailModal.tsx";
+import LimitControl from "./LimitControl.tsx";
 
 /* Speed graph ───────────────────────────────────────────────────────────── */
 
@@ -50,6 +51,8 @@ function SpeedGraph({history}: { history: UsenetStats["history"] }) {
 
 function ServerRow({server, today}: { server: ServerStatus; today?: number }) {
     const backing = !server.available;
+    const quota = server.quota;
+    const spent = !!quota && quota.used >= quota.limit;
     return (
         <div className="flex items-center gap-3 py-2.5">
             <Tooltip content={server.last_error ?? (backing ? "Unavailable" : "Connected")} delay={300}>
@@ -65,6 +68,17 @@ function ServerRow({server, today}: { server: ServerStatus; today?: number }) {
                         ? `${server.last_error ?? "Unavailable"}${server.retry_in ? ` · retry in ${server.retry_in}s` : ""}`
                         : `${server.active}/${server.connections} connections · ${server.missing} missing · ${server.errors} errors`}
                 </p>
+                {quota && (
+                    <div className="mt-1.5">
+                        <div className="h-1 rounded-full bg-white/[0.07] overflow-hidden">
+                            <div className={`h-full rounded-full ${spent ? "bg-danger" : "bg-primary"}`} style={{width: `${Math.min(100, quota.used / quota.limit * 100)}%`}}/>
+                        </div>
+                        <p className={`text-[11px] mt-1 tabular-nums ${spent ? "text-danger" : "text-default-500"}`}>
+                            {spent ? "Quota used up" : `${formatFileSize(quota.used)} of ${formatFileSize(quota.limit)} used`}
+                            {quota.resets_at ? ` · starts over ${format(new Date(quota.resets_at * 1000), "MMM d")}` : ""}
+                        </p>
+                    </div>
+                )}
             </div>
             <span className="text-xs text-default-500 tabular-nums shrink-0">{formatFileSize(today ?? 0)} today</span>
         </div>
@@ -343,6 +357,7 @@ export default function DownloaderPage() {
                         </Button>
                     </>
                 )}
+                <LimitControl limit={queue.limit} canManage={canManage}/>
                 {queue.paused && <Chip color="warning" variant="flat" size="sm">Paused</Chip>}
             </div>
 

@@ -5,6 +5,7 @@ import {useState} from "react";
 import {toast} from "sonner";
 import {useUsenetSettings} from "../../hooks/useUsenet.ts";
 import {type NewsServer, type PostProcessing, PRIORITIES, type UsenetCategory, type UsenetPriority, type UsenetSettings, usenetApi} from "../../lib/usenet.ts";
+import SpeedCard, {SERVER_DAYS} from "./SpeedCard.tsx";
 import {ArrFolderStatus, FolderStatus} from "./StorageCards.tsx";
 import {type Field, Loading, Problem, SaveBar, SettingControl, SettingsCard, SettingsList, SettingsPage, SettingsSubheading, useDraft} from "../settings/SettingsKit.tsx";
 
@@ -12,6 +13,7 @@ const SECTIONS = [
     {id: "general", title: "General"},
     {id: "folders", title: "Folders"},
     {id: "servers", title: "News servers"},
+    {id: "speed", title: "Speed and schedule"},
     {id: "categories", title: "Categories"},
     {id: "post", title: "Post-processing"},
     {id: "scripts", title: "Scripts"},
@@ -21,6 +23,7 @@ const SECTIONS = [
 const newServer = (): NewsServer => ({
     id: crypto.randomUUID(), name: "", host: "", port: 563, tls: true, username: "", password: "", connections: 8,
     priority: 0, retention_days: 0, optional: false, enabled: true, pipelining: 2,
+    quota_gb: 0, quota_period: "month", quota_reset_day: 1,
 });
 
 function ServerModal({server, onClose, onDone}: { server: NewsServer | null; onClose: () => void; onDone: (s: NewsServer) => void }) {
@@ -63,6 +66,36 @@ function ServerModal({server, onClose, onDone}: { server: NewsServer | null; onC
                                description="0 is unlimited"/>
                         <Input className="sm:col-span-2" label="Pipelining" size="sm" type="number" value={String(s.pipelining)}
                                onValueChange={v => set("pipelining", Math.max(1, num(v)))} description="Requests in flight"/>
+                    </div>
+                    <div>
+                        <p className="text-sm font-medium">Quota</p>
+                        <p className="text-xs text-default-500 mb-2">The server isn't used once it has sent this much. Leave 0 for an unlimited plan.</p>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <Input label="Amount" size="sm" type="number" value={String(s.quota_gb)} onValueChange={v => set("quota_gb", num(v))}
+                                   endContent={<span className="text-xs text-default-400">GB</span>}/>
+                            {s.quota_gb > 0 && (
+                                <Select label="Per" size="sm" selectedKeys={[s.quota_period]}
+                                        onSelectionChange={k => {
+                                            const period = Array.from(k)[0] as NewsServer["quota_period"] | undefined;
+                                            if (period) setS({...s, quota_period: period, quota_reset_day: 1});
+                                        }}>
+                                    <SelectItem key="day">Day</SelectItem>
+                                    <SelectItem key="week">Week</SelectItem>
+                                    <SelectItem key="month">Month</SelectItem>
+                                    <SelectItem key="total">In total (a block)</SelectItem>
+                                </Select>
+                            )}
+                            {s.quota_gb > 0 && s.quota_period === "week" && (
+                                <Select label="Starts over on" size="sm" selectedKeys={[String(s.quota_reset_day)]}
+                                        onSelectionChange={k => set("quota_reset_day", Number(Array.from(k)[0] ?? 1))}>
+                                    {SERVER_DAYS.map((d, i) => <SelectItem key={String(i + 1)}>{d}</SelectItem>)}
+                                </Select>
+                            )}
+                            {s.quota_gb > 0 && s.quota_period === "month" && (
+                                <Input label="Starts over on day" size="sm" type="number" min={1} max={31} value={String(s.quota_reset_day)}
+                                       onValueChange={v => set("quota_reset_day", Math.min(31, num(v)))}/>
+                            )}
+                        </div>
                     </div>
                     <div className="flex flex-col gap-2">
                         <Switch size="sm" isSelected={s.enabled} onValueChange={v => set("enabled", v)}>Use this server</Switch>
@@ -163,7 +196,7 @@ export default function DownloaderSettingsPage() {
     const save = useMutation({
         mutationFn: (s: UsenetSettings) => {
             // eslint-disable-next-line @typescript-eslint/no-unused-vars
-            const {has_api_key, ...rest} = s;
+            const {has_api_key, server_time, ...rest} = s;
             return usenetApi.saveSettings({
                 ...rest,
                 servers: rest.servers.map(x => ({...x, password: x.password ?? ""})),
@@ -241,7 +274,8 @@ export default function DownloaderSettingsPage() {
                             <div className="flex-1 min-w-0">
                                 <p className="text-sm font-medium truncate">{s.name || s.host}</p>
                                 <p className="text-xs text-default-500 truncate">{s.host}:{s.port} · {s.connections} connections
-                                    {s.retention_days ? ` · ${s.retention_days} days` : ""}</p>
+                                    {s.retention_days ? ` · ${s.retention_days} days` : ""}
+                                    {s.quota_gb ? ` · ${s.quota_gb} GB ${s.quota_period === "total" ? "in total" : `a ${s.quota_period}`}` : ""}</p>
                             </div>
                             <Chip size="sm" variant="flat" color={s.priority === 0 ? "primary" : "default"}>{s.priority === 0 ? "Primary" : `Fill ${s.priority}`}</Chip>
                             {s.optional && <Chip size="sm" variant="flat">Optional</Chip>}
@@ -257,6 +291,8 @@ export default function DownloaderSettingsPage() {
                     ))}
                 </div>
             </SettingsCard>
+
+            <SpeedCard draft={draft} set={set} actions={bar}/>
 
             <SettingsCard id="categories" title="Categories" actions={<>
                 {bar}
