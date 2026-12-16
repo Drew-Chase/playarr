@@ -7,6 +7,7 @@ import {versionDetail, versionName} from "../../lib/versions.ts";
 import type {PlexChapter, PlexMedia, PlexStream} from "../../lib/types.ts";
 import {useAutoSkip} from "../../hooks/usePlaybackPrefs.ts";
 import {MAX_DELAY_MS, useAudioEnhance} from "../../lib/audioEnhance.ts";
+import {FRAME_MODES, useDetection, useFrameMode} from "../../lib/letterbox.ts";
 import {isRecapChapterTitle} from "../../lib/skipSegments.ts";
 import {formatTimestamp, plexImage} from "../../lib/utils.ts";
 
@@ -69,7 +70,7 @@ function qualityLabel(quality: string, groups: QualityGroup[]): string {
 
 // ── Animation variants ──────────────────────────────────────────
 
-type PanelId = "main" | "subtitles" | "audio" | "sound" | "quality" | "version" | "chapters" | "subtitle-style";
+type PanelId = "main" | "subtitles" | "audio" | "sound" | "picture" | "quality" | "version" | "chapters" | "subtitle-style";
 
 const SLIDE_DISTANCE = 320;
 
@@ -289,6 +290,23 @@ export default function PlayerSettingsMenu({
                             </motion.div>
                         )}
 
+                        {activePanel === "picture" && (
+                            <motion.div
+                                key="picture"
+                                custom={dirRef.current}
+                                variants={panelVariants}
+                                initial="enter"
+                                animate="center"
+                                exit="exit"
+                                transition={{duration: 0.2, ease: "easeInOut"}}
+                                className="p-1.5"
+                            >
+                                <SubPanel title="Picture" onBack={goBack}>
+                                    <PicturePanel/>
+                                </SubPanel>
+                            </motion.div>
+                        )}
+
                         {activePanel === "sound" && (
                             <motion.div
                                 key="sound"
@@ -453,6 +471,7 @@ function MainPanel({
                 />
             )}
             <SoundRow onClick={() => onGoTo("sound")}/>
+            <PictureRow onClick={() => onGoTo("picture")}/>
             <MenuRow
                 icon="mdi:quality-high"
                 label="Quality"
@@ -483,6 +502,41 @@ function MainPanel({
                 selected={autoSkipRecap}
                 onChange={setAutoSkipRecap}
             />
+        </div>
+    );
+}
+
+function PictureRow({onClick}: { onClick: () => void }) {
+    const [mode] = useFrameMode();
+    return <MenuRow icon="mdi:aspect-ratio" label="Picture" value={FRAME_MODES.find(m => m.key === mode)?.label} onClick={onClick}/>;
+}
+
+const ratioText = (r: number) => `${r.toFixed(2).replace(/0$/, "")}:1`;
+
+/** Fit, crop the black bars, fill, or a fixed 2.39:1 crop; for this browser only. */
+function PicturePanel() {
+    const [mode, setMode] = useFrameMode();
+    const detection = useDetection();
+    const status = mode !== "crop" ? null
+        : detection.state === "bars" ? `Found bars: the film is ${ratioText(detection.ratio)}`
+        : detection.state === "none" ? "No black bars in this picture"
+        : detection.state === "unavailable" ? "This browser won't let Playarr look at the picture. Try Crop to 2.39:1."
+        : "Looking for black bars…";
+    return (
+        <div className="flex flex-col">
+            {FRAME_MODES.map(m => (
+                <button key={m.key} type="button" onClick={() => setMode(m.key)}
+                        className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm hover:bg-default-100 transition-colors w-full text-left">
+                    <Icon icon={mode === m.key ? "mdi:radiobox-marked" : "mdi:radiobox-blank"} width="18"
+                          className={mode === m.key ? "text-primary shrink-0" : "text-default-500 shrink-0"}/>
+                    <span className="flex-1 min-w-0">
+                        <span className="block font-medium">{m.label}</span>
+                        <span className="block text-xs text-default-500">{m.hint}</span>
+                    </span>
+                </button>
+            ))}
+            {status && <p className="px-2.5 pt-1 pb-1.5 text-xs text-default-500">{status}</p>}
+            <p className="px-2.5 pb-1.5 text-[11px] text-default-400">Press Z to switch. Only changes what you see.</p>
         </div>
     );
 }

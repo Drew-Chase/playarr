@@ -29,6 +29,7 @@ import CreditsOverlay from "./CreditsOverlay.tsx";
 
 import {plexImage} from "../../lib/utils.ts";
 import {createEnhanceChain, type EnhanceChain, useAudioEnhance} from "../../lib/audioEnhance.ts";
+import {cropScale, FRAME_MODES, type FrameMode, useDetection, useFrameMode, useLetterboxDetection} from "../../lib/letterbox.ts";
 
 // Firefox has an audio playback bug where frequent playbackRate changes cause
 // audible glitches, so rate changes are throttled to once every 2000ms.
@@ -114,6 +115,11 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
     const [displayRate, setDisplayRate] = useState(1);
     const [creditsActive, setCreditsActive] = useState(false);
     const creditsDismissedRef = useRef(false);
+    // How the picture fills the screen (Fit / Crop black bars / Fill), per browser
+    const [frameMode, setFrameMode] = useFrameMode();
+    const detection = useDetection();
+    const letterboxSkipRef = useRef<(time: number) => boolean>(() => false);
+    const [frameAspects, setFrameAspects] = useState({video: 16 / 9, box: 16 / 9});
 
     // Transcode session recovery: when Plex kills a stale transcode session,
     // incrementing this key triggers the loadStream effect to re-fetch a new session.
@@ -1140,6 +1146,15 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
                     e.preventDefault();
                     handleMuteToggle();
                     break;
+                case "z": {
+                    // Fit → Crop black bars → Fill screen
+                    e.preventDefault();
+                    const order: FrameMode[] = ["fit", "crop", "fill"];
+                    const next = order[(order.indexOf(frameMode) + 1) % order.length];
+                    setFrameMode(next);
+                    toast(FRAME_MODES.find(m => m.key === next)?.label ?? next, {id: "frame-mode", duration: 1500});
+                    break;
+                }
                 case "ArrowLeft":
                     e.preventDefault();
                     handleSeek(Math.max(0, video.currentTime - 10));
@@ -1183,7 +1198,7 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
 
         document.addEventListener("keydown", handleKeyDown);
         return () => document.removeEventListener("keydown", handleKeyDown);
-    }, [volume, isPlaying, isFullscreen, isDrawerOpen, handleSeek, togglePlay, toggleFullscreen, handleMuteToggle, handleVolumeChange]);
+    }, [volume, isPlaying, isFullscreen, isDrawerOpen, handleSeek, togglePlay, toggleFullscreen, handleMuteToggle, handleVolumeChange, frameMode, setFrameMode]);
 
     // TheIntroDB fills in intro/recap/credits that Plex markers and chapters don't cover
     const {data: introDb} = useIntroDb(item.ratingKey, item.type === "episode");
@@ -1195,6 +1210,43 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
         if (creditsStart !== null) markers.push({kind: "credits", start: creditsStart});
         return markers;
     }, [skipSegments, creditsStart]);
+
+    // Intros, recaps and credits often have their own framing: don't measure bars there.
+    letterboxSkipRef.current = t => skipSegments.some(s => t >= s.start && t < s.end) || (creditsStart !== null && t >= creditsStart);
+    useLetterboxDetection(videoRef, frameMode === "crop" && !creditsActive, `${item.ratingKey}-${version ?? ""}`, letterboxSkipRef);
+
+    // The shapes of the frame and the screen, for the zoom
+    useEffect(() => {
+        const video = videoRef.current;
+        const box = containerRef.current;
+        if (!video || !box) return;
+        const measure = () => setFrameAspects(old => {
+            const next = {
+                video: video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : old.video,
+                box: box.clientWidth && box.clientHeight ? box.clientWidth / box.clientHeight : old.box,
+            };
+            return Math.abs(next.video - old.video) < 0.001 && Math.abs(next.box - old.box) < 0.001 ? old : next;
+        });
+        measure();
+        const observer = new ResizeObserver(measure);
+        observer.observe(box);
+        video.addEventListener("loadedmetadata", measure);
+        video.addEventListener("resize", measure);
+        return () => {
+            observer.disconnect();
+            video.removeEventListener("loadedmetadata", measure);
+            video.removeEventListener("resize", measure);
+        };
+    }, []);
+
+    const frameStyle = useMemo<React.CSSProperties | undefined>(() => {
+        if (creditsActive) return undefined;
+        if (frameMode === "fill") return {objectFit: "cover"};
+        const picture = frameMode === "scope" ? 2.39 : frameMode === "crop" && detection.state === "bars" ? detection.ratio : null;
+        if (!picture) return undefined;
+        const scale = cropScale(frameAspects.video, picture, frameAspects.box);
+        return scale > 1.001 ? {transform: `scale(${scale.toFixed(4)})`} : undefined;
+    }, [creditsActive, frameMode, detection, frameAspects]);
 
     const handleTimeUpdate = () => {
         const video = videoRef.current;
@@ -1235,7 +1287,7 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
                         ? "absolute top-8 left-8 min-w-[360px] w-[30%] aspect-video rounded-lg shadow-2xl z-[35]"
                         : "w-full h-full"
                 }`}
-                style={creditsActive ? {aspectRatio: "16/9"} : undefined}
+                style={creditsActive ? {aspectRatio: "16/9"} : frameStyle}
                 onTimeUpdate={handleTimeUpdate}
                 onDurationChange={() => {
                     const d = videoRef.current?.duration || 0;
