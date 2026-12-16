@@ -1,4 +1,5 @@
 import { api } from "./api.ts";
+import type {CinemaItem} from "./cinema.ts";
 import type {BandwidthRange, BandwidthSummary, ResourcePoint, WatchPartyRoomSummary, PlexDeletionPreview, PlexNowPlaying, WatchHistoryFilters, WatchHistoryPage, WatchStats} from "./types.ts";
 import type {
     HomeProfile,
@@ -149,6 +150,9 @@ export const plexApi = {
             tmdb_id: tmdbId.toString(),
             type: mediaType,
         }),
+
+    /** Cinema trailers and pre-roll videos Plex picks to play before a movie. */
+    getCinema: (id: string, count: number) => api.get<CinemaItem[]>(`/media/${id}/cinema`, {count: String(count)}),
 
     getStreamUrl: (id: string, quality?: string, directPlay = true, directStream = false, {version, subtitleSize, textSubtitles}: { version?: number | null; subtitleSize?: number; textSubtitles?: boolean } = {}) =>
         api.get<StreamInfo>(`/media/${id}/stream`, {

@@ -1,4 +1,5 @@
-import {Card, CardBody, Slider, Switch} from "@heroui/react";
+import {Card, CardBody, Select, SelectItem, Slider, Switch} from "@heroui/react";
+import {MAX_CINEMA_TRAILERS, useCinemaTrailers} from "../../lib/cinema.ts";
 import {SubtitleText} from "../player/SubtitleOverlay.tsx";
 import SubtitleStyleForm from "../player/SubtitleStyleForm.tsx";
 import {useSubtitleStyle} from "../../lib/subtitles.ts";
@@ -11,6 +12,7 @@ export default function PlaybackSettings() {
 
     const [style] = useSubtitleStyle();
     const [theme, setTheme] = useThemeMusicPrefs();
+    const [trailers, setTrailers] = useCinemaTrailers();
 
     return (
         <div className="space-y-4">
@@ -51,6 +53,18 @@ export default function PlaybackSettings() {
                         isDisabled={!theme.enabled} value={theme.volume}
                         getValue={v => `${Math.round(Number(v) * 100)}%`}
                         onChange={v => setTheme({volume: Array.isArray(v) ? v[0] : v})}/>
+                <div className="flex items-center justify-between gap-4">
+                    <div>
+                        <p className="text-sm">Cinema trailers</p>
+                        <p className="text-xs text-default-500">Trailers to play before a movie that starts from the beginning, and the server's pre-roll video. Plex picks them by its Extras settings. Never in watch parties.</p>
+                    </div>
+                    <Select size="sm" aria-label="Cinema trailers" className="w-28 shrink-0" selectedKeys={[String(trailers)]} disallowEmptySelection
+                            onSelectionChange={keys => setTrailers(Number(Array.from(keys)[0] ?? 0))}>
+                        {Array.from({length: MAX_CINEMA_TRAILERS + 1}, (_, n) => (
+                            <SelectItem key={String(n)}>{n === 0 ? "Off" : String(n)}</SelectItem>
+                        ))}
+                    </Select>
+                </div>
             </CardBody>
         </Card>
         <Card className="bg-content2">

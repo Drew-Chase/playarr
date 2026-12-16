@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef} from "react";
+import {useEffect, useMemo, useRef, useState} from "react";
 import {useNavigate, useParams, useSearchParams} from "react-router-dom";
 import {Spinner} from "@heroui/react";
 import {useMetadata, useChildren, useAllEpisodes} from "../hooks/usePlex.ts";
@@ -7,6 +7,10 @@ import {versionId} from "../lib/versions.ts";
 import type {PlexMediaItem} from "../lib/types.ts";
 import VideoPlayer from "../components/player/VideoPlayer.tsx";
 import QueueConflictDialog from "../components/player/QueueConflictDialog.tsx";
+import CinemaPreroll from "../components/player/CinemaPreroll.tsx";
+import {type CinemaItem, useCinemaTrailers} from "../lib/cinema.ts";
+import {plexApi} from "../lib/plex.ts";
+import {useWatchPartyContext} from "../providers/WatchPartyProvider.tsx";
 
 export default function Player() {
     const {id} = useParams<{ id: string }>();
@@ -94,6 +98,28 @@ export default function Player() {
 
     const {hasNext, hasPrevious, onNext, onPrevious} = queueNav ?? episodeNav;
 
+    // Cinema trailers: before a movie that starts from the beginning, outside
+    // watch parties (the room can't wait on one person's trailers), once per title.
+    const [trailerCount] = useCinemaTrailers();
+    const isInParty = useWatchPartyContext()?.isInParty ?? false;
+    const start = searchParams.get("t");
+    const fromStart = start === null ? !item?.viewOffset : Number(start) === 0;
+    const wantsCinema = !!item && item.ratingKey === id && item.type === "movie" && trailerCount > 0 && !isInParty && fromStart;
+    const [cinema, setCinema] = useState<{ id: string; items: CinemaItem[] | null; done: boolean } | null>(null);
+    const cinemaId = wantsCinema ? item!.ratingKey : null;
+    useEffect(() => {
+        if (!cinemaId) return;
+        let cancelled = false;
+        setCinema(c => c?.id === cinemaId ? c : {id: cinemaId, items: null, done: false});
+        plexApi.getCinema(cinemaId, trailerCount)
+            .then(items => !cancelled && setCinema(c => c?.id === cinemaId && !c.done ? {...c, items, done: items.length === 0} : c))
+            .catch(() => !cancelled && setCinema(c => c?.id === cinemaId ? {...c, done: true} : c));
+        return () => { cancelled = true; };
+        // Asked once per title: changing the setting mid-trailer doesn't restart them
+    }, [cinemaId]); // eslint-disable-line react-hooks/exhaustive-deps
+    const cinemaState = cinemaId && cinema?.id === cinemaId ? cinema : null;
+    const holdForCinema = !!cinemaId && !cinemaState?.done;
+
     if (isLoading && !item) {
         return (
             <div className="flex justify-center items-center h-screen bg-black">
@@ -108,6 +134,18 @@ export default function Player() {
                 Media not found
             </div>
         );
+    }
+
+    if (holdForCinema) {
+        const back = () => navigate(from || "/");
+        return cinemaState?.items?.length
+            ? <CinemaPreroll items={cinemaState.items} onExit={back}
+                             onDone={() => setCinema(c => c ? {...c, done: true} : c)}/>
+            : (
+                <div className="flex justify-center items-center h-screen bg-black">
+                    <Spinner size="lg" color="white"/>
+                </div>
+            );
     }
 
     return (
