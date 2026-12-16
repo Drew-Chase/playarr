@@ -6,6 +6,7 @@ import {useLibraries, useLibraryPlaylists} from "../hooks/usePlex.ts";
 import {useLibraryMaintenance, usePlexActivities} from "../hooks/useArr.ts";
 import {useAuth} from "../providers/AuthProvider.tsx";
 import LibraryGrid from "../components/library/LibraryGrid.tsx";
+import {CategoriesTab, FoldersTab, RecommendedTab} from "../components/library/LibraryTabs.tsx";
 import CollectionsGrid from "../components/media/CollectionsGrid.tsx";
 import SmartListModal from "../components/media/SmartListModal.tsx";
 import PlaylistsGrid from "../components/media/PlaylistsGrid.tsx";
@@ -51,7 +52,7 @@ function LibraryManageMenu({sectionKey, title}: { sectionKey: string; title: str
     );
 }
 
-type View = "library" | "collections" | "playlists";
+type View = "recommended" | "library" | "collections" | "playlists" | "categories" | "folders";
 
 export default function Library() {
     const {key = ""} = useParams<{ key: string }>();
@@ -64,8 +65,12 @@ export default function Library() {
 
     const video = library?.type === "movie" || library?.type === "show";
     const tabs: [View, string][] = [["library", "Library"]];
-    if (video) tabs.push(["collections", "Collections"]);
+    if (video) {
+        tabs.unshift(["recommended", "Recommended"]);
+        tabs.push(["collections", "Collections"]);
+    }
     if (video || library?.type === "artist") tabs.push(["playlists", "Playlists"]);
+    if (video) tabs.push(["categories", "Categories"], ["folders", "Folders"]);
     const view = tabs.find(([k]) => k === params.get("tab"))?.[0] ?? "library";
     const playlists = useLibraryPlaylists(view === "playlists" ? key : "", library?.type === "artist" ? "audio" : "video");
 
@@ -118,7 +123,10 @@ export default function Library() {
             ) : view === "collections" ? <CollectionsGrid sectionId={key}/> : view === "playlists" ? (
                 <PlaylistsGrid playlists={playlists.data ?? []} isLoading={playlists.isLoading}
                                emptyHint="Choose Select to pick titles and add them to a new playlist, or make a smart playlist that fills itself from rules."/>
-            ) : <LibraryGrid key={key} library={library} onCount={setCount}/>}
+            ) : view === "recommended" ? <RecommendedTab key={key} library={library}/>
+                : view === "categories" ? <CategoriesTab key={key} library={library}/>
+                    : view === "folders" ? <FoldersTab key={key} library={library}/>
+                        : <LibraryGrid key={key} library={library} onCount={setCount}/>}
 
             {newSmart && key && <SmartListModal kind={newSmart} sectionId={key} onClose={() => setNewSmart(null)}/>}
         </div>

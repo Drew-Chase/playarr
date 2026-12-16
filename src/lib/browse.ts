@@ -60,7 +60,23 @@ export interface BrowsePage {
     total: number;
 }
 
+/** A recommendation row of a library. */
+export interface LibraryHub {
+    id: string;
+    title: string;
+    items: PlexMediaItem[];
+}
+
+/** A folder on disk; `folder` is its id. */
+export interface Folder {
+    folder: string;
+    title: string;
+}
+
 export const browseApi = {
+    hubs: (sectionId: string) => api.get<LibraryHub[]>(`/libraries/${sectionId}/hubs`),
+    folders: (sectionId: string, parent?: string) =>
+        api.get<(Folder | PlexMediaItem)[]>(`/libraries/${sectionId}/folders`, parent ? {parent} : undefined),
     page: (sectionId: string, view: LibraryView, start: number, size: number) =>
         api.post<BrowsePage>(`/libraries/${sectionId}/browse`, {...body(sectionId, view), start, size}),
     /** Matching items per first letter, in title order. */

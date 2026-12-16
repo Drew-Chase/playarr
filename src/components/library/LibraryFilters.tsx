@@ -29,8 +29,9 @@ function useRuleLabel(rule: SmartRule, catalog: FilterCatalog | undefined, secti
     if (type === "boolean") return (rule.op === "=") === (rule.value === "1") ? name : `Not ${name.toLowerCase()}`;
     const op = (type === "date" ? DATE_OPS[rule.op] : undefined) ?? catalog?.operators[type]?.find(o => o.key === rule.op)?.title ?? rule.op;
     let value = rule.value;
+    // Plex hands out some values escaped, studios even twice
     try {
-        value = decodeURIComponent(value);
+        value = decodeURIComponent(decodeURIComponent(value));
     } catch { /* show it as it is */ }
     value = values?.find(v => v.value === rule.value)?.title ?? value;
     return `${name} ${op} ${value}`;

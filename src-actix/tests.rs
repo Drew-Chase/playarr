@@ -3908,3 +3908,35 @@ async fn libraries_are_browsed_in_filtered_pages() {
     assert_eq!(body, json!([{"letter": "#", "size": 3}, {"letter": "A", "size": 198}]));
     assert_eq!(test::call_service(&app, post("/api/libraries/1/browse", "2")).await.status(), 400);
 }
+
+#[actix_rt::test]
+async fn library_rows_and_folders_are_read_as_the_viewer() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/hubs/sections/1"))
+        .and(header("X-Plex-Token", "user-token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Hub": [
+            { "hubIdentifier": "movie.recent", "title": "Recently Added", "Metadata": [{"ratingKey": "9"}] },
+            { "hubIdentifier": "movie.empty", "title": "Nothing" },
+        ]}})))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/library/sections/1/folder"))
+        .and(query_param("parent", "13"))
+        .and(header("X-Plex-Token", "user-token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Metadata": [
+            { "key": "/library/sections/1/folder?parent=14", "title": "Extras" },
+            { "key": "/library/metadata/9", "ratingKey": "9", "title": "Heat" },
+        ]}})))
+        .mount(&server)
+        .await;
+    let app = test_app!(mock_config(&server.uri(), "admin-token"));
+    let get = |uri: &str| test::TestRequest::get().cookie(shared_user_cookie()).uri(uri).to_request();
+    let body: Value = test::call_and_read_body_json(&app, get("/api/libraries/1/hubs")).await;
+    assert_eq!(body, json!([{"id": "movie.recent", "title": "Recently Added", "items": [{"ratingKey": "9"}]}]));
+    let body: Value = test::call_and_read_body_json(&app, get("/api/libraries/1/folders?parent=13")).await;
+    assert_eq!(body[0], json!({"folder": "14", "title": "Extras"}));
+    assert_eq!(body[1]["ratingKey"], "9");
+    assert_eq!(test::call_service(&app, get("/api/libraries/1/folders?parent=1%2F2")).await.status(), 400);
+}

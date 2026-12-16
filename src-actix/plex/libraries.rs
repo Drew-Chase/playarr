@@ -77,19 +77,6 @@ async fn library_recent(
     Ok(HttpResponse::Ok().json(&body["MediaContainer"]["Metadata"]))
 }
 
-#[get("/{key}/folders")]
-async fn library_folders(
-    req: HttpRequest,
-    plex: web::Data<PlexClient>,
-    path: web::Path<String>,
-) -> Result<impl Responder> {
-    let key = super::plex_id(&path)?.to_string();
-    let body = plex
-        .get_json_as_user(&format!("/library/sections/{key}/folder"), &user_token(&req), &[])
-        .await?;
-    Ok(HttpResponse::Ok().json(&body["MediaContainer"]["Metadata"]))
-}
-
 #[get("/{key}/genres")]
 async fn library_genres(
     req: HttpRequest,
@@ -195,7 +182,6 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
             .service(library_recent)
             .service(library_genres)
             .service(library_by_genre)
-            .service(library_folders)
             .service(library_collections),
     );
 }

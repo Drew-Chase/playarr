@@ -2,7 +2,7 @@
 //! starts in that list, the library's recommendation rows and its folders.
 //! Everything is read with the signed-in user's token.
 
-use actix_web::{HttpRequest, HttpResponse, post, web};
+use actix_web::{HttpRequest, HttpResponse, get, post, web};
 use reqwest::Method;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -127,8 +127,83 @@ async fn letters(
     Ok(HttpResponse::Ok().json(letters))
 }
 
+/// The library's recommendation rows (Plex's Recommended tab), without empty ones.
+#[get("/{key}/hubs")]
+async fn hubs(
+    req: HttpRequest,
+    plex: web::Data<PlexClient>,
+    path: web::Path<String>,
+) -> Result<HttpResponse> {
+    let key = plex_id(&path)?;
+    let result = plex
+        .send_as_user_method(
+            Method::GET,
+            &format!("/hubs/sections/{key}"),
+            &user_token(&req),
+            &[("count", "24"), ("includeExternalMedia", "0")],
+        )
+        .await?;
+    let hubs: Vec<Value> = array(&result["MediaContainer"]["Hub"])
+        .iter()
+        .map(|h| (h, array(&h["Metadata"])))
+        .filter(|(_, items)| !items.is_empty())
+        .map(|(h, items)| json!({ "id": h["hubIdentifier"], "title": h["title"], "items": items }))
+        .collect();
+    Ok(HttpResponse::Ok().json(hubs))
+}
+
+#[derive(Deserialize)]
+struct FolderQuery {
+    /// A folder's id from an earlier answer; the library's top level without it.
+    parent: Option<String>,
+}
+
+/// A folder's contents: folders as `folder` (their id) and `title`, and titles
+/// with their full details.
+#[get("/{key}/folders")]
+async fn folders(
+    req: HttpRequest,
+    plex: web::Data<PlexClient>,
+    path: web::Path<String>,
+    query: web::Query<FolderQuery>,
+) -> Result<HttpResponse> {
+    let key = plex_id(&path)?;
+    let parent = query.parent.as_deref().map(plex_id).transpose()?;
+    let params: Vec<(&str, &str)> = parent.map(|p| ("parent", p)).into_iter().collect();
+    let result = plex
+        .send_as_user_method(
+            Method::GET,
+            &format!("/library/sections/{key}/folder"),
+            &user_token(&req),
+            &params,
+        )
+        .await?;
+    let entries: Vec<Value> = array(&result["MediaContainer"]["Metadata"])
+        .into_iter()
+        .map(|entry| match folder_id(&entry) {
+            Some(id) => json!({ "folder": id, "title": entry["title"] }),
+            None => entry,
+        })
+        .collect();
+    Ok(HttpResponse::Ok().json(entries))
+}
+
+/// The id in a folder entry's key (`/library/sections/1/folder?parent=13`).
+fn folder_id(entry: &Value) -> Option<String> {
+    let (path, query) = entry["key"].as_str()?.split_once('?')?;
+    if !path.ends_with("/folder") {
+        return None;
+    }
+    let id = query.split('&').find_map(|p| p.strip_prefix("parent="))?;
+    id.bytes().all(|b| b.is_ascii_digit()).then(|| id.to_string())
+}
+
 pub fn register(scope: actix_web::Scope) -> actix_web::Scope {
-    scope.service(browse).service(letters)
+    scope
+        .service(browse)
+        .service(letters)
+        .service(hubs)
+        .service(folders)
 }
 
 #[cfg(test)]
