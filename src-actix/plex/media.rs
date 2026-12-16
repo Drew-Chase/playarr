@@ -2,6 +2,7 @@ use actix_web::{get, put, web, HttpRequest, HttpResponse, Responder};
 use serde::Deserialize;
 use crate::http_error::Result;
 use crate::plex::client::PlexClient;
+use crate::plex::stream::Kind;
 
 #[get("/{id}")]
 async fn get_metadata(
@@ -396,19 +397,32 @@ async fn transcode_ping(
 
 /// Proxy HLS transcode/directstream requests to Plex.
 /// Rewrites absolute Plex URLs in m3u8 playlists to use the proxy,
-/// and forwards video segments transparently.
+/// and forwards segments transparently.
 #[get("/transcode/{path:.*}")]
 async fn transcode_proxy(
     req: HttpRequest,
     plex: web::Data<PlexClient>,
     path: web::Path<String>,
 ) -> Result<HttpResponse> {
-    let plex_path = path.into_inner();
+    proxy_session(&req, &plex, Kind::Video, &path).await
+}
+
+/// The same for music sessions.
+#[get("/music-transcode/{path:.*}")]
+async fn music_transcode_proxy(
+    req: HttpRequest,
+    plex: web::Data<PlexClient>,
+    path: web::Path<String>,
+) -> Result<HttpResponse> {
+    proxy_session(&req, &plex, Kind::Music, &path).await
+}
+
+async fn proxy_session(req: &HttpRequest, plex: &PlexClient, kind: Kind, plex_path: &str) -> Result<HttpResponse> {
 
     // Only transcode session playlists/segments (what get_stream_url hands
     // out). Without this, "../../library/..." reaches any Plex endpoint with
     // the admin token.
-    if !plex_path.starts_with("session/") || !is_safe_proxy_path(&plex_path) {
+    if !plex_path.starts_with("session/") || !is_safe_proxy_path(plex_path) {
         return Err(crate::http_error::Error::BadRequest("Invalid transcode path".to_string()));
     }
 
@@ -417,7 +431,7 @@ async fn transcode_proxy(
         (cfg.plex.url.trim_end_matches('/').to_string(), cfg.plex.token.clone(), cfg.plex.client_id.clone())
     };
 
-    let mut url = format!("{}/video/:/transcode/universal/{}", base_url, plex_path);
+    let mut url = format!("{}{}{}", base_url, kind.root(), plex_path);
 
     // Forward query string if present (some segment requests may include params)
     if let Some(query) = req.uri().query() {
@@ -451,8 +465,8 @@ async fn transcode_proxy(
             .map_err(|e| color_eyre::eyre::eyre!("Failed to read m3u8: {}", e.without_url()))?;
 
         let rewritten = body.replace(
-            &format!("{}/video/:/transcode/universal/", base_url),
-            "/api/media/transcode/",
+            &format!("{}{}", base_url, kind.root()),
+            kind.proxy(),
         );
 
         Ok(HttpResponse::Ok()
@@ -519,6 +533,9 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
             .service(stream_proxy)
             .service(transcode_ping)
             .service(transcode_proxy)
+            .service(music_transcode_proxy)
+            .service(super::music::get_popular)
+            .service(super::music::get_audio)
             .service(super::stream::get_stream_url)
             .service(get_bif)
             .service(get_editions)

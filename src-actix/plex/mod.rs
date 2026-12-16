@@ -8,6 +8,7 @@ pub mod media;
 pub mod metadata;
 pub mod maintenance;
 pub mod matching;
+pub mod music;
 pub mod playlists;
 pub mod search;
 pub mod sessions;

@@ -60,8 +60,31 @@ fn plays_as_is(part: &Value) -> bool {
     !subtitles && !other_audio
 }
 
-/// Where the files of a transcode session are served.
-const PROXY: &str = "/api/media/transcode/";
+/// What a transcode session plays. Plex keeps video and music apart.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) enum Kind {
+    Video,
+    Music,
+}
+
+impl Kind {
+    /// Where Plex runs the sessions.
+    pub(super) fn root(self) -> &'static str {
+        match self {
+            Self::Video => "/video/:/transcode/universal/",
+            Self::Music => "/music/:/transcode/universal/",
+        }
+    }
+
+    /// Where we serve the files of one.
+    pub(super) fn proxy(self) -> &'static str {
+        match self {
+            Self::Video => "/api/media/transcode/",
+            Self::Music => "/api/media/music-transcode/",
+        }
+    }
+}
+
 /// Subtitles Plex turns into WebVTT, which the player draws itself. Styled
 /// (ASS) and picture (PGS, VobSub) ones would lose what makes them up.
 pub(super) const TEXT_SUBTITLES: &[&str] = &["srt", "subrip", "vtt", "webvtt", "mov_text"];
@@ -128,8 +151,8 @@ fn preset(quality: Option<&str>) -> (&'static str, &'static str) {
 /// track would have no effect.
 ///
 /// Returns false when Plex can't deliver the chosen subtitles this way.
-async fn decide(plex: &PlexClient, params: &[(&str, String)]) -> Result<bool> {
-    let url = format!("{}/video/:/transcode/universal/decision", plex.base_url()?);
+pub(super) async fn decide(plex: &PlexClient, kind: Kind, params: &[(&str, String)]) -> Result<bool> {
+    let url = format!("{}{}decision", plex.base_url()?, kind.root());
     let answer = async {
         plex.http
             .get(url)
@@ -154,11 +177,11 @@ async fn decide(plex: &PlexClient, params: &[(&str, String)]) -> Result<bool> {
 
 /// Start a Plex HLS session and return its master playlist, with the paths in
 /// it leading through our proxy.
-async fn start_session(plex: &PlexClient, params: &[(&str, String)]) -> Result<String> {
+pub(super) async fn start_session(plex: &PlexClient, kind: Kind, params: &[(&str, String)]) -> Result<String> {
     let base_url = plex.base_url()?;
     let resp = plex
         .http
-        .get(format!("{base_url}/video/:/transcode/universal/start.m3u8"))
+        .get(format!("{base_url}{}start.m3u8", kind.root()))
         .query(params)
         .send()
         .await
@@ -174,13 +197,13 @@ async fn start_session(plex: &PlexClient, params: &[(&str, String)]) -> Result<S
     }
 
     // Through our proxy, so the address of the Plex server is never exposed
-    Ok(proxied(&body, &format!("{base_url}/video/:/transcode/universal/")))
+    Ok(proxied(&body, &format!("{base_url}{}", kind.root()), kind.proxy()))
 }
 
 /// Point the paths in a master playlist at our proxy, both the streams (on
 /// lines of their own) and the subtitles (in a `URI` attribute).
-fn proxied(playlist: &str, prefix: &str) -> String {
-    let path = |p: &str| format!("{PROXY}{}", p.strip_prefix(prefix).unwrap_or(p));
+fn proxied(playlist: &str, prefix: &str, proxy: &str) -> String {
+    let path = |p: &str| format!("{proxy}{}", p.strip_prefix(prefix).unwrap_or(p));
     let lines = playlist.lines().map(|line| {
         if line.is_empty() {
             return line.to_string();
@@ -197,7 +220,7 @@ fn proxied(playlist: &str, prefix: &str) -> String {
 }
 
 /// The stream a master playlist leads to.
-fn stream_url(playlist: &str) -> Option<&str> {
+pub(super) fn stream_url(playlist: &str) -> Option<&str> {
     playlist.lines().find(|line| !line.starts_with('#') && !line.is_empty())
 }
 
@@ -299,15 +322,15 @@ pub async fn get_stream_url(
         subtitles = Subtitles::Burned;
     }
     let mut params = with_subtitles("segmented", Some(WEBVTT_TARGET));
-    if subtitles != Subtitles::Text || !decide(&plex, &params).await? {
+    if subtitles != Subtitles::Text || !decide(&plex, Kind::Video, &params).await? {
         if subtitles == Subtitles::Text {
             subtitles = Subtitles::Burned;
         }
         params = with_subtitles("burn", None);
-        decide(&plex, &params).await?;
+        decide(&plex, Kind::Video, &params).await?;
     }
 
-    let playlist = start_session(&plex, &params).await?;
+    let playlist = start_session(&plex, Kind::Video, &params).await?;
     let url = stream_url(&playlist)
         .ok_or_else(|| color_eyre::eyre::eyre!("No session URL in m3u8 response"))?;
     Ok(HttpResponse::Ok().json(serde_json::json!({
@@ -338,7 +361,7 @@ mod tests {
     #[test]
     fn playlists_lead_through_the_proxy() {
         let master = "#EXTM3U\n#EXT-X-MEDIA:TYPE=SUBTITLES,URI=\"session/a/vtt-base/index.m3u8\",NAME=\"x\"\n#EXT-X-STREAM-INF:BANDWIDTH=1\nhttp://plex/t/session/a/base/index.m3u8";
-        let ours = proxied(master, "http://plex/t/");
+        let ours = proxied(master, "http://plex/t/", Kind::Video.proxy());
         assert!(ours.contains("URI=\"/api/media/transcode/session/a/vtt-base/index.m3u8\",NAME=\"x\""));
         assert_eq!(stream_url(&ours), Some("/api/media/transcode/session/a/base/index.m3u8"));
         assert!(!ours.contains("http://plex"));

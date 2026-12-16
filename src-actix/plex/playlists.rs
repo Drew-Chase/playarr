@@ -29,9 +29,20 @@ fn clean_title(title: &str) -> Result<String> {
 struct CreatePlaylist {
     title: String,
     rating_keys: Vec<String>,
+    #[serde(default)]
+    kind: PlaylistKind,
 }
 
-/// Create a video playlist seeded with the given items. Plex needs at least
+/// What a playlist holds. Plex can't mix them.
+#[derive(Deserialize, Default, Clone, Copy)]
+#[serde(rename_all = "camelCase")]
+enum PlaylistKind {
+    #[default]
+    Video,
+    Audio,
+}
+
+/// Create a playlist seeded with the given items. Plex needs at least
 /// one item to create a non-smart playlist.
 #[post("")]
 async fn create_playlist(
@@ -41,6 +52,10 @@ async fn create_playlist(
 ) -> Result<impl Responder> {
     let title = clean_title(&body.title)?;
     let keys = plex_ids(&body.rating_keys)?;
+    let kind = match body.kind {
+        PlaylistKind::Video => "video",
+        PlaylistKind::Audio => "audio",
+    };
     let uri = plex.library_items_uri(&keys).await?;
     let created = plex
         .send_as_user_method(
@@ -48,7 +63,7 @@ async fn create_playlist(
             "/playlists",
             &user_token(&req),
             &[
-                ("type", "video"),
+                ("type", kind),
                 ("title", &title),
                 ("smart", "0"),
                 ("uri", &uri),
