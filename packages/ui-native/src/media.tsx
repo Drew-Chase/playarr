@@ -82,18 +82,23 @@ export function EpisodeCard({show, season, episode, title, image, progress, widt
     );
 }
 
-/** A titled row that scrolls sideways, like the web's Home rows. */
-export function HubRow<T>({title, items, renderItem, keyOf, onSeeAll, empty}: {
+/**
+ * A titled row that scrolls sideways, like the web's Home rows. `inset` lines
+ * it up with the screen's margin (16 on phones, 48 on TV). The list keeps
+ * room around its cards so a focused card's ring and lift aren't clipped.
+ */
+export function HubRow<T>({title, items, renderItem, keyOf, onSeeAll, empty, inset = 16}: {
     title: string;
     items: T[];
     renderItem: (item: T) => ReactNode;
     keyOf: (item: T) => string;
     onSeeAll?: () => void;
     empty?: string;
+    inset?: number;
 }) {
     return (
-        <View className="gap-3">
-            <View className="flex-row items-center justify-between px-4">
+        <View className="gap-1">
+            <View className="flex-row items-center justify-between" style={{paddingHorizontal: inset}}>
                 <Text className="text-foreground text-lg font-bold">{title}</Text>
                 {onSeeAll ? (
                     <Focusable onPress={onSeeAll} rounded={radius.full} accessibilityRole="link">
@@ -101,9 +106,10 @@ export function HubRow<T>({title, items, renderItem, keyOf, onSeeAll, empty}: {
                     </Focusable>
                 ) : null}
             </View>
-            {items.length === 0 && empty ? <Text className="text-default-500 text-sm px-4">{empty}</Text> : (
+            {items.length === 0 && empty ? <Text className="text-default-500 text-sm" style={{paddingHorizontal: inset}}>{empty}</Text> : (
                 <FlatList horizontal data={items} keyExtractor={keyOf} showsHorizontalScrollIndicator={false}
-                          contentContainerClassName="gap-3 px-4" renderItem={({item}) => <>{renderItem(item)}</>}/>
+                          contentContainerClassName="gap-3"
+                          contentContainerStyle={{paddingHorizontal: inset, paddingVertical: 12}} renderItem={({item}) => <>{renderItem(item)}</>}/>
             )}
         </View>
     );
