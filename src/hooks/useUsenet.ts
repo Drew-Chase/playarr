@@ -38,6 +38,16 @@ export function useUsenetSettings() {
     return useQuery({queryKey: ["usenet", "settings"], queryFn: usenetApi.settings, retry: false});
 }
 
+/** Free space of the downloader's folders, and leftovers. */
+export function useUsenetFolders() {
+    return useQuery({queryKey: ["usenet", "folders"], queryFn: usenetApi.folders, refetchInterval: 60_000});
+}
+
+/** Whether Sonarr and Radarr find the finished folder. */
+export function useUsenetArrFolders() {
+    return useQuery({queryKey: ["usenet", "arr-folders"], queryFn: usenetApi.arrFolders, staleTime: 60_000, refetchOnWindowFocus: false});
+}
+
 /**
  * Run a downloader change, toast its failure and refresh the queue (and the
  * aggregated downloads list, which includes the downloader).

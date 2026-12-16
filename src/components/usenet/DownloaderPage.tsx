@@ -168,6 +168,7 @@ function JobRow({job, canManage, onDetail, onDragEnd}: { job: QueueJob; canManag
                         <span className="tabular-nums">{formatFileSize(job.downloaded)} / {formatFileSize(job.size)}</span>
                         {job.speed > 0 && <span className="tabular-nums text-foreground/80">{formatSpeed(job.speed)}</span>}
                         {eta && job.status === "downloading" && <span className="tabular-nums">{eta} left</span>}
+                        {job.waiting && job.status === "queued" && <span className="text-warning">{job.waiting}</span>}
                         {job.missing_articles > 0 && <span className="text-warning">{job.missing_articles} missing articles</span>}
                         <span className="ml-auto flex items-center gap-1.5">
                             {job.priority !== "normal" && (
@@ -344,6 +345,13 @@ export default function DownloaderPage() {
                 )}
                 {queue.paused && <Chip color="warning" variant="flat" size="sm">Paused</Chip>}
             </div>
+
+            {queue.hold && (
+                <div role="status" className="flex items-start gap-2.5 rounded-2xl bg-warning/10 ring-1 ring-warning/25 px-4 py-3 text-sm">
+                    <Icon icon="mdi:harddisk" width="18" className="text-warning mt-0.5 shrink-0"/>
+                    <span className="break-words min-w-0">{queue.hold}.</span>
+                </div>
+            )}
 
             <div className="flex flex-wrap gap-3">
                 <Stat icon="mdi:speedometer" label="Speed" value={formatSpeed(queue.speed)} accent={queue.speed > 0}/>

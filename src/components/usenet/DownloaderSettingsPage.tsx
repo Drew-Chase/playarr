@@ -5,10 +5,12 @@ import {useState} from "react";
 import {toast} from "sonner";
 import {useUsenetSettings} from "../../hooks/useUsenet.ts";
 import {type NewsServer, PRIORITIES, type UsenetCategory, type UsenetPriority, type UsenetSettings, usenetApi} from "../../lib/usenet.ts";
+import {ArrFolderStatus, FolderStatus} from "./StorageCards.tsx";
 import {type Field, Loading, Problem, SaveBar, SettingControl, SettingsCard, SettingsList, SettingsPage, SettingsSubheading, useDraft} from "../settings/SettingsKit.tsx";
 
 const SECTIONS = [
     {id: "general", title: "General"},
+    {id: "folders", title: "Folders"},
     {id: "servers", title: "News servers"},
     {id: "categories", title: "Categories"},
     {id: "post", title: "Post-processing"},
@@ -112,6 +114,7 @@ function ApiKeyCard() {
                 {!key && <Button size="sm" variant="flat" isLoading={reveal.isPending} onPress={() => reveal.mutate()}>Show</Button>}
                 <Button size="sm" variant="light" color="danger" isLoading={regen.isPending} onPress={() => regen.mutate()}>Make a new key</Button>
             </div>
+            <ArrFolderStatus/>
         </SettingsCard>
     );
 }
@@ -172,6 +175,14 @@ export default function DownloaderSettingsPage() {
                 <SettingsList>
                     <SettingControl field={{key: "enabled", label: "Turn on the downloader", kind: "bool",
                         help: "Downloads only start once at least one news server is set up."}} value={draft.enabled} onChange={v => set("enabled", v)}/>
+                    <SettingControl field={{key: "article_cache_mb", label: "Memory for articles", kind: "number", unit: "MB",
+                        help: "Downloaded articles waiting to be written to disk."}}
+                                    value={draft.article_cache_mb} onChange={v => set("article_cache_mb", v ?? 128)}/>
+                </SettingsList>
+            </SettingsCard>
+
+            <SettingsCard id="folders" title="Folders" description="Where downloads go, and how much space to leave" actions={bar}>
+                <SettingsList>
                     <SettingControl field={{key: "incomplete_dir", label: "Downloading folder", kind: "text",
                         help: "Where downloads are put together. Empty: a folder next to the config."}}
                                     value={draft.incomplete_dir} onChange={v => set("incomplete_dir", v)}/>
@@ -181,10 +192,14 @@ export default function DownloaderSettingsPage() {
                     <SettingControl field={{key: "watch_dir", label: "Watched folder", kind: "text",
                         help: "NZBs dropped here are added; a subfolder's name is the category. Empty: off."}}
                                     value={draft.watch_dir} onChange={v => set("watch_dir", v)}/>
-                    <SettingControl field={{key: "article_cache_mb", label: "Memory for articles", kind: "number", unit: "MB",
-                        help: "Downloaded articles waiting to be written to disk."}}
-                                    value={draft.article_cache_mb} onChange={v => set("article_cache_mb", v ?? 128)}/>
+                    <SettingControl field={{key: "min_free_gb", label: "Keep free", kind: "number", unit: "GB",
+                        help: "Downloading waits while a download folder has less than this left, and a job that won't fit doesn't start."}}
+                                    value={draft.min_free_gb} onChange={v => set("min_free_gb", Math.max(0, Math.round(Number(v ?? 1))))}/>
+                    <SettingControl field={{key: "permissions", label: "Permissions", kind: "text",
+                        help: "Given to finished folders, such as 775; files get the same without execute. Empty: leave them as they are. Not used on Windows."}}
+                                    value={draft.permissions} onChange={v => set("permissions", v)}/>
                 </SettingsList>
+                <FolderStatus minFreeGb={data?.min_free_gb ?? 1}/>
             </SettingsCard>
 
             <SettingsCard id="servers" title="News servers" actions={<>

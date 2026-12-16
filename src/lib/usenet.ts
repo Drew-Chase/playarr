@@ -28,12 +28,16 @@ export interface QueueJob {
     missing_articles: number;
     added_at: number;
     has_password: boolean;
+    /** Why it doesn't start, when something holds it back. */
+    waiting: string | null;
     source: string;
 }
 
 export interface UsenetQueue {
     enabled: boolean;
     paused: boolean;
+    /** Why nothing downloads, such as a full disk. */
+    hold: string | null;
     speed: number;
     jobs: QueueJob[];
 }
@@ -162,7 +166,34 @@ export interface UsenetSettings {
     watch_dir: string;
     has_api_key: boolean;
     article_cache_mb: number;
+    min_free_gb: number;
+    /** Octal, such as "775"; empty leaves them as they are. */
+    permissions: string;
     post: PostProcessing;
+}
+
+export interface UsenetFolder {
+    label: string;
+    path: string;
+    exists: boolean;
+    writable: boolean;
+    free: number | null;
+    total: number | null;
+}
+
+export interface UsenetFolders {
+    folders: UsenetFolder[];
+    leftovers: { name: string; size: number; files: number; modified: number | null }[];
+}
+
+/** How Sonarr or Radarr finds the finished folder. */
+export interface ArrFolder {
+    service: string;
+    /** Has a download client for Playarr's downloader. */
+    connected: boolean;
+    mapped_to?: string | null;
+    sees?: boolean;
+    error?: string;
 }
 
 export interface AddOptions {
@@ -327,6 +358,10 @@ export const usenetApi = {
     saveSettings: (s: Omit<UsenetSettings, "has_api_key">) => api.put<UsenetSettings>("/usenet/settings", s),
     apiKey: () => api.get<{ api_key: string }>("/usenet/settings/api-key"),
     regenerateApiKey: () => api.post<{ api_key: string }>("/usenet/settings/api-key"),
+    folders: () => api.get<UsenetFolders>("/usenet/folders"),
+    deleteLeftovers: (names: string[]) => api.post<{ deleted: number }>("/usenet/folders/leftovers/delete", {names}),
+    arrFolders: () => api.get<{ path: string; services: ArrFolder[] }>("/usenet/folders/arr"),
+    mapArrFolder: (service: string, local_path: string) => api.post<ArrFolder>(`/usenet/folders/arr/${service}`, {local_path}),
     testServer: (server: NewsServer) => api.post<{ success: boolean; message: string }>("/usenet/servers/test", server),
 };
 
