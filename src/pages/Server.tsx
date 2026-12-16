@@ -21,6 +21,7 @@ import DownloaderSettingsPage from "../components/usenet/DownloaderSettingsPage.
 import IndexersSettingsPage from "../components/usenet/IndexersSettingsPage.tsx";
 import RssPage from "../components/usenet/RssPage.tsx";
 import IndexerSearch from "../components/usenet/IndexerSearch.tsx";
+import HeaderIndexPage from "../components/usenet/HeaderIndexPage.tsx";
 import IndexerStatsPage from "../components/usenet/IndexerStatsPage.tsx";
 import LibraryEditor from "../components/arr/LibraryEditor.tsx";
 import LibraryImport from "../components/arr/LibraryImport.tsx";
@@ -101,6 +102,8 @@ const GROUPS: Group[] = [
                 description: "Search every indexer at once and send results to the downloader, Sonarr or Radarr"},
             {key: "indexer-stats", label: "Indexer statistics", icon: "mdi:chart-timeline-variant", permission: "indexers.search",
                 description: "Queries, grabs, failures and response times of each indexer, its daily limits, and the searches sent to them"},
+            {key: "header-index", label: "Header indexing", icon: "mdi:forum-outline", permission: "settings.manage",
+                description: "Playarr's own Usenet index: read newsgroups, put posts together and search what they became"},
         ],
     },
     {
@@ -212,6 +215,7 @@ function SectionContent({section}: { section: string }) {
     if (section === "library-import") return <LibraryImport/>;
     if (section === "collections") return <RadarrCollections/>;
     if (section === "indexer-stats") return <IndexerStatsPage/>;
+    if (section === "header-index") return <HeaderIndexPage/>;
     if (section === "arr-system") return <ArrSystem/>;
     if (section === "downloader") return <DownloaderPage/>;
     if (section === "indexer-search") return <IndexerSearch/>;
