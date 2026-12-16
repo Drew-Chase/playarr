@@ -27,6 +27,7 @@ import PlexTasks from "../components/activity/PlexTasks.tsx";
 import NotificationsPage from "../components/settings/NotificationsPage.tsx";
 import CustomizePage from "../components/settings/CustomizePage.tsx";
 import OptimizedVersions from "../components/activity/OptimizedVersions.tsx";
+import LogsPage from "../components/settings/LogsPage.tsx";
 import UpdatesPage from "../components/settings/UpdatesPage.tsx";
 import {useUpdateCount} from "../hooks/useUpdates.ts";
 import WatchStats from "../components/activity/WatchStats.tsx";
@@ -61,6 +62,8 @@ const GROUPS: Group[] = [
                 description: "What gets watched, by whom and when, and how the server and its libraries grow"},
             {key: "updates", label: "Updates", icon: "mdi:update", permission: "settings.manage",
                 description: "New versions of Playarr and Plex Media Server, what they change, and installing them"},
+            {key: "logs", label: "Logs", icon: "mdi:text-box-search-outline", permission: "settings.manage",
+                description: "What Playarr and Plex wrote down: search it, filter it by level, and download it"},
         ],
     },
     {
@@ -193,6 +196,7 @@ function SectionContent({section}: { section: string }) {
     if (section === "downloader-settings") return <DownloaderSettingsPage/>;
     if (section === "notifications") return <NotificationsPage/>;
     if (section === "optimized") return <OptimizedVersions/>;
+    if (section === "logs") return <LogsPage/>;
     if (section === "updates") return <UpdatesPage/>;
     if (section === "rss") return <RssPage/>;
     if (section === "indexers") return <IndexersSettingsPage/>;
