@@ -1,33 +1,20 @@
 import {Link, useLocation, useNavigate, useParams, useSearchParams} from "react-router-dom";
 import {useRef, useState} from "react";
 import {AnimatePresence} from "framer-motion";
-import {Button, Chip, Dropdown, DropdownItem, DropdownMenu, DropdownSection, DropdownTrigger, Progress, Spinner, Tooltip} from "@heroui/react";
+import {Button, Chip, Progress, Spinner, Tooltip} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useAllEpisodes, useChildren, useLibraryCollections, useMetadata, useShowOnDeck, useTmdbTrailer} from "../hooks/usePlex.ts";
-import {useRadarrMovieByTmdb, useServiceUrls, useSonarrEpisodes, useSonarrSeries, useSonarrSeriesByTmdb} from "../hooks/useDiscover.ts";
+import {useSonarrSeries} from "../hooks/useDiscover.ts";
+import {useItemArr} from "../hooks/useItemArr.ts";
+import ItemMenu, {useHasItemMenu} from "../components/media/ItemMenu.tsx";
 import SeasonCard from "../components/media/SeasonCard.tsx";
 import {BreadcrumbTrail, CastRow, type Crumb, DetailHero} from "../components/media/DetailLayout.tsx";
 import MissingSeasonCard from "../components/media/MissingSeasonCard.tsx";
-import {plexWebUrl, radarrMovieUrl, sonarrSeriesUrl} from "../lib/serviceLinks.ts";
 import MetadataInfo from "../components/media/MetadataInfo.tsx";
 import EpisodeList from "../components/media/EpisodeList.tsx";
 import ContentRow from "../components/layout/ContentRow.tsx";
 import MediaCard from "../components/media/MediaCard.tsx";
 import ResumePlaybackModal from "../components/media/ResumePlaybackModal.tsx";
-import {AddToCollectionModal, AddToPlaylistModal} from "../components/media/SaveToListModal.tsx";
-import AddSubtitlesModal from "../components/media/AddSubtitlesModal.tsx";
-import EditMetadataModal from "../components/media/EditMetadataModal.tsx";
-import FixMatchModal from "../components/media/FixMatchModal.tsx";
-import AdvancedSettingsModal from "../components/media/AdvancedSettingsModal.tsx";
-import {DeleteArrModal, EditArrModal} from "../components/arr/ArrManageModals.tsx";
-import type {ArrService} from "../lib/arr.ts";
-import DeleteMediaModal from "../components/media/DeleteMediaModal.tsx";
-import FilesModal from "../components/arr/FilesModal.tsx";
-import RenameModal from "../components/arr/RenameModal.tsx";
-import {HistoryModal} from "../components/arr/ArrHistory.tsx";
-import {useItemMaintenance} from "../hooks/useArr.ts";
-import ManualSearchModal from "../components/discover/ManualSearchModal.tsx";
-import {plexIndexerSearchPath} from "../lib/usenet.ts";
 import ExtrasRow from "../components/media/ExtrasRow.tsx";
 import TrailerModal, {type TrailerSource} from "../components/media/TrailerModal.tsx";
 import WatchlistButton from "../components/media/WatchlistButton.tsx";
@@ -35,21 +22,12 @@ import {plexTitle} from "../hooks/useWatchlist.ts";
 import {plexApi} from "../lib/plex.ts";
 import {findVersion, playerPath} from "../lib/versions.ts";
 import VersionPicker from "../components/media/VersionPicker.tsx";
-import {api} from "../lib/api.ts";
 import {formatDuration, plexImage, plexThumb, shuffleArray} from "../lib/utils.ts";
 import {useAuth} from "../providers/AuthProvider.tsx";
 import {usePlayer} from "../providers/PlayerProvider.tsx";
 import {useQuery} from "@tanstack/react-query";
 import {toast} from "sonner";
-import type {PlexExtra, PlexMediaItem, PlexReview, PlexRole, RadarrMovie, SonarrSeries, TmdbVideo} from "../lib/types.ts";
-
-function extractTmdbId(item: PlexMediaItem): number | undefined {
-    const guid = item.Guid?.find(g => g.id.startsWith("tmdb://"));
-    if (!guid) return undefined;
-    const num = parseInt(guid.id.replace("tmdb://", ""), 10);
-    return isNaN(num) ? undefined : num;
-}
-
+import type {PlexExtra, PlexMediaItem, PlexReview, PlexRole, TmdbVideo} from "../lib/types.ts";
 
 function DetailBreadcrumbs({item}: { item: PlexMediaItem }) {
     const crumbs: Crumb[] = [];
@@ -75,10 +53,8 @@ function DetailBreadcrumbs({item}: { item: PlexMediaItem }) {
 
 function SeasonsGrid({showId, sonarrSeriesId, showTmdbId}: { showId: string; sonarrSeriesId?: number; showTmdbId?: string }) {
     const {data: seasons, isLoading} = useChildren(showId);
-    const {data: serviceUrls} = useServiceUrls();
     const {data: sonarrSeries} = useSonarrSeries();
     const sonarrEntry = sonarrSeries?.find(s => s.id === sonarrSeriesId);
-    const sonarrSeriesLink = sonarrSeriesUrl(serviceUrls, sonarrEntry?.titleSlug);
     // Seasons Sonarr knows about that Plex doesn't have yet
     const plexSeasonNumbers = new Set(seasons?.map(s => s.index));
     const missingSeasonNumbers = (sonarrEntry?.seasons ?? [])
@@ -101,9 +77,6 @@ function SeasonsGrid({showId, sonarrSeriesId, showTmdbId}: { showId: string; son
                         key={season.ratingKey}
                         season={season}
                         index={index}
-                        sonarrSeriesId={sonarrSeriesId}
-                        sonarrSeriesLink={sonarrSeriesLink}
-                        plexLink={plexWebUrl(serviceUrls, season.ratingKey)}
                     />
                 ))}
                 {missingSeasonNumbers.map((seasonNumber, i) => (
@@ -417,35 +390,19 @@ function formatEpisodeCode(ep: PlexMediaItem): string {
 }
 
 // @ts-ignore
-function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer, onAutoSearch, onManualSearch, serviceName, plexUrl, serviceUrl, arr}: {
+function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer}: {
     item: PlexMediaItem;
     progress: number;
     onDeckEpisode?: PlexMediaItem;
     plexTrailer?: PlexExtra;
     tmdbTrailer?: TmdbVideo | null;
-    onAutoSearch?: () => void;
-    onManualSearch?: () => void;
-    serviceName?: "Sonarr" | "Radarr";
-    plexUrl?: string;
-    serviceUrl?: string;
-    /** The series or movie in Sonarr/Radarr, for the owner's edit and delete actions. */
-    arr?: { svc: ArrService; media: SonarrSeries | RadarrMovie };
 }) {
     const navigate = useNavigate();
     const location = useLocation();
-    const {isGuest, can} = useAuth();
+    const {isGuest} = useAuth();
     const {addToQueue, clearQueue, requestPlay} = usePlayer();
-    const [dialog, setDialog] = useState<"playlist" | "collection" | "edit" | "match" | "advanced" | "arr-edit" | "arr-files" | "arr-rename" | "arr-delete" | "arr-history" | "delete-files" | "subtitles" | null>(null);
-    const maintenance = useItemMaintenance(item.ratingKey, item.title);
+    const hasMenu = useHasItemMenu();
     const isTitle = item.type === "movie" || item.type === "show";
-    const canCollect = can("collections.manage") && isTitle;
-    // Plex matches and advanced settings belong to movies and shows, not seasons or episodes.
-    const canMatch = can("metadata.edit") && isTitle;
-    const canManageArr = can("arr.manage") && !!arr && isTitle;
-    const canSeeHistory = can("activity.view") && !!arr;
-    const canMaintain = can("metadata.edit");
-    const canAddSubtitles = can("subtitles.add") && (item.type === "movie" || item.type === "episode");
-    const canDeleteFiles = can("media.delete");
     // Where to go once the item is deleted: its parent, or its library.
     const afterDelete = () => {
         const parent = item.type === "episode" ? item.parentRatingKey : item.type === "season" ? item.parentRatingKey : undefined;
@@ -479,16 +436,6 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
                 navigate(playerPath(playTarget.ratingKey, {version, from: location.pathname}));
             }
         });
-    };
-
-    const handleMarkWatched = () => {
-        setWatchedOverride(true);
-        plexApi.scrobble(item.ratingKey);
-    };
-
-    const handleMarkUnwatched = () => {
-        setWatchedOverride(false);
-        plexApi.unscrobble(item.ratingKey);
     };
 
     const isCollectionType = item.type === "show" || item.type === "season";
@@ -573,168 +520,19 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
                     <span className="text-xs text-default-400 ml-2">{Math.round(effectiveProgress)}%</span>
                 </div>
             )}
-            {(!isGuest || onAutoSearch || onManualSearch || can("indexers.search")) && (
-                <Dropdown>
-                    <DropdownTrigger>
-                        <Button
-                            variant="ghost"
-                            radius="sm"
-                            size="lg"
-                            isIconOnly
-                            aria-label="More actions"
-                            className="border-2 border-white/90"
-                        >
-                            <Icon icon="mdi:dots-vertical" width="22"/>
-                        </Button>
-                    </DropdownTrigger>
-                    <DropdownMenu aria-label="Actions" onAction={(key) => {
-                        if (key === "auto-search") onAutoSearch?.();
-                        if (key === "manual-search") onManualSearch?.();
-                        if (key === "indexer-search") navigate(plexIndexerSearchPath(item));
-                        if (key === "mark-watched") handleMarkWatched();
-                        if (key === "mark-unwatched") handleMarkUnwatched();
-                        if (key === "open-plex" && plexUrl) window.open(plexUrl, "_blank");
-                        if (key === "open-service" && serviceUrl) window.open(serviceUrl, "_blank");
-                        if (key === "add-to-playlist") setDialog("playlist");
-                        if (key === "add-to-collection") setDialog("collection");
-                        if (key === "edit") setDialog("edit");
-                        if (key === "fix-match") setDialog("match");
-                        if (key === "advanced") setDialog("advanced");
-                        if (key === "arr-edit") setDialog("arr-edit");
-                        if (key === "arr-files") setDialog("arr-files");
-                        if (key === "arr-rename") setDialog("arr-rename");
-                        if (key === "arr-delete") setDialog("arr-delete");
-                        if (key === "arr-history") setDialog("arr-history");
-                        if (key === "refresh") maintenance.refresh.mutate(false);
-                        if (key === "refresh-all") maintenance.refresh.mutate(true);
-                        if (key === "analyze") maintenance.analyze.mutate();
-                        if (key === "subtitles") setDialog("subtitles");
-                        if (key === "delete-files") setDialog("delete-files");
-                    }}>
-                        {can("indexers.search") ? (
-                            <DropdownSection title="Indexers" showDivider>
-                                <DropdownItem key="indexer-search" startContent={<Icon icon="mdi:database-search-outline" width="18"/>}>
-                                    Search indexers
-                                </DropdownItem>
-                            </DropdownSection>
-                        ) : null}
-                        {(onAutoSearch || onManualSearch || canManageArr || canSeeHistory) ? (
-                            <DropdownSection title={serviceName || "Search"} showDivider>
-                                {onAutoSearch ? (
-                                    <DropdownItem key="auto-search" startContent={<Icon icon="mdi:magnify" width="18"/>}>
-                                        Auto Search
-                                    </DropdownItem>
-                                ) : null}
-                                {onManualSearch ? (
-                                    <DropdownItem key="manual-search" startContent={<Icon icon="mdi:text-search" width="18"/>}>
-                                        Manual Search
-                                    </DropdownItem>
-                                ) : null}
-                                {canSeeHistory ? (
-                                    <DropdownItem key="arr-history" startContent={<Icon icon="mdi:history" width="18"/>}>
-                                        History…
-                                    </DropdownItem>
-                                ) : null}
-                                {canManageArr ? (
-                                    <DropdownItem key="arr-files" startContent={<Icon icon="mdi:file-multiple-outline" width="18"/>}>
-                                        Manage files…
-                                    </DropdownItem>
-                                ) : null}
-                                {canManageArr ? (
-                                    <DropdownItem key="arr-rename" startContent={<Icon icon="mdi:rename-outline" width="18"/>}>
-                                        Rename files…
-                                    </DropdownItem>
-                                ) : null}
-                                {canManageArr ? (
-                                    <DropdownItem key="arr-edit" startContent={<Icon icon="mdi:cog-outline" width="18"/>}>
-                                        Edit in {serviceName}…
-                                    </DropdownItem>
-                                ) : null}
-                                {canManageArr ? (
-                                    <DropdownItem key="arr-delete" className="text-danger" color="danger" startContent={<Icon icon="mdi:trash-can-outline" width="18"/>}>
-                                        Delete from {serviceName}…
-                                    </DropdownItem>
-                                ) : null}
-                                {serviceUrl ? (
-                                    <DropdownItem key="open-service" startContent={<Icon icon="mdi:open-in-new" width="18"/>}>
-                                        Open in {serviceName}
-                                    </DropdownItem>
-                                ) : null}
-                            </DropdownSection>
-                        ) : null}
-                        {!isGuest ? (
-                            <DropdownSection title="Library" showDivider>
-                                <DropdownItem key="add-to-playlist" startContent={<Icon icon="mdi:playlist-plus" width="18"/>}>
-                                    Add to Playlist…
-                                </DropdownItem>
-                                {canCollect ? (
-                                    <DropdownItem key="add-to-collection" startContent={<Icon icon="mdi:folder-multiple-image" width="18"/>}>
-                                        Collections…
-                                    </DropdownItem>
-                                ) : null}
-                                {canAddSubtitles ? (
-                                    <DropdownItem key="subtitles" startContent={<Icon icon="mdi:subtitles-outline" width="18"/>}>
-                                        Add Subtitles…
-                                    </DropdownItem>
-                                ) : null}
-                                {can("metadata.edit") ? (
-                                    <DropdownItem key="edit" startContent={<Icon icon="mdi:pencil" width="18"/>}>
-                                        Edit Details &amp; Artwork…
-                                    </DropdownItem>
-                                ) : null}
-                                {canMatch ? (
-                                    <DropdownItem key="fix-match" startContent={<Icon icon="mdi:link-variant" width="18"/>}>
-                                        Fix Match…
-                                    </DropdownItem>
-                                ) : null}
-                                {canMatch ? (
-                                    <DropdownItem key="advanced" startContent={<Icon icon="mdi:tune-variant" width="18"/>}>
-                                        Advanced Settings…
-                                    </DropdownItem>
-                                ) : null}
-                            </DropdownSection>
-                        ) : null}
-                        {!isGuest ? (
-                            <DropdownSection title="Plex" showDivider={canMaintain || canDeleteFiles}>
-                                {isCollectionType || !isWatched ? (
-                                    <DropdownItem key="mark-watched" startContent={<Icon icon="mdi:eye" width="18"/>}>
-                                        Mark Watched
-                                    </DropdownItem>
-                                ) : null}
-                                {isCollectionType || isWatched ? (
-                                    <DropdownItem key="mark-unwatched" startContent={<Icon icon="mdi:eye-off" width="18"/>}>
-                                        Mark Unwatched
-                                    </DropdownItem>
-                                ) : null}
-                                {plexUrl ? (
-                                    <DropdownItem key="open-plex" startContent={<Icon icon="mdi:open-in-new" width="18"/>}>
-                                        Open in Plex
-                                    </DropdownItem>
-                                ) : null}
-                            </DropdownSection>
-                        ) : null}
-                        {canMaintain || canDeleteFiles ? (
-                            <DropdownSection title="Manage" showDivider={false}>
-                                {canMaintain ? <DropdownItem key="refresh" startContent={<Icon icon="mdi:refresh" width="18"/>}
-                                              description="Fill in missing details and artwork">
-                                    Refresh Metadata
-                                </DropdownItem> : null}
-                                {canMaintain ? <DropdownItem key="refresh-all" startContent={<Icon icon="mdi:database-refresh-outline" width="18"/>}
-                                              description="Replace all details that aren't locked">
-                                    Refresh All Metadata
-                                </DropdownItem> : null}
-                                {canMaintain ? <DropdownItem key="analyze" startContent={<Icon icon="mdi:chart-timeline-variant" width="18"/>}
-                                              description="Read the files' streams and bitrate">
-                                    Analyze Media
-                                </DropdownItem> : null}
-                                {canDeleteFiles ? <DropdownItem key="delete-files" className="text-danger" color="danger"
-                                              startContent={<Icon icon="mdi:delete-forever-outline" width="18"/>}>
-                                    Delete from Disk…
-                                </DropdownItem> : null}
-                            </DropdownSection>
-                        ) : null}
-                    </DropdownMenu>
-                </Dropdown>
+            {hasMenu && (
+                <ItemMenu item={item} isWatched={isWatched} onWatchedChange={setWatchedOverride} onDeleted={afterDelete}>
+                    <Button
+                        variant="ghost"
+                        radius="sm"
+                        size="lg"
+                        isIconOnly
+                        aria-label="More actions"
+                        className="border-2 border-white/90"
+                    >
+                        <Icon icon="mdi:dots-vertical" width="22"/>
+                    </Button>
+                </ItemMenu>
             )}
             <ResumePlaybackModal
                 isOpen={showResumeModal}
@@ -750,27 +548,11 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
                 title={`${item.title} · Trailer`}
                 source={trailerSource}
             />
-            {dialog === "playlist" && <AddToPlaylistModal isOpen onClose={() => setDialog(null)} items={[item]}/>}
-            {dialog === "collection" && <AddToCollectionModal isOpen onClose={() => setDialog(null)} items={[item]}/>}
-            {dialog === "subtitles" && <AddSubtitlesModal item={item} onClose={() => setDialog(null)}/>}
-            {dialog === "edit" && <EditMetadataModal isOpen onClose={() => setDialog(null)} item={item}/>}
-            {dialog === "match" && <FixMatchModal item={item} onClose={() => setDialog(null)}/>}
-            {dialog === "advanced" && <AdvancedSettingsModal item={item} onClose={() => setDialog(null)}/>}
-            {dialog === "arr-edit" && arr && <EditArrModal svc={arr.svc} media={arr.media} onClose={() => setDialog(null)}/>}
-            {dialog === "arr-files" && arr && <FilesModal svc={arr.svc} media={arr.media} onClose={() => setDialog(null)} onRename={() => setDialog("arr-rename")}/>}
-            {dialog === "arr-rename" && arr && <RenameModal svc={arr.svc} media={arr.media} onClose={() => setDialog(null)}/>}
-            {dialog === "arr-delete" && arr && <DeleteArrModal svc={arr.svc} media={arr.media} onClose={() => setDialog(null)}/>}
-            {dialog === "arr-history" && arr && (
-                <HistoryModal svc={arr.svc} mediaId={arr.media.id} title={arr.media.title} canManage={can("arr.manage")} onClose={() => setDialog(null)}/>
-            )}
-            {dialog === "delete-files" && (
-                <DeleteMediaModal item={item} arr={can("arr.manage") ? arr : undefined} onClose={() => setDialog(null)} onDeleted={afterDelete}/>
-            )}
         </div>
     );
 }
 
-function EpisodeDetail({item, castContext, onAutoSearch, onManualSearch, serviceName, plexUrl, serviceUrl, arr}: { item: PlexMediaItem; castContext?: CastContext; onAutoSearch?: () => void; onManualSearch?: () => void; serviceName?: "Sonarr" | "Radarr"; plexUrl?: string; serviceUrl?: string; arr?: { svc: ArrService; media: SonarrSeries | RadarrMovie } }) {
+function EpisodeDetail({item, castContext}: { item: PlexMediaItem; castContext?: CastContext }) {
     const thumbUrl = plexThumb(item.ratingKey, item.thumb);
     const progress = item.viewOffset && item.duration
         ? (item.viewOffset / item.duration) * 100
@@ -795,7 +577,7 @@ function EpisodeDetail({item, castContext, onAutoSearch, onManualSearch, service
                     <MetadataInfo item={item}/>
                     <CrewInfo item={item}/>
                     <MediaInfo item={item}/>
-                    <ActionButtons item={item} progress={progress} onAutoSearch={onAutoSearch} onManualSearch={onManualSearch} serviceName={serviceName} plexUrl={plexUrl} serviceUrl={serviceUrl} arr={arr}/>
+                    <ActionButtons item={item} progress={progress}/>
                 </div>
             </div>
 
@@ -809,7 +591,6 @@ function EpisodeDetail({item, castContext, onAutoSearch, onManualSearch, service
 
 export default function Detail() {
     const {id} = useParams<{ id: string }>();
-    const {can} = useAuth();
     const {data: item, isLoading} = useMetadata(id || "");
     const {data: related} = useQuery({
         queryKey: ["plex", "related", id],
@@ -817,83 +598,11 @@ export default function Detail() {
         enabled: !!id && item?.type !== "season",
     });
 
-    // Manual search modal state
-    const [searchModalOpen, setSearchModalOpen] = useState(false);
-
-    // Service URLs for external links
-    const {data: serviceUrls} = useServiceUrls();
-
-    // Extract TMDB ID from Plex Guid for Sonarr/Radarr matching
-    const tmdbId = item ? extractTmdbId(item) : undefined;
-    // For episodes/seasons, get the show's TMDB ID from parent
-    const {data: parentMeta} = useMetadata(
-        item?.type === "episode" ? (item.grandparentRatingKey || "") :
-        item?.type === "season" ? (item.parentRatingKey || "") : ""
-    );
-    const showTmdbId = parentMeta ? extractTmdbId(parentMeta) : undefined;
-
-    // Lookup matching Sonarr/Radarr items
-    const sonarrSeries = useSonarrSeriesByTmdb(
-        item?.type === "show" ? tmdbId :
-        (item?.type === "season" || item?.type === "episode") ? showTmdbId :
-        undefined
-    );
-    const radarrMovie = useRadarrMovieByTmdb(item?.type === "movie" ? tmdbId : undefined);
+    // The series or movie behind it, for the season and episode lists
+    const {series: sonarrSeries, tmdbId} = useItemArr(item);
     const castContext: CastContext = item?.type === "movie"
         ? {tmdbId, type: "movie"}
-        : {tmdbId: item?.type === "show" ? tmdbId : showTmdbId, type: "tv"};
-
-    // Fetch Sonarr episodes for episode-level search
-    const {data: sonarrEpisodes} = useSonarrEpisodes(sonarrSeries?.id);
-
-    // Find matching Sonarr episode for the current Plex episode
-    const matchingSonarrEpisode = item?.type === "episode" && sonarrEpisodes
-        ? sonarrEpisodes.find(ep =>
-            ep.seasonNumber === item.parentIndex && ep.episodeNumber === item.index
-        )
-        : undefined;
-
-    // Build search modal props
-    const searchModalProps = item?.type === "movie" && radarrMovie
-        ? { radarrMovieId: radarrMovie.id, title: `Search: ${item.title}` }
-        : item?.type === "episode" && sonarrSeries && matchingSonarrEpisode
-        ? { sonarrEpisodeId: matchingSonarrEpisode.id, title: `Search: S${item.parentIndex?.toString().padStart(2, "0")}E${item.index?.toString().padStart(2, "0")} - ${item.title}` }
-        : item?.type === "season" && sonarrSeries
-        ? { sonarrSeriesId: sonarrSeries.id, sonarrSeasonNumber: item.index, title: `Search: ${item.parentTitle} - ${item.title}` }
-        : item?.type === "show" && sonarrSeries
-        ? { sonarrSeriesId: sonarrSeries.id, title: `Search: ${item.title}` }
-        : null;
-
-    const canSearch = !!searchModalProps && can("arr.manage");
-    const searchService: "Sonarr" | "Radarr" | undefined = radarrMovie ? "Radarr" : sonarrSeries ? "Sonarr" : undefined;
-    const arrEntry: { svc: ArrService; media: SonarrSeries | RadarrMovie } | undefined =
-        radarrMovie ? {svc: "radarr", media: radarrMovie} : sonarrSeries ? {svc: "sonarr", media: sonarrSeries} : undefined;
-
-    // "Open in Plex" / "Open in Sonarr/Radarr" for every item type (episodes and seasons open their series)
-    const plexExternalUrl = item ? plexWebUrl(serviceUrls, item.ratingKey) : undefined;
-    const serviceExternalUrl = item?.type === "movie"
-        ? radarrMovieUrl(serviceUrls, radarrMovie?.titleSlug)
-        : sonarrSeriesUrl(serviceUrls, sonarrSeries?.titleSlug);
-
-    const handleAutoSearch = async () => {
-        try {
-            if (item?.type === "movie" && radarrMovie) {
-                await api.post("/radarr/command", {name: "MoviesSearch", movieIds: [radarrMovie.id]});
-                toast.success(`Searching for "${item.title}"`);
-            } else if (item?.type === "episode" && matchingSonarrEpisode) {
-                await api.post("/sonarr/command", {name: "EpisodeSearch", episodeIds: [matchingSonarrEpisode.id]});
-                toast.success(`Searching for S${item.parentIndex?.toString().padStart(2, "0")}E${item.index?.toString().padStart(2, "0")}`);
-            } else if (item?.type === "season" && sonarrSeries) {
-                await api.post("/sonarr/command", {name: "SeasonSearch", seriesId: sonarrSeries.id, seasonNumber: item.index});
-                toast.success(`Searching for ${item.title}`);
-            } else if (item?.type === "show" && sonarrSeries) {
-                await api.post("/sonarr/command", {name: "SeriesSearch", seriesId: sonarrSeries.id});
-                toast.success(`Searching for "${item.title}"`);
-            }
-        } catch {
-            toast.error("Failed to trigger search");
-        }
-    };
+        : {tmdbId, type: "tv"};
 
     // Use Plex's on-deck API for shows (handles specials correctly)
     const {data: showOnDeck} = useShowOnDeck(
@@ -948,7 +657,7 @@ export default function Detail() {
                 <DetailBreadcrumbs item={item}/>
 
                 {item.type === "episode" ? (
-                    <EpisodeDetail item={item} castContext={castContext} onAutoSearch={canSearch ? handleAutoSearch : undefined} onManualSearch={canSearch ? () => setSearchModalOpen(true) : undefined} serviceName={searchService} plexUrl={plexExternalUrl} serviceUrl={serviceExternalUrl} arr={arrEntry}/>
+                    <EpisodeDetail item={item} castContext={castContext}/>
                 ) : (
                     /* Movie / Show / Season — poster + metadata layout */
                     <div>
@@ -974,7 +683,7 @@ export default function Detail() {
                                 <CollectionTags item={item}/>
                                 <MediaInfo item={item}/>
                                 {(item.type === "movie" || item.type === "show" || item.type === "season") && (
-                                    <ActionButtons item={item} progress={progress} onDeckEpisode={onDeckEpisode} plexTrailer={plexTrailer} tmdbTrailer={tmdbTrailer} onAutoSearch={canSearch ? handleAutoSearch : undefined} onManualSearch={canSearch ? () => setSearchModalOpen(true) : undefined} serviceName={searchService} plexUrl={plexExternalUrl} serviceUrl={serviceExternalUrl} arr={arrEntry}/>
+                                    <ActionButtons item={item} progress={progress} onDeckEpisode={onDeckEpisode} plexTrailer={plexTrailer} tmdbTrailer={tmdbTrailer}/>
                                 )}
                             </div>
                         </div>
@@ -1003,7 +712,7 @@ export default function Detail() {
                     {item.type === "season" && (
                         <div>
                             <h2 className="text-xl font-semibold mb-4">Episodes</h2>
-                            <EpisodeList seasonId={item.ratingKey} sonarrSeriesId={sonarrSeries?.id} showTmdbId={showTmdbId?.toString()} seasonNumber={item.index}/>
+                            <EpisodeList seasonId={item.ratingKey} sonarrSeriesId={sonarrSeries?.id} showTmdbId={tmdbId?.toString()} seasonNumber={item.index}/>
                         </div>
                     )}
                 </div>
@@ -1025,14 +734,6 @@ export default function Detail() {
                 <div className="h-8"/>
             </div>
 
-            {/* Manual Search Modal */}
-            {searchModalProps && (
-                <ManualSearchModal
-                    isOpen={searchModalOpen}
-                    onClose={() => setSearchModalOpen(false)}
-                    {...searchModalProps}
-                />
-            )}
         </div>
     );
 }

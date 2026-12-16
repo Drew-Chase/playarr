@@ -1,74 +1,25 @@
-import {useState} from "react";
-import {useAuth} from "../../providers/AuthProvider.tsx";
 import {plexThumb} from "../../lib/utils.ts";
 import PosterImage from "./PosterImage.tsx";
 import {useCardMenu} from "../../hooks/useCardMenu.ts";
 import {motion} from "framer-motion";
 import {useNavigate} from "react-router-dom";
-import {Button, Dropdown, DropdownItem, DropdownMenu, DropdownSection, DropdownTrigger} from "@heroui/react";
+import {Button} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
-import {toast} from "sonner";
-import {api} from "../../lib/api.ts";
-import {plexApi} from "../../lib/plex.ts";
+import {usePlayActions} from "../../hooks/usePlayActions.ts";
 import type {PlexMediaItem} from "../../lib/types.ts";
-import ManualSearchModal from "../discover/ManualSearchModal.tsx";
+import ItemMenu from "./ItemMenu.tsx";
 
 interface SeasonCardProps {
     season: PlexMediaItem;
     index: number;
-    sonarrSeriesId?: number;
-    sonarrSeriesLink?: string;
-    plexLink?: string;
 }
 
 /** A season tile in the show's season grid, with its own ⋮ menu. */
-export default function SeasonCard({season, index, sonarrSeriesId, sonarrSeriesLink, plexLink}: SeasonCardProps) {
+export default function SeasonCard({season, index}: SeasonCardProps) {
     const navigate = useNavigate();
-    const [manualSearchOpen, setManualSearchOpen] = useState(false);
-
     const thumbUrl = plexThumb(season.ratingKey, season.thumb);
     const episodeCount = season.leafCount;
-    const seasonNumber = season.index;
-
-    const handleAutoSearch = async () => {
-        if (!sonarrSeriesId || seasonNumber == null) return;
-        try {
-            await api.post("/sonarr/command", {
-                name: "SeasonSearch",
-                seriesId: sonarrSeriesId,
-                seasonNumber,
-            });
-            toast.success(`Searching for ${season.title}`);
-        } catch {
-            toast.error("Failed to trigger search");
-        }
-    };
-
-    const handleAction = (key: React.Key) => {
-        switch (key) {
-            case "auto-search":
-                handleAutoSearch();
-                break;
-            case "manual-search":
-                setManualSearchOpen(true);
-                break;
-            case "open-sonarr":
-                if (sonarrSeriesLink) window.open(sonarrSeriesLink, "_blank");
-                break;
-            case "open-plex":
-                if (plexLink) window.open(plexLink, "_blank");
-                break;
-            case "mark-watched":
-                plexApi.scrobble(season.ratingKey).then(() => toast.success(`Marked ${season.title} as watched`)).catch(() => toast.error("Failed to update watch state"));
-                break;
-            case "mark-unwatched":
-                plexApi.unscrobble(season.ratingKey).then(() => toast.success(`Marked ${season.title} as unwatched`)).catch(() => toast.error("Failed to update watch state"));
-                break;
-        }
-    };
-
-    const {can} = useAuth();
-    const canSearchSonarr = !!sonarrSeriesId && seasonNumber != null && can("arr.manage");
+    const playback = usePlayActions(season);
     const cardMenu = useCardMenu();
 
     return (
@@ -90,47 +41,11 @@ export default function SeasonCard({season, index, sonarrSeriesId, sonarrSeriesL
 
                     {/* ⋮ menu (visible on hover) */}
                     <div className={`absolute top-1 right-1 transition-opacity z-10 ${cardMenu.visibility}`} onClick={(e) => e.stopPropagation()}>
-                        <Dropdown {...cardMenu.dropdownProps}>
-                            <DropdownTrigger>
-                                <Button isIconOnly size="sm" variant="flat" radius="full" className="bg-black/50 backdrop-blur-md min-w-7 w-7 h-7" aria-label="Season actions">
-                                    <Icon icon="mdi:dots-vertical" width="14" className="text-white"/>
-                                </Button>
-                            </DropdownTrigger>
-                            <DropdownMenu aria-label="Season actions" onAction={handleAction}>
-                                {canSearchSonarr || sonarrSeriesLink ? (
-                                    <DropdownSection title="Sonarr" showDivider>
-                                        {canSearchSonarr ? (
-                                            <DropdownItem key="auto-search" startContent={<Icon icon="mdi:magnify" width="16"/>}>
-                                                Auto Search
-                                            </DropdownItem>
-                                        ) : null}
-                                        {canSearchSonarr ? (
-                                            <DropdownItem key="manual-search" startContent={<Icon icon="mdi:text-search" width="16"/>}>
-                                                Manual Search
-                                            </DropdownItem>
-                                        ) : null}
-                                        {sonarrSeriesLink ? (
-                                            <DropdownItem key="open-sonarr" startContent={<Icon icon="mdi:open-in-new" width="16"/>}>
-                                                Open in Sonarr
-                                            </DropdownItem>
-                                        ) : null}
-                                    </DropdownSection>
-                                ) : null}
-                                <DropdownSection title="Plex">
-                                    <DropdownItem key="mark-watched" startContent={<Icon icon="mdi:eye" width="16"/>}>
-                                        Mark Watched
-                                    </DropdownItem>
-                                    <DropdownItem key="mark-unwatched" startContent={<Icon icon="mdi:eye-off" width="16"/>}>
-                                        Mark Unwatched
-                                    </DropdownItem>
-                                    {plexLink ? (
-                                        <DropdownItem key="open-plex" startContent={<Icon icon="mdi:open-in-new" width="16"/>}>
-                                            Open in Plex
-                                        </DropdownItem>
-                                    ) : null}
-                                </DropdownSection>
-                            </DropdownMenu>
-                        </Dropdown>
+                        <ItemMenu item={season} isWatched={false} dropdownProps={cardMenu.dropdownProps} playback={playback}>
+                            <Button isIconOnly size="sm" variant="flat" radius="full" className="bg-black/50 backdrop-blur-md min-w-7 w-7 h-7" aria-label="Season actions">
+                                <Icon icon="mdi:dots-vertical" width="14" className="text-white"/>
+                            </Button>
+                        </ItemMenu>
                     </div>
                 </div>
                 <div className="mt-2 px-1">
@@ -140,15 +55,6 @@ export default function SeasonCard({season, index, sonarrSeriesId, sonarrSeriesL
                     )}
                 </div>
             </motion.div>
-            {canSearchSonarr && (
-                <ManualSearchModal
-                    isOpen={manualSearchOpen}
-                    onClose={() => setManualSearchOpen(false)}
-                    title={`Search: ${season.parentTitle ?? ""} - ${season.title}`}
-                    sonarrSeriesId={sonarrSeriesId}
-                    sonarrSeasonNumber={seasonNumber}
-                />
-            )}
         </>
     );
 }

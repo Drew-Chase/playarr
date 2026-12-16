@@ -81,7 +81,8 @@ h1, h2, h3 {
    it down explicitly and let the content scroll when the menu can't fit. */
 :where(div):has(> .card-menu) { max-height: inherit; display: flex; flex-direction: column; }
 .card-menu { max-height: inherit; display: flex; flex-direction: column; min-height: 0; }
-.card-menu > [data-slot="content"] { max-height: inherit; overflow-y: auto; min-height: 0; }
+/* HeroUI centres the content, which would put the top of a capped menu out of reach. */
+.card-menu > [data-slot="content"] { max-height: inherit; overflow-y: auto; min-height: 0; justify-content: flex-start; }
 /* The list takes focus when the menu opens; it shouldn't draw an outline. A
    keyboard-focused item gets the same soft highlight as hover instead of a ring. */
 .card-menu [role="menu"]:focus,

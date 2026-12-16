@@ -1,19 +1,15 @@
 import React, {memo, useEffect, useRef, useState} from "react";
 import PosterImage from "./PosterImage.tsx";
-import {plexTitle, useOnWatchlist} from "../../hooks/useWatchlist.ts";
+import {usePlayActions} from "../../hooks/usePlayActions.ts";
 import {useCardMenu} from "../../hooks/useCardMenu.ts";
-import {Progress, Dropdown, DropdownTrigger, DropdownMenu, DropdownItem, DropdownSection, Button} from "@heroui/react";
+import {Progress, Button} from "@heroui/react";
 import {useNavigate, useLocation} from "react-router-dom";
 import {Icon} from "@iconify-icon/react";
-import {toast} from "sonner";
 import type {PlexMediaItem} from "../../lib/types.ts";
-import {plexImage, shuffleArray} from "../../lib/utils.ts";
-import {plexApi} from "../../lib/plex.ts";
+import {plexImage} from "../../lib/utils.ts";
 import {usePlayer} from "../../providers/PlayerProvider.tsx";
 import ResumePlaybackModal from "./ResumePlaybackModal.tsx";
-import {AddToCollectionModal, AddToPlaylistModal} from "./SaveToListModal.tsx";
-import EditMetadataModal from "./EditMetadataModal.tsx";
-import {useAuth} from "../../providers/AuthProvider.tsx";
+import ItemMenu from "./ItemMenu.tsx";
 
 interface MediaCardProps
 {
@@ -25,37 +21,12 @@ interface MediaCardProps
     lazy?: boolean;
 }
 
-/** Resolve an item to playable queue items. Shows/seasons fetch all child episodes. */
-async function resolveQueueItems(item: PlexMediaItem): Promise<PlexMediaItem[]> {
-    if (item.type === "movie" || item.type === "episode") {
-        return [item];
-    }
-    if (item.type === "show") {
-        try {
-            return await plexApi.getAllEpisodes(item.ratingKey);
-        } catch {
-            toast.error("Failed to fetch episodes");
-            return [];
-        }
-    }
-    if (item.type === "season") {
-        try {
-            return await plexApi.getChildren(item.ratingKey);
-        } catch {
-            toast.error("Failed to fetch episodes");
-            return [];
-        }
-    }
-    return [item];
-}
-
 const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAirDate, width, variant = "portrait"}: Omit<MediaCardProps, "lazy">)
 {
     const navigate = useNavigate();
     const location = useLocation();
     const [showResumeModal, setShowResumeModal] = useState(false);
-    const {addToQueue, playNext, clearQueue, requestPlay} = usePlayer();
-    const isOnPlayerPage = location.pathname.startsWith("/player/");
+    const {requestPlay} = usePlayer();
 
     const detailPath = `/detail/${item.ratingKey}`;
 
@@ -64,9 +35,9 @@ const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAir
         navigate(detailPath);
     };
 
-    const handlePlay = (e: React.MouseEvent) =>
+    const handlePlay = (e?: React.MouseEvent) =>
     {
-        e.stopPropagation();
+        e?.stopPropagation();
         requestPlay(item, () =>
         {
             if (item.viewOffset && item.duration)
@@ -79,38 +50,6 @@ const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAir
             }
         });
     };
-
-    const navigateToPlayerIfNeeded = (ratingKey: string) => {
-        if (!isOnPlayerPage) {
-            navigate(`/player/${ratingKey}?from=${encodeURIComponent(location.pathname)}`);
-        }
-    };
-
-    const handleAddToQueue = async () => {
-        const items = await resolveQueueItems(item);
-        addToQueue(items);
-        toast.success(`Added ${items.length > 1 ? `${items.length} episodes` : item.title} to queue`);
-        navigateToPlayerIfNeeded(items[0].ratingKey);
-    };
-
-    const handlePlayNext = async () => {
-        const items = await resolveQueueItems(item);
-        playNext(items);
-        toast.success(`Playing ${items.length > 1 ? `${items.length} episodes` : item.title} next`);
-        navigateToPlayerIfNeeded(items[0].ratingKey);
-    };
-
-    const handleShuffleAndPlay = async () => {
-        const items = await resolveQueueItems(item);
-        if (items.length === 0) return;
-        const shuffled = items.length > 1 ? shuffleArray(items) : items;
-        clearQueue();
-        addToQueue(shuffled);
-        toast.success(items.length > 1 ? `Shuffled ${items.length} episodes into queue` : `Added ${item.title} to queue`);
-        navigate(`/player/${shuffled[0].ratingKey}?from=${encodeURIComponent(location.pathname)}`);
-    };
-
-    const isMultiItem = item.type === "show" || item.type === "season";
 
     // Mounted only while open, like the library dialogs below
     const resumeModal = showResumeModal && (
@@ -139,87 +78,17 @@ const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAir
             ? item.title
             : item.year?.toString() || "";
 
-    const {can, isGuest} = useAuth();
-    // Which library dialog is open; each mounts only while open, so a grid of
-    // cards does not run their queries.
-    const [dialog, setDialog] = useState<"playlist" | "collection" | "edit" | null>(null);
-    const canCollect = can("collections.manage") && (item.type === "movie" || item.type === "show");
-
-    const watchlist = useOnWatchlist(plexTitle(item));
-    const canWatchlist = watchlist.available && (item.type === "movie" || item.type === "show");
-
     const cardMenu = useCardMenu();
+    const playback = usePlayActions(item, () => handlePlay());
 
     const queueMenu = (
         <div className={`absolute top-1 right-1 transition-opacity z-10 ${cardMenu.visibility}`} onClick={(e) => e.stopPropagation()}>
-            <Dropdown {...cardMenu.dropdownProps}>
-                <DropdownTrigger>
-                    <Button isIconOnly size="sm" variant="flat" radius="full" className="bg-black/50 backdrop-blur-md min-w-7 w-7 h-7">
-                        <Icon icon="mdi:dots-vertical" width="14" className="text-white"/>
-                    </Button>
-                </DropdownTrigger>
-                <DropdownMenu aria-label="Media actions" onAction={(key) => {
-                    if (key === "play") handlePlay({stopPropagation: () => {}} as React.MouseEvent);
-                    if (key === "play-next") handlePlayNext();
-                    if (key === "add-to-queue") handleAddToQueue();
-                    if (key === "shuffle-and-play") handleShuffleAndPlay();
-                    if (key === "watchlist") watchlist.toggle();
-                    if (key === "add-to-playlist") setDialog("playlist");
-                    if (key === "add-to-collection") setDialog("collection");
-                    if (key === "edit") setDialog("edit");
-                }}>
-                    <DropdownSection title="Playback">
-                        <DropdownItem key="play" startContent={<Icon icon="mdi:play" width="16"/>}>
-                            Play
-                        </DropdownItem>
-                    </DropdownSection>
-                    <DropdownSection title="Queue">
-                        <DropdownItem key="play-next" startContent={<Icon icon="mdi:playlist-play" width="16"/>}>
-                            Play Next
-                        </DropdownItem>
-                        <DropdownItem key="add-to-queue" startContent={<Icon icon="mdi:playlist-plus" width="16"/>}>
-                            Add to Queue
-                        </DropdownItem>
-                        {isMultiItem ? (
-                            <DropdownItem key="shuffle-and-play" startContent={<Icon icon="mdi:shuffle-variant" width="16"/>}>
-                                Shuffle & Play
-                            </DropdownItem>
-                        ) : null}
-                    </DropdownSection>
-                    {!isGuest ? (
-                        <DropdownSection title="Library">
-                            {canWatchlist ? (
-                                <DropdownItem key="watchlist" startContent={<Icon icon={watchlist.listed ? "mdi:bookmark" : "mdi:bookmark-outline"} width="16"/>}>
-                                    {watchlist.listed ? "Remove from Watchlist" : "Add to Watchlist"}
-                                </DropdownItem>
-                            ) : null}
-                            <DropdownItem key="add-to-playlist" startContent={<Icon icon="mdi:playlist-plus" width="16"/>}>
-                                Add to Playlist…
-                            </DropdownItem>
-                            {canCollect ? (
-                                <DropdownItem key="add-to-collection" startContent={<Icon icon="mdi:folder-multiple-image" width="16"/>}>
-                                    Collections…
-                                </DropdownItem>
-                            ) : null}
-                            {can("metadata.edit") ? (
-                                <DropdownItem key="edit" startContent={<Icon icon="mdi:pencil" width="16"/>}>
-                                    Edit…
-                                </DropdownItem>
-                            ) : null}
-                        </DropdownSection>
-                    ) : null}
-                </DropdownMenu>
-            </Dropdown>
+            <ItemMenu item={item} isWatched={!!item.viewCount} playback={playback} dropdownProps={cardMenu.dropdownProps}>
+                <Button isIconOnly size="sm" variant="flat" radius="full" aria-label={`Actions for ${item.title}`} className="bg-black/50 backdrop-blur-md min-w-7 w-7 h-7">
+                    <Icon icon="mdi:dots-vertical" width="14" className="text-white"/>
+                </Button>
+            </ItemMenu>
         </div>
-    );
-
-    // Rendered beside the card (not inside it), so clicks in a dialog never reach the card's onClick.
-    const libraryDialogs = dialog && (
-        <>
-            {dialog === "playlist" && <AddToPlaylistModal isOpen onClose={() => setDialog(null)} items={[item]}/>}
-            {dialog === "collection" && <AddToCollectionModal isOpen onClose={() => setDialog(null)} items={[item]}/>}
-            {dialog === "edit" && <EditMetadataModal isOpen onClose={() => setDialog(null)} item={item}/>}
-        </>
     );
 
     if (variant === "landscape")
@@ -274,7 +143,6 @@ const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAir
                         )}
                     </div>
                 </div>
-                {libraryDialogs}
                 {resumeModal}
             </>
         );
@@ -345,7 +213,6 @@ const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAir
                     )}
                 </div>
             </div>
-            {libraryDialogs}
             {resumeModal}
         </>
     );

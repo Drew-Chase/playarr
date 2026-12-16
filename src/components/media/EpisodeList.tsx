@@ -8,15 +8,16 @@ import {useNavigate, useLocation} from "react-router-dom";
 import {AnimatePresence, motion} from "framer-motion";
 import {useChildren} from "../../hooks/usePlex.ts";
 import {useSonarrQueue, useSonarrEpisodes, useTmdbSeason, useServiceUrls, useSonarrSeries} from "../../hooks/useDiscover.ts";
-import {plexWebUrl, sonarrSeriesUrl} from "../../lib/serviceLinks.ts";
+import {sonarrSeriesUrl} from "../../lib/serviceLinks.ts";
 import {useDownloads} from "../../hooks/useDownloads.ts";
 import {useQueryClient} from "@tanstack/react-query";
 import {api} from "../../lib/api.ts";
 import {toast} from "sonner";
-import type {PlexMediaItem, QueueItem, ServiceUrls, SonarrEpisode, TmdbEpisode} from "../../lib/types.ts";
+import type {PlexMediaItem, QueueItem, SonarrEpisode, TmdbEpisode} from "../../lib/types.ts";
 import {formatDuration, plexThumb, tmdbImage} from "../../lib/utils.ts";
-import {plexApi} from "../../lib/plex.ts";
 import {usePlayer} from "../../providers/PlayerProvider.tsx";
+import ItemMenu from "./ItemMenu.tsx";
+import {usePlayActions} from "../../hooks/usePlayActions.ts";
 import ResumePlaybackModal from "./ResumePlaybackModal.tsx";
 import ManualSearchModal from "../discover/ManualSearchModal.tsx";
 
@@ -35,15 +36,12 @@ interface EpisodeListProps {
     seasonNumber?: number;
 }
 
-function EpisodeCard({episode, index, downloadItem, sonarrEpisode, realtimeProgress, serviceUrls, sonarrSeriesLink}: { episode: PlexMediaItem; index: number; downloadItem?: QueueItem; sonarrEpisode?: SonarrEpisode; realtimeProgress?: number; serviceUrls?: ServiceUrls; sonarrSeriesLink?: string }) {
+function EpisodeCard({episode, index, downloadItem, realtimeProgress}: { episode: PlexMediaItem; index: number; downloadItem?: QueueItem; realtimeProgress?: number }) {
     const navigate = useNavigate();
     const location = useLocation();
     const [showResumeModal, setShowResumeModal] = useState(false);
-    const [manualSearchOpen, setManualSearchOpen] = useState(false);
-    const {can} = useAuth();
-    const canSearch = !!sonarrEpisode && can("arr.manage");
     const [watchedOverride, setWatchedOverride] = useState<boolean | null>(null);
-    const {addToQueue, playNext, requestPlay} = usePlayer();
+    const {requestPlay} = usePlayer();
 
     const progress = episode.viewOffset && episode.duration
         ? (episode.viewOffset / episode.duration) * 100
@@ -57,10 +55,8 @@ function EpisodeCard({episode, index, downloadItem, sonarrEpisode, realtimeProgr
         ?? (downloadItem ? ((downloadItem.size - downloadItem.sizeleft) / downloadItem.size) * 100 : 0);
     const isDownloading = !!downloadItem && downloadItem.sizeleft > 0;
 
-    const plexLink = plexWebUrl(serviceUrls, episode.ratingKey);
-
-    const handlePlay = (e: React.MouseEvent) => {
-        e.stopPropagation();
+    const handlePlay = (e?: React.MouseEvent) => {
+        e?.stopPropagation();
         requestPlay(episode, () => {
             if (episode.viewOffset && episode.duration) {
                 setShowResumeModal(true);
@@ -70,30 +66,8 @@ function EpisodeCard({episode, index, downloadItem, sonarrEpisode, realtimeProgr
         });
     };
 
-    const handleAutoSearch = async () => {
-        if (!sonarrEpisode) return;
-        try {
-            await api.post("/sonarr/command", {
-                name: "EpisodeSearch",
-                episodeIds: [sonarrEpisode.id],
-            });
-            toast.success(`Searching for E${episode.index?.toString().padStart(2, "0")}`);
-        } catch {
-            toast.error("Failed to trigger search");
-        }
-    };
-
-    const cardMenu = useCardMenu(!isDownloading);
-
-    const handleMarkWatched = () => {
-        setWatchedOverride(true);
-        plexApi.scrobble(episode.ratingKey);
-    };
-
-    const handleMarkUnwatched = () => {
-        setWatchedOverride(false);
-        plexApi.unscrobble(episode.ratingKey);
-    };
+    const cardMenu = useCardMenu();
+    const playback = usePlayActions(episode, () => handlePlay());
 
     return (
         <>
@@ -143,78 +117,14 @@ function EpisodeCard({episode, index, downloadItem, sonarrEpisode, realtimeProgr
                             <div className="absolute top-2 right-2 w-2.5 h-2.5 rounded-full bg-primary shadow-md"/>
                         )}
 
-                        {/* 3-dot dropdown (top-right, visible on hover) */}
-                        {!isDownloading && (
-                            <div className={`absolute top-1 right-1 transition-opacity z-10 ${cardMenu.visibility}`} onClick={(e) => e.stopPropagation()}>
-                                <Dropdown {...cardMenu.dropdownProps}>
-                                    <DropdownTrigger>
-                                        <Button isIconOnly size="sm" variant="flat" radius="full" className="bg-black/50 backdrop-blur-md min-w-7 w-7 h-7">
-                                            <Icon icon="mdi:dots-vertical" width="14" className="text-white"/>
-                                        </Button>
-                                    </DropdownTrigger>
-                                    <DropdownMenu aria-label="Episode actions" onAction={(key) => {
-                                        if (key === "auto-search") handleAutoSearch();
-                                        if (key === "manual-search") setManualSearchOpen(true);
-                                        if (key === "mark-watched") handleMarkWatched();
-                                        if (key === "mark-unwatched") handleMarkUnwatched();
-                                        if (key === "open-sonarr" && sonarrSeriesLink) window.open(sonarrSeriesLink, "_blank");
-                                        if (key === "open-plex" && plexLink) window.open(plexLink, "_blank");
-                                        if (key === "play-next") {
-                                            playNext([episode]);
-                                            toast.success(`Playing ${episode.title} next`);
-                                        }
-                                        if (key === "add-to-queue") {
-                                            addToQueue([episode]);
-                                            toast.success(`Added ${episode.title} to queue`);
-                                        }
-                                    }}>
-                                        {(canSearch || sonarrSeriesLink) ? (
-                                            <DropdownSection title="Sonarr" showDivider>
-                                                {canSearch ? (
-                                                    <DropdownItem key="auto-search" startContent={<Icon icon="mdi:magnify" width="16"/>}>
-                                                        Auto Search
-                                                    </DropdownItem>
-                                                ) : null}
-                                                {canSearch ? (
-                                                    <DropdownItem key="manual-search" startContent={<Icon icon="mdi:text-search" width="16"/>}>
-                                                        Manual Search
-                                                    </DropdownItem>
-                                                ) : null}
-                                                {sonarrSeriesLink ? (
-                                                    <DropdownItem key="open-sonarr" startContent={<Icon icon="mdi:open-in-new" width="16"/>}>
-                                                        Open in Sonarr
-                                                    </DropdownItem>
-                                                ) : null}
-                                            </DropdownSection>
-                                        ) : null}
-                                        <DropdownSection title="Queue" showDivider>
-                                            <DropdownItem key="play-next" startContent={<Icon icon="mdi:playlist-play" width="16"/>}>
-                                                Play Next
-                                            </DropdownItem>
-                                            <DropdownItem key="add-to-queue" startContent={<Icon icon="mdi:playlist-plus" width="16"/>}>
-                                                Add to Queue
-                                            </DropdownItem>
-                                        </DropdownSection>
-                                        <DropdownSection title="Plex">
-                                            {isWatched ? (
-                                                <DropdownItem key="mark-unwatched" startContent={<Icon icon="mdi:eye-off" width="16"/>}>
-                                                    Mark Unwatched
-                                                </DropdownItem>
-                                            ) : (
-                                                <DropdownItem key="mark-watched" startContent={<Icon icon="mdi:eye" width="16"/>}>
-                                                    Mark Watched
-                                                </DropdownItem>
-                                            )}
-                                            {plexLink ? (
-                                                <DropdownItem key="open-plex" startContent={<Icon icon="mdi:open-in-new" width="16"/>}>
-                                                    Open in Plex
-                                                </DropdownItem>
-                                            ) : null}
-                                        </DropdownSection>
-                                    </DropdownMenu>
-                                </Dropdown>
-                            </div>
-                        )}
+                        {/* ⋮ menu (on hover; right-click works while downloading too) */}
+                        <div className={`absolute top-1 right-1 transition-opacity z-10 ${isDownloading ? "opacity-0 pointer-events-none" : cardMenu.visibility}`} onClick={(e) => e.stopPropagation()}>
+                            <ItemMenu item={episode} isWatched={isWatched} onWatchedChange={setWatchedOverride} playback={playback} dropdownProps={cardMenu.dropdownProps}>
+                                <Button isIconOnly size="sm" variant="flat" radius="full" className="bg-black/50 backdrop-blur-md min-w-7 w-7 h-7" aria-label="Episode actions">
+                                    <Icon icon="mdi:dots-vertical" width="14" className="text-white"/>
+                                </Button>
+                            </ItemMenu>
+                        </div>
 
                         {/* Play overlay */}
                         <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 transition-colors flex items-center justify-center">
@@ -279,14 +189,6 @@ function EpisodeCard({episode, index, downloadItem, sonarrEpisode, realtimeProgr
                 viewOffset={episode.viewOffset!}
                 duration={episode.duration!}
             />
-            {sonarrEpisode && (
-                <ManualSearchModal
-                    isOpen={manualSearchOpen}
-                    onClose={() => setManualSearchOpen(false)}
-                    title={`Search: E${episode.index?.toString().padStart(2, "0")} - ${episode.title}`}
-                    sonarrEpisodeId={sonarrEpisode.id}
-                />
-            )}
         </>
     );
 }
@@ -570,9 +472,6 @@ export default function EpisodeList({seasonId, sonarrSeriesId, showTmdbId, seaso
                                     episode={entry.episode}
                                     index={index}
                                     downloadItem={entry.downloadItem}
-                                    sonarrEpisode={entry.sonarrEpisode}
-                                    serviceUrls={serviceUrls}
-                                    sonarrSeriesLink={sonarrSeriesLink}
                                     realtimeProgress={entry.realtimeProgress}
                                 />
                             </motion.div>

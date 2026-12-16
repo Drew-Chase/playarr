@@ -11,7 +11,8 @@ import {type MouseEvent, type RefObject, useCallback, useEffect, useMemo, useRef
  * ref whose `current` resolves to a 0×0 fixed anchor at the cursor after a
  * right-click, or to the real button after a normal click. React Aria's overlay
  * positioning then flips/shifts the menu away from viewport edges and caps its
- * height; the classNames let that capped height scroll.
+ * height; the classNames let that capped height scroll. At the cursor the menu
+ * goes beside it, so a long one slides up to fit instead of being cut short.
  *
  * Shift + right-click falls through to the browser's own menu.
  */
@@ -127,7 +128,7 @@ export function useCardMenu(enabled = true)
             isOpen,
             onOpenChange,
             triggerRef,
-            placement: atCursor ? "bottom-start" as const : "bottom-end" as const,
+            placement: atCursor ? "right-start" as const : "bottom-end" as const,
             offset: atCursor ? 2 : 6,
             shouldFlip: true,
             // .card-menu (index.css) carries the positioner's max-height down to the scrolling content
