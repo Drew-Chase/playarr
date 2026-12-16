@@ -180,6 +180,27 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (user_id, key)
     );
     "#,
+    // 6: each user's watchlist (watchlist.rs).
+    r#"
+    CREATE TABLE watchlist (
+        id         INTEGER PRIMARY KEY,
+        user_id    INTEGER NOT NULL,
+        -- movie or tv
+        media_type TEXT NOT NULL,
+        tmdb_id    INTEGER,
+        -- The Plex item, once Plex has the title
+        rating_key TEXT,
+        title      TEXT NOT NULL,
+        year       INTEGER,
+        -- TMDB poster path
+        poster     TEXT,
+        added_at   INTEGER NOT NULL,
+        -- When Plex was last searched for the title
+        checked_at INTEGER
+    );
+    CREATE UNIQUE INDEX watchlist_tmdb ON watchlist (user_id, media_type, tmdb_id) WHERE tmdb_id IS NOT NULL;
+    CREATE UNIQUE INDEX watchlist_plex ON watchlist (user_id, rating_key) WHERE rating_key IS NOT NULL;
+    "#,
 ];
 
 #[cfg(test)]

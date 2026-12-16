@@ -51,15 +51,29 @@ async fn by_tmdb(
         "tv" => "show",
         _ => return Ok(HttpResponse::BadRequest().json(json!({ "error": "type must be movie or tv" }))),
     };
-    let wanted_guid = format!("tmdb://{}", query.tmdb_id);
+    let rating_key = find_by_tmdb(&plex, &user_token(&req), plex_type, query.tmdb_id, &query.title).await?;
+    Ok(HttpResponse::Ok().json(json!({ "ratingKey": rating_key })))
+}
 
-    let body = plex.get_json_as_user("/hubs/search", &user_token(&req), &[
-            ("query", query.title.as_str()),
-            ("limit", "30"),
-            ("includeGuids", "1"),
-        ]).await?;
+/// The rating key of a TMDB title in Plex (`plex_type` is `movie` or `show`),
+/// as the owner of `token` sees the libraries.
+pub async fn find_by_tmdb(
+    plex: &PlexClient,
+    token: &str,
+    plex_type: &str,
+    tmdb_id: u64,
+    title: &str,
+) -> Result<Option<String>> {
+    let wanted_guid = format!("tmdb://{tmdb_id}");
+    let body = plex
+        .get_json_as_user(
+            "/hubs/search",
+            token,
+            &[("query", title), ("limit", "30"), ("includeGuids", "1")],
+        )
+        .await?;
 
-    let rating_key = body["MediaContainer"]["Hub"]
+    Ok(body["MediaContainer"]["Hub"]
         .as_array()
         .into_iter()
         .flatten()
@@ -72,9 +86,7 @@ async fn by_tmdb(
                     .is_some_and(|guids| guids.iter().any(|g| g["id"].as_str() == Some(wanted_guid.as_str())))
         })
         .and_then(|item| item["ratingKey"].as_str())
-        .map(str::to_owned);
-
-    Ok(HttpResponse::Ok().json(json!({ "ratingKey": rating_key })))
+        .map(str::to_owned))
 }
 
 /// Every TMDB id in the movie and show libraries, mapped to its Plex rating

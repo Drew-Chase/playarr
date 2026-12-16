@@ -134,7 +134,8 @@ macro_rules! test_app {
                         .configure(crate::downloads::configure)
                         .configure(crate::watch_party::configure)
                         .configure(crate::users::endpoints::configure)
-                        .configure(crate::users::preferences::configure),
+                        .configure(crate::users::preferences::configure)
+                        .configure(crate::watchlist::configure),
                 ),
         )
         .await
@@ -3939,4 +3940,104 @@ async fn library_rows_and_folders_are_read_as_the_viewer() {
     assert_eq!(body[0], json!({"folder": "14", "title": "Extras"}));
     assert_eq!(body[1]["ratingKey"], "9");
     assert_eq!(test::call_service(&app, get("/api/libraries/1/folders?parent=1%2F2")).await.status(), 400);
+}
+
+#[actix_rt::test]
+async fn watchlists_hold_plex_and_tmdb_titles_per_user() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/library/metadata/10"))
+        .and(header("X-Plex-Token", "user-token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Metadata": [
+            { "ratingKey": "10", "type": "movie", "title": "Heat", "year": 1995, "Guid": [{ "id": "tmdb://949" }] }
+        ] } })))
+        .mount(&server).await;
+    Mock::given(method("GET"))
+        .and(path("/library/metadata/11"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Metadata": [
+            { "ratingKey": "11", "type": "episode", "title": "Pilot" }
+        ] } })))
+        .mount(&server).await;
+    Mock::given(method("GET"))
+        .and(path("/hubs/search"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Hub": [{ "Metadata": [
+            { "ratingKey": "10", "type": "movie", "Guid": [{ "id": "tmdb://949" }] }
+        ] }] } })))
+        .mount(&server).await;
+    let app = test_app!(mock_config(&server.uri(), "admin-token"));
+    let add = |body: Value| test::TestRequest::post().cookie(shared_user_cookie()).uri("/api/watchlist").set_json(body).to_request();
+
+    // Plex has this TMDB title, so it is linked to the Plex item at once.
+    let heat: Value = test::call_and_read_body_json(&app, add(json!({ "mediaType": "movie", "tmdbId": 949, "title": "Heat" }))).await;
+    assert_eq!(heat["ratingKey"], "10");
+    // The same title from Plex is the same entry.
+    let again: Value = test::call_and_read_body_json(&app, add(json!({ "ratingKey": "10" }))).await;
+    assert_eq!(again["id"], heat["id"]);
+    // Same number, but a show: another title, and one Plex doesn't have.
+    let show: Value = test::call_and_read_body_json(
+        &app, add(json!({ "mediaType": "tv", "tmdbId": 949, "title": "Some show", "poster": "/../x.jpg" })),
+    ).await;
+    assert_eq!(show["ratingKey"], Value::Null);
+    assert_eq!(show["poster"], Value::Null);
+    assert!(show["checkedAt"].is_i64());
+
+    for bad in [json!({}), json!({ "ratingKey": "1/x" }), json!({ "ratingKey": "11" }), json!({ "mediaType": "person", "tmdbId": 1, "title": "x" })] {
+        assert_eq!(test::call_service(&app, add(bad)).await.status(), 400);
+    }
+
+    let get = |cookie| test::TestRequest::get().cookie(cookie).uri("/api/watchlist").to_request();
+    let list: Value = test::call_and_read_body_json(&app, get(shared_user_cookie())).await;
+    assert_eq!(list.as_array().unwrap().len(), 2);
+    let plex_titles: Vec<&Value> = list.as_array().unwrap().iter().map(|e| &e["plex"]["title"]).collect();
+    assert_eq!(plex_titles, [&Value::Null, &json!("Heat")]);
+
+    // Nobody else sees it or can change it.
+    let other: Value = test::call_and_read_body_json(&app, get(admin_cookie())).await;
+    assert_eq!(other, json!([]));
+    let uri = format!("/api/watchlist/{}", heat["id"]);
+    let req = test::TestRequest::delete().cookie(admin_cookie()).uri(&uri).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 404);
+    let req = test::TestRequest::delete().cookie(shared_user_cookie()).uri(&uri).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 200);
+    let list: Value = test::call_and_read_body_json(&app, get(shared_user_cookie())).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    let req = test::TestRequest::get().uri("/api/watchlist").to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 401);
+}
+
+#[actix_rt::test]
+async fn watchlist_titles_turn_up_once_plex_has_them_and_guests_have_none() {
+    let server = MockServer::start().await;
+    let config = mock_config(&server.uri(), "admin-token");
+    let db = crate::db::Db::open_temporary().unwrap();
+    let users = crate::users::Users::new(db.clone(), config.clone());
+    let app = test_app!(config, users);
+    let get = || test::TestRequest::get().cookie(shared_user_cookie()).uri("/api/watchlist").to_request();
+
+    // Plex can't be searched yet, so whether it has the title is unknown.
+    let req = test::TestRequest::post().cookie(shared_user_cookie()).uri("/api/watchlist")
+        .set_json(json!({ "mediaType": "movie", "tmdbId": 949, "title": "Heat" })).to_request();
+    let added: Value = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(added["checkedAt"], Value::Null);
+
+    Mock::given(method("GET")).and(path("/hubs/search"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Hub": [{ "Metadata": [
+            { "ratingKey": "10", "type": "movie", "Guid": [{ "id": "tmdb://949" }] }
+        ] }] } })))
+        .expect(1)
+        .mount(&server).await;
+    Mock::given(method("GET")).and(path("/library/metadata/10"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Metadata": [{ "ratingKey": "10", "title": "Heat" }] } })))
+        .mount(&server).await;
+    for _ in 0..2 {
+        let list: Value = test::call_and_read_body_json(&app, get()).await;
+        assert_eq!(list[0]["plex"]["title"], "Heat");
+        assert_eq!(list[0]["ratingKey"], "10");
+    }
+
+    db.write(|c| c.execute(
+        "INSERT INTO users (id, title, kind, role_id, first_seen) VALUES (42, 'Guest', 'guest', 'guest', 0)
+         ON CONFLICT(id) DO UPDATE SET kind = 'guest'", [],
+    )).await.unwrap();
+    assert_eq!(test::call_service(&app, get()).await.status(), 403);
 }

@@ -12,6 +12,7 @@
     }
   ],
   "tags": [
+    { "name": "Watchlist", "description": "Each user's list of titles to watch, kept by Playarr" },
     { "name": "Auth", "description": "Plex authentication flow" },
     { "name": "Libraries", "description": "Plex library browsing" },
     { "name": "Media", "description": "Plex media metadata and streaming" },
@@ -5079,13 +5080,14 @@
             "name": "key",
             "in": "path",
             "required": true,
-            "description": "navigation, home or views",
+            "description": "navigation, home, views or watchlist",
             "schema": {
               "type": "string",
               "enum": [
                 "navigation",
                 "home",
-                "views"
+                "views",
+                "watchlist"
               ]
             }
           }
@@ -5125,13 +5127,14 @@
             "name": "key",
             "in": "path",
             "required": true,
-            "description": "navigation, home or views",
+            "description": "navigation, home, views or watchlist",
             "schema": {
               "type": "string",
               "enum": [
                 "navigation",
                 "home",
-                "views"
+                "views",
+                "watchlist"
               ]
             }
           }
@@ -5760,6 +5763,218 @@
           },
           "401": {
             "description": "Not signed in"
+          }
+        }
+      }
+    },
+    "/watchlist": {
+      "get": {
+        "tags": [
+          "Watchlist"
+        ],
+        "operationId": "watchlist",
+        "summary": "Your watchlist",
+        "description": "Newest first. Titles Plex has carry the Plex item as `plex`; the others are searched for again every 15 minutes or so.",
+        "responses": {
+          "200": {
+            "description": "The titles",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "integer"
+                      },
+                      "mediaType": {
+                        "type": "string",
+                        "enum": [
+                          "movie",
+                          "tv"
+                        ]
+                      },
+                      "tmdbId": {
+                        "type": "integer",
+                        "nullable": true
+                      },
+                      "ratingKey": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "year": {
+                        "type": "integer",
+                        "nullable": true
+                      },
+                      "poster": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "TMDB poster path"
+                      },
+                      "addedAt": {
+                        "type": "integer"
+                      },
+                      "checkedAt": {
+                        "type": "integer",
+                        "nullable": true,
+                        "description": "When Plex was last searched for it; null when Plex couldn't be asked"
+                      },
+                      "plex": {
+                        "type": "object",
+                        "nullable": true
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "The guest account has no watchlist"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Watchlist"
+        ],
+        "operationId": "addToWatchlist",
+        "summary": "Add a title to your watchlist",
+        "description": "Send `ratingKey` for a movie or show in Plex, or `mediaType`, `tmdbId` and `title` (with `year` and `poster`) for a TMDB title. Adding a title twice changes nothing.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ratingKey": {
+                    "type": "string"
+                  },
+                  "mediaType": {
+                    "type": "string",
+                    "enum": [
+                      "movie",
+                      "tv"
+                    ]
+                  },
+                  "tmdbId": {
+                    "type": "integer"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "year": {
+                    "type": "integer"
+                  },
+                  "poster": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The title on the list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "mediaType": {
+                      "type": "string",
+                      "enum": [
+                        "movie",
+                        "tv"
+                      ]
+                    },
+                    "tmdbId": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "ratingKey": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "year": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "poster": {
+                      "type": "string",
+                      "nullable": true,
+                      "description": "TMDB poster path"
+                    },
+                    "addedAt": {
+                      "type": "integer"
+                    },
+                    "checkedAt": {
+                      "type": "integer",
+                      "nullable": true,
+                      "description": "When Plex was last searched for it; null when Plex couldn't be asked"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a movie or show, fields missing, or the list is full"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "The guest account has no watchlist"
+          }
+        }
+      }
+    },
+    "/watchlist/{id}": {
+      "delete": {
+        "tags": [
+          "Watchlist"
+        ],
+        "operationId": "removeFromWatchlist",
+        "summary": "Take a title off your watchlist",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The entry's `id`",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "The guest account has no watchlist"
+          },
+          "404": {
+            "description": "Not on your watchlist"
           }
         }
       }
