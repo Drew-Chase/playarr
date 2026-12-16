@@ -1,0 +1,25 @@
+info:
+  name: "Merge other items into this one"
+  type: http
+  seq: 5
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/metadata/:id/merge"
+  params:
+    - name: id
+      value: ""
+      type: path
+  body:
+    type: json
+    data: |-
+      {
+        "ids": []
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

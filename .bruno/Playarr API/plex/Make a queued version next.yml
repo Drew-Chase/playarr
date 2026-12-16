@@ -1,0 +1,19 @@
+info:
+  name: "Make a queued version next"
+  type: http
+  seq: 17
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/plex/optimize/queue/:id/first"
+  params:
+    - name: id
+      value: ""
+      type: path
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

@@ -1,0 +1,15 @@
+info:
+  name: "Have Plex look for an update now"
+  type: http
+  seq: 6
+
+http:
+  method: POST
+  url: "{{baseUrl}}/updates/plex/check"
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

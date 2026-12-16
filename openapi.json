@@ -10958,6 +10958,1662 @@
           }
         }
       }
+    },
+    "/updates": {
+      "get": {
+        "tags": [
+          "Updates"
+        ],
+        "operationId": "getUpdates",
+        "summary": "Get Playarr's version and newer releases (needs the settings.manage permission)",
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "current": {
+                      "type": "string"
+                    },
+                    "releases": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "version": {
+                            "type": "string"
+                          },
+                          "notes": {
+                            "type": "string",
+                            "description": "Markdown"
+                          },
+                          "url": {
+                            "type": "string"
+                          },
+                          "published_at": {
+                            "type": "string",
+                            "nullable": true
+                          }
+                        }
+                      }
+                    },
+                    "checked_at": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "error": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "blocked": {
+                      "type": "object",
+                      "description": "Why this copy can't update itself",
+                      "properties": {
+                        "reason": {
+                          "type": "string",
+                          "enum": [
+                            "development",
+                            "container",
+                            "platform",
+                            "permission"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "command": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      },
+                      "nullable": true
+                    },
+                    "progress": {
+                      "type": "object",
+                      "properties": {
+                        "step": {
+                          "type": "string",
+                          "enum": [
+                            "idle",
+                            "downloading",
+                            "installing",
+                            "restarting",
+                            "failed"
+                          ]
+                        },
+                        "received": {
+                          "type": "integer"
+                        },
+                        "total": {
+                          "type": "integer"
+                        },
+                        "error": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "check": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/updates/check": {
+      "post": {
+        "tags": [
+          "Updates"
+        ],
+        "operationId": "checkUpdates",
+        "summary": "Look for a new Playarr release now (needs the settings.manage permission)",
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "current": {
+                      "type": "string"
+                    },
+                    "releases": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "version": {
+                            "type": "string"
+                          },
+                          "notes": {
+                            "type": "string",
+                            "description": "Markdown"
+                          },
+                          "url": {
+                            "type": "string"
+                          },
+                          "published_at": {
+                            "type": "string",
+                            "nullable": true
+                          }
+                        }
+                      }
+                    },
+                    "checked_at": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "error": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "blocked": {
+                      "type": "object",
+                      "description": "Why this copy can't update itself",
+                      "properties": {
+                        "reason": {
+                          "type": "string",
+                          "enum": [
+                            "development",
+                            "container",
+                            "platform",
+                            "permission"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "command": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      },
+                      "nullable": true
+                    },
+                    "progress": {
+                      "type": "object",
+                      "properties": {
+                        "step": {
+                          "type": "string",
+                          "enum": [
+                            "idle",
+                            "downloading",
+                            "installing",
+                            "restarting",
+                            "failed"
+                          ]
+                        },
+                        "received": {
+                          "type": "integer"
+                        },
+                        "total": {
+                          "type": "integer"
+                        },
+                        "error": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "check": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "502": {
+            "description": "The upstream service failed"
+          }
+        }
+      }
+    },
+    "/updates/settings": {
+      "put": {
+        "tags": [
+          "Updates"
+        ],
+        "operationId": "updateUpdateSettings",
+        "summary": "Set whether to look for updates (needs the settings.manage permission)",
+        "description": "Twice a day, for Playarr and Plex.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "check": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "current": {
+                      "type": "string"
+                    },
+                    "releases": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "version": {
+                            "type": "string"
+                          },
+                          "notes": {
+                            "type": "string",
+                            "description": "Markdown"
+                          },
+                          "url": {
+                            "type": "string"
+                          },
+                          "published_at": {
+                            "type": "string",
+                            "nullable": true
+                          }
+                        }
+                      }
+                    },
+                    "checked_at": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "error": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "blocked": {
+                      "type": "object",
+                      "description": "Why this copy can't update itself",
+                      "properties": {
+                        "reason": {
+                          "type": "string",
+                          "enum": [
+                            "development",
+                            "container",
+                            "platform",
+                            "permission"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "command": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      },
+                      "nullable": true
+                    },
+                    "progress": {
+                      "type": "object",
+                      "properties": {
+                        "step": {
+                          "type": "string",
+                          "enum": [
+                            "idle",
+                            "downloading",
+                            "installing",
+                            "restarting",
+                            "failed"
+                          ]
+                        },
+                        "received": {
+                          "type": "integer"
+                        },
+                        "total": {
+                          "type": "integer"
+                        },
+                        "error": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "check": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/updates/install": {
+      "post": {
+        "tags": [
+          "Updates"
+        ],
+        "operationId": "installUpdate",
+        "summary": "Install the newest Playarr release and restart (needs the settings.manage permission)",
+        "description": "Answers at once; `progress` in GET /updates follows it. The download is checked against the release's checksums.",
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "current": {
+                      "type": "string"
+                    },
+                    "releases": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "version": {
+                            "type": "string"
+                          },
+                          "notes": {
+                            "type": "string",
+                            "description": "Markdown"
+                          },
+                          "url": {
+                            "type": "string"
+                          },
+                          "published_at": {
+                            "type": "string",
+                            "nullable": true
+                          }
+                        }
+                      }
+                    },
+                    "checked_at": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "error": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "blocked": {
+                      "type": "object",
+                      "description": "Why this copy can't update itself",
+                      "properties": {
+                        "reason": {
+                          "type": "string",
+                          "enum": [
+                            "development",
+                            "container",
+                            "platform",
+                            "permission"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "command": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      },
+                      "nullable": true
+                    },
+                    "progress": {
+                      "type": "object",
+                      "properties": {
+                        "step": {
+                          "type": "string",
+                          "enum": [
+                            "idle",
+                            "downloading",
+                            "installing",
+                            "restarting",
+                            "failed"
+                          ]
+                        },
+                        "received": {
+                          "type": "integer"
+                        },
+                        "total": {
+                          "type": "integer"
+                        },
+                        "error": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "check": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Up to date, or this copy can't update itself"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "409": {
+            "description": "Already running"
+          }
+        }
+      }
+    },
+    "/updates/plex": {
+      "get": {
+        "tags": [
+          "Updates"
+        ],
+        "operationId": "getPlexUpdate",
+        "summary": "Get Plex's version and its update (needs the settings.manage permission)",
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "string"
+                    },
+                    "can_install": {
+                      "type": "boolean"
+                    },
+                    "checked_at": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "release": {
+                      "type": "object",
+                      "properties": {
+                        "version": {
+                          "type": "string"
+                        },
+                        "added": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "fixed": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "state": {
+                          "type": "string"
+                        },
+                        "url": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      },
+                      "nullable": true
+                    },
+                    "progress": {
+                      "type": "object",
+                      "properties": {
+                        "step": {
+                          "type": "string",
+                          "enum": [
+                            "idle",
+                            "downloading",
+                            "installing",
+                            "restarting",
+                            "failed"
+                          ]
+                        },
+                        "received": {
+                          "type": "integer"
+                        },
+                        "total": {
+                          "type": "integer"
+                        },
+                        "error": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/updates/plex/check": {
+      "post": {
+        "tags": [
+          "Updates"
+        ],
+        "operationId": "checkPlexUpdate",
+        "summary": "Have Plex look for an update now (needs the settings.manage permission)",
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "string"
+                    },
+                    "can_install": {
+                      "type": "boolean"
+                    },
+                    "checked_at": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "release": {
+                      "type": "object",
+                      "properties": {
+                        "version": {
+                          "type": "string"
+                        },
+                        "added": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "fixed": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "state": {
+                          "type": "string"
+                        },
+                        "url": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      },
+                      "nullable": true
+                    },
+                    "progress": {
+                      "type": "object",
+                      "properties": {
+                        "step": {
+                          "type": "string",
+                          "enum": [
+                            "idle",
+                            "downloading",
+                            "installing",
+                            "restarting",
+                            "failed"
+                          ]
+                        },
+                        "received": {
+                          "type": "integer"
+                        },
+                        "total": {
+                          "type": "integer"
+                        },
+                        "error": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/updates/plex/install": {
+      "post": {
+        "tags": [
+          "Updates"
+        ],
+        "operationId": "installPlexUpdate",
+        "summary": "Have Plex install its update and restart (needs the settings.manage permission)",
+        "description": "Only where Plex can install updates itself (`can_install`).",
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "string"
+                    },
+                    "can_install": {
+                      "type": "boolean"
+                    },
+                    "checked_at": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "release": {
+                      "type": "object",
+                      "properties": {
+                        "version": {
+                          "type": "string"
+                        },
+                        "added": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "fixed": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "state": {
+                          "type": "string"
+                        },
+                        "url": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      },
+                      "nullable": true
+                    },
+                    "progress": {
+                      "type": "object",
+                      "properties": {
+                        "step": {
+                          "type": "string",
+                          "enum": [
+                            "idle",
+                            "downloading",
+                            "installing",
+                            "restarting",
+                            "failed"
+                          ]
+                        },
+                        "received": {
+                          "type": "integer"
+                        },
+                        "total": {
+                          "type": "integer"
+                        },
+                        "error": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not valid"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "409": {
+            "description": "Already running"
+          }
+        }
+      }
+    },
+    "/metadata/{id}/merge": {
+      "put": {
+        "tags": [
+          "Metadata"
+        ],
+        "operationId": "mergeItems",
+        "summary": "Merge other items into this one (needs the metadata.edit permission)",
+        "description": "They become versions of it. All must be movies, shows, artists or albums of the same library.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The item's rating key",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not valid"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/metadata/{id}/split": {
+      "put": {
+        "tags": [
+          "Metadata"
+        ],
+        "operationId": "splitItem",
+        "summary": "Make every version an item of its own (needs the metadata.edit permission)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The item's rating key",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/metadata/{id}/media/{media}": {
+      "delete": {
+        "tags": [
+          "Metadata"
+        ],
+        "operationId": "deleteVersion",
+        "summary": "Delete one version and its files from disk (needs the media.delete permission)",
+        "description": "Never the last version. Plex must allow deleting media.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The item's rating key",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "media",
+            "in": "path",
+            "required": true,
+            "description": "The version's id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not valid"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/libraries/{key}/cleanup": {
+      "get": {
+        "tags": [
+          "Libraries"
+        ],
+        "operationId": "getCleanup",
+        "summary": "List unmatched items or duplicates (needs the metadata.edit permission)",
+        "description": "Duplicates have more than one version; in a show library they are episodes.",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "description": "Library key",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "description": "unmatched or duplicates",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "required": false,
+            "description": "First item",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "description": "At most 200",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "total": {
+                      "type": "integer"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not valid"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/plex/optimize": {
+      "get": {
+        "tags": [
+          "Libraries"
+        ],
+        "operationId": "getOptimized",
+        "summary": "List optimized versions and their queue (needs the libraries.manage permission)",
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "paused": {
+                      "type": "boolean"
+                    },
+                    "queue": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "playlist": {
+                            "type": "string"
+                          },
+                          "generator": {
+                            "type": "string"
+                          },
+                          "rating_key": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "subtitle": {
+                            "type": "string"
+                          },
+                          "target": {
+                            "type": "string"
+                          },
+                          "thumb": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "progress": {
+                            "type": "number",
+                            "nullable": true
+                          }
+                        }
+                      }
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "target": {
+                            "type": "string"
+                          },
+                          "total": {
+                            "type": "integer"
+                          },
+                          "done": {
+                            "type": "integer"
+                          },
+                          "state": {
+                            "type": "string"
+                          },
+                          "error": {
+                            "type": "string",
+                            "nullable": true
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Libraries"
+        ],
+        "operationId": "createOptimized",
+        "summary": "Make optimized versions (needs the libraries.manage permission)",
+        "description": "Of one item (`rating_key`) or a whole library (`library`).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "rating_key": {
+                    "type": "string"
+                  },
+                  "library": {
+                    "type": "string"
+                  },
+                  "preset": {
+                    "type": "string",
+                    "enum": [
+                      "mobile",
+                      "tv",
+                      "original",
+                      "custom"
+                    ]
+                  },
+                  "device": {
+                    "type": "string",
+                    "description": "Custom only"
+                  },
+                  "bitrate": {
+                    "type": "integer",
+                    "description": "Custom only, in kbps; null keeps the original's",
+                    "nullable": true
+                  },
+                  "folder": {
+                    "type": "integer",
+                    "description": "Id of one of the library's folders; null is beside the originals",
+                    "nullable": true
+                  },
+                  "unwatched": {
+                    "type": "boolean"
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "description": "At most this many",
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not valid"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/plex/optimize/{id}": {
+      "get": {
+        "tags": [
+          "Libraries"
+        ],
+        "operationId": "getOptimizedFiles",
+        "summary": "Get the files and size of an optimized version (needs the libraries.manage permission)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Optimized version id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "size": {
+                      "type": "integer"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "title": {
+                            "type": "string"
+                          },
+                          "files": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "size": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Libraries"
+        ],
+        "operationId": "deleteOptimized",
+        "summary": "Delete an optimized version and its files (needs the libraries.manage permission)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Optimized version id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/plex/optimize/folders/{section}": {
+      "get": {
+        "tags": [
+          "Libraries"
+        ],
+        "operationId": "getOptimizeFolders",
+        "summary": "List a library's folders for optimized versions (needs the libraries.manage permission)",
+        "parameters": [
+          {
+            "name": "section",
+            "in": "path",
+            "required": true,
+            "description": "Library key",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "integer"
+                      },
+                      "path": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/plex/optimize/paused": {
+      "put": {
+        "tags": [
+          "Libraries"
+        ],
+        "operationId": "pauseOptimizing",
+        "summary": "Pause or resume optimizing (needs the libraries.manage permission)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "paused": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/plex/optimize/queue/{id}/first": {
+      "put": {
+        "tags": [
+          "Libraries"
+        ],
+        "operationId": "optimizeNext",
+        "summary": "Make a queued version next (needs the libraries.manage permission)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Queue entry id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/plex/optimize/queue/{playlist}/{generator}/{item}": {
+      "delete": {
+        "tags": [
+          "Libraries"
+        ],
+        "operationId": "cancelOptimize",
+        "summary": "Cancel a queued version (needs the libraries.manage permission)",
+        "parameters": [
+          {
+            "name": "playlist",
+            "in": "path",
+            "required": true,
+            "description": "From the queue entry",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "generator",
+            "in": "path",
+            "required": true,
+            "description": "From the queue entry",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "item",
+            "in": "path",
+            "required": true,
+            "description": "The item's rating key",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/logs/{source}": {
+      "get": {
+        "tags": [
+          "Logs"
+        ],
+        "operationId": "listLogs",
+        "summary": "List the log files of Playarr or Plex (needs the settings.manage permission)",
+        "description": "Plex's are fetched as one archive and kept for five minutes.",
+        "parameters": [
+          {
+            "name": "source",
+            "in": "path",
+            "required": true,
+            "description": "playarr or plex",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "refresh",
+            "in": "query",
+            "required": false,
+            "description": "Fetch Plex's again",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "size": {
+                        "type": "integer"
+                      },
+                      "modified": {
+                        "type": "integer",
+                        "nullable": true
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "502": {
+            "description": "The upstream service failed"
+          }
+        }
+      }
+    },
+    "/logs/{source}/entries": {
+      "get": {
+        "tags": [
+          "Logs"
+        ],
+        "operationId": "readLog",
+        "summary": "Read the last entries of a log (needs the settings.manage permission)",
+        "description": "Oldest first, without tokens and keys.",
+        "parameters": [
+          {
+            "name": "source",
+            "in": "path",
+            "required": true,
+            "description": "playarr or plex",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "file",
+            "in": "query",
+            "required": true,
+            "description": "Name of the log",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "required": false,
+            "description": "This serious or more: error, warn, info, debug, trace",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Text the entries contain",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "1 to 5000, 500 by default",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "total": {
+                      "type": "integer"
+                    },
+                    "lines": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "time": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "level": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "502": {
+            "description": "The upstream service failed"
+          }
+        }
+      }
+    },
+    "/logs/{source}/download": {
+      "get": {
+        "tags": [
+          "Logs"
+        ],
+        "operationId": "downloadLog",
+        "summary": "Download a log (needs the settings.manage permission)",
+        "parameters": [
+          {
+            "name": "source",
+            "in": "path",
+            "required": true,
+            "description": "playarr or plex",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "file",
+            "in": "query",
+            "required": true,
+            "description": "Name of the log",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The log as text"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "502": {
+            "description": "The upstream service failed"
+          }
+        }
+      }
     }
   },
   "components": {

@@ -1,0 +1,22 @@
+info:
+  name: "Delete one version and its files from disk"
+  type: http
+  seq: 7
+
+http:
+  method: DELETE
+  url: "{{baseUrl}}/metadata/:id/media/:media"
+  params:
+    - name: id
+      value: ""
+      type: path
+    - name: media
+      value: ""
+      type: path
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

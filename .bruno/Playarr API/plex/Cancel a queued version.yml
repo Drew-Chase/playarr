@@ -1,0 +1,25 @@
+info:
+  name: "Cancel a queued version"
+  type: http
+  seq: 18
+
+http:
+  method: DELETE
+  url: "{{baseUrl}}/plex/optimize/queue/:playlist/:generator/:item"
+  params:
+    - name: playlist
+      value: ""
+      type: path
+    - name: generator
+      value: ""
+      type: path
+    - name: item
+      value: ""
+      type: path
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

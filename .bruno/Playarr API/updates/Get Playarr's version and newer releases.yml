@@ -1,0 +1,15 @@
+info:
+  name: "Get Playarr's version and newer releases"
+  type: http
+  seq: 1
+
+http:
+  method: GET
+  url: "{{baseUrl}}/updates"
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

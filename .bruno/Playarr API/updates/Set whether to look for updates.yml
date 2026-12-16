@@ -1,0 +1,21 @@
+info:
+  name: "Set whether to look for updates"
+  type: http
+  seq: 3
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/updates/settings"
+  body:
+    type: json
+    data: |-
+      {
+        "check": false
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

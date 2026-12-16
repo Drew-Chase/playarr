@@ -1,0 +1,28 @@
+info:
+  name: "Make optimized versions"
+  type: http
+  seq: 12
+
+http:
+  method: POST
+  url: "{{baseUrl}}/plex/optimize"
+  body:
+    type: json
+    data: |-
+      {
+        "rating_key": "",
+        "library": "",
+        "preset": "mobile",
+        "device": "",
+        "bitrate": 0,
+        "folder": 0,
+        "unwatched": false,
+        "limit": 0
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

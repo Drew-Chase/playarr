@@ -1,0 +1,15 @@
+info:
+  name: "Install the newest Playarr release and restart"
+  type: http
+  seq: 4
+
+http:
+  method: POST
+  url: "{{baseUrl}}/updates/install"
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
