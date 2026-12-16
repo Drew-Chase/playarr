@@ -6,6 +6,7 @@ import {useState} from "react";
 import {toast} from "sonner";
 import {useIndexers, useIndexerStatus} from "../../hooks/useUsenet.ts";
 import {type Indexer, type IndexerCaps, type IndexerSummary, indexerApi, NEWZNAB_CATEGORIES} from "../../lib/usenet.ts";
+import IndexerAppsCard from "./IndexerAppsCard.tsx";
 import {Loading, Problem, SaveBar, SettingsCard} from "../settings/SettingsKit.tsx";
 
 const newIndexer = (): Indexer => ({
@@ -67,9 +68,9 @@ function IndexerModal({indexer, onClose, onDone}: { indexer: Indexer | null; onC
                             Include in searches from the search page
                         </Switch>
                         <Switch size="sm" isSelected={ix.enable_automatic} onValueChange={v => set("enable_automatic", v)}>
-                            Include in automatic searches
+                            Include in automatic searches, also those of Sonarr and Radarr
                         </Switch>
-                        <Switch size="sm" isSelected={ix.enable_rss} onValueChange={v => set("enable_rss", v)}>Include in RSS</Switch>
+                        <Switch size="sm" isSelected={ix.enable_rss} onValueChange={v => set("enable_rss", v)}>Include in the newest releases Sonarr and Radarr check (RSS)</Switch>
                     </div>
                     <CheckboxGroup label="Categories searched when a search names none" orientation="horizontal" size="sm"
                                    value={ix.categories.map(String)} onValueChange={v => set("categories", v.map(Number))}
@@ -144,7 +145,7 @@ export default function IndexersSettingsPage() {
         setEditing(null);
     };
     return (
-        <div className="max-w-5xl">
+        <div className="max-w-5xl flex flex-col gap-6">
             <SettingsCard id="indexers" title="Newznab indexers"
                           description="Searched together from the search page. API keys stay on the server; NZBs are fetched by Playarr."
                           actions={<>
@@ -184,6 +185,7 @@ export default function IndexersSettingsPage() {
                     })}
                 </div>
             </SettingsCard>
+            <IndexerAppsCard canAdd={!!saved?.some(i => i.enabled)}/>
             <IndexerModal indexer={editing} onClose={() => setEditing(null)} onDone={put}/>
         </div>
     );

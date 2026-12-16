@@ -446,7 +446,24 @@ export const usenetApi = {
     testServer: (server: NewsServer) => api.post<{ success: boolean; message: string }>("/usenet/servers/test", server),
 };
 
+export interface IndexerApp {
+    service: "Sonarr" | "Radarr";
+    /** Playarr is one of its indexers. */
+    connected: boolean;
+    enabled: boolean;
+    /** Playarr's address there. */
+    url?: string | null;
+    /** Other Usenet indexers it uses. */
+    others: number;
+    error?: string;
+}
+
 export const indexerApi = {
+    apiKey: () => api.get<{ api_key: string }>("/indexers/api-key"),
+    regenerateApiKey: () => api.post<{ api_key: string }>("/indexers/api-key"),
+    apps: () => api.get<IndexerApp[]>("/indexers/apps"),
+    connectApp: (service: string, url: string) => api.post<IndexerApp>(`/indexers/apps/${service}`, {url}),
+    disconnectApp: (service: string) => api.delete<IndexerApp>(`/indexers/apps/${service}`),
     list: () => api.get<Indexer[]>("/indexers"),
     save: (all: Indexer[]) => api.put<Indexer[]>("/indexers", all),
     test: (ix: Indexer) => api.post<{ caps: IndexerCaps }>("/indexers/test", ix),

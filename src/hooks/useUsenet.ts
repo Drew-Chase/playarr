@@ -92,6 +92,11 @@ export function useIndexers() {
     return useQuery({queryKey: ["indexers", "list"], queryFn: indexerApi.list, retry: false});
 }
 
+/** Whether Sonarr and Radarr search through Playarr. */
+export function useIndexerApps() {
+    return useQuery({queryKey: ["indexers", "apps"], queryFn: indexerApi.apps, staleTime: 60_000, refetchOnWindowFocus: false});
+}
+
 export function useIndexerStatus(enabled = true) {
     return useQuery({queryKey: ["indexers", "status"], queryFn: indexerApi.status, refetchInterval: 30_000, enabled});
 }

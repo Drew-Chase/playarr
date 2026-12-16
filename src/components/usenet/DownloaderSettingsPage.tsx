@@ -7,6 +7,7 @@ import {useUsenetSettings} from "../../hooks/useUsenet.ts";
 import {type NewsServer, type PostProcessing, PRIORITIES, type UsenetCategory, type UsenetPriority, type UsenetSettings, usenetApi} from "../../lib/usenet.ts";
 import SpeedCard, {SERVER_DAYS} from "./SpeedCard.tsx";
 import {ArrFolderStatus, FolderStatus} from "./StorageCards.tsx";
+import ApiKeyField from "../settings/ApiKeyField.tsx";
 import {type Field, Loading, Problem, SaveBar, SettingControl, SettingsCard, SettingsList, SettingsPage, SettingsSubheading, useDraft} from "../settings/SettingsKit.tsx";
 
 const SECTIONS = [
@@ -118,16 +119,6 @@ function ServerModal({server, onClose, onDone}: { server: NewsServer | null; onC
 }
 
 function ApiKeyCard() {
-    const [key, setKey] = useState<string | null>(null);
-    const reveal = useMutation({mutationFn: usenetApi.apiKey, onSuccess: r => setKey(r.api_key), onError: (e: Error) => toast.error(e.message)});
-    const regen = useMutation({
-        mutationFn: usenetApi.regenerateApiKey,
-        onSuccess: r => {
-            setKey(r.api_key);
-            toast.success("New API key made", {description: "Update it in Sonarr and Radarr."});
-        },
-        onError: (e: Error) => toast.error(e.message),
-    });
     const origin = window.location.origin;
     return (
         <SettingsCard id="api" title="Sonarr and Radarr"
@@ -137,17 +128,8 @@ function ApiKeyCard() {
                 <div><p className="text-xs text-default-500">URL base</p><p className="font-mono">/sabnzbd</p></div>
                 <div><p className="text-xs text-default-500">Full URL</p><p className="font-mono truncate">{origin}/sabnzbd/api</p></div>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-                <Input size="sm" className="max-w-md font-mono" aria-label="API key" readOnly value={key ?? "••••••••••••••••••••••••••••••••"}
-                       endContent={key && (
-                           <Button isIconOnly size="sm" variant="light" aria-label="Copy the API key"
-                                   onPress={() => navigator.clipboard.writeText(key).then(() => toast.success("Copied"))}>
-                               <Icon icon="mdi:content-copy" width="16"/>
-                           </Button>
-                       )}/>
-                {!key && <Button size="sm" variant="flat" isLoading={reveal.isPending} onPress={() => reveal.mutate()}>Show</Button>}
-                <Button size="sm" variant="light" color="danger" isLoading={regen.isPending} onPress={() => regen.mutate()}>Make a new key</Button>
-            </div>
+            <ApiKeyField reveal={usenetApi.apiKey} regenerate={usenetApi.regenerateApiKey}
+                         onRegenerated={() => toast.success("New API key made", {description: "Update it in Sonarr and Radarr."})}/>
             <ArrFolderStatus/>
         </SettingsCard>
     );

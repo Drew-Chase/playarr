@@ -109,7 +109,7 @@ const GROUPS: Group[] = [
             {key: "downloader-settings", label: "Downloader", icon: "mdi:newspaper-variant-outline", permission: "settings.manage",
                 description: "News servers, categories, folders and post-processing for Playarr's own downloader"},
             {key: "indexers", label: "Indexers", icon: "mdi:database-cog-outline", permission: "settings.manage",
-                description: "The Newznab indexers searched from Playarr"},
+                description: "The Newznab indexers searched from Playarr, and through it by Sonarr and Radarr"},
         ],
     },
     {
