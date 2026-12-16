@@ -15,6 +15,9 @@ export function versionId(item: PlexMediaItem, param: string | null): number | n
     return index > 0 ? Number(param) : null;
 }
 
+/** Made by Plex's optimizer, not a file of yours. */
+export const isOptimized = (media: PlexMedia) => Number(media.proxyType) === 42;
+
 const RESOLUTIONS: Record<string, string> = {"4k": "4K", "8k": "8K", sd: "SD"};
 
 /** "Director's cut · 1080p HEVC" */

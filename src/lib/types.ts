@@ -234,6 +234,8 @@ export interface PlexMediaItem {
     /** Who performs a track, when that isn't the album's artist. */
     originalTitle?: string;
     librarySectionID?: number;
+    /** A show's folders. */
+    Location?: { path: string }[];
     /** Fields locked against metadata refreshes. */
     Field?: Array<{ name: string; locked: boolean }>;
     /** Position of this entry in a playlist (only on playlist items). */
@@ -248,6 +250,8 @@ export interface PlexMedia {
     id: number;
     /** A name given to the version, for example by Plex's optimizer. */
     title?: string;
+    /** 42 for a version Plex's optimizer made. */
+    proxyType?: number;
     /** "4k", "1080", "720", "sd"… */
     videoResolution?: string;
     duration: number;

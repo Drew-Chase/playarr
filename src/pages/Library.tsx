@@ -7,6 +7,7 @@ import {useLibraryMaintenance, usePlexActivities} from "../hooks/useArr.ts";
 import {useAuth} from "../providers/AuthProvider.tsx";
 import LibraryGrid from "../components/library/LibraryGrid.tsx";
 import {CategoriesTab, FoldersTab, RecommendedTab} from "../components/library/LibraryTabs.tsx";
+import CleanupTab from "../components/library/CleanupTab.tsx";
 import WatchlistTab from "../components/library/WatchlistTab.tsx";
 import CollectionsGrid from "../components/media/CollectionsGrid.tsx";
 import SmartListModal from "../components/media/SmartListModal.tsx";
@@ -53,7 +54,7 @@ function LibraryManageMenu({sectionKey, title}: { sectionKey: string; title: str
     );
 }
 
-type View = "recommended" | "library" | "collections" | "playlists" | "watchlist" | "categories" | "folders";
+type View = "recommended" | "library" | "collections" | "playlists" | "watchlist" | "categories" | "folders" | "cleanup";
 
 export default function Library() {
     const {key = ""} = useParams<{ key: string }>();
@@ -72,6 +73,7 @@ export default function Library() {
     if (video || musical) tabs.push(["playlists", "Playlists"]);
     if (video && !isGuest) tabs.push(["watchlist", "Watchlist"]);
     if (video || musical) tabs.push(["categories", "Categories"], ["folders", "Folders"]);
+    if (video && can("metadata.edit")) tabs.push(["cleanup", "Clean up"]);
     const view = tabs.find(([k]) => k === params.get("tab"))?.[0] ?? "library";
     const playlists = useLibraryPlaylists(view === "playlists" ? key : "", musical ? "audio" : "video");
 
@@ -125,6 +127,7 @@ export default function Library() {
                 <PlaylistsGrid playlists={playlists.data ?? []} isLoading={playlists.isLoading}
                                emptyHint="Choose Select to pick titles and add them to a new playlist, or make a smart playlist that fills itself from rules."/>
             ) : view === "watchlist" ? <WatchlistTab mediaType={library.type === "movie" ? "movie" : "tv"}/>
+                : view === "cleanup" ? <CleanupTab key={key} library={library}/>
                 : view === "recommended" ? <RecommendedTab key={key} library={library}/>
                 : view === "categories" ? <CategoriesTab key={key} library={library}/>
                     : view === "folders" ? <FoldersTab key={key} library={library}/>

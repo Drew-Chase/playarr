@@ -9,6 +9,7 @@ import {isMusic} from "../../lib/music.ts";
 import type {PlexMediaItem} from "../../lib/types.ts";
 import type {ListSource} from "../../hooks/useLibraryBrowse.ts";
 import {useAuth} from "../../providers/AuthProvider.tsx";
+import {MergeModal} from "./VersionsModal.tsx";
 import {AddToCollectionModal, AddToPlaylistModal} from "./SaveToListModal.tsx";
 
 /**
@@ -119,12 +120,15 @@ const plural = (n: number, one: string) => `${n.toLocaleString()} ${n === 1 ? on
 export default function SelectionBar({selection, total}: { selection: Selection; total: number }) {
     const qc = useQueryClient();
     const {can, isGuest} = useAuth();
-    const [dialog, setDialog] = useState<"playlist" | "collection" | null>(null);
+    const [dialog, setDialog] = useState<"playlist" | "collection" | "merge" | null>(null);
     const [busy, setBusy] = useState(false);
     const items = selection.chosen;
     const count = items.length;
     const collectable = items.length > 0 && items.every(i => i.type === "movie" || i.type === "show")
         && new Set(items.map(i => i.librarySectionID)).size <= 1;
+
+    const mergeable = can("metadata.edit") && count > 1 && count <= 51 && ["movie", "show", "artist", "album"].includes(items[0].type)
+        && items.every(i => i.type === items[0].type && i.librarySectionID === items[0].librarySectionID);
 
     const run = async (label: string, done: string, fn: (i: PlexMediaItem) => Promise<unknown>, refresh = true) => {
         setBusy(true);
@@ -144,6 +148,8 @@ export default function SelectionBar({selection, total}: { selection: Selection;
                 return run("Marking", "Marked unwatched:", i => plexApi.unscrobble(i.ratingKey));
             case "refresh":
                 return run("Refreshing", "Refreshing", i => plexApi.refreshItem(i.ratingKey), false);
+            case "merge":
+                return setDialog("merge");
             case "analyze":
                 return run("Analyzing", "Analyzing", i => plexApi.analyzeItem(i.ratingKey), false);
         }
@@ -193,7 +199,7 @@ export default function SelectionBar({selection, total}: { selection: Selection;
                                 </Button>
                             </DropdownTrigger>
                             <DropdownMenu aria-label="Bulk actions" onAction={k => void onAction(String(k))}
-                                          disabledKeys={[...(can("metadata.edit") ? [] : ["refresh", "analyze"]), ...(items.some(isMusic) ? ["watched", "unwatched"] : [])]}>
+                                          disabledKeys={[...(can("metadata.edit") ? [] : ["refresh", "analyze"]), ...(mergeable ? [] : ["merge"]), ...(items.some(isMusic) ? ["watched", "unwatched"] : [])]}>
                                 <DropdownSection title="Your watch status" showDivider>
                                     <DropdownItem key="watched" startContent={<Icon icon="mdi:eye-check-outline" width="18"/>}>Mark as watched</DropdownItem>
                                     <DropdownItem key="unwatched" startContent={<Icon icon="mdi:eye-off-outline" width="18"/>}>Mark as unwatched</DropdownItem>
@@ -207,6 +213,10 @@ export default function SelectionBar({selection, total}: { selection: Selection;
                                                   description="Read the files' streams and bitrate">
                                         Analyze
                                     </DropdownItem>
+                                    <DropdownItem key="merge" startContent={<Icon icon="mdi:call-merge" width="18"/>}
+                                                  description={mergeable ? "Make them versions of one item" : "Pick two or more of the same kind"}>
+                                        Merge
+                                    </DropdownItem>
                                 </DropdownSection>
                             </DropdownMenu>
                         </Dropdown>
@@ -214,6 +224,10 @@ export default function SelectionBar({selection, total}: { selection: Selection;
                 )}
             </AnimatePresence>
             {dialog === "playlist" && <AddToPlaylistModal isOpen onClose={() => setDialog(null)} items={items}/>}
+            {dialog === "merge" && items.length > 1 && <MergeModal items={items} onClose={() => setDialog(null)} onDone={() => {
+                setDialog(null);
+                selection.exit();
+            }}/>}
             {dialog === "collection" && <AddToCollectionModal isOpen onClose={() => setDialog(null)} items={items}/>}
         </>
     );

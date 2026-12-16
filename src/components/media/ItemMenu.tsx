@@ -26,6 +26,7 @@ import AdvancedSettingsModal from "./AdvancedSettingsModal.tsx";
 import DeleteMediaModal from "./DeleteMediaModal.tsx";
 import EditMetadataModal from "./EditMetadataModal.tsx";
 import FixMatchModal from "./FixMatchModal.tsx";
+import VersionsModal from "./VersionsModal.tsx";
 import {AddToCollectionModal, AddToPlaylistModal} from "./SaveToListModal.tsx";
 
 /** Playing from a card, which has no buttons of its own for it. */
@@ -45,7 +46,7 @@ interface MenuProps {
     onWatchedChange?: (watched: boolean) => void;
 }
 
-type Dialog = "manual-search" | "playlist" | "collection" | "subtitles" | "edit" | "match" | "advanced" | "delete-files"
+type Dialog = "manual-search" | "playlist" | "collection" | "subtitles" | "edit" | "match" | "advanced" | "versions" | "delete-files"
     | "arr-edit" | "arr-files" | "arr-rename" | "arr-delete" | "arr-history";
 
 type Action = { key: string; label: string; icon: string; run: () => void; description?: string; danger?: boolean };
@@ -125,6 +126,8 @@ function ItemMenuList({item, playback, isWatched, onWatchedChange, onDialog, ...
             maintains && dialog("edit", "Edit Details & Artwork…", "mdi:pencil"),
             // Plex matches and advanced settings belong to whole titles, not to seasons, episodes or tracks.
             maintains && (isTitle || item.type === "artist" || item.type === "album") && dialog("match", "Fix Match…", "mdi:link-variant"),
+            ((maintains && item.type !== "season" && item.type !== "track") || (can("media.delete") && (item.Media?.length ?? 0) > 1 && !musical))
+                && dialog("versions", maintains && item.type !== "episode" ? "Versions & Merging…" : "Versions…", "mdi:layers-triple-outline"),
             maintains && isTitle && dialog("advanced", "Advanced Settings…", "mdi:tune-variant"),
         ]],
         ["Plex", !isGuest && [
@@ -183,6 +186,8 @@ function ItemDialog({item: listed, dialog, onChange, onDeleted}: {
             return <FixMatchModal item={item} onClose={onClose}/>;
         case "advanced":
             return <AdvancedSettingsModal item={item} onClose={onClose}/>;
+        case "versions":
+            return <VersionsModal item={item} onClose={onClose}/>;
         case "delete-files":
             return <DeleteMediaModal item={item} arr={can("arr.manage") ? arr : undefined} onClose={onClose} onDeleted={onDeleted ?? onClose}/>;
         case "manual-search":

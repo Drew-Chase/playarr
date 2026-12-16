@@ -92,6 +92,8 @@ export interface AddedSubtitle {
     streamId: number | null;
 }
 
+export type CleanupKind = "unmatched" | "duplicates";
+
 export const plexApi = {
     getStatus: () => api.get<{ setup_complete: boolean; version: string; debug: boolean }>("/status"),
 
@@ -322,6 +324,11 @@ export const plexApi = {
     analyzeItem: (id: string) => api.put<{ success: boolean }>(`/metadata/${id}/analyze`),
     deletionPreview: (id: string) => api.get<PlexDeletionPreview>(`/metadata/${id}/deletion`),
     deleteItem: (id: string) => api.delete<{ success: boolean }>(`/metadata/${id}`),
+    mergeItems: (id: string, ids: string[]) => api.put<{ success: boolean }>(`/metadata/${id}/merge`, {ids}),
+    splitItem: (id: string) => api.put<{ success: boolean }>(`/metadata/${id}/split`),
+    deleteVersion: (id: string, mediaId: number) => api.delete<{ success: boolean }>(`/metadata/${id}/media/${mediaId}`),
+    cleanup: (key: string, kind: CleanupKind, start: number, size: number) =>
+        api.get<{ total: number; items: PlexMediaItem[] }>(`/libraries/${key}/cleanup`, {kind, start: String(start), size: String(size)}),
     refreshLibrary: (key: string, force = false) => api.put<{ success: boolean }>(`/libraries/${key}/refresh?force=${force}`),
     analyzeLibrary: (key: string) => api.put<{ success: boolean }>(`/libraries/${key}/analyze`),
     emptyTrash: (key: string) => api.put<{ success: boolean }>(`/libraries/${key}/empty-trash`),
