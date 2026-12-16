@@ -110,22 +110,21 @@ fn is_virtual(interface: &str) -> bool {
 /// them are only meaningful as a difference.
 struct Probe {
     system: System,
-    /// Not every container shows its network counters.
-    networks: Option<Networks>,
+    networks: Networks,
     pid: Option<Pid>,
     last: Instant,
 }
 
 impl Probe {
-    fn new() -> std::result::Result<Self, sysinfo::Error> {
+    fn new() -> Self {
         let mut probe = Self {
-            system: System::new()?,
-            networks: Networks::new_with_refreshed_list().ok(),
+            system: System::new(),
+            networks: Networks::new_with_refreshed_list(),
             pid: sysinfo::get_current_pid().ok(),
             last: Instant::now(),
         };
         probe.refresh();
-        Ok(probe)
+        probe
     }
 
     fn refresh(&mut self) {
@@ -142,8 +141,8 @@ impl Probe {
 
     fn machine(&self) -> Machine {
         Machine {
-            name: System::host_name().ok(),
-            os: System::long_os_version().ok(),
+            name: System::host_name(),
+            os: System::long_os_version(),
             processor: self
                 .system
                 .cpus()
@@ -160,15 +159,10 @@ impl Probe {
         let seconds = self.last.elapsed().as_secs_f64().max(0.001);
         self.last = Instant::now();
         let (mut received, mut sent) = (0, 0);
-        if let Some(networks) = &mut self.networks {
-            networks.refresh(true);
-            for (_, n) in networks
-                .iter()
-                .filter(|(name, _)| !is_virtual(&name.to_string_lossy()))
-            {
-                received += n.received();
-                sent += n.transmitted();
-            }
+        self.networks.refresh(true);
+        for (_, n) in self.networks.iter().filter(|(name, _)| !is_virtual(name)) {
+            received += n.received();
+            sent += n.transmitted();
         }
         let total = self.system.total_memory().max(1) as f32;
         let process = self.pid.and_then(|p| self.system.process(p));
@@ -427,10 +421,8 @@ impl Host {
                 disks.check();
             }
         });
-        let mut probe = match tokio::task::spawn_blocking(Probe::new).await {
-            Ok(Ok(probe)) => probe,
-            Ok(Err(e)) => return warn!("Can't measure this machine: {e}"),
-            Err(_) => return,
+        let Ok(mut probe) = tokio::task::spawn_blocking(Probe::new).await else {
+            return;
         };
         self.with(|s| s.machine = probe.machine());
         let mut tick = tokio::time::interval(EVERY);
@@ -581,7 +573,7 @@ async fn get_host(
             .saturating_sub(minutes * 60 / EVERY.as_secs() as usize);
         Overview {
             machine: s.machine.clone(),
-            uptime: System::uptime().unwrap_or_default(),
+            uptime: System::uptime(),
             samples: thin(&s.samples.make_contiguous()[from..]),
             volumes: s.volumes.clone(),
             alerts: s.alerts.clone(),
@@ -739,7 +731,7 @@ mod tests {
 
     #[test]
     fn this_machine_can_be_measured() {
-        let mut probe = Probe::new().unwrap();
+        let mut probe = Probe::new();
         std::thread::sleep(Duration::from_millis(250));
         let s = probe.sample();
         assert!(
