@@ -1,0 +1,19 @@
+info:
+  name: "Stop sharing the server with someone"
+  type: http
+  seq: 9
+
+http:
+  method: DELETE
+  url: "{{baseUrl}}/plex/shares/:id"
+  params:
+    - name: id
+      value: "0"
+      type: path
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

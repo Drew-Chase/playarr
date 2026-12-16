@@ -143,6 +143,8 @@ Module → routes, as registered in `lib.rs::run()`:
   that masks secret provider fields) and `downloads/settings.rs`
   (`/downloads/clients/{index}/settings`)
 - `users/`: users list, Plex user sync, roles, default role, audit log
+- `watchlist.rs`: each user's watchlist (`/watchlist`), kept in `playarr.db`,
+  not on plex.tv; the shared guest account has none
 - `introdb/`, `status_endpoints.rs`: intro markers and service health
 
 ### Frontend (`src/`)
@@ -162,7 +164,7 @@ Routes: `/` (Home), `/library/:key`, `/detail/:id` (Plex),
 `/detail/tmdb/:mediaType/:tmdbId` and
 `/detail/tmdb/tv/:tmdbId/season/:season` (titles not in Plex),
 `/person/:personId` and `/person/lookup` (cast profiles), `/search`,
-`/calendar`, `/playlists`, `/playlist/:id`, `/collection/:id`, `/player/:id`, and the Server area at
+`/calendar`, `/watchlist`, `/playlists`, `/playlist/:id`, `/collection/:id`, `/player/:id`, and the Server area at
 `/server/:section` (Status, Downloads, Users, Settings and This browser
 groups in a sidebar; `/activity?tab=` and `/users?tab=` redirect into it). The legacy
 `/discover/:mediaType/:tmdbId` redirects to the TMDB detail route.

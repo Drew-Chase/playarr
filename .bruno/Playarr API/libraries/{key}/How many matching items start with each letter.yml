@@ -1,0 +1,26 @@
+info:
+  name: "How many matching items start with each letter"
+  type: http
+  seq: 11
+
+http:
+  method: POST
+  url: "{{baseUrl}}/libraries/:key/letters"
+  params:
+    - name: key
+      value: ""
+      type: path
+  body:
+    type: json
+    data: |-
+      {
+        "filter": {},
+        "watch": "unwatched"
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

@@ -1,0 +1,26 @@
+info:
+  name: "Add a title to your watchlist"
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: "{{baseUrl}}/watchlist"
+  body:
+    type: json
+    data: |-
+      {
+        "ratingKey": "",
+        "mediaType": "movie",
+        "tmdbId": 0,
+        "title": "",
+        "year": 0,
+        "poster": ""
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

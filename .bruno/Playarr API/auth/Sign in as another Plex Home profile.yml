@@ -1,0 +1,25 @@
+info:
+  name: "Sign in as another Plex Home profile"
+  type: http
+  seq: 7
+
+http:
+  method: POST
+  url: "{{baseUrl}}/auth/profiles/:id/switch"
+  params:
+    - name: id
+      value: "0"
+      type: path
+  body:
+    type: json
+    data: |-
+      {
+        "pin": ""
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

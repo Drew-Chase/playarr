@@ -1,0 +1,19 @@
+info:
+  name: "Take a title off your watchlist"
+  type: http
+  seq: 3
+
+http:
+  method: DELETE
+  url: "{{baseUrl}}/watchlist/:id"
+  params:
+    - name: id
+      value: "0"
+      type: path
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

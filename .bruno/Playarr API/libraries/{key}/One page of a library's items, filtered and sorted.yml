@@ -1,0 +1,28 @@
+info:
+  name: "One page of a library's items, filtered and sorted"
+  type: http
+  seq: 10
+
+http:
+  method: POST
+  url: "{{baseUrl}}/libraries/:key/browse"
+  params:
+    - name: key
+      value: ""
+      type: path
+  body:
+    type: json
+    data: |-
+      {
+        "filter": {},
+        "watch": "unwatched",
+        "start": 0,
+        "size": 100
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

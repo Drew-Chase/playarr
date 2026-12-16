@@ -1,0 +1,25 @@
+info:
+  name: "Change the libraries someone can see"
+  type: http
+  seq: 8
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/plex/shares/:id"
+  params:
+    - name: id
+      value: "0"
+      type: path
+  body:
+    type: json
+    data: |-
+      {
+        "libraryIds": []
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

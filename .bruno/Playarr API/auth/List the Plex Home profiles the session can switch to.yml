@@ -1,0 +1,15 @@
+info:
+  name: "List the Plex Home profiles the session can switch to"
+  type: http
+  seq: 6
+
+http:
+  method: GET
+  url: "{{baseUrl}}/auth/profiles"
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
