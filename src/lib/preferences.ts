@@ -18,9 +18,21 @@ export interface HomePrefs {
     hidden: string[];
 }
 
+/** A saved library view: a named set of filters and a sort. */
+export interface SavedView {
+    id: string;
+    name: string;
+    sectionId: string;
+    /** The library page's query string. */
+    query: string;
+    /** Shown in the navigation. */
+    pinned: boolean;
+}
+
 interface Preferences {
     navigation?: Partial<NavigationPrefs>;
     home?: Partial<HomePrefs>;
+    views?: { items?: SavedView[] };
 }
 
 const KEY = ["preferences"];
@@ -41,6 +53,8 @@ export function usePreferences() {
         isLoading,
         navigation: {order: list(data?.navigation?.order), pinned: list(data?.navigation?.pinned), hidden: list(data?.navigation?.hidden)} as NavigationPrefs,
         home: {order: list(data?.home?.order), hidden: list(data?.home?.hidden)} as HomePrefs,
+        views: (Array.isArray(data?.views?.items) ? data.views.items : [])
+            .filter(v => v && typeof v.id === "string" && typeof v.name === "string" && typeof v.sectionId === "string" && typeof v.query === "string"),
         hasNavigation: !!data?.navigation,
         hasHome: !!data?.home,
     };

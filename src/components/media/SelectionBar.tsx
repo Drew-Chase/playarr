@@ -6,22 +6,29 @@ import {useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
 import {plexApi} from "../../lib/plex.ts";
 import type {PlexMediaItem} from "../../lib/types.ts";
+import type {ListSource} from "../../hooks/useLibraryBrowse.ts";
 import {useAuth} from "../../providers/AuthProvider.tsx";
 import {AddToCollectionModal, AddToPlaylistModal} from "./SaveToListModal.tsx";
 
 /**
- * Which items are selected, in order, with click and shift-click range
- * selection over `items` (the list as shown).
+ * Which items are selected, with click and shift-click range selection over
+ * `source` (the list as shown). Only part of the list may be loaded; a range
+ * or "select all" reads the rest.
  */
-export function useSelection(items: PlexMediaItem[]) {
+export function useSelection(source: ListSource) {
     const [active, setActive] = useState(false);
-    const [selected, setSelected] = useState<Set<string>>(new Set());
+    const [selected, setSelected] = useState<Map<string, PlexMediaItem>>(new Map());
+    const [loading, setLoading] = useState(false);
     // The last item clicked, where a shift-click range starts.
     const anchor = useRef<number | null>(null);
+    // Leaving selection while items load drops what comes in late.
+    const session = useRef(0);
 
     const exit = useCallback(() => {
+        session.current++;
         setActive(false);
-        setSelected(new Set());
+        setSelected(new Map());
+        setLoading(false);
         anchor.current = null;
     }, []);
 
@@ -34,35 +41,45 @@ export function useSelection(items: PlexMediaItem[]) {
         return () => window.removeEventListener("keydown", onKey);
     }, [active, exit]);
 
+    const addRange = async (from: number, to: number) => {
+        const mine = session.current;
+        setLoading(true);
+        try {
+            const items = await source.load(from, to);
+            if (mine === session.current) setSelected(prev => new Map([...prev, ...items.map(i => [i.ratingKey, i] as const)]));
+        } catch (e) {
+            if (mine === session.current) toast.error("Couldn't select everything", {description: e instanceof Error ? e.message : undefined});
+        } finally {
+            if (mine === session.current) setLoading(false);
+        }
+    };
+
     const toggle = (index: number, range: boolean) => {
-        const key = items[index]?.ratingKey;
-        if (!key) return;
+        const item = source.itemAt(index);
+        if (!item) return;
         const from = anchor.current;
         anchor.current = index;
+        if (range && from != null) {
+            void addRange(Math.min(from, index), Math.max(from, index));
+            return;
+        }
         setSelected(prev => {
-            const next = new Set(prev);
-            if (range && from != null) {
-                const [a, b] = from < index ? [from, index] : [index, from];
-                for (let i = a; i <= b; i++) next.add(items[i].ratingKey);
-            } else if (next.has(key)) {
-                next.delete(key);
-            } else {
-                next.add(key);
-            }
+            const next = new Map(prev);
+            if (!next.delete(item.ratingKey)) next.set(item.ratingKey, item);
             return next;
         });
     };
 
-    const chosen = items.filter(i => selected.has(i.ratingKey));
     return {
         active,
+        loading,
         start: () => setActive(true),
         exit,
         toggle,
         isSelected: (key: string) => selected.has(key),
-        selectAll: () => setSelected(new Set(items.map(i => i.ratingKey))),
-        clear: () => setSelected(new Set()),
-        chosen,
+        selectAll: () => void addRange(0, source.total - 1),
+        clear: () => setSelected(new Map()),
+        chosen: [...selected.values()],
     };
 }
 
@@ -146,7 +163,7 @@ export default function SelectionBar({selection, total}: { selection: Selection;
                         <span className="px-2 text-sm font-semibold tabular-nums whitespace-nowrap" aria-live="polite">
                             {count.toLocaleString()} selected
                         </span>
-                        <Button size="sm" radius="full" variant="light" className="text-default-500 hidden sm:inline-flex"
+                        <Button size="sm" radius="full" variant="light" className="text-default-500 hidden sm:inline-flex" isLoading={selection.loading}
                                 onPress={count === total ? selection.clear : selection.selectAll}>
                             {count === total ? "Clear" : `Select all ${total.toLocaleString()}`}
                         </Button>

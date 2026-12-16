@@ -7,7 +7,7 @@ import {useNowPlaying} from "../hooks/useArr.ts";
 import {countActiveDownloads, useDownloads} from "../hooks/useDownloads.ts";
 import {useWatchPartyContext} from "../providers/WatchPartyProvider.tsx";
 import {useLibraries} from "../hooks/usePlex.ts";
-import {navigationLibraries, usePreferences} from "../lib/preferences.ts";
+import {navigationLibraries, usePreferences, type SavedView} from "../lib/preferences.ts";
 import {useServerHome} from "../pages/Server.tsx";
 import DownloadsModal from "./downloads/DownloadsModal.tsx";
 import Logo from "./Logo.tsx";
@@ -87,7 +87,13 @@ export default function Navigation()
     const solid = scrolled || isMenuOpen;
 
     // The user's order, pins and hidden libraries (Server › Home & navigation).
-    const {navigation: navPrefs} = usePreferences();
+    const {navigation: navPrefs, views} = usePreferences();
+    const pinnedViews = views.filter(v => v.pinned && libraries?.some(l => l.key === v.sectionId));
+    const viewPath = (v: SavedView) => `/library/${v.sectionId}?${v.query}`;
+    const here = location.pathname + location.search;
+    // A pinned view is its own destination, so its library's pill stays off there
+    const onView = pinnedViews.some(v => viewPath(v) === here);
+    const inLibrary = (key: string) => !onView && location.pathname === `/library/${key}`;
     const {visible: navLibraries, pinned: pinnedLibraries, unpinned} = navigationLibraries(libraries, navPrefs);
     const movieLibraries = unpinned.filter(l => l.type === "movie");
     const tvLibraries = unpinned.filter(l => l.type === "show");
@@ -126,9 +132,15 @@ export default function Navigation()
 
                     {pinnedLibraries.map(lib => (
                         <NavbarItem key={`pin-${lib.key}`}>
-                            <Link to={`/library/${lib.key}`} className={pillClass(location.pathname === `/library/${lib.key}`)}>
+                            <Link to={`/library/${lib.key}`} className={pillClass(inLibrary(lib.key))}>
                                 {lib.title}
                             </Link>
+                        </NavbarItem>
+                    ))}
+
+                    {pinnedViews.map(v => (
+                        <NavbarItem key={`view-${v.id}`}>
+                            <Link to={viewPath(v)} className={pillClass(viewPath(v) === here)}>{v.name}</Link>
                         </NavbarItem>
                     ))}
 
@@ -136,7 +148,7 @@ export default function Navigation()
                         <NavbarItem>
                             <Link
                                 to={`/library/${movieLibraries[0].key}`}
-                                className={pillClass(location.pathname === `/library/${movieLibraries[0].key}`)}
+                                className={pillClass(inLibrary(movieLibraries[0].key))}
                             >
                                 {movieLibraries[0].title}
                             </Link>
@@ -149,7 +161,7 @@ export default function Navigation()
                                         variant="light"
                                         size="sm"
                                         radius="full"
-                                        className={`h-auto min-w-0 ${pillClass(movieLibraries.some(l => location.pathname === `/library/${l.key}`))}`}
+                                        className={`h-auto min-w-0 ${pillClass(movieLibraries.some(l => inLibrary(l.key)))}`}
                                         endContent={<Icon icon="mdi:chevron-down" width="16"/>}
                                     >
                                         Movies
@@ -170,7 +182,7 @@ export default function Navigation()
                         <NavbarItem>
                             <Link
                                 to={`/library/${tvLibraries[0].key}`}
-                                className={pillClass(location.pathname === `/library/${tvLibraries[0].key}`)}
+                                className={pillClass(inLibrary(tvLibraries[0].key))}
                             >
                                 {tvLibraries[0].title}
                             </Link>
@@ -183,7 +195,7 @@ export default function Navigation()
                                         variant="light"
                                         size="sm"
                                         radius="full"
-                                        className={`h-auto min-w-0 ${pillClass(tvLibraries.some(l => location.pathname === `/library/${l.key}`))}`}
+                                        className={`h-auto min-w-0 ${pillClass(tvLibraries.some(l => inLibrary(l.key)))}`}
                                         endContent={<Icon icon="mdi:chevron-down" width="16"/>}
                                     >
                                         TV Shows
@@ -351,6 +363,18 @@ export default function Navigation()
                                     width="18"
                                 />
                                 {lib.title}
+                            </Link>
+                        </NavbarMenuItem>
+                    ))}
+                    {pinnedViews.map(v => (
+                        <NavbarMenuItem key={v.id}>
+                            <Link
+                                to={viewPath(v)}
+                                className={`flex items-center gap-3 w-full px-3 py-2.5 rounded-xl hover:bg-white/5 font-medium ${viewPath(v) === here ? "text-primary" : "text-foreground"}`}
+                                onClick={() => setIsMenuOpen(false)}
+                            >
+                                <Icon icon="mdi:bookmark-outline" width="18"/>
+                                {v.name}
                             </Link>
                         </NavbarMenuItem>
                     ))}
