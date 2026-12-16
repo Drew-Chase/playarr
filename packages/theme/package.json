@@ -1,0 +1,17 @@
+{
+  "name": "@playarr/theme",
+  "private": true,
+  "version": "2.3.0",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "description": "Playarr's look as plain values: colors, radii, spacing, type and focus, for the web's Tailwind/HeroUI setup and the native apps",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "5.7.3"
+  }
+}

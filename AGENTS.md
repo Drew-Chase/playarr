@@ -253,8 +253,9 @@ metadata also get a Clean up tab there, for unmatched items and duplicates.
 - Package manager: **pnpm** (not npm or yarn).
 - UI components: **HeroUI** (`@heroui/react`) with **Tailwind CSS**; icons from
   `@iconify-icon/react` with the `mdi:` prefix.
-- Dark/light theme uses Tailwind's class strategy; custom colors live in
-  `apps/web/tailwind.config.js`.
+- Dark/light theme uses Tailwind's class strategy; colors, radii, type and focus come from
+  `packages/theme` (`@playarr/theme`), which `apps/web/tailwind.config.js` turns into
+  the HeroUI theme and the native apps use directly. Change the look there.
 - Config secrets are never exposed through the API; `RedactedAppConfig` hides
   tokens and keys.
 
