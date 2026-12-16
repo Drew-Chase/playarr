@@ -212,7 +212,10 @@ export interface PlexMediaItem {
     parentRatingKey?: string;
     leafCount?: number;
     childCount?: number;
+    /** The files of the title; more than one when it has versions. */
     Media?: PlexMedia[];
+    /** "Director's Cut"; Plex keeps each edition as an item of its own. */
+    editionTitle?: string;
     Role?: PlexRole[];
     Director?: PlexTag[];
     Writer?: PlexTag[];
@@ -235,6 +238,10 @@ export interface PlexMediaItem {
 
 export interface PlexMedia {
     id: number;
+    /** A name given to the version, for example by Plex's optimizer. */
+    title?: string;
+    /** "4k", "1080", "720", "sd"… */
+    videoResolution?: string;
     duration: number;
     bitrate: number;
     width: number;
@@ -457,6 +464,8 @@ export interface WatchRoom {
     host_user_id: number;
     host_username: string;
     media_id: string;
+    /** Id of the version everyone plays; absent or null means the first one. */
+    media_version?: number | null;
     media_title: string | null;
     position_ms: number;
     duration_ms: number;
@@ -512,17 +521,17 @@ export type WsMessage =
     | ({ type: "pause" } & PlaybackBroadcast)
     | ({ type: "seek" } & PlaybackBroadcast)
     | {
-        type: "media_change"; media_id: string; title?: string | null; duration_ms?: number;
+        type: "media_change"; media_id: string; media_version?: number | null; title?: string | null; duration_ms?: number;
         /** Start offset (resume point) for the new media. */
         position_ms?: number; user_id?: number; username?: string; seq?: number
     }
     // State sync: server → client
     | {
         type: "heartbeat"; position_ms: number; is_paused: boolean; status: WatchPartyStatus;
-        media_id: string; seq: number; buffering_user_ids: number[]; timestamp: number
+        media_id: string; media_version?: number | null; seq: number; buffering_user_ids: number[]; timestamp: number
     }
     | {
-        type: "room_state"; media_id: string; media_title?: string | null; position_ms: number;
+        type: "room_state"; media_id: string; media_version?: number | null; media_title?: string | null; position_ms: number;
         is_paused: boolean; status: WatchPartyStatus; seq: number; buffering_user_ids: number[];
         participants: WsParticipantInfo[]; episode_queue: string[]
     }

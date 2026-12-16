@@ -1,4 +1,4 @@
-import {useLocation, useNavigate, useParams} from "react-router-dom";
+import {Link, useLocation, useNavigate, useParams, useSearchParams} from "react-router-dom";
 import {useRef, useState} from "react";
 import {AnimatePresence} from "framer-motion";
 import {Button, Chip, Dropdown, DropdownItem, DropdownMenu, DropdownSection, DropdownTrigger, Progress, Spinner, Tooltip} from "@heroui/react";
@@ -30,6 +30,8 @@ import TrailerModal, {type TrailerSource} from "../components/media/TrailerModal
 import WatchlistButton from "../components/media/WatchlistButton.tsx";
 import {plexTitle} from "../hooks/useWatchlist.ts";
 import {plexApi} from "../lib/plex.ts";
+import {findVersion, playerPath} from "../lib/versions.ts";
+import VersionPicker from "../components/media/VersionPicker.tsx";
 import {api} from "../lib/api.ts";
 import {formatDuration, plexImage, plexThumb, shuffleArray} from "../lib/utils.ts";
 import {useAuth} from "../providers/AuthProvider.tsx";
@@ -175,8 +177,38 @@ function CollectionTags({item}: { item: PlexMediaItem }) {
     );
 }
 
+/** The version picked on this page (`v`), if it is one of the item's. */
+function useChosenVersion(item: PlexMediaItem): string | null {
+    const [params] = useSearchParams();
+    const id = params.get("v");
+    return item.Media?.some(m => String(m.id) === id) ? id : null;
+}
+
+/** Which edition this is, with links to the movie's other ones. */
+function Editions({item}: { item: PlexMediaItem }) {
+    const {data} = useQuery({
+        queryKey: ["plex", "editions", item.ratingKey],
+        queryFn: () => plexApi.getEditions(item.ratingKey),
+        enabled: item.type === "movie",
+        staleTime: 5 * 60_000,
+    });
+    // The same movie in two libraries isn't an edition
+    if (!item.editionTitle && !data?.some(e => e.editionTitle)) return null;
+    return (
+        <nav aria-label="Editions" className="flex flex-wrap items-center gap-2 mt-3 text-sm">
+            <span aria-current="page" className="rounded-full bg-primary/15 text-primary font-semibold px-3 py-1">{item.editionTitle || "Standard edition"}</span>
+            {data?.map(e => (
+                <Link key={e.ratingKey} to={`/detail/${e.ratingKey}`} className="rounded-full bg-content2 hover:bg-content3 font-medium px-3 py-1 transition-colors">
+                    {e.editionTitle || "Standard edition"}
+                </Link>
+            ))}
+        </nav>
+    );
+}
+
 function MediaInfo({item}: { item: PlexMediaItem }) {
-    const media = item.Media?.[0];
+    const version = useChosenVersion(item);
+    const media = findVersion(item, Number(version));
     if (!media) return null;
 
     const resolution = media.height >= 2160 ? "4K" :
@@ -339,6 +371,7 @@ function PlayablePoster({src, alt, playTarget, className, containerClassName}: {
 }) {
     const navigate = useNavigate();
     const location = useLocation();
+    const version = useChosenVersion(playTarget);
     const [showResumeModal, setShowResumeModal] = useState(false);
 
     const {requestPlay} = usePlayer();
@@ -347,7 +380,7 @@ function PlayablePoster({src, alt, playTarget, className, containerClassName}: {
             if (playTarget.viewOffset && playTarget.duration) {
                 setShowResumeModal(true);
             } else {
-                navigate(`/player/${playTarget.ratingKey}?from=${encodeURIComponent(location.pathname)}`);
+                navigate(playerPath(playTarget.ratingKey, {version, from: location.pathname}));
             }
         });
     };
@@ -368,6 +401,7 @@ function PlayablePoster({src, alt, playTarget, className, containerClassName}: {
                 ratingKey={playTarget.ratingKey}
                 viewOffset={playTarget.viewOffset!}
                 duration={playTarget.duration!}
+                version={version}
             />
         </>
     );
@@ -424,6 +458,7 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
 
     // For shows/seasons, use the on-deck episode for playback
     const playTarget = onDeckEpisode ?? item;
+    const version = useChosenVersion(playTarget);
     const playProgress = playTarget.viewOffset && playTarget.duration
         ? (playTarget.viewOffset / playTarget.duration) * 100
         : 0;
@@ -437,7 +472,7 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
             if (showResume && playTarget.duration) {
                 setShowResumeModal(true);
             } else {
-                navigate(`/player/${playTarget.ratingKey}?from=${encodeURIComponent(location.pathname)}`);
+                navigate(playerPath(playTarget.ratingKey, {version, from: location.pathname}));
             }
         });
     };
@@ -495,6 +530,7 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
             >
                 {playLabel}
             </Button>
+            {playTarget === item && <VersionPicker item={item}/>}
             {isTitle && <WatchlistButton title={plexTitle(item)}/>}
             {isCollectionType && (
                 <Tooltip content="Shuffle and play">
@@ -683,6 +719,7 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
                 ratingKey={playTarget.ratingKey}
                 viewOffset={playTarget.viewOffset!}
                 duration={playTarget.duration!}
+                version={version}
             />
             <TrailerModal
                 isOpen={trailerOpen}
@@ -902,6 +939,7 @@ export default function Detail() {
                             {/* Info */}
                             <div className="flex-1 pt-4 md:pt-12">
                                 <MetadataInfo item={item}/>
+                                <Editions item={item}/>
                                 {item.studio && (
                                     <p className="text-sm text-default-400 mt-1">{item.studio}</p>
                                 )}

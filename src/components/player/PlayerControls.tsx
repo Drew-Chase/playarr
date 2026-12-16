@@ -1,7 +1,7 @@
 import {Button, Tooltip} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {formatTimestamp} from "../../lib/utils.ts";
-import type {BifData, PlexChapter, PlexStream, WatchPartyParticipant} from "../../lib/types.ts";
+import type {BifData, PlexChapter, PlexMedia, PlexStream, WatchPartyParticipant} from "../../lib/types.ts";
 import PlayerSettingsMenu, {type QualityGroup} from "./PlayerSettingsMenu.tsx";
 import SeekBar, {type TimelineMarker} from "./SeekBar.tsx";
 import ParticipantsPopover from "./ParticipantsPopover.tsx";
@@ -35,6 +35,9 @@ interface PlayerControlsProps
     audioStreams: PlexStream[];
     quality: string;
     qualityGroups?: QualityGroup[];
+    versions?: PlexMedia[];
+    versionId?: number;
+    onVersionChange?: (id: number) => void;
     bifData: BifData | null;
     onTogglePlay: () => void;
     onSeek: (time: number) => void;
@@ -77,6 +80,9 @@ export default function PlayerControls({
                                            audioStreams,
                                            quality,
                                            qualityGroups,
+                                           versions,
+                                           versionId,
+                                           onVersionChange,
                                            bifData,
                                            onTogglePlay,
                                            onSeek,
@@ -210,6 +216,9 @@ export default function PlayerControls({
                         audioStreams={audioStreams}
                         quality={quality}
                         qualityGroups={qualityGroups}
+                        versions={versions}
+                        versionId={versionId}
+                        onVersionChange={onVersionChange}
                         onQualityChange={onQualityChange}
                         onSubtitleSelect={onSubtitleSelect}
                         onAudioSelect={onAudioSelect}

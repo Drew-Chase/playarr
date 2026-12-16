@@ -122,20 +122,24 @@ export const plexApi = {
             type: mediaType,
         }),
 
-    getStreamUrl: (id: string, quality?: string, directPlay = true, directStream = false) =>
+    getStreamUrl: (id: string, quality?: string, directPlay = true, directStream = false, version?: number | null) =>
         api.get<StreamInfo>(`/media/${id}/stream`, {
             ...(quality ? { quality } : {}),
             direct_play: directPlay.toString(),
             ...(directStream ? { direct_stream: "true" } : {}),
+            ...(version ? { version: String(version) } : {}),
         }, sessionHeaders),
 
     /** Ping a Plex transcode session to keep it alive during pause. */
     pingTranscode: (sessionId: string) =>
         api.get(`/media/transcode-ping/${sessionId}`, undefined, sessionHeaders),
 
-    getBifData: async (id: string): Promise<ArrayBuffer | null> => {
+    /** The other editions of a movie, such as a Director's Cut. */
+    getEditions: (id: string) => api.get<{ ratingKey: string; title: string; editionTitle: string | null }[]>(`/media/${id}/editions`),
+
+    getBifData: async (id: string, version?: number | null): Promise<ArrayBuffer | null> => {
         try {
-            const response = await fetch(`/api/media/${id}/bif`, { credentials: "same-origin" });
+            const response = await fetch(`/api/media/${id}/bif${version ? `?version=${version}` : ""}`, { credentials: "same-origin" });
             if (!response.ok) return null;
             return response.arrayBuffer();
         } catch {

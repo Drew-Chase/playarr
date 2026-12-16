@@ -3,6 +3,7 @@ import {useNavigate, useParams, useSearchParams} from "react-router-dom";
 import {Spinner} from "@heroui/react";
 import {useMetadata, useChildren, useAllEpisodes} from "../hooks/usePlex.ts";
 import {usePlayer} from "../providers/PlayerProvider.tsx";
+import {versionId} from "../lib/versions.ts";
 import type {PlexMediaItem} from "../lib/types.ts";
 import VideoPlayer from "../components/player/VideoPlayer.tsx";
 import QueueConflictDialog from "../components/player/QueueConflictDialog.tsx";
@@ -23,6 +24,11 @@ export default function Player() {
     const lastItemRef = useRef<PlexMediaItem | null>(null);
     if (data) lastItemRef.current = data;
     const item = data ?? lastItemRef.current;
+
+    // While the next title loads the previous one stays on screen, and the link
+    // already says what comes next, so keep playing the same version until then.
+    const versionRef = useRef<number | null>(null);
+    if (item && item.ratingKey === id) versionRef.current = versionId(item, searchParams.get("v"));
 
     // The queue only drives navigation while the playing item is part of it.
     // A stale queue must not take over playback of something started elsewhere.
@@ -108,6 +114,7 @@ export default function Player() {
         <>
             <VideoPlayer
                 item={item}
+                version={versionRef.current}
                 onNext={onNext}
                 onPrevious={onPrevious}
                 hasNext={hasNext}

@@ -2,6 +2,7 @@ import {Avatar, AvatarGroup, Button} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {motion} from "framer-motion";
 import {useNavigate} from "react-router-dom";
+import {playerPath} from "../../lib/versions.ts";
 import {useWatchPartyContext} from "../../providers/WatchPartyProvider.tsx";
 
 export default function WatchPartyOverlay() {
@@ -44,7 +45,7 @@ export default function WatchPartyOverlay() {
                             size="sm"
                             variant="flat"
                             color="primary"
-                            onPress={() => navigate(`/player/${activeRoom.media_id}`)}
+                            onPress={() => navigate(playerPath(activeRoom.media_id, {version: activeRoom.media_version ? String(activeRoom.media_version) : null}))}
                             startContent={<Icon icon="mdi:play-circle" width="14"/>}
                         >
                             Watch

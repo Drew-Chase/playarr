@@ -6,6 +6,7 @@ import {plexApi} from "../../lib/plex.ts";
 import {checkDirectPlayability, type PlayRecommendation} from "../../lib/codec-support.ts";
 import {QUALITY_GROUPS, ALL_QUALITY_KEYS} from "./PlayerSettingsMenu.tsx";
 import {parseBif} from "../../lib/bif-parser.ts";
+import {findVersion, playerPath} from "../../lib/versions.ts";
 import type {PlexMediaItem, StreamInfo, PlexStream, BifData, WsMessage} from "../../lib/types.ts";
 import {useAuth} from "../../providers/AuthProvider.tsx";
 import {usePlayer} from "../../providers/PlayerProvider.tsx";
@@ -30,6 +31,8 @@ const RATE_CHANGE_INTERVAL_MS = 2000;
 
 interface VideoPlayerProps {
     item: PlexMediaItem;
+    /** Id of the version to play, or null for the first one. */
+    version: number | null;
     onNext?: () => void;
     onPrevious?: () => void;
     hasNext?: boolean;
@@ -37,11 +40,12 @@ interface VideoPlayerProps {
     episodes?: PlexMediaItem[];
 }
 
-export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevious, episodes}: VideoPlayerProps) {
+export default function VideoPlayer({item, version, onNext, onPrevious, hasNext, hasPrevious, episodes}: VideoPlayerProps) {
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
     const startTimeParam = searchParams.get("t");
     const fromParam = searchParams.get("from");
+    const versionParam = searchParams.get("v");
     const backPath = fromParam || "/";
     const {isGuest, user} = useAuth();
     const {isDrawerOpen, isQueueActive, isShuffled, toggleShuffle, clearQueue} = usePlayer();
@@ -62,6 +66,8 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
     const sourceNodeRef = useRef<MediaElementAudioSourceNode | null>(null);
 
     const currentRatingKeyRef = useRef<string>(item.ratingKey);
+    const currentVersionRef = useRef(version);
+    currentVersionRef.current = version;
     const bufferingTimerRef = useRef<number | null>(null);
     // True while this client has told the room it is buffering.
     const localBufferingRef = useRef(false);
@@ -159,17 +165,17 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
 
     // Check if direct play / directstream is possible for this item
     const playRecommendation: PlayRecommendation = useMemo(() => {
-        const media = item.Media?.[0];
+        const media = findVersion(item, version);
         if (!media) return "transcode";
         return checkDirectPlayability(media.videoCodec, media.audioCodec, media.container).recommendation;
-    }, [item.Media]);
+    }, [item, version]);
 
     // Only show "Original" when the browser can handle direct play or directstream
     const availableQualityGroups = useMemo(() => {
         if (playRecommendation === "transcode") {
             return QUALITY_GROUPS.filter(g => g.resolution !== "original");
         }
-        const media = item.Media?.[0];
+        const media = findVersion(item, version);
         if (media) {
             const bitrate = media.bitrate >= 1000
                 ? `${(media.bitrate / 1000).toFixed(1)} Mbps`
@@ -180,7 +186,7 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
             );
         }
         return QUALITY_GROUPS;
-    }, [playRecommendation, item.Media]);
+    }, [playRecommendation, item, version]);
 
     // If saved quality is "original" but it's not available, fall back to highest transcode
     useEffect(() => {
@@ -312,13 +318,13 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
     // Load BIF data for timeline previews
     useEffect(() => {
         let cancelled = false;
-        plexApi.getBifData(item.ratingKey).then((buffer) => {
+        plexApi.getBifData(item.ratingKey, version).then((buffer) => {
             if (cancelled || !buffer) return;
             const parsed = parseBif(buffer);
             setBifData(parsed);
         });
         return () => { cancelled = true; };
-    }, [item.ratingKey]);
+    }, [item.ratingKey, version]);
 
     // Keep current ratingKey ref in sync
     currentRatingKeyRef.current = item.ratingKey;
@@ -353,7 +359,7 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
             abortController.abort();
             cleanup();
         };
-    }, [item.ratingKey, quality, streamReloadKey]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [item.ratingKey, version, quality, streamReloadKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const loadStream = async (signal?: AbortSignal) => {
         const video = videoRef.current;
@@ -380,12 +386,12 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
             if (quality === "original") {
                 // "Original" is only available when codec check passed (direct or directstream)
                 if (playRecommendation === "directstream") {
-                    info = await plexApi.getStreamUrl(item.ratingKey, quality, false, true);
+                    info = await plexApi.getStreamUrl(item.ratingKey, quality, false, true, version);
                 } else {
-                    info = await plexApi.getStreamUrl(item.ratingKey, quality, true);
+                    info = await plexApi.getStreamUrl(item.ratingKey, quality, true, false, version);
                 }
             } else {
-                info = await plexApi.getStreamUrl(item.ratingKey, quality, false);
+                info = await plexApi.getStreamUrl(item.ratingKey, quality, false, false, version);
             }
         } catch (err) {
             console.warn("Failed to get stream URL, falling back to transcode:", err);
@@ -777,8 +783,8 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
             setRemote(seed.position_ms, seed.status === "watching", seed.receivedAt);
         }
 
-        const goToMedia = (mediaId: string) => {
-            navigate(`/player/${mediaId}${fromParam ? `?from=${encodeURIComponent(fromParam)}` : ""}`, {replace: true});
+        const goToMedia = (mediaId: string, mediaVersion?: number | null) => {
+            navigate(playerPath(mediaId, {version: mediaVersion ? String(mediaVersion) : null, from: fromParam}), {replace: true});
         };
 
         // True while this user asked the room to switch to the current item
@@ -786,12 +792,15 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
         // drag us back to the previous media.
         const awaitingOwnMediaChange = () => {
             const pending = watchPartyRef.current?.pendingMediaRef.current;
-            return !!pending && pending.mediaId === currentRatingKeyRef.current && Date.now() - pending.at < 5000;
+            return !!pending && pending.mediaId === currentRatingKeyRef.current
+                && pending.version === currentVersionRef.current && Date.now() - pending.at < 5000;
         };
 
         // Playback messages (play/pause/seek) describe the room's media; ignore
         // them if the room is on something else (we're about to navigate).
-        const roomOnThisMedia = () => watchPartyRef.current?.playbackRef.current?.media_id === currentRatingKeyRef.current;
+        const isThisMedia = (m: { media_id?: string; media_version?: number | null } | null | undefined) =>
+            m?.media_id === currentRatingKeyRef.current && (m.media_version ?? null) === currentVersionRef.current;
+        const roomOnThisMedia = () => isThisMedia(watchPartyRef.current?.playbackRef.current);
 
         const handlePartyEvent = (msg: WsMessage) => {
             const video = videoRef.current;
@@ -801,8 +810,8 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
                 case "heartbeat":
                 case "room_state":
                     bufferingIdsRef.current = msg.buffering_user_ids;
-                    if (msg.media_id && msg.media_id !== currentRatingKeyRef.current) {
-                        if (!awaitingOwnMediaChange()) goToMedia(msg.media_id);
+                    if (msg.media_id && !isThisMedia(msg)) {
+                        if (!awaitingOwnMediaChange()) goToMedia(msg.media_id, msg.media_version);
                         break;
                     }
                     setRemote(msg.position_ms, !msg.is_paused);
@@ -820,7 +829,7 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
                     break;
                 case "media_change":
                     bufferingIdsRef.current = [];
-                    if (msg.media_id === currentRatingKeyRef.current) {
+                    if (isThisMedia(msg)) {
                         // Our own media change echoed back: hold at the start offset until the room starts.
                         setRemote(msg.position_ms ?? 0, false);
                         applySync();
@@ -856,9 +865,13 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
         const wp = watchPartyRef.current;
         if (!isInPartyRef.current || !wp) return;
         const roomMedia = wp.playbackRef.current?.media_id ?? wp.activeRoom?.media_id;
-        if (roomMedia === item.ratingKey) return;
-        wp.sendMediaChange(item.ratingKey, item.title, item.duration, Math.floor(localStartPosition() * 1000));
-    }, [item.ratingKey]); // eslint-disable-line react-hooks/exhaustive-deps
+        const roomVersion = (wp.playbackRef.current ?? wp.activeRoom)?.media_version ?? null;
+        // A link that names no version means whichever the room plays; the next
+        // heartbeat brings this player to it.
+        if (roomMedia === item.ratingKey && (roomVersion === version || !versionParam)) return;
+        const start = savedPositionRef.current > 0 ? savedPositionRef.current : localStartPosition();
+        wp.sendMediaChange(item.ratingKey, version, item.title, item.duration, Math.floor(start * 1000));
+    }, [item.ratingKey, version]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Watch party: detect connection loss (heartbeats arrive at least every 2s)
     useEffect(() => {
@@ -1332,6 +1345,12 @@ export default function VideoPlayer({item, onNext, onPrevious, hasNext, hasPrevi
                 audioStreams={audioStreams}
                 quality={quality}
                 qualityGroups={availableQualityGroups}
+                versions={item.Media}
+                versionId={Number(findVersion(item, version)?.id)}
+                onVersionChange={id => {
+                    savedPositionRef.current = videoRef.current?.currentTime ?? 0;
+                    navigate(playerPath(item.ratingKey, {version: String(id), from: fromParam}), {replace: true});
+                }}
                 bifData={bifData}
                 onTogglePlay={togglePlay}
                 onSeek={handleSeek}

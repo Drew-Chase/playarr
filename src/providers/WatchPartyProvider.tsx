@@ -25,6 +25,8 @@ import PartyActivityFeed from "../components/watch-party/PartyActivityFeed.tsx";
  */
 export interface PartyPlayback {
     media_id: string;
+    /** Version of the media, or null for the first one. */
+    media_version: number | null;
     position_ms: number;
     is_paused: boolean;
     status: WatchPartyStatus;
@@ -37,6 +39,12 @@ export interface PartyPlayback {
 export function expectedPartyPosition(p: PartyPlayback): number {
     const elapsed = p.status === "watching" ? performance.now() - p.receivedAt : 0;
     return (p.position_ms + elapsed) / 1000;
+}
+
+interface PendingMedia {
+    mediaId: string;
+    version: number | null;
+    at: number;
 }
 
 interface WatchPartyContextType {
@@ -54,7 +62,7 @@ interface WatchPartyContextType {
     sendPause: (positionMs: number) => void;
     sendSeek: (positionMs: number) => void;
     sendNavigate: (mediaId: string) => void;
-    sendMediaChange: (mediaId: string, title: string | undefined, durationMs: number | undefined, startMs: number) => void;
+    sendMediaChange: (mediaId: string, version: number | null, title: string | undefined, durationMs: number | undefined, startMs: number) => void;
     sendSyncRequest: () => void;
     sendBuffering: () => void;
     sendBufferingEnd: () => void;
@@ -68,7 +76,7 @@ interface WatchPartyContextType {
     onPlayerEvent: React.MutableRefObject<((msg: WsMessage) => void) | null>;
     playbackRef: React.MutableRefObject<PartyPlayback | null>;
     /** Media this client asked the room to switch to and is awaiting the echo of. */
-    pendingMediaRef: React.MutableRefObject<{ mediaId: string; at: number } | null>;
+    pendingMediaRef: React.MutableRefObject<PendingMedia | null>;
     /** The player installs a callback reporting its state for keepalive pings. */
     playerStatusRef: React.MutableRefObject<(() => ClientStatus) | null>;
 }
@@ -97,7 +105,7 @@ export default function WatchPartyProvider({children}: { children: React.ReactNo
 
     const onPlayerEvent = useRef<((msg: WsMessage) => void) | null>(null);
     const playbackRef = useRef<PartyPlayback | null>(null);
-    const pendingMediaRef = useRef<{ mediaId: string; at: number } | null>(null);
+    const pendingMediaRef = useRef<PendingMedia | null>(null);
     const playerStatusRef = useRef<(() => ClientStatus) | null>(null);
     // Ref to access send() inside handleWsMessage without a circular dependency
     const sendRef = useRef<(msg: WsMessage) => void>(() => {});
@@ -187,6 +195,7 @@ export default function WatchPartyProvider({children}: { children: React.ReactNo
                 lastSeqRef.current = msg.seq;
                 setPlayback({
                     media_id: msg.media_id,
+                    media_version: msg.media_version ?? null,
                     position_ms: msg.position_ms,
                     is_paused: msg.is_paused,
                     status: msg.status,
@@ -195,6 +204,7 @@ export default function WatchPartyProvider({children}: { children: React.ReactNo
                 setActiveRoom(prev => prev ? {
                     ...prev,
                     media_id: msg.media_id,
+                    media_version: msg.media_version ?? null,
                     media_title: msg.media_title ?? null,
                     position_ms: msg.position_ms,
                     status: msg.status,
@@ -217,12 +227,13 @@ export default function WatchPartyProvider({children}: { children: React.ReactNo
                 if (!acceptSeq(msg.seq)) break;
                 setPlayback({
                     media_id: msg.media_id,
+                    media_version: msg.media_version ?? null,
                     position_ms: msg.position_ms,
                     is_paused: msg.is_paused,
                     status: msg.status,
                     seq: msg.seq,
                 });
-                updateRoom({media_id: msg.media_id, status: msg.status});
+                updateRoom({media_id: msg.media_id, media_version: msg.media_version ?? null, status: msg.status});
                 updateBuffering(msg.buffering_user_ids);
                 onPlayerEvent.current?.(msg);
                 break;
@@ -236,6 +247,7 @@ export default function WatchPartyProvider({children}: { children: React.ReactNo
                         : (prev?.status ?? "paused");
                 setPlayback({
                     media_id: prev?.media_id ?? activeRoomRef.current?.media_id ?? "",
+                    media_version: prev?.media_version ?? null,
                     position_ms: msg.position_ms,
                     is_paused: status !== "watching",
                     status,
@@ -257,11 +269,12 @@ export default function WatchPartyProvider({children}: { children: React.ReactNo
             }
             case "media_change":
                 if (!acceptSeq(msg.seq)) break;
-                if (pendingMediaRef.current?.mediaId === msg.media_id) {
+                if (pendingMediaRef.current?.mediaId === msg.media_id && pendingMediaRef.current.version === (msg.media_version ?? null)) {
                     pendingMediaRef.current = null;
                 }
                 setPlayback({
                     media_id: msg.media_id,
+                    media_version: msg.media_version ?? null,
                     position_ms: msg.position_ms ?? 0,
                     is_paused: true,
                     status: "loading",
@@ -269,6 +282,7 @@ export default function WatchPartyProvider({children}: { children: React.ReactNo
                 });
                 updateRoom({
                     media_id: msg.media_id,
+                    media_version: msg.media_version ?? null,
                     media_title: msg.title ?? null,
                     duration_ms: msg.duration_ms ?? 0,
                     position_ms: msg.position_ms ?? 0,
@@ -397,10 +411,10 @@ export default function WatchPartyProvider({children}: { children: React.ReactNo
         send({type: "navigate", media_id: mediaId, route: `/player/${mediaId}`});
     }, [send]);
 
-    const sendMediaChange = useCallback((mediaId: string, title: string | undefined, durationMs: number | undefined, startMs: number) => {
+    const sendMediaChange = useCallback((mediaId: string, version: number | null, title: string | undefined, durationMs: number | undefined, startMs: number) => {
         if (!canControl()) return;
-        pendingMediaRef.current = {mediaId, at: Date.now()};
-        send({type: "media_change", media_id: mediaId, title, duration_ms: durationMs ?? 0, position_ms: startMs});
+        pendingMediaRef.current = {mediaId, version, at: Date.now()};
+        send({type: "media_change", media_id: mediaId, media_version: version, title, duration_ms: durationMs ?? 0, position_ms: startMs});
     }, [send]);
 
     const sendSyncRequest = useCallback(() => send({type: "sync_request"}), [send]);

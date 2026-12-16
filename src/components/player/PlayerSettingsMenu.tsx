@@ -2,7 +2,8 @@ import {Button, Chip, Switch} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {AnimatePresence, motion} from "framer-motion";
 import {useEffect, useRef, useState} from "react";
-import type {PlexChapter, PlexStream} from "../../lib/types.ts";
+import {versionDetail, versionName} from "../../lib/versions.ts";
+import type {PlexChapter, PlexMedia, PlexStream} from "../../lib/types.ts";
 import {useAutoSkip} from "../../hooks/usePlaybackPrefs.ts";
 import {isRecapChapterTitle} from "../../lib/skipSegments.ts";
 import {formatTimestamp, plexImage} from "../../lib/utils.ts";
@@ -66,7 +67,7 @@ function qualityLabel(quality: string, groups: QualityGroup[]): string {
 
 // ── Animation variants ──────────────────────────────────────────
 
-type PanelId = "main" | "subtitles" | "audio" | "quality" | "chapters";
+type PanelId = "main" | "subtitles" | "audio" | "quality" | "version" | "chapters";
 
 const SLIDE_DISTANCE = 320;
 
@@ -83,6 +84,10 @@ interface PlayerSettingsMenuProps {
     audioStreams: PlexStream[];
     quality: string;
     qualityGroups?: QualityGroup[];
+    /** The files of the title, when there is more than one to choose from. */
+    versions?: PlexMedia[];
+    versionId?: number;
+    onVersionChange?: (id: number) => void;
     onQualityChange: (q: string) => void;
     onSubtitleSelect?: (streamId: number | null) => void;
     onAudioSelect?: (streamId: number) => void;
@@ -100,6 +105,9 @@ export default function PlayerSettingsMenu({
     audioStreams,
     quality,
     qualityGroups,
+    versions = [],
+    versionId,
+    onVersionChange,
     onQualityChange,
     onSubtitleSelect,
     onAudioSelect,
@@ -187,7 +195,7 @@ export default function PlayerSettingsMenu({
             {isOpen && (
                 <div
                     className={`absolute bottom-[calc(100%+8px)] right-0 z-[100000] rounded-large bg-content1 shadow-medium overflow-hidden transition-[width] duration-200 max-h-[min(400px,60vh)] ${
-                        activePanel === "quality" || activePanel === "chapters" ? "w-[320px]" : "w-[260px]"
+                        activePanel === "quality" || activePanel === "version" || activePanel === "chapters" ? "w-[320px]" : "w-[260px]"
                     }`}
                 >
                     <AnimatePresence mode="popLayout" custom={dirRef.current}>
@@ -210,6 +218,7 @@ export default function PlayerSettingsMenu({
                                     currentQuality={qualityLabel(quality, groups)}
                                     currentChapter={currentChapterIndex >= 0 ? chapterTitle(chapters[currentChapterIndex], currentChapterIndex) : undefined}
                                     hasChapters={chapters.length > 0 && !!onChapterSelect}
+                                    currentVersion={versions.length > 1 ? versions.filter(m => Number(m.id) === versionId).map(versionName)[0] ?? "" : undefined}
                                     onGoTo={goTo}
                                 />
                             </motion.div>
@@ -277,6 +286,30 @@ export default function PlayerSettingsMenu({
                             </motion.div>
                         )}
 
+                        {activePanel === "version" && (
+                            <motion.div
+                                key="version"
+                                custom={dirRef.current}
+                                variants={panelVariants}
+                                initial="enter"
+                                animate="center"
+                                exit="exit"
+                                transition={{duration: 0.2, ease: "easeInOut"}}
+                                className="p-1.5"
+                            >
+                                <SubPanel title="Version" onBack={goBack}>
+                                    {versions.map(m => (
+                                        <TrackRow key={m.id} label={versionName(m)} detail={versionDetail(m)} selected={Number(m.id) === versionId}
+                                                  onClick={() => {
+                                                      onVersionChange?.(Number(m.id));
+                                                      setIsOpen(false);
+                                                      setActivePanel("main");
+                                                  }}/>
+                                    ))}
+                                </SubPanel>
+                            </motion.div>
+                        )}
+
                         {activePanel === "chapters" && (
                             <motion.div
                                 key="chapters"
@@ -314,6 +347,7 @@ function MainPanel({
     currentQuality,
     currentChapter,
     hasChapters,
+    currentVersion,
     onGoTo,
 }: {
     subtitleStreams: PlexStream[];
@@ -323,6 +357,8 @@ function MainPanel({
     currentQuality: string;
     currentChapter?: string;
     hasChapters: boolean;
+    /** Undefined when there is only one version. */
+    currentVersion?: string;
     onGoTo: (panel: PanelId) => void;
 }) {
     const [autoSkipIntro, setAutoSkipIntro] = useAutoSkip("intro");
@@ -352,6 +388,9 @@ function MainPanel({
                 value={currentQuality}
                 onClick={() => onGoTo("quality")}
             />
+            {currentVersion !== undefined && (
+                <MenuRow icon="mdi:filmstrip-box-multiple" label="Version" value={currentVersion} onClick={() => onGoTo("version")}/>
+            )}
             {hasChapters && (
                 <MenuRow
                     icon="mdi:format-list-numbered"
