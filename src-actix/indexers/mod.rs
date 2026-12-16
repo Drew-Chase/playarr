@@ -6,8 +6,10 @@
 //! opaque id. NZBs are fetched on the server by that id, so indexer API keys
 //! (which are in the download links) never reach the browser.
 
+pub mod apps;
 pub mod endpoints;
 pub mod newznab;
+pub mod proxy;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -81,6 +83,16 @@ pub struct IndexerOutcome {
     pub message: Option<String>,
     pub count: usize,
     pub elapsed_ms: u64,
+}
+
+/// What a search is for, which decides the indexers that take part.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Purpose {
+    /// Someone is looking at the results.
+    Interactive,
+    Automatic,
+    /// The newest releases.
+    Rss,
 }
 
 /// A merged search result, as the browser sees it.
@@ -392,27 +404,55 @@ impl Indexers {
         }
     }
 
-    /// Search every enabled indexer (or the chosen ones) at once.
+    /// The enabled indexers for a purpose, the preferred ones first.
+    fn taking_part(&self, purpose: Purpose) -> Vec<IndexerConfig> {
+        let mut indexers = self.list();
+        indexers.retain(|i| {
+            i.enabled
+                && match purpose {
+                    Purpose::Interactive => i.enable_interactive,
+                    Purpose::Automatic => i.enable_automatic,
+                    Purpose::Rss => i.enable_rss,
+                }
+        });
+        indexers.sort_by_key(|i| i.priority);
+        indexers
+    }
+
+    /// Search every enabled indexer (or the chosen ones) at once, and keep
+    /// the results here to grab by id.
     pub async fn search(
         &self,
         query: Query,
         only: Option<Vec<String>>,
-        interactive: bool,
+        purpose: Purpose,
     ) -> (Vec<SearchResult>, Vec<IndexerOutcome>) {
-        let mut indexers: Vec<IndexerConfig> = self
-            .list()
-            .into_iter()
-            .filter(|i| {
-                i.enabled
-                    && if interactive {
-                        i.enable_interactive
-                    } else {
-                        i.enable_automatic
-                    }
-            })
-            .filter(|i| only.as_ref().is_none_or(|ids| ids.contains(&i.id)))
-            .collect();
-        indexers.sort_by_key(|i| i.priority);
+        let (mut merged, outcomes) = self.gather(query, only, purpose).await;
+        for result in &mut merged {
+            result.id = uuid::Uuid::new_v4().simple().to_string();
+            self.results.insert(
+                result.id.clone(),
+                Cached {
+                    release: result.release.clone(),
+                    indexer_id: result.indexer_id.clone(),
+                    indexer_name: result.indexer.clone(),
+                    at: Instant::now(),
+                },
+            );
+        }
+        self.prune();
+        (merged, outcomes)
+    }
+
+    /// Search and merge, newest first. The results have no ids yet.
+    async fn gather(
+        &self,
+        query: Query,
+        only: Option<Vec<String>>,
+        purpose: Purpose,
+    ) -> (Vec<SearchResult>, Vec<IndexerOutcome>) {
+        let mut indexers = self.taking_part(purpose);
+        indexers.retain(|i| only.as_ref().is_none_or(|ids| ids.contains(&i.id)));
         let runs = indexers
             .iter()
             .cloned()
@@ -436,18 +476,8 @@ impl Indexers {
                     }
                     continue;
                 }
-                let id = uuid::Uuid::new_v4().simple().to_string();
-                self.results.insert(
-                    id.clone(),
-                    Cached {
-                        release: release.clone(),
-                        indexer_id: outcome.id.clone(),
-                        indexer_name: outcome.name.clone(),
-                        at: Instant::now(),
-                    },
-                );
                 merged.push(SearchResult {
-                    id,
+                    id: String::new(),
                     indexer_id: outcome.id.clone(),
                     indexer: outcome.name.clone(),
                     also_on: Vec::new(),
@@ -457,7 +487,6 @@ impl Indexers {
             outcomes.push(outcome);
         }
         merged.sort_by_key(|m| std::cmp::Reverse(m.release.published));
-        self.prune();
         (merged, outcomes)
     }
 
@@ -490,17 +519,24 @@ impl Indexers {
     /// indexer's grab limit.
     pub async fn fetch_nzb(&self, result_id: &str) -> Result<(Cached, Vec<u8>)> {
         let cached = self.cached(result_id)?;
-        let cfg = self.get(&cached.indexer_id)?;
+        let data = self
+            .fetch_link(&cached.indexer_id, &cached.release.title, &cached.release.link)
+            .await?;
+        Ok((cached, data))
+    }
+
+    async fn fetch_link(&self, indexer_id: &str, title: &str, link: &str) -> Result<Vec<u8>> {
+        let cfg = self.get(indexer_id)?;
         let status = self.status_of(&cfg.id).await;
         if let Some(why) = Self::unavailable(&cfg, &status, true) {
             return Err(Error::BadRequest(format!("{}: {why}", cfg.name)));
         }
-        let fetched = crate::usenet::jobs::fetch_nzb(&self.http, &cached.release.link).await;
+        let fetched = crate::usenet::jobs::fetch_nzb(&self.http, link).await;
         match fetched {
             Ok((data, _)) => {
                 self.record(&cfg.id, false, true, None).await;
-                info!("Fetched NZB \"{}\" from {}", cached.release.title, cfg.name);
-                Ok((cached, data))
+                info!("Fetched NZB \"{title}\" from {}", cfg.name);
+                Ok(data)
             }
             Err(e) => {
                 self.record(&cfg.id, false, false, Some(e.to_string()))
@@ -634,7 +670,7 @@ mod tests {
             kind: Some(newznab::SearchKind::Tv),
             ..Default::default()
         };
-        let (results, outcomes) = ix.search(q.clone(), None, true).await;
+        let (results, outcomes) = ix.search(q.clone(), None, Purpose::Interactive).await;
         assert_eq!(results.len(), 2, "the 1080p release is merged");
         let hd = results
             .iter()
@@ -648,12 +684,12 @@ mod tests {
         assert!(!serde_json::to_string(&results).unwrap().contains("SECRET"));
 
         // A second failure backs the broken indexer off.
-        let (_, outcomes) = ix.search(q.clone(), None, true).await;
+        let (_, outcomes) = ix.search(q.clone(), None, Purpose::Interactive).await;
         assert_eq!(
             outcomes.iter().find(|o| o.id == "c").unwrap().status,
             "error"
         );
-        let (_, outcomes) = ix.search(q, None, true).await;
+        let (_, outcomes) = ix.search(q, None, Purpose::Interactive).await;
         let c = outcomes.iter().find(|o| o.id == "c").unwrap();
         assert_eq!(c.status, "skipped", "{:?}", c.message);
         let status = ix.status().await.unwrap();
@@ -678,8 +714,8 @@ mod tests {
             kind: Some(newznab::SearchKind::Tv),
             ..Default::default()
         };
-        assert_eq!(ix.search(q.clone(), None, true).await.1[0].status, "ok");
-        let (_, o) = ix.search(q, None, true).await;
+        assert_eq!(ix.search(q.clone(), None, Purpose::Interactive).await.1[0].status, "ok");
+        let (_, o) = ix.search(q, None, Purpose::Interactive).await;
         assert_eq!(o[0].status, "skipped");
         assert!(o[0].message.as_ref().unwrap().contains("daily API limit"));
     }

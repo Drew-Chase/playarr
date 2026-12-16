@@ -442,6 +442,10 @@ pub struct SecurityConfig {
     /// Hex-encoded key used to sign session cookies. Generated on first start.
     #[serde(default)]
     pub session_secret: String,
+    /// What Sonarr and Radarr send to the Newznab endpoint (`/newznab/api`),
+    /// which is off while this is empty.
+    #[serde(default)]
+    pub newznab_key: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

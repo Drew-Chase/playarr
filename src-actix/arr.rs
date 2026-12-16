@@ -79,7 +79,7 @@ impl Arr for RadarrClient {
 
 /// The arr's own explanation of a failed request: `{message}` or a list of
 /// validation failures (`[{errorMessage}]`).
-fn arr_message(body: &Value) -> Option<String> {
+pub(crate) fn arr_message(body: &Value) -> Option<String> {
     if let Some(message) = body["message"].as_str() {
         return Some(message.to_string());
     }

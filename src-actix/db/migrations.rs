@@ -268,6 +268,19 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE usenet_server_stats ADD COLUMN missing INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE usenet_server_stats ADD COLUMN errors INTEGER NOT NULL DEFAULT 0;
     "#,
+    // 10: releases handed to Sonarr and Radarr through the Newznab endpoint
+    r#"
+    CREATE TABLE newznab_releases (
+        -- Hash of the indexer and its own id for the release
+        id         TEXT PRIMARY KEY,
+        indexer_id TEXT NOT NULL,
+        title      TEXT NOT NULL,
+        -- Carries the indexer's API key; never leaves the server
+        link       TEXT NOT NULL,
+        seen_at    INTEGER NOT NULL
+    ) WITHOUT ROWID;
+    CREATE INDEX newznab_releases_seen ON newznab_releases (seen_at);
+    "#,
 ];
 
 #[cfg(test)]

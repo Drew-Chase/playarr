@@ -260,7 +260,6 @@ pub fn parse_results(xml: &[u8]) -> Result<Vec<Release>, ParseError> {
         return Err(ParseError::Api(e));
     }
     let mut reader = Reader::from_reader(xml);
-    reader.config_mut().trim_text(true);
     let mut buf = Vec::new();
     let mut out = Vec::new();
     let mut item: Option<Release> = None;
@@ -425,8 +424,20 @@ pub struct Query {
     pub season: Option<u32>,
     #[serde(default)]
     pub ep: Option<u32>,
+    /// "MM/DD" of a daily show's episode; the season is then the year.
+    #[serde(default)]
+    pub date: Option<String>,
     #[serde(default)]
     pub categories: Vec<u32>,
+    /// Asks for the newest releases when there is nothing to search for.
+    #[serde(skip)]
+    pub latest: bool,
+}
+
+impl Query {
+    pub fn has_id(&self) -> bool {
+        self.imdbid.is_some() || self.tvdbid.is_some() || self.tmdbid.is_some()
+    }
 }
 
 /// The query parameters for one indexer, using only what its caps say it
@@ -472,8 +483,9 @@ pub fn build_params(
         if let Some(s) = query.season.filter(|_| caps.supports(kind, "season")) {
             p.push(("season".into(), s.to_string()));
         }
-        if let Some(e) = query.ep.filter(|_| caps.supports(kind, "ep")) {
-            p.push(("ep".into(), e.to_string()));
+        let ep = query.date.clone().or(query.ep.map(|e| e.to_string()));
+        if let Some(e) = ep.filter(|_| caps.supports(kind, "ep")) {
+            p.push(("ep".into(), e));
         }
     }
     let text = query
@@ -495,14 +507,21 @@ pub fn build_params(
                 && !caps.supports(kind, "season")
                 && let Some(s) = query.season
             {
-                q = match query.ep {
-                    Some(e) => format!("{q} S{s:02}E{e:02}"),
-                    None => format!("{q} S{s:02}"),
+                q = match (&query.date, query.ep) {
+                    (Some(d), _) => format!("{q} {s} {}", d.replace('/', " ")),
+                    (None, Some(e)) => format!("{q} S{s:02}E{e:02}"),
+                    (None, None) => format!("{q} S{s:02}"),
                 };
             }
             p.push(("q".into(), q));
         }
-        None if !has_id && kind == SearchKind::Search => return None,
+        // Without the ids it would answer with whatever is newest.
+        None if !has_id
+            && !query.latest
+            && (kind == SearchKind::Search || query.has_id()) =>
+        {
+            return None;
+        }
         _ => {}
     }
     let cats: Vec<u32> = if query.categories.is_empty() {

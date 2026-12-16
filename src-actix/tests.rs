@@ -75,6 +75,7 @@ macro_rules! test_app {
         let radarr_client = web::Data::new(RadarrClient::new(sc.clone()));
         let room_manager = web::Data::new(RoomManager::new());
         let usenet = web::Data::new(crate::usenet::Usenet::new(sc.clone(), crate::db::Db::open_temporary().unwrap()));
+        let indexers = web::Data::new(crate::indexers::Indexers::new(sc.clone(), crate::db::Db::open_temporary().unwrap()));
         let users = web::Data::new($users.clone());
         let config_data = web::Data::new(sc);
         test::init_service(
@@ -87,6 +88,7 @@ macro_rules! test_app {
                 .app_data(radarr_client)
                 .app_data(room_manager)
                 .app_data(usenet)
+                .app_data(indexers)
                 .service(
                     web::scope("/api")
                         .wrap(actix_web::middleware::from_fn(crate::users::audit))
@@ -139,7 +141,8 @@ macro_rules! test_app {
                         .configure(crate::users::endpoints::configure)
                         .configure(crate::users::preferences::configure)
                         .configure(crate::watchlist::configure),
-                ),
+                )
+                .configure(crate::indexers::proxy::configure),
         )
         .await
     }};
@@ -4458,4 +4461,126 @@ async fn arr_file_lists_and_naming_previews_are_read() {
     ] {
         assert_eq!(test::call_service(&app, req.cookie(admin_cookie()).to_request()).await.status(), 200);
     }
+}
+
+const INDEXER_CAPS: &str = r#"<caps><limits max="100" default="100"/><searching><search available="yes" supportedParams="q"/><tv-search available="yes" supportedParams="q,season,ep"/><movie-search available="no"/></searching><categories><category id="5000" name="TV"/></categories></caps>"#;
+
+/// An indexer that knows no ids and has one release, whose link carries its key.
+async fn mock_indexer() -> MockServer {
+    let server = MockServer::start().await;
+    let rss = format!(
+        r#"<rss><channel><item><title>Bad.Monkey.S01E02-GRP</title><guid>g1</guid><link>{}/nzb/1?apikey=SECRET</link><pubDate>Mon, 14 Dec 2026 10:00:00 +0000</pubDate></item></channel></rss>"#,
+        server.uri()
+    );
+    for (param, value, body) in [
+        ("t", "caps", INDEXER_CAPS),
+        // Searched by the title Sonarr has for the id
+        ("q", "Bad Monkey", rss.as_str()),
+        ("t", "search", rss.as_str()),
+    ] {
+        Mock::given(method("GET")).and(path("/api")).and(query_param(param, value))
+            .respond_with(ResponseTemplate::new(200).set_body_string(body)).mount(&server).await;
+    }
+    Mock::given(method("GET")).and(path("/nzb/1")).and(query_param("apikey", "SECRET"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(crate::usenet::nzb::build(&[("a.mkv", vec![("1@x", 10)])], None)))
+        .mount(&server).await;
+    server
+}
+
+fn add_indexer(config: &SharedConfig, url: String) {
+    let mut c = config.write().unwrap();
+    c.security.newznab_key = "k3y".into();
+    c.indexers = vec![IndexerConfig { id: "a".into(), name: "A".into(), url, grab_limit: Some(1), ..Default::default() }];
+}
+
+#[actix_rt::test]
+async fn the_indexers_answer_as_one_newznab_indexer() {
+    let indexer = mock_indexer().await;
+    let sonarr = MockServer::start().await;
+    Mock::given(method("GET")).and(path("/api/v3/series")).and(query_param("tvdbId", "77"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([{ "title": "Bad Monkey" }]))).mount(&sonarr).await;
+    let config = full_mock_config("http://plex.invalid:32400", &sonarr.uri(), "http://radarr.invalid");
+    let app = test_app!(config.clone());
+    let get = |q: &str| test::TestRequest::get().uri(&format!("/newznab/api?{q}")).insert_header(("Host", "playarr:3698")).to_request();
+    macro_rules! text { ($q:expr) => { String::from_utf8(test::call_and_read_body(&app, get($q)).await.to_vec()).unwrap() } }
+
+    // Off until there is a key, and never without the right one
+    assert!(text!("t=caps&apikey=").contains("code=\"100\""));
+    add_indexer(&config, indexer.uri());
+    for q in ["t=caps", "t=caps&apikey=nope", "t=get&id=x", "t=search&q=x&apikey="] {
+        assert!(text!(q).contains("code=\"100\""), "{q}");
+    }
+    assert!(text!("t=caps&apikey=k3y").contains("tv-search available=\"yes\" supportedParams=\"q,season,ep\""));
+
+    let found = text!("t=tvsearch&tvdbid=77&season=1&ep=2&apikey=k3y");
+    assert!(!found.contains("SECRET"), "{found}");
+    let releases = crate::indexers::newznab::parse_results(found.as_bytes()).unwrap();
+    assert_eq!(releases.len(), 1);
+    let link = releases[0].link.strip_prefix("http://playarr:3698/newznab/api?").unwrap().to_string();
+
+    // The same id from RSS, and nothing on a second page
+    let rss = crate::indexers::newznab::parse_results(text!("t=search&cat=5000&apikey=k3y").as_bytes()).unwrap();
+    assert_eq!(rss[0].guid, releases[0].guid);
+    assert!(crate::indexers::newznab::parse_results(text!("t=search&offset=100&apikey=k3y").as_bytes()).unwrap().is_empty());
+    config.write().unwrap().indexers[0].enable_rss = false;
+    assert!(crate::indexers::newznab::parse_results(text!("t=search&apikey=k3y").as_bytes()).unwrap().is_empty());
+
+    let nzb = test::call_service(&app, get(&link)).await;
+    assert_eq!(nzb.status(), 200);
+    assert_eq!(nzb.headers().get("content-disposition").unwrap(), "attachment; filename=\"Bad.Monkey.S01E02-GRP.nzb\"");
+    assert!(String::from_utf8(test::read_body(nzb).await.to_vec()).unwrap().contains("<nzb"));
+    assert_eq!(test::call_service(&app, get(&link)).await.status(), 429, "past the grab limit");
+    assert_eq!(test::call_service(&app, get("t=get&id=none&apikey=k3y")).await.status(), 404);
+}
+
+#[actix_rt::test]
+async fn playarr_is_added_to_sonarr_as_an_indexer() {
+    let entry = |id: Value, url: &str, key: &str| json!({
+        "id": id, "name": "Playarr", "implementation": "Newznab", "protocol": "usenet", "enableRss": true, "enableAutomaticSearch": true, "enableInteractiveSearch": true,
+        "fields": [{ "name": "baseUrl", "value": url }, { "name": "apiPath", "value": "/api" }, { "name": "apiKey", "value": key }, { "name": "categories", "value": [5030] }],
+    });
+    let other = json!({ "id": 4, "implementation": "Newznab", "protocol": "usenet", "enableRss": true, "fields": [{ "name": "baseUrl", "value": "https://indexer" }] });
+    let sonarr = MockServer::start().await;
+    Mock::given(method("GET")).and(path("/api/v3/indexer")).respond_with(ResponseTemplate::new(200).set_body_json(json!([other]))).up_to_n_times(1).mount(&sonarr).await;
+    Mock::given(method("GET")).and(path("/api/v3/indexer"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([other, entry(json!(9), "http://playarr:3698/newznab", "********")]))).mount(&sonarr).await;
+    Mock::given(method("GET")).and(path("/api/v3/indexer/schema")).respond_with(ResponseTemplate::new(200).set_body_json(json!([
+        { "implementation": "Torznab", "fields": [] },
+        { "implementation": "Newznab", "protocol": "usenet", "presets": [{}], "fields": [{ "name": "baseUrl" }, { "name": "apiPath", "value": "/api" }, { "name": "apiKey" }, { "name": "categories", "value": [5030] }] },
+    ]))).mount(&sonarr).await;
+    let mut added = entry(Value::Null, "http://playarr:3698/newznab", "k3y");
+    added.as_object_mut().unwrap().remove("id");
+    // Refused over a warning first, then forced
+    Mock::given(method("POST")).and(path("/api/v3/indexer")).and(query_param("forceSave", "true")).and(wiremock::matchers::body_json(&added))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({ "id": 9 }))).expect(1).mount(&sonarr).await;
+    Mock::given(method("POST")).and(path("/api/v3/indexer"))
+        .respond_with(ResponseTemplate::new(400).set_body_json(json!([{ "isWarning": true, "errorMessage": "no results" }]))).expect(1).with_priority(9).mount(&sonarr).await;
+    Mock::given(method("PUT")).and(path("/api/v3/indexer/9")).and(wiremock::matchers::body_json(entry(json!(9), "https://media/newznab", "k3y")))
+        .respond_with(ResponseTemplate::new(400).set_body_json(json!([{ "isWarning": false, "errorMessage": "Unable to connect to indexer" }]))).expect(1).mount(&sonarr).await;
+    Mock::given(method("DELETE")).and(path("/api/v3/indexer/9")).respond_with(ResponseTemplate::new(200)).expect(1).mount(&sonarr).await;
+
+    let config = full_mock_config("http://plex.invalid:32400", &sonarr.uri(), "");
+    let app = test_app!(config.clone());
+    let connect = |url: &str, cookie| test::TestRequest::post().uri("/api/indexers/apps/sonarr").cookie(cookie).set_json(json!({ "url": url })).to_request();
+    assert_eq!(test::call_service(&app, connect("http://playarr:3698", admin_cookie())).await.status(), 400, "no indexers yet");
+    add_indexer(&config, "http://indexer.invalid".into());
+    assert_eq!(test::call_service(&app, connect("http://playarr:3698", shared_user_cookie())).await.status(), 403);
+    assert_eq!(test::call_service(&app, connect("playarr:3698", admin_cookie())).await.status(), 400);
+
+    let v: Value = test::call_and_read_body_json(&app, connect("http://playarr:3698/", admin_cookie())).await;
+    assert_eq!(v, json!({ "service": "Sonarr", "connected": true, "enabled": true, "url": "http://playarr:3698", "others": 1 }));
+    let v: Value = test::call_and_read_body_json(&app, connect("https://media", admin_cookie())).await;
+    assert_eq!(v["error"], "bad request: Sonarr: Unable to connect to indexer");
+    let list = test::TestRequest::get().uri("/api/indexers/apps").cookie(admin_cookie()).to_request();
+    let v: Value = test::call_and_read_body_json(&app, list).await;
+    assert_eq!(v.as_array().unwrap().len(), 1, "Radarr isn't set up");
+    let remove = test::TestRequest::delete().uri("/api/indexers/apps/sonarr").cookie(admin_cookie()).to_request();
+    assert_eq!(test::call_service(&app, remove).await.status(), 200);
+
+    for (verb, status) in [("GET", 200), ("POST", 200)] {
+        let key = |cookie| test::TestRequest::default().method(verb.parse().unwrap()).uri("/api/indexers/api-key").cookie(cookie).to_request();
+        assert_eq!(test::call_service(&app, key(shared_user_cookie())).await.status(), 403);
+        assert_eq!(test::call_service(&app, key(admin_cookie())).await.status(), status);
+    }
+    assert_ne!(config.read().unwrap().security.newznab_key, "k3y");
 }

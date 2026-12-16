@@ -38,7 +38,7 @@ fn ok(body: Value) -> HttpResponse {
 }
 
 /// Compare without leaking how much of the key matched.
-fn same_key(a: &str, b: &str) -> bool {
+pub(crate) fn same_key(a: &str, b: &str) -> bool {
     a.len() == b.len()
         && a.bytes()
             .zip(b.bytes())

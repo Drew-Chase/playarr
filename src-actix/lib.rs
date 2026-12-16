@@ -247,6 +247,8 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
             )
             // Sonarr and Radarr reach the built-in downloader here, by API key, not session.
             .configure(usenet::sabapi::configure)
+            // And all of the indexers as one Newznab indexer.
+            .configure(indexers::proxy::configure)
             .configure_frontend_routes()
     })
     .workers(4)

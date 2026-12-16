@@ -289,7 +289,7 @@ async fn search(
     if ix.list().iter().all(|i| !i.enabled) {
         return Err(Error::ServiceUnavailable("No indexers are set up".into()));
     }
-    let (results, indexers) = ix.search(query, only, true).await;
+    let (results, indexers) = ix.search(query, only, super::Purpose::Interactive).await;
     Ok(HttpResponse::Ok().json(SearchResponse { results, indexers }))
 }
 
@@ -456,6 +456,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
             .service(search)
             .service(grab)
             .service(test)
+            .configure(super::apps::configure)
             .service(list)
             .service(update)
             .service(refresh_caps)
