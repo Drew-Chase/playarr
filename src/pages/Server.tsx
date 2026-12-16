@@ -22,6 +22,7 @@ import IndexersSettingsPage from "../components/usenet/IndexersSettingsPage.tsx"
 import RssPage from "../components/usenet/RssPage.tsx";
 import IndexerSearch from "../components/usenet/IndexerSearch.tsx";
 import LibraryEditor from "../components/arr/LibraryEditor.tsx";
+import LibraryImport from "../components/arr/LibraryImport.tsx";
 import WatchHistory from "../components/activity/WatchHistory.tsx";
 import PlexTasks from "../components/activity/PlexTasks.tsx";
 import NotificationsPage from "../components/settings/NotificationsPage.tsx";
@@ -81,6 +82,8 @@ const GROUPS: Group[] = [
                 description: "Downloads below the quality their profile wants"},
             {key: "library-editor", label: "Library editor", icon: "mdi:playlist-edit", permission: "arr.manage",
                 description: "Change or delete many series and movies at once, and choose which seasons are monitored"},
+            {key: "library-import", label: "Import folders", icon: "mdi:folder-arrow-down-outline", permission: "arr.manage",
+                description: "Add series and movies for folders already in the root folders"},
             {key: "downloader", label: "Downloader", icon: "mdi:newspaper-variant-outline", permission: "activity.view",
                 description: "Playarr's own Usenet downloader: its queue, speed, servers and history"},
             {key: "indexer-search", label: "Indexer search", icon: "mdi:database-search-outline", permission: "indexers.search",
@@ -193,6 +196,7 @@ function SectionContent({section}: { section: string }) {
     if (section === "languages") return <LanguageSettings/>;
     if (section === "statistics") return <WatchStats/>;
     if (section === "library-editor") return <LibraryEditor/>;
+    if (section === "library-import") return <LibraryImport/>;
     if (section === "downloader") return <DownloaderPage/>;
     if (section === "indexer-search") return <IndexerSearch/>;
     if (section === "downloader-settings") return <DownloaderSettingsPage/>;

@@ -2,6 +2,7 @@ import {api} from "./api.ts";
 import type {
     ArrBlocklistItem,
     ArrHistoryRecord,
+    ArrLookup,
     ArrManualImportItem,
     ArrMediaFile,
     ArrPage,
@@ -9,6 +10,7 @@ import type {
     ArrQuality,
     ArrQueueItem,
     ArrRename,
+    ArrRootFolder,
     ArrTag,
     RadarrMovie,
     RadarrWantedMovie,
@@ -95,6 +97,15 @@ export const arrApi = {
             page: String(page), pageSize: String(pageSize), event,
             ...(mediaId !== undefined ? {mediaId: String(mediaId)} : {}),
         }),
+
+    /** Root folders with the folders in them no series or movie uses yet. */
+    unmapped: (svc: ArrService) => api.get<ArrRootFolder[]>(`/${svc}/import`),
+
+    /** What a name might be, as the arr finds it on TVDB or TMDB. */
+    lookup: (svc: ArrService, term: string) => api.get<ArrLookup[]>(`/${svc}/lookup`, {term}),
+
+    /** Add series or movies for folders already on disk. */
+    importFolders: (svc: ArrService, items: Record<string, unknown>[]) => api.post<ArrLookup[]>(`/${svc}/import`, items),
 
     blocklist: (svc: ArrService, page: number, pageSize: number) =>
         api.get<ArrPage<ArrBlocklistItem>>(`/${svc}/blocklist`, {page: String(page), pageSize: String(pageSize)}),

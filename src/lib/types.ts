@@ -1325,6 +1325,39 @@ export interface ArrHistoryRecord {
 }
 
 /** A release Sonarr or Radarr won't grab again (`GET /api/{svc}/blocklist`). */
+/** A folder in a root folder that no series or movie uses yet. */
+export interface UnmappedFolder {
+    name: string;
+    path: string;
+    relativePath: string;
+}
+
+/** A root folder as Sonarr or Radarr reports it, with its unmapped folders. */
+export interface ArrRootFolder extends RootFolder {
+    accessible?: boolean;
+    unmappedFolders?: UnmappedFolder[];
+}
+
+/**
+ * A series or movie found by the arr's lookup. `id` is set when it is already
+ * in the arr; the rest is passed back as it came when adding it.
+ */
+export interface ArrLookup {
+    id?: number;
+    title: string;
+    year?: number;
+    tvdbId?: number;
+    tmdbId?: number;
+    overview?: string;
+    network?: string;
+    studio?: string;
+    folder?: string;
+    path?: string;
+    images?: { coverType: string; url?: string; remoteUrl?: string }[];
+    seasons?: { seasonNumber: number; monitored: boolean }[];
+    [key: string]: unknown;
+}
+
 export interface ArrBlocklistItem {
     id: number;
     date: string;

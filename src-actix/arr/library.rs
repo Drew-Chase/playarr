@@ -356,6 +356,79 @@ async fn season_pass<C: Arr>(
     forward::<C>(arr.request(Method::POST, "/seasonpass").json(&out)).await
 }
 
+/* Importing folders ─────────────────────────────────────────────────────── */
+
+/// The most folders one import may add.
+const MAX_IMPORT: usize = 500;
+
+/// Root folders as the arr reports them, with hidden folders (`.Trash-1000`,
+/// `.@__thumb`) taken out of each one's unmapped folders.
+async fn roots_with_unmapped<C: Arr>(arr: &C) -> Result<Vec<Value>> {
+    let roots = super::call::<C>(arr.request(Method::GET, "/rootfolder")).await?;
+    let mut roots = match roots {
+        Value::Array(roots) => roots,
+        _ => Vec::new(),
+    };
+    for root in &mut roots {
+        if let Some(Value::Array(folders)) = root.get_mut("unmappedFolders") {
+            folders.retain(|f| {
+                f.get("name")
+                    .and_then(Value::as_str)
+                    .is_some_and(|name| !name.starts_with('.'))
+            });
+        }
+    }
+    Ok(roots)
+}
+
+/// Each root folder with the folders in it no series or movie uses yet.
+async fn unmapped<C: Arr>(req: HttpRequest, arr: web::Data<C>) -> Result<HttpResponse> {
+    require(&req, Permission::ArrManage).await?;
+    let roots = roots_with_unmapped::<C>(&arr).await?;
+    Ok(HttpResponse::Ok().json(roots))
+}
+
+/// Add series or movies for folders already on disk. Each one must be a
+/// folder the arr lists as unmapped, so nothing outside the root folders can
+/// be pointed at.
+async fn import_folders<C: Arr>(
+    req: HttpRequest,
+    arr: web::Data<C>,
+    body: web::Json<Vec<Map<String, Value>>>,
+) -> Result<HttpResponse> {
+    require(&req, Permission::ArrManage).await?;
+    let items = body.into_inner();
+    if items.is_empty() || items.len() > MAX_IMPORT {
+        return Err(Error::BadRequest(format!(
+            "Choose between 1 and {MAX_IMPORT} folders"
+        )));
+    }
+    let roots = roots_with_unmapped::<C>(&arr).await?;
+    let allowed: std::collections::HashSet<&str> = roots
+        .iter()
+        .filter_map(|r| r.get("unmappedFolders").and_then(Value::as_array))
+        .flatten()
+        .filter_map(|f| f.get("path").and_then(Value::as_str))
+        .collect();
+    for item in &items {
+        let path = item.get("path").and_then(Value::as_str).unwrap_or_default();
+        if !allowed.contains(path) {
+            return Err(Error::BadRequest(format!(
+                "{path:?} isn't an unmapped folder in a root folder"
+            )));
+        }
+        if !item.get("qualityProfileId").is_some_and(Value::is_u64) {
+            return Err(Error::BadRequest(format!("{path:?} needs a quality profile")));
+        }
+    }
+    info!("{}: importing {} existing folder(s)", C::NAME, items.len());
+    forward::<C>(
+        arr.request(Method::POST, &format!("{}/import", C::MEDIA))
+            .json(&items),
+    )
+    .await
+}
+
 pub fn configure<C: Arr>(cfg: &mut web::ServiceConfig) {
     cfg.service(
         web::resource("/files")
@@ -377,6 +450,11 @@ pub fn configure<C: Arr>(cfg: &mut web::ServiceConfig) {
         web::resource("/naming/examples")
             .guard(guard::Post())
             .to(naming_examples::<C>),
+    )
+    .service(
+        web::resource("/import")
+            .route(web::get().to(unmapped::<C>))
+            .route(web::post().to(import_folders::<C>)),
     )
     .service(
         web::resource("/editor")

@@ -1,0 +1,19 @@
+info:
+  name: Import existing folders into Sonarr
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: "{{baseUrl}}/sonarr/import"
+  body:
+    type: json
+    data: |-
+      [{ "title": "", "path": "", "qualityProfileId": 1, "rootFolderPath": "", "monitored": true }]
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

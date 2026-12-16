@@ -200,6 +200,42 @@ export function useUnblock(svc: ArrService) {
     });
 }
 
+/** Root folders and the folders in them waiting to be imported. */
+export function useUnmappedFolders(svc: ArrService) {
+    return useQuery({
+        queryKey: [svc, "unmapped"],
+        queryFn: () => arrApi.unmapped(svc),
+        retry: false,
+    });
+}
+
+/** What a folder or a typed name might be. Kept a while: lookups go out to TVDB or TMDB. */
+export function useArrLookup(svc: ArrService, term: string, enabled = true) {
+    return useQuery({
+        queryKey: [svc, "lookup", term],
+        queryFn: () => arrApi.lookup(svc, term),
+        enabled: enabled && term.trim().length > 0,
+        staleTime: 10 * 60_000,
+        retry: false,
+    });
+}
+
+/** Add series or movies for folders already on disk. */
+export function useImportFolders(svc: ArrService) {
+    const qc = useQueryClient();
+    return useMutation({
+        mutationFn: (items: Record<string, unknown>[]) => arrApi.importFolders(svc, items),
+        onSuccess: (added) => {
+            qc.invalidateQueries({queryKey: [svc, "unmapped"]});
+            qc.invalidateQueries({queryKey: [svc, svc === "sonarr" ? "series" : "movies"]});
+            const n = Array.isArray(added) ? added.length : 0;
+            toast.success(`Imported ${n} ${svc === "sonarr" ? "series" : (n === 1 ? "movie" : "movies")}`,
+                {description: `${ARR_NAME[svc]} is reading the files in ${n === 1 ? "its folder" : "their folders"}.`});
+        },
+        onError: (err) => toast.error(`Could not import: ${errorMessage(err)}`),
+    });
+}
+
 /** Blocklist a grabbed release and search for another. */
 export function useMarkFailed(svc: ArrService) {
     const qc = useQueryClient();

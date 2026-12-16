@@ -3260,6 +3260,53 @@ async fn blocklist_is_listed_and_cleared_through_each_arr() {
 }
 
 #[actix_rt::test]
+async fn existing_folders_are_listed_and_imported_only_from_root_folders() {
+    let radarr = MockServer::start().await;
+    Mock::given(method("GET")).and(path("/api/v3/rootfolder"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([{
+            "id": 3, "path": "/mnt/movies",
+            "unmappedFolders": [
+                { "name": ".Trash-1000", "path": "/mnt/movies/.Trash-1000", "relativePath": ".Trash-1000" },
+                { "name": "Heat (1995)", "path": "/mnt/movies/Heat (1995)", "relativePath": "Heat (1995)" }
+            ]
+        }])))
+        .mount(&radarr)
+        .await;
+    Mock::given(method("POST")).and(path("/api/v3/movie/import"))
+        .and(wiremock::matchers::body_partial_json(json!([{ "path": "/mnt/movies/Heat (1995)", "tmdbId": 949 }])))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!([{ "id": 12, "title": "Heat" }])))
+        .expect(1)
+        .mount(&radarr)
+        .await;
+
+    let app = test_app!(full_mock_config("http://plex.invalid:32400", "http://sonarr.invalid", &radarr.uri()));
+    let list = test::TestRequest::get().cookie(admin_cookie()).uri("/api/radarr/import").to_request();
+    let body: Value = test::call_and_read_body_json(&app, list).await;
+    let folders = body[0]["unmappedFolders"].as_array().unwrap();
+    assert_eq!(folders.len(), 1, "hidden folders are left out");
+    assert_eq!(folders[0]["name"], "Heat (1995)");
+
+    let item = json!({ "title": "Heat", "tmdbId": 949, "path": "/mnt/movies/Heat (1995)", "qualityProfileId": 1, "rootFolderPath": "/mnt/movies" });
+    let shared = test::TestRequest::post().cookie(shared_user_cookie()).uri("/api/radarr/import").set_json(json!([item])).to_request();
+    assert_eq!(test::call_service(&app, shared).await.status(), 403);
+    let ok = test::TestRequest::post().cookie(admin_cookie()).uri("/api/radarr/import").set_json(json!([item])).to_request();
+    let added: Value = test::call_and_read_body_json(&app, ok).await;
+    assert_eq!(added[0]["id"], 12);
+
+    // Only folders the arr lists as unmapped may be pointed at
+    for path in ["/etc", "/mnt/movies/.Trash-1000", "/mnt/movies/Heat (1995)/.."] {
+        let bad = test::TestRequest::post().cookie(admin_cookie()).uri("/api/radarr/import")
+            .set_json(json!([{ "title": "Heat", "path": path, "qualityProfileId": 1 }])).to_request();
+        assert_eq!(test::call_service(&app, bad).await.status(), 400, "{path}");
+    }
+    let no_profile = test::TestRequest::post().cookie(admin_cookie()).uri("/api/radarr/import")
+        .set_json(json!([{ "title": "Heat", "path": "/mnt/movies/Heat (1995)" }])).to_request();
+    assert_eq!(test::call_service(&app, no_profile).await.status(), 400);
+    let none = test::TestRequest::post().cookie(admin_cookie()).uri("/api/radarr/import").set_json(json!([])).to_request();
+    assert_eq!(test::call_service(&app, none).await.status(), 400);
+}
+
+#[actix_rt::test]
 async fn manual_import_sends_the_command() {
     let radarr = MockServer::start().await;
     Mock::given(method("POST"))
