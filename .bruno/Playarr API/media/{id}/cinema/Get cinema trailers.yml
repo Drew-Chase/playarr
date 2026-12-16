@@ -1,0 +1,24 @@
+info:
+  name: Get cinema trailers
+  type: http
+  seq: 1
+
+http:
+  method: GET
+  url: "{{baseUrl}}/media/:id/cinema?count=2"
+  params:
+    - name: count
+      value: "2"
+      type: query
+      description: How many trailers to ask Plex for, 1 to 5
+    - name: id
+      value: ""
+      type: path
+      description: Plex rating key of the movie
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

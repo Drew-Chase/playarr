@@ -391,6 +391,54 @@
         }
       }
     },
+    "/media/{id}/cinema": {
+      "get": {
+        "tags": ["Media"],
+        "operationId": "getCinemaTrailers",
+        "summary": "Get the cinema trailers to play before a movie",
+        "description": "Creates a Plex play queue for the movie with the signed-in user's token, asking for `count` extras first, and returns what Plex queued ahead of it: cinema trailers (picked by the server's Extras settings) and the server's pre-roll videos. Each plays like any item, through `/media/{id}/stream`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Plex rating key of the movie",
+            "schema": { "type": "string", "pattern": "^[0-9]+$" }
+          },
+          {
+            "name": "count",
+            "in": "query",
+            "required": false,
+            "description": "How many trailers to ask for, 1 to 5 (default 2)",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 5 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The trailers and pre-roll videos, in the order they play",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "ratingKey": { "type": "string" },
+                      "title": { "type": "string" },
+                      "kind": { "type": "string", "enum": ["trailer", "preroll"] },
+                      "duration": { "type": "integer", "description": "Milliseconds" },
+                      "thumb": { "type": "string", "nullable": true },
+                      "year": { "type": "integer", "nullable": true }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Not a Plex id" }
+        }
+      }
+    },
     "/media/{id}/theme": {
       "get": {
         "tags": ["Media"],

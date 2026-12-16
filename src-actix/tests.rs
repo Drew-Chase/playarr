@@ -1126,6 +1126,29 @@ async fn theme_music_plays_the_shows_theme_for_people_who_can_see_it() {
     assert_eq!(test::call_service(&app, get("/api/media/x/theme")).await.status(), 400);
 }
 
+#[actix_rt::test]
+async fn cinema_trailers_are_what_plex_queues_before_the_movie() {
+    let plex = MockServer::start().await;
+    mount_machine_id(&plex).await;
+    Mock::given(method("POST")).and(path("/playQueues")).and(header("X-Plex-Token", "user-token"))
+        .and(query_param("extrasPrefixCount", "3"))
+        .and(query_param("uri", "server://mid123/com.plexapp.plugins.library/library/metadata/42"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Metadata": [
+            { "ratingKey": "900", "title": "Dune", "type": "clip", "subtype": "trailer", "extraType": 1, "duration": 150000, "year": 2021 },
+            { "ratingKey": 901, "title": "Welcome", "type": "clip", "duration": 20000 },
+            { "ratingKey": "42", "title": "Heat", "type": "movie", "duration": 10000000 }
+        ] } })))
+        .expect(1).mount(&plex).await;
+    let app = test_app!(mock_config(&plex.uri(), "admin-token"));
+    let get = |uri: &str| test::TestRequest::get().cookie(shared_user_cookie()).uri(uri).to_request();
+    let body: Value = test::read_body_json(test::call_service(&app, get("/api/media/42/cinema?count=3")).await).await;
+    assert_eq!(body, json!([
+        { "ratingKey": "900", "title": "Dune", "kind": "trailer", "duration": 150000, "thumb": null, "year": 2021 },
+        { "ratingKey": "901", "title": "Welcome", "kind": "preroll", "duration": 20000, "thumb": null, "year": null }
+    ]));
+    assert_eq!(test::call_service(&app, get("/api/media/4x/cinema")).await.status(), 400);
+}
+
 // ─── Plex Error Handling ─────────────────────────────────────────────────────
 
 #[actix_rt::test]

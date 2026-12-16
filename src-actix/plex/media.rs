@@ -557,6 +557,73 @@ async fn set_part_streams(
     Ok(HttpResponse::Ok().json(serde_json::json!({"success": true})))
 }
 
+#[derive(Deserialize)]
+struct CinemaQuery {
+    /// How many trailers to play first, 1 to 5.
+    count: Option<u8>,
+}
+
+/// One trailer or pre-roll video Plex plays before a movie.
+#[derive(serde::Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct CinemaItem {
+    rating_key: String,
+    title: String,
+    /// "trailer" for cinema trailers, "preroll" for the server's pre-roll videos.
+    kind: &'static str,
+    duration: u64,
+    thumb: Option<String>,
+    year: Option<u64>,
+}
+
+/// The items Plex queued ahead of the movie it was asked for: cinema trailers
+/// and pre-roll videos. Plex picks them by its own cinema trailer settings.
+fn cinema_items(queue: &serde_json::Value, movie: &str) -> Vec<CinemaItem> {
+    queue["MediaContainer"]["Metadata"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take_while(|m| super::stream::number(&m["ratingKey"]).map(|k| k.to_string()).as_deref() != Some(movie))
+        .filter_map(|m| {
+            let rating_key = super::stream::number(&m["ratingKey"])?.to_string();
+            let trailer = m["subtype"].as_str() == Some("trailer") || m["extraType"].as_str() == Some("1")
+                || super::stream::number(&m["extraType"]) == Some(1);
+            Some(CinemaItem {
+                rating_key,
+                title: m["title"].as_str().unwrap_or_default().to_string(),
+                kind: if trailer { "trailer" } else { "preroll" },
+                duration: super::stream::number(&m["duration"]).unwrap_or(0),
+                thumb: m["thumb"].as_str().map(str::to_string),
+                year: super::stream::number(&m["year"]),
+            })
+        })
+        .collect()
+}
+
+/// Cinema trailers and pre-roll videos to play before a movie, as the viewer's
+/// own Plex client would get them: a play queue that asks for extras first.
+#[get("/{id}/cinema")]
+async fn get_cinema(
+    req: HttpRequest,
+    plex: web::Data<PlexClient>,
+    path: web::Path<String>,
+    query: web::Query<CinemaQuery>,
+) -> Result<impl Responder> {
+    let id = super::plex_id(&path)?;
+    let count = query.count.unwrap_or(2).clamp(1, 5).to_string();
+    let uri = plex.library_items_uri(&[id.to_string()]).await?;
+    let user_token = PlexClient::user_token_from_request(&req).unwrap_or_default();
+    let queue = plex
+        .send_as_user_method(
+            reqwest::Method::POST,
+            "/playQueues",
+            &user_token,
+            &[("type", "video"), ("uri", &uri), ("extrasPrefixCount", &count), ("continuous", "0"), ("repeat", "0"), ("shuffle", "0")],
+        )
+        .await?;
+    Ok(HttpResponse::Ok().json(cinema_items(&queue, id)))
+}
+
 
 pub fn configure(cfg: &mut web::ServiceConfig) {
     cfg.service(
@@ -571,6 +638,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
             .service(get_thumb)
             .service(get_art)
             .service(get_theme)
+            .service(get_cinema)
             .service(get_children)
             .service(get_all_leaves)
             .service(get_on_deck)
