@@ -1,16 +1,16 @@
-import {Input, Spinner} from "@heroui/react";
-import {plexThumb} from "../lib/utils.ts";
+import {Input, Select, SelectItem, Spinner} from "@heroui/react";
+import {plexImage, plexThumb} from "../lib/utils.ts";
 import {Icon} from "@iconify-icon/react";
 import {useEffect, useMemo, useRef, useState} from "react";
-import {useNavigate, useSearchParams} from "react-router-dom";
-import {useSearch} from "../hooks/usePlex.ts";
+import {Link, useNavigate, useSearchParams} from "react-router-dom";
+import {useLibraries, useSearch} from "../hooks/usePlex.ts";
 import {useTmdbSearch} from "../hooks/useDiscover.ts";
 import {useDebounce} from "../hooks/useDebounce.ts";
 import MediaGrid from "../components/media/MediaGrid.tsx";
 import DiscoverCard from "../components/media/DiscoverCard.tsx";
-import type {PlexMediaItem} from "../lib/types.ts";
+import type {PlexMediaItem, SearchTag} from "../lib/types.ts";
 
-type Filter = "all" | "library" | "movie" | "show" | "episode" | "discover";
+type Filter = "all" | "library" | "movie" | "show" | "episode" | "collection" | "playlist" | "people" | "genre" | "discover";
 
 const FILTERS: { key: Filter; label: string }[] = [
     {key: "all", label: "All"},
@@ -18,6 +18,10 @@ const FILTERS: { key: Filter; label: string }[] = [
     {key: "movie", label: "Movies"},
     {key: "show", label: "TV Shows"},
     {key: "episode", label: "Episodes"},
+    {key: "collection", label: "Collections"},
+    {key: "playlist", label: "Playlists"},
+    {key: "people", label: "People"},
+    {key: "genre", label: "Genres"},
     {key: "discover", label: "Discover"}
 ];
 
@@ -108,24 +112,103 @@ function EpisodeResult({episode}: { episode: PlexMediaItem })
     );
 }
 
+const RECENT_KEY = "playarr-recent-searches";
+const RECENT_MAX = 8;
+
+function readRecent(): string[] {
+    try {
+        const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
+        return Array.isArray(v) ? v.filter((s): s is string => typeof s === "string").slice(0, RECENT_MAX) : [];
+    } catch {
+        return [];
+    }
+}
+
+/** This browser's last searches, newest first. */
+function useRecentSearches(): [string[], (q: string) => void, (q?: string) => void] {
+    const [recent, setRecent] = useState(readRecent);
+    const write = (next: string[]) => {
+        setRecent(next);
+        try {
+            localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+        } catch {
+            // storage unavailable; keep them for this page only
+        }
+    };
+    const remember = (q: string) => {
+        const t = q.trim();
+        if (t.length < 2) return;
+        write([t, ...readRecent().filter(r => r.toLowerCase() !== t.toLowerCase())].slice(0, RECENT_MAX));
+    };
+    const forget = (q?: string) => write(q === undefined ? [] : readRecent().filter(r => r !== q));
+    return [recent, remember, forget];
+}
+
+/** A person found by search: their face and name, opening their profile. */
+function PersonResult({person}: { person: SearchTag & { role: string } }) {
+    const href = `/person/lookup?${new URLSearchParams({name: person.tag}).toString()}`;
+    return (
+        <Link to={href} className="group flex flex-col items-center gap-2 text-center w-[110px]">
+            <div className="w-24 h-24 rounded-full overflow-hidden bg-content2 ring-1 ring-white/10 group-hover:ring-primary transition">
+                {person.thumb ? (
+                    <img src={plexImage(person.thumb, 192, 192)} alt="" loading="lazy" className="w-full h-full object-cover"/>
+                ) : (
+                    <div className="w-full h-full flex items-center justify-center">
+                        <Icon icon="mdi:account" width="40" className="text-default-400"/>
+                    </div>
+                )}
+            </div>
+            <div className="min-w-0 w-full">
+                <p className="text-[13px] font-semibold truncate group-hover:text-primary">{person.tag}</p>
+                <p className="text-[11px] text-default-500">{person.role}</p>
+            </div>
+        </Link>
+    );
+}
+
+/** A collection or playlist found by search, as a small poster card. */
+function ListResult({item, to, icon, note}: { item: PlexMediaItem; to: string; icon: string; note?: string }) {
+    const art = item.thumb || item.composite;
+    return (
+        <Link to={to} className="group block w-[150px]">
+            <div className="aspect-[2/3] rounded-xl overflow-hidden bg-content2 ring-1 ring-white/5 group-hover:ring-primary transition">
+                {art ? (
+                    <img src={plexImage(art, 300, 450)} alt="" loading="lazy" className="w-full h-full object-cover"/>
+                ) : (
+                    <div className="w-full h-full flex items-center justify-center">
+                        <Icon icon={icon} width="40" className="text-default-400"/>
+                    </div>
+                )}
+            </div>
+            <p className="mt-2 text-[13px] font-semibold truncate group-hover:text-primary">{item.title}</p>
+            {note && <p className="text-[11px] text-default-500 truncate">{note}</p>}
+        </Link>
+    );
+}
+
 export default function Search()
 {
     const [searchParams, setSearchParams] = useSearchParams();
     const urlQuery = searchParams.get("q") ?? "";
     const urlFilter = searchParams.get("filter");
     const filter: Filter = FILTERS.some(f => f.key === urlFilter) ? urlFilter as Filter : "all";
+    const section = searchParams.get("library") ?? "";
     // The URL holds the search, so going back to this page restores it
     const [query, setQuery] = useState(urlQuery);
     const inputRef = useRef<HTMLInputElement>(null);
     const debouncedQuery = useDebounce(query, 300);
-    const {data: hubs, isLoading} = useSearch(debouncedQuery);
-    const {data: tmdbResults, isLoading: tmdbLoading} = useTmdbSearch(debouncedQuery);
+    const {data: libraries} = useLibraries();
+    const {data: hubs, isLoading} = useSearch(debouncedQuery, section || undefined);
+    // TMDB knows nothing of your libraries, so Discover sits out a library search.
+    const {data: tmdbResults, isLoading: tmdbLoading} = useTmdbSearch(section ? "" : debouncedQuery);
+    const [recent, remember, forget] = useRecentSearches();
 
-    const updateParams = (q: string, f: Filter) =>
+    const updateParams = (q: string, f: Filter, lib = section) =>
     {
         const next: Record<string, string> = {};
         if (q) next.q = q;
         if (f !== "all") next.filter = f;
+        if (lib) next.library = lib;
         // Replace rather than push so each keystroke isn't its own history entry
         setSearchParams(next, {replace: true});
     };
@@ -161,11 +244,22 @@ export default function Search()
 
     const groups = useMemo(() =>
     {
-        const byType = (type: string) => hubs?.find(h => h.hubIdentifier.toLowerCase() === type)?.Metadata ?? [];
+        const byType = (type: string) => hubs?.find(h => h.type === type)?.Metadata ?? [];
+        const tags = (type: string) => hubs?.find(h => h.type === type)?.Directory ?? [];
+        // Someone who acts and directs appears once, as an actor.
+        const seen = new Set<string>();
+        const people = [
+            ...tags("actor").map(t => ({...t, role: "Actor"})),
+            ...tags("director").map(t => ({...t, role: "Director"})),
+        ].filter(p => !seen.has(p.tag.toLowerCase()) && !!seen.add(p.tag.toLowerCase()));
         return {
             movies: byType("movie"),
             shows: byType("show"),
-            episodes: byType("episode")
+            episodes: byType("episode"),
+            people,
+            genres: tags("genre"),
+            collections: byType("collection"),
+            playlists: byType("playlist"),
         };
     }, [hubs]);
 
@@ -179,30 +273,36 @@ export default function Search()
     const tmdbMovies = (tmdbResults?.movies ?? []).filter(item => !libraryTmdbIds.has(`tmdb://${item.id}`));
     const tmdbTv = (tmdbResults?.tv ?? []).filter(item => !libraryTmdbIds.has(`tmdb://${item.id}`));
 
-    const counts = {
-        library: groups.movies.length + groups.shows.length + groups.episodes.length,
+    const counts: Record<Exclude<Filter, "all">, number> = {
+        library: groups.movies.length + groups.shows.length + groups.episodes.length + groups.collections.length + groups.playlists.length,
         movie: groups.movies.length,
         show: groups.shows.length,
         episode: groups.episodes.length,
-        discover: tmdbMovies.length + tmdbTv.length
+        people: groups.people.length,
+        collection: groups.collections.length,
+        playlist: groups.playlists.length,
+        genre: groups.genres.length,
+        discover: tmdbMovies.length + tmdbTv.length,
     };
-    const total = counts.library + counts.discover;
+    const total = counts.library + counts.people + counts.genre + counts.discover;
 
-    const show = (section: Filter) => filter === "all" || filter === section ||
-        (filter === "library" && (section === "movie" || section === "show" || section === "episode"));
+    const LIBRARY_SECTIONS: Filter[] = ["movie", "show", "episode", "collection", "playlist"];
+    const show = (kind: Filter) => filter === "all" || filter === kind || (filter === "library" && LIBRARY_SECTIONS.includes(kind));
 
-    const showLibrary = counts.library > 0 && (show("movie") || show("show") || show("episode"));
+    const showLibrary = LIBRARY_SECTIONS.some(k => show(k) && counts[k as keyof typeof counts] > 0);
     const showDiscover = counts.discover > 0 && show("discover");
     const anyLoading = isLoading || tmdbLoading;
-    const hasResults = counts.library > 0 || counts.discover > 0;
+    const hasResults = total > 0;
+    const libraryName = libraries?.find(l => l.key === section)?.title;
 
     return (
         <div className="px-6 md:px-12 lg:px-16 py-6">
             <Input
                 ref={inputRef}
-                placeholder="Search movies, TV shows, and more..."
+                placeholder={libraryName ? `Search ${libraryName}...` : "Search movies, TV shows, people and more..."}
                 value={query}
                 onValueChange={setQuery}
+                onKeyDown={e => { if (e.key === "Enter") remember(query); }}
                 autoFocus
                 startContent={<Icon icon="mdi:magnify" width="18" className="text-primary"/>}
                 endContent={
@@ -221,19 +321,33 @@ export default function Search()
                 }}
             />
 
-            {hasResults && (
-                <div className="mt-4 flex flex-wrap items-center gap-2">
-                    {FILTERS.map(({key, label}) => (
-                        <FilterChip
-                            key={key}
-                            label={label}
-                            count={key === "all" ? total : counts[key]}
-                            active={filter === key}
-                            onPress={() => setFilter(key)}
-                        />
-                    ))}
-                </div>
-            )}
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+                {hasResults && FILTERS.filter(({key}) => key === "all" || key === filter || counts[key] > 0).map(({key, label}) => (
+                    <FilterChip
+                        key={key}
+                        label={label}
+                        count={key === "all" ? total : counts[key]}
+                        active={filter === key}
+                        onPress={() => setFilter(key)}
+                    />
+                ))}
+                {(libraries?.length ?? 0) > 1 && (
+                    <Select
+                        aria-label="Library to search"
+                        size="sm"
+                        className="ml-auto w-48"
+                        selectedKeys={[section || "all"]}
+                        onSelectionChange={keys => {
+                            const key = String([...keys][0] ?? "all");
+                            updateParams(query, filter, key === "all" ? "" : key);
+                        }}
+                        startContent={<Icon icon="mdi:bookshelf" width="16" className="text-default-500"/>}
+                        items={[{key: "all", title: "All libraries"}, ...(libraries ?? [])]}
+                    >
+                        {l => <SelectItem key={l.key}>{l.title}</SelectItem>}
+                    </Select>
+                )}
+            </div>
 
             {anyLoading && (
                 <div className="flex justify-center py-12">
@@ -241,9 +355,11 @@ export default function Search()
                 </div>
             )}
 
+            {/* Opening a result keeps the search among the recent ones. */}
+            <div onClickCapture={e => { if ((e.target as HTMLElement).closest("a,[data-href],button")) remember(debouncedQuery); }}>
             {showLibrary && (
                 <div className="mt-8">
-                    <SectionHeader title="In your library" count={counts.library}/>
+                    <SectionHeader title={libraryName ? `In ${libraryName}` : "In your library"} count={counts.library}/>
 
                     {show("movie") && groups.movies.length > 0 && (
                         <div className="mb-7">
@@ -269,6 +385,63 @@ export default function Search()
                             </div>
                         </div>
                     )}
+
+                    {show("collection") && groups.collections.length > 0 && (
+                        <div className="mb-7">
+                            <GroupLabel label="Collections" count={groups.collections.length}/>
+                            <div className="flex flex-wrap gap-4">
+                                {groups.collections.map(c => (
+                                    <ListResult key={c.ratingKey} item={c} to={`/collection/${c.ratingKey}`} icon="mdi:folder-multiple-image"
+                                                note={[c.librarySectionTitle, c.childCount ? `${c.childCount} titles` : ""].filter(Boolean).join(" · ")}/>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+
+                    {show("playlist") && groups.playlists.length > 0 && (
+                        <div className="mb-7">
+                            <GroupLabel label="Playlists" count={groups.playlists.length}/>
+                            <div className="flex flex-wrap gap-4">
+                                {groups.playlists.map(p => (
+                                    <ListResult key={p.ratingKey} item={p} to={`/playlist/${p.ratingKey}`} icon="mdi:playlist-play"
+                                                note={p.leafCount ? `${p.leafCount} items` : undefined}/>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {show("people") && groups.people.length > 0 && (
+                <div className="mt-2 mb-7">
+                    <SectionHeader title="People" count={groups.people.length}/>
+                    <div className="flex flex-wrap gap-4">
+                        {groups.people.map(p => <PersonResult key={`${p.role}-${p.tag}`} person={p}/>)}
+                    </div>
+                </div>
+            )}
+
+            {show("genre") && groups.genres.length > 0 && (
+                <div className="mt-2 mb-7">
+                    <SectionHeader title="Genres" count={groups.genres.length}/>
+                    <div className="flex flex-wrap gap-2">
+                        {groups.genres.map(g => {
+                            const to = g.librarySectionID && g.id != null
+                                ? `/library/${g.librarySectionID}?${new URLSearchParams({f: `genre=${g.id}`}).toString()}`
+                                : undefined;
+                            const body = (
+                                <>
+                                    <Icon icon="mdi:tag-outline" width="14"/>
+                                    {g.tag}
+                                    {g.librarySectionTitle && <span className="text-default-500">· {g.librarySectionTitle}</span>}
+                                </>
+                            );
+                            const cls = "inline-flex items-center gap-1.5 h-8 px-3 rounded-full border border-default-100 bg-content1 text-xs font-medium";
+                            return to ? (
+                                <Link key={`${g.librarySectionID}-${g.tag}`} to={to} className={`${cls} hover:border-primary hover:text-primary transition-colors`}>{body}</Link>
+                            ) : <span key={g.tag} className={cls}>{body}</span>;
+                        })}
+                    </div>
                 </div>
             )}
 
@@ -299,18 +472,42 @@ export default function Search()
                     )}
                 </div>
             )}
+            </div>
 
             {debouncedQuery.length >= 2 && !anyLoading && !hasResults && (
                 <div className="py-16 text-center">
                     <Icon icon="mdi:magnify" width="48" className="text-default-300 mx-auto mb-3"/>
-                    <p className="text-default-400">No results found for "{debouncedQuery}"</p>
+                    <p className="text-default-400">No results found for "{debouncedQuery}"{libraryName ? ` in ${libraryName}` : ""}</p>
                 </div>
             )}
 
-            {!debouncedQuery && (
+            {!debouncedQuery && recent.length > 0 && (
+                <div className="mt-8 max-w-xl">
+                    <div className="flex items-baseline gap-3 border-b border-default-100 pb-2.5 mb-1">
+                        <h3 className="text-[13px] font-bold uppercase tracking-wide">Recent searches</h3>
+                        <button type="button" className="ml-auto text-[11px] text-default-500 hover:text-foreground" onClick={() => forget()}>
+                            Clear all
+                        </button>
+                    </div>
+                    <ul>
+                        {recent.map(r => (
+                            <li key={r} className="group flex items-center gap-3 rounded-lg px-2 hover:bg-content1">
+                                <Icon icon="mdi:history" width="18" className="text-default-400"/>
+                                <button type="button" className="flex-1 text-left text-sm py-2.5" onClick={() => setQuery(r)}>{r}</button>
+                                <button type="button" aria-label={`Remove "${r}" from recent searches`} onClick={() => forget(r)}
+                                        className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-default-400 hover:text-foreground">
+                                    <Icon icon="mdi:close" width="16"/>
+                                </button>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            )}
+
+            {!debouncedQuery && recent.length === 0 && (
                 <div className="py-16 text-center">
                     <Icon icon="mdi:magnify" width="48" className="text-default-300 mx-auto mb-3"/>
-                    <p className="text-default-400">Start typing to search your library and discover new content</p>
+                    <p className="text-default-400">Search your libraries for titles, people, genres, collections and playlists, and discover new ones</p>
                 </div>
             )}
         </div>

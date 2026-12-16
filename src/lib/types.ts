@@ -232,6 +232,9 @@ export interface PlexMediaItem {
     Country?: PlexTag[];
     originalTitle?: string;
     librarySectionID?: number;
+    librarySectionTitle?: string;
+    /** Playlists: Plex's mosaic of their first items. */
+    composite?: string;
     /** A show's folders. */
     Location?: { path: string }[];
     /** Fields locked against metadata refreshes. */
@@ -324,6 +327,19 @@ export interface SearchHub {
     title: string;
     size: number;
     Metadata?: PlexMediaItem[];
+    /** People and genres: tags of a library. */
+    Directory?: SearchTag[];
+}
+
+/** A person or genre found by search, as a tag of one library. */
+export interface SearchTag {
+    id?: number;
+    tag: string;
+    thumb?: string;
+    librarySectionID?: number;
+    librarySectionTitle?: string;
+    /** How many titles in that library carry it. */
+    count?: number;
 }
 
 // Auth types

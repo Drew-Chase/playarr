@@ -222,7 +222,8 @@ export const plexApi = {
     getPlaylistItems: (id: string) => api.get<PlexMediaItem[]>(`/hubs/playlists/${id}/items`),
 
     // Search
-    search: (query: string) => api.get<SearchHub[]>("/search", { q: query }),
+    search: (query: string, section?: string) =>
+        api.get<SearchHub[]>("/search", section ? {q: query, section} : {q: query}),
 
     // Player
     updateTimeline: (update: TimelineUpdate) =>

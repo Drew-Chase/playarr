@@ -191,10 +191,10 @@ export function usePlaylistItems(id: string) {
     });
 }
 
-export function useSearch(query: string) {
+export function useSearch(query: string, section?: string) {
     return useQuery({
-        queryKey: ["plex", "search", query],
-        queryFn: () => plexApi.search(query),
+        queryKey: ["plex", "search", query, section ?? ""],
+        queryFn: () => plexApi.search(query, section),
         enabled: query.length >= 2,
     });
 }
