@@ -4,7 +4,7 @@ import {useMutation, useQueryClient} from "@tanstack/react-query";
 import {useState} from "react";
 import {toast} from "sonner";
 import {useUsenetSettings} from "../../hooks/useUsenet.ts";
-import {type NewsServer, PRIORITIES, type UsenetCategory, type UsenetPriority, type UsenetSettings, usenetApi} from "../../lib/usenet.ts";
+import {type NewsServer, type PostProcessing, PRIORITIES, type UsenetCategory, type UsenetPriority, type UsenetSettings, usenetApi} from "../../lib/usenet.ts";
 import {ArrFolderStatus, FolderStatus} from "./StorageCards.tsx";
 import {type Field, Loading, Problem, SaveBar, SettingControl, SettingsCard, SettingsList, SettingsPage, SettingsSubheading, useDraft} from "../settings/SettingsKit.tsx";
 
@@ -14,6 +14,7 @@ const SECTIONS = [
     {id: "servers", title: "News servers"},
     {id: "categories", title: "Categories"},
     {id: "post", title: "Post-processing"},
+    {id: "scripts", title: "Scripts"},
     {id: "api", title: "Sonarr and Radarr"},
 ];
 
@@ -128,6 +129,26 @@ const POST_FIELDS: Field[] = [
     {key: "direct_unpack", label: "Unpack while downloading", kind: "bool", help: "Extract each archive set as soon as all of its parts are in."},
     {key: "delete_archives", label: "Delete archives after unpacking", kind: "bool"},
     {key: "keep_failed_files", label: "Keep the files of failed downloads", kind: "bool"},
+];
+
+const CLEANUP_FIELDS: Field[] = [
+    {key: "deobfuscate", label: "Fix random names", kind: "bool",
+        help: "Name the main file after the download when its own name is a random string. Names from par2 files are always restored."},
+    {key: "remove_samples", label: "Delete samples", kind: "bool", help: "Only when the full video is there too."},
+    {key: "abort_encrypted", label: "Stop encrypted downloads early", kind: "bool",
+        help: "Fail a download as soon as its archive turns out to need a password nobody knows."},
+    {key: "unwanted_action", label: "Downloads with unwanted files", kind: "select",
+        help: "Failing them makes Sonarr and Radarr look for another release.",
+        options: [{value: "fail", label: "Fail the download"}, {value: "delete", label: "Delete those files"}, {value: "off", label: "Allow them"}]},
+];
+
+const SCRIPT_FIELDS: Field[] = [
+    {key: "script_on_failure", label: "Run for failed downloads too", kind: "bool"},
+    {key: "script_can_fail", label: "A failing script fails the download", kind: "bool", help: "When it exits with anything but 0."},
+    {key: "script_timeout_minutes", label: "Stop after", kind: "number", unit: "minutes"},
+];
+
+const PROGRAM_FIELDS: Field[] = [
     {key: "par2_path", label: "par2", kind: "text", help: "par2cmdline or par2cmdline-turbo, for repairs. Empty: look on the PATH.", wide: true},
     {key: "sevenzip_path", label: "7-Zip", kind: "text", help: "7z, for 7z, ZIP and (without unrar) RAR. Empty: look on the PATH.", wide: true},
     {key: "unrar_path", label: "unrar", kind: "text", help: "Preferred for RAR when present. Empty: look on the PATH.", wide: true},
@@ -147,7 +168,8 @@ export default function DownloaderSettingsPage() {
                 ...rest,
                 servers: rest.servers.map(x => ({...x, password: x.password ?? ""})),
                 categories: rest.categories.filter(c => c.name),
-                post: {...rest.post, passwords: rest.post.passwords.map(p => p.trim()).filter(Boolean)},
+                post: {...rest.post, passwords: rest.post.passwords.map(p => p.trim()).filter(Boolean),
+                    unwanted_extensions: rest.post.unwanted_extensions.map(e => e.replace(/^\.+/, "").toLowerCase()).filter(Boolean)},
             });
         },
         onSuccess: next => {
@@ -166,6 +188,11 @@ export default function DownloaderSettingsPage() {
         set("servers", servers.some(x => x.id === s.id) ? servers.map(x => (x.id === s.id ? s : x)) : [...servers, s]);
         setEditing(null);
     };
+    const setPost = (p: Partial<PostProcessing>) => set("post", {...draft.post, ...p});
+    const postField = (f: Field) => (
+        <SettingControl key={f.key} field={f} value={draft.post[f.key as keyof PostProcessing]}
+                        onChange={v => setPost({[f.key]: f.kind === "number" ? Math.max(1, Math.round(Number(v) || 1)) : v})}/>
+    );
     const cats = draft.categories;
     const setCat = (i: number, c: Partial<UsenetCategory>) => set("categories", cats.map((x, j) => (j === i ? {...x, ...c} : x)));
 
@@ -258,15 +285,34 @@ export default function DownloaderSettingsPage() {
 
             <SettingsCard id="post" title="Post-processing" actions={bar} description="What happens after the articles are in">
                 <SettingsList>
-                    {POST_FIELDS.map(f => (
-                        <SettingControl key={f.key} field={f} value={draft.post[f.key as keyof typeof draft.post]}
-                                        onChange={v => set("post", {...draft.post, [f.key]: v})}/>
-                    ))}
+                    {POST_FIELDS.map(postField)}
                 </SettingsList>
+                <SettingsSubheading>Clean up</SettingsSubheading>
+                <SettingsList>
+                    {CLEANUP_FIELDS.map(postField)}
+                    {draft.post.unwanted_action !== "off" && (
+                        <SettingControl field={{key: "unwanted_extensions", label: "Unwanted files", kind: "longtext",
+                            help: "File extensions, separated by spaces. Programs and shortcuts in a video download are usually malware."}}
+                                        value={draft.post.unwanted_extensions.join(" ")}
+                                        onChange={v => setPost({unwanted_extensions: String(v).split(/[\s,]/)})}/>
+                    )}
+                </SettingsList>
+                <SettingsSubheading>Programs</SettingsSubheading>
+                <SettingsList>{PROGRAM_FIELDS.map(postField)}</SettingsList>
                 <SettingsSubheading>Archive passwords</SettingsSubheading>
                 <Textarea size="sm" minRows={2} aria-label="Archive passwords" placeholder="One per line, tried in order"
                           value={draft.post.passwords.join("\n")}
-                          onValueChange={v => set("post", {...draft.post, passwords: v.split("\n")})}/>
+                          onValueChange={v => setPost({passwords: v.split("\n")})}/>
+            </SettingsCard>
+
+            <SettingsCard id="scripts" title="Scripts" actions={bar}
+                          description="Run a program after each download. It gets the arguments and SAB_ variables SABnzbd gives its scripts.">
+                <SettingsList>
+                    <SettingControl field={{key: "script", label: "Script", kind: "text",
+                        help: "Full path. A category's own script replaces it; enter None there to run nothing."}}
+                                    value={draft.post.script} onChange={v => setPost({script: String(v)})}/>
+                    {SCRIPT_FIELDS.map(postField)}
+                </SettingsList>
             </SettingsCard>
 
             <ApiKeyCard/>

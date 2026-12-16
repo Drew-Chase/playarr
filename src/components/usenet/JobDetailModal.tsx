@@ -5,6 +5,7 @@ import {useUsenetJob} from "../../hooks/useUsenet.ts";
 import {formatEta, type JobFile} from "../../lib/usenet.ts";
 import {formatFileSize, formatSpeed} from "../../lib/utils.ts";
 import {ReleaseTitle} from "../downloads/DownloadsModal.tsx";
+import PostLog from "./PostLog.tsx";
 
 function kindLabel(f: JobFile): string | null {
     if (f.kind.kind === "par2_index") return "par2 index";
@@ -66,16 +67,7 @@ export default function JobDetailModal({id, onClose}: { id: string | null; onClo
                             {job.post_log.length > 0 && (
                                 <div>
                                     <p className="text-sm font-semibold mb-2">Post-processing</p>
-                                    <ol className="flex flex-col gap-1.5">
-                                        {job.post_log.map((s, i) => (
-                                            <li key={i} className="flex gap-2 text-sm">
-                                                <Icon icon={s.ok ? "mdi:check-circle-outline" : "mdi:close-circle-outline"} width="18"
-                                                      className={`shrink-0 ${s.ok ? "text-success" : "text-danger"}`}/>
-                                                <span className="font-medium capitalize">{s.stage}</span>
-                                                <span className="text-default-500 min-w-0 break-words">{s.message}</span>
-                                            </li>
-                                        ))}
-                                    </ol>
+                                    <PostLog steps={job.post_log}/>
                                 </div>
                             )}
                             <div>

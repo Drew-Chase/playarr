@@ -57,7 +57,14 @@ export interface JobFile {
     deferred: boolean;
 }
 
-export interface PostStep { stage: string; message: string; ok: boolean; at: number }
+export interface PostStep {
+    stage: string;
+    message: string;
+    ok: boolean;
+    at: number;
+    /** What a script printed. */
+    output?: string;
+}
 
 export interface Par2Status {
     stage: string;
@@ -155,6 +162,17 @@ export interface PostProcessing {
     abort_unrecoverable: boolean;
     check_availability: boolean;
     keep_failed_files: boolean;
+    deobfuscate: boolean;
+    remove_samples: boolean;
+    /** Without the dot. */
+    unwanted_extensions: string[];
+    unwanted_action: "fail" | "delete" | "off";
+    abort_encrypted: boolean;
+    /** For categories without a script of their own. */
+    script: string;
+    script_on_failure: boolean;
+    script_can_fail: boolean;
+    script_timeout_minutes: number;
 }
 
 export interface UsenetSettings {
