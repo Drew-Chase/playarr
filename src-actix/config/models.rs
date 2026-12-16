@@ -27,6 +27,22 @@ pub struct AppConfig {
     pub monitoring: MonitoringConfig,
     #[serde(default)]
     pub notifications: Vec<NotificationTarget>,
+    #[serde(default)]
+    pub updates: UpdatesConfig,
+}
+
+/// Looking for new versions of Playarr and Plex.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdatesConfig {
+    /// Twice a day, without being asked.
+    #[serde(default = "default_true")]
+    pub check: bool,
+}
+
+impl Default for UpdatesConfig {
+    fn default() -> Self {
+        Self { check: true }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq)]

@@ -6,26 +6,18 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use color_eyre::eyre::Result;
-use log::{error, info, warn};
-use self_update::ReleaseStatus;
-use self_update::backends::github::Update;
+use log::{error, info};
 use tao::event::{Event, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tokio::sync::oneshot;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
-const APP_NAME: &str = "Playarr";
-const REPO_OWNER: &str = "Drew-Chase";
-const REPO_NAME: &str = "playarr";
-const BIN_NAME: &str = "playarr";
-const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
-const TRAY_ICON: &[u8] = include_bytes!("../packaging/icons/tray.png");
+use crate::update::{self, Updates};
 
-/// The release asset this build updates from. The names match `.github/workflows/release.yml`. Linux has a separate
-/// desktop archive because the tray links against GTK, which a headless server may not have.
-const ARCHIVE_PREFIX: &str = if cfg!(target_os = "linux") { "playarr-desktop-" } else { "playarr-" };
-const ARCHIVE_EXTENSION: &str = if cfg!(windows) { ".zip" } else { ".tar.gz" };
+const APP_NAME: &str = "Playarr";
+const CURRENT_VERSION: &str = update::CURRENT;
+const TRAY_ICON: &[u8] = include_bytes!("../packaging/icons/tray.png");
 
 /// Set while an update is being checked for or installed, so a second click does nothing.
 static UPDATING: AtomicBool = AtomicBool::new(false);
@@ -121,10 +113,8 @@ where
 					}
 					UpdateOutcome::Installing(version) => items.update.set_text(format!("Installing v{version}…")),
 					UpdateOutcome::Installed(version) => {
-						info!("Updated to v{version}, restarting");
+						// The updater stops the server once this is shown.
 						items.update.set_text(format!("Restarting into v{version}…"));
-						restart_requested = true;
-						stop_server(&mut shutdown_tx);
 					}
 					UpdateOutcome::UpToDate => {
 						items.update.set_enabled(true);
@@ -143,9 +133,10 @@ where
 					error!("Server stopped with an error: {error}");
 					std::process::exit(1);
 				}
-				if restart_requested {
+				if restart_requested || update::restart_requested() {
+					info!("Restarting");
 					// Replaces this process on Unix; spawns the new one and exits on Windows.
-					let Err(error) = self_update::restart::restart();
+					let error = update::restart();
 					error!("Failed to restart: {error}");
 					std::process::exit(1);
 				}
@@ -213,7 +204,7 @@ fn start_update(proxy: EventLoopProxy<UserEvent>) {
 	let spawned = std::thread::Builder::new().name("playarr-update".into()).spawn({
 		let proxy = proxy.clone();
 		move || {
-			let outcome = update(&proxy).unwrap_or_else(|error| UpdateOutcome::Failed(format!("{error:#}")));
+			let outcome = install(&proxy).unwrap_or_else(|error| UpdateOutcome::Failed(format!("{error:#}")));
 			if !matches!(outcome, UpdateOutcome::Installed(_)) {
 				UPDATING.store(false, Ordering::Release);
 			}
@@ -226,37 +217,11 @@ fn start_update(proxy: EventLoopProxy<UserEvent>) {
 	}
 }
 
-fn update(proxy: &EventLoopProxy<UserEvent>) -> Result<UpdateOutcome> {
-	let archive = format!("{ARCHIVE_PREFIX}{}{ARCHIVE_EXTENSION}", self_update::get_target());
-	let updater = Update::configure()
-		.repo_owner(REPO_OWNER)
-		.repo_name(REPO_NAME)
-		.bin_name(BIN_NAME)
-		.asset_identifier(&archive)
-		.current_version(CURRENT_VERSION)
-		.show_download_progress(false)
-		.show_output(false)
-		.no_confirm(true)
-		.build()?;
-
-	let releases = match updater.get_latest_release() {
-		Ok(releases) => releases,
-		Err(self_update::errors::Error::NotFound { .. }) => return Ok(UpdateOutcome::UpToDate),
-		Err(error) => return Err(error.into()),
-	};
-	if !releases.is_update_available()? {
-		return Ok(UpdateOutcome::UpToDate);
-	}
-	if let Some(latest) = releases.latest() {
-		let _ = proxy.send_event(UserEvent::Update(UpdateOutcome::Installing(latest.version().to_owned())));
-	}
-	Ok(match updater.update_extended()? {
-		ReleaseStatus::Updated(release) => UpdateOutcome::Installed(release.version().to_owned()),
-		_ => {
-			warn!("A newer release was listed but nothing was installed (asset {archive})");
-			UpdateOutcome::UpToDate
-		}
-	})
+fn install(proxy: &EventLoopProxy<UserEvent>) -> Result<UpdateOutcome> {
+	let installed = tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(Updates::shared().update(|version| {
+		let _ = proxy.send_event(UserEvent::Update(UpdateOutcome::Installing(version.to_owned())));
+	}))?;
+	Ok(installed.map_or(UpdateOutcome::UpToDate, UpdateOutcome::Installed))
 }
 
 /// A release build on Windows has no console of its own (see `main.rs`). When started from a terminal, attach to that

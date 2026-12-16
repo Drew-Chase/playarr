@@ -23,6 +23,7 @@ mod plex;
 mod arr;
 mod radarr;
 mod requests;
+mod update;
 mod settings;
 mod sonarr;
 mod users;
@@ -43,6 +44,7 @@ pub static DEBUG: bool = cfg!(debug_assertions);
 /// Starts Playarr. Desktop builds show a system tray icon unless running headless (see `tray::headless`); every
 /// other build, and a headless desktop build, just serves until it is stopped.
 pub fn main() -> Result<()> {
+    update::init();
     #[cfg(all(windows, feature = "tray"))]
     tray::attach_parent_console();
     color_eyre::install()?;
@@ -60,7 +62,11 @@ pub fn main() -> Result<()> {
         let url = format!("http://localhost:{}", port());
         return tray::run(url, |shutdown| serve_blocking(Some(shutdown)));
     }
-    serve_blocking(None)
+    serve_blocking(None)?;
+    if update::restart_requested() {
+        return Err(update::restart().into());
+    }
+    Ok(())
 }
 
 fn port() -> u16 {
@@ -104,7 +110,14 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
     actix_web::rt::spawn(rss.get_ref().clone().run());
     let notifications = web::Data::new(notifications::Notifications::new(shared_config.clone()));
     actix_web::rt::spawn(notifications.get_ref().clone().run());
-    notifications::watch::start(&notifications, shared_config.clone(), plex_client.clone(), database.clone());
+    notifications::watch::start(&notifications, shared_config.clone(), plex_client.clone());
+    let updates = web::Data::new(update::Updates::shared());
+    actix_web::rt::spawn(updates.get_ref().clone().run(
+        shared_config.clone(),
+        plex_client.clone(),
+        notifications.clone(),
+        database.clone(),
+    ));
     let host = web::Data::new(host::Host::new(shared_config.clone()));
     actix_web::rt::spawn(host.get_ref().clone().run(sonarr_client.clone(), radarr_client.clone()));
     // Samples Plex every minute for the statistics Plex doesn't keep.
@@ -194,6 +207,7 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
             .app_data(rss.clone())
             .app_data(host.clone())
             .app_data(notifications.clone())
+            .app_data(updates.clone())
             .service(
                 web::scope("api")
                     // Every /api route needs a signed session except sign-in, setup and status.
@@ -245,6 +259,7 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
                     .configure(indexers::configure)
                     .configure(host::configure)
                     .configure(notifications::endpoints::configure)
+                    .configure(update::configure)
                     .configure(watch_party::configure)
                     .configure(plex::users::configure)
                     .configure(plex::shares::configure)
@@ -269,15 +284,26 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
     .bind(format!("0.0.0.0:{port}", port = port))?
     .run();
 
-    if let Some(shutdown) = shutdown {
-        let handle = server.handle();
-        actix_web::rt::spawn(async move {
-            if shutdown.await.is_ok() {
-                info!("Stopping server...");
-                handle.stop(true).await;
+    let handle = server.handle();
+    actix_web::rt::spawn(async move {
+        // Quit or Restart in the tray, or an update from the browser.
+        let asked = async {
+            match shutdown {
+                Some(shutdown) => {
+                    if shutdown.await.is_err() {
+                        std::future::pending::<()>().await;
+                    }
+                }
+                None => std::future::pending().await,
             }
-        });
-    }
+        };
+        tokio::select! {
+            () = asked => {}
+            () = update::stopped() => {}
+        }
+        info!("Stopping server...");
+        handle.stop(true).await;
+    });
 
     info!(
         "Starting {} server at http://127.0.0.1:{}...",

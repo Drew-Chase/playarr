@@ -24,6 +24,8 @@ FROM alpine:latest
 ENV PLAYARR_PORT=3698
 # config.toml lives here; mount a volume to keep it across container updates
 ENV PLAYARR_CONFIG_DIR=/config
+# Updates come as a new image, not by replacing the executable
+ENV PLAYARR_CONTAINER=1
 # The built-in Usenet downloader repairs with par2 (par2cmdline) and extracts with 7-Zip,
 # which also reads RAR (UnRAR itself is not GPL-compatible, so it is never linked in).
 # tzdata lets TZ set the time zone the downloader's schedule goes by.

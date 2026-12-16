@@ -68,7 +68,8 @@ events! {
     ServiceUp => "service.up", "Services", "Reachable again";
     HostAlert => "host.alert", "Playarr's machine", "Runs short of something";
     HostResolved => "host.resolved", "Playarr's machine", "Back to normal";
-    UpdateAvailable => "update.available", "Playarr", "Update available";
+    UpdateAvailable => "update.available", "Updates", "Playarr";
+    PlexUpdateAvailable => "update.plex", "Updates", "Plex Media Server";
 }
 
 /// How good the news is; services with colours or priorities show it.

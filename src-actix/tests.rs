@@ -93,6 +93,7 @@ macro_rules! test_app {
                 .app_data(rss)
                 .app_data(web::Data::new(crate::notifications::Notifications::new(config_data.get_ref().clone())))
                 .app_data(web::Data::new(crate::host::Host::new(config_data.get_ref().clone())))
+                .app_data(web::Data::new(crate::update::Updates::from("http://127.0.0.1:9")))
                 .service(
                     web::scope("/api")
                         .wrap(actix_web::middleware::from_fn(crate::users::audit))
@@ -113,6 +114,7 @@ macro_rules! test_app {
                         .configure(crate::indexers::configure)
                         .configure(crate::host::configure)
                         .configure(crate::notifications::endpoints::configure)
+                        .configure(crate::update::configure)
                         .configure(crate::plex::sessions::configure)
                         .configure(crate::plex::statistics::configure)
                         .configure(crate::plex::server_settings::configure)
@@ -4768,4 +4770,36 @@ async fn notification_secrets_stay_on_the_server() {
     assert_eq!(test::call_service(&app, try_it(&form)).await.status(), 400);
     let other = hook.received_requests().await.unwrap();
     assert!(other.iter().filter(|r| r.url.path() == "/elsewhere").all(|r| !r.headers.contains_key("authorization")));
+}
+
+#[actix_rt::test]
+async fn updates_need_the_settings_permission() {
+    let plex = MockServer::start().await;
+    Mock::given(method("GET")).and(path("/identity"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "version": "1.43.0.1-a" } }))).mount(&plex).await;
+    Mock::given(method("GET")).and(path("/updater/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "canInstall": false, "Release": [{ "version": "1.44.0.1-b", "state": "available", "fixed": "A bug" }] } }))).mount(&plex).await;
+    Mock::given(method("PUT")).and(path("/updater/apply")).respond_with(ResponseTemplate::new(200)).expect(0).mount(&plex).await;
+    let config = full_mock_config(&plex.uri(), "", "");
+    let app = test_app!(config.clone());
+    let get = |uri: &str, cookie| test::TestRequest::get().uri(uri).cookie(cookie).to_request();
+    let post = |uri: &str, cookie| test::TestRequest::post().uri(uri).cookie(cookie).to_request();
+    for uri in ["/api/updates", "/api/updates/plex"] {
+        assert_eq!(test::call_service(&app, get(uri, shared_user_cookie())).await.status(), 403, "{uri}");
+    }
+    for uri in ["/api/updates/check", "/api/updates/install", "/api/updates/plex/check", "/api/updates/plex/install"] {
+        assert_eq!(test::call_service(&app, post(uri, shared_user_cookie())).await.status(), 403, "{uri}");
+    }
+    let v: Value = test::call_and_read_body_json(&app, get("/api/updates", admin_cookie())).await;
+    assert_eq!((&v["current"], &v["progress"]["step"], &v["check"]), (&json!(env!("CARGO_PKG_VERSION")), &json!("idle"), &json!(true)));
+    // Tests are development builds, which never replace themselves
+    assert!(v["blocked"]["reason"].is_string());
+    assert_eq!(test::call_service(&app, post("/api/updates/install", admin_cookie())).await.status(), 400);
+    let off = test::TestRequest::put().uri("/api/updates/settings").cookie(admin_cookie()).set_json(json!({ "check": false })).to_request();
+    assert_eq!(test::call_service(&app, off).await.status(), 200);
+    assert!(!config.read().unwrap().updates.check);
+
+    let v: Value = test::call_and_read_body_json(&app, get("/api/updates/plex", admin_cookie())).await;
+    assert_eq!((&v["version"], &v["release"]["fixed"]), (&json!("1.43.0.1-a"), &json!(["A bug"])));
+    assert_eq!(test::call_service(&app, post("/api/updates/plex/install", admin_cookie())).await.status(), 400, "it can't install");
 }

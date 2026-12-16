@@ -1,5 +1,5 @@
-//! Events nobody reports: looks at Plex, the other download clients and the
-//! releases page for changes, but only while someone wants to hear of them.
+//! Events nobody reports: looks at Plex and the other download clients for
+//! changes, but only while someone wants to hear of them.
 
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
@@ -7,7 +7,6 @@ use std::time::Duration;
 use actix_web::web;
 use log::debug;
 use reqwest::Method;
-use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
 
 use super::{Event, Kind, Notifications, emit};
@@ -19,13 +18,11 @@ use crate::plex::client::PlexClient;
 const PLAYBACK_EVERY: Duration = Duration::from_secs(15);
 const DOWNLOADS_EVERY: Duration = Duration::from_secs(30);
 const MEDIA_EVERY: Duration = Duration::from_secs(120);
-const UPDATE_EVERY: Duration = Duration::from_secs(24 * 3600);
-const LATEST_RELEASE: &str = "https://api.github.com/repos/Drew-Chase/playarr/releases/latest";
 /// New titles of one library told one by one; more become one message.
 const MANY: usize = 10;
 
 /// Start watching, for as long as the server runs.
-pub fn start(n: &Notifications, config: SharedConfig, plex: web::Data<PlexClient>, db: Db) {
+pub fn start(n: &Notifications, config: SharedConfig, plex: web::Data<PlexClient>) {
     let (this, server) = (n.clone(), plex.clone());
     actix_web::rt::spawn(async move {
         let mut playing = None;
@@ -81,21 +78,6 @@ pub fn start(n: &Notifications, config: SharedConfig, plex: web::Data<PlexClient
                 debug!("Couldn't look for new media: {e}");
             }
             tokio::time::sleep(MEDIA_EVERY).await;
-        }
-    });
-    let this = n.clone();
-    actix_web::rt::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(60)).await;
-        loop {
-            if !this.wanted(&[Kind::UpdateAvailable]) {
-                // Soon after someone asks for it
-                tokio::time::sleep(Duration::from_secs(600)).await;
-                continue;
-            }
-            if let Err(e) = update(&this.http, &db, LATEST_RELEASE).await {
-                debug!("Couldn't check for an update: {e}");
-            }
-            tokio::time::sleep(UPDATE_EVERY).await;
         }
     });
 }
@@ -374,66 +356,54 @@ fn new_media(
         .collect()
 }
 
-/// `v2.10.0` → `[2, 10, 0]`
-fn version(tag: &str) -> Option<[u32; 3]> {
-    let mut parts = tag
-        .trim_start_matches('v')
-        .split('.')
-        .map(|p| p.parse().ok());
-    Some([parts.next()??, parts.next()??, parts.next()??])
+/// Tell about a new version once, if anyone wants to know. `key` is where the
+/// last one told is kept.
+async fn update(n: &Notifications, db: &Db, key: &'static str, version: &str, event: Event) {
+    if !n.wanted(&[event.kind]) {
+        return;
+    }
+    let version = version.to_string();
+    let told = db
+        .write(move |c| {
+            c.execute(
+                "INSERT INTO settings (key, value) VALUES (?1, ?2)
+                 ON CONFLICT (key) DO UPDATE SET value = ?2 WHERE value <> ?2",
+                [key, &version],
+            )
+        })
+        .await;
+    match told {
+        Ok(0) => {}
+        Ok(_) => emit(event),
+        Err(e) => debug!("Couldn't remember which update was told: {e}"),
+    }
 }
 
-/// Tell about a newer release, once.
-async fn update(http: &reqwest::Client, db: &Db, url: &str) -> color_eyre::eyre::Result<()> {
-    let release: Value = http
-        .get(url)
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
-    let tag = text(&release, "tag_name").to_string();
-    if version(&tag) <= version(env!("CARGO_PKG_VERSION")) {
-        return Ok(());
-    }
-    const KEY: &str = "notified_version";
-    let told: Option<String> = db
-        .read(|c| {
-            c.query_row("SELECT value FROM settings WHERE key = ?1", [KEY], |r| {
-                r.get(0)
-            })
-            .optional()
-        })
-        .await?;
-    if told.as_deref() == Some(tag.as_str()) {
-        return Ok(());
-    }
-    let page = text(&release, "html_url");
-    emit(
-        Event::new(
-            Kind::UpdateAvailable,
-            format!("Playarr {tag} is out"),
-            concat!("This server runs v", env!("CARGO_PKG_VERSION")),
-        )
-        .link(Some(page).filter(|p| p.starts_with("https://github.com/")))
-        .data(json!({ "version": tag, "current": env!("CARGO_PKG_VERSION") })),
-    );
-    db.write(move |c| {
-        c.execute(
-            "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = ?2",
-            [KEY, &tag],
-        )
-        .map(|_| ())
-    })
-    .await?;
-    Ok(())
+pub async fn playarr_update(n: &Notifications, db: &Db, version: &str, page: &str) {
+    let event = Event::new(
+        Kind::UpdateAvailable,
+        format!("Playarr v{version} is out"),
+        concat!("This server runs v", env!("CARGO_PKG_VERSION")),
+    )
+    .link(Some(page).filter(|p| !p.is_empty()))
+    .data(json!({ "version": version, "current": env!("CARGO_PKG_VERSION") }));
+    update(n, db, "notified_version", version, event).await;
+}
+
+pub async fn plex_update(n: &Notifications, db: &Db, version: &str, current: &str) {
+    let event = Event::new(
+        Kind::PlexUpdateAvailable,
+        format!("Plex Media Server {version} is out"),
+        format!("The server runs {current}"),
+    )
+    .data(json!({ "version": version, "current": current }));
+    update(n, db, "notified_plex_version", version, event).await;
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::downloads::{DownloadHistoryItem, DownloadItem};
-    use wiremock::{Mock, MockServer, ResponseTemplate, matchers::method};
 
     fn titles(events: &[Event]) -> Vec<&str> {
         events.iter().map(|e| e.title.as_str()).collect()
@@ -562,29 +532,30 @@ mod tests {
 
     #[actix_web::test]
     async fn an_update_is_told_once() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(
-                json!({ "tag_name": "v999.1.0", "html_url": "https://github.com/x" }),
-            ))
-            .mount(&server)
-            .await;
         let db = Db::open_temporary().unwrap();
+        let mut config = crate::config::models::AppConfig::default();
         let told = || {
-            super::super::SENT
-                .lock()
-                .unwrap()
-                .iter()
-                .filter(|e| e.kind == Kind::UpdateAvailable)
-                .count()
+            let sent = super::super::SENT.lock().unwrap();
+            let is = |e: &&Event| e.kind == Kind::PlexUpdateAvailable;
+            sent.iter().filter(is).count()
         };
-        for _ in 0..2 {
-            update(&reqwest::Client::new(), &db, &server.uri())
-                .await
-                .unwrap();
+        let start = |c: &crate::config::models::AppConfig| {
+            Notifications::new(std::sync::Arc::new(std::sync::RwLock::new(c.clone())))
+        };
+        // Nobody asked, so it isn't remembered as told either.
+        plex_update(&start(&config), &db, "2.0", "1.0").await;
+        assert_eq!(told(), 0);
+        config
+            .notifications
+            .push(crate::config::models::NotificationTarget {
+                enabled: true,
+                events: vec![Kind::PlexUpdateAvailable.key().into()],
+                ..Default::default()
+            });
+        let n = start(&config);
+        for version in ["2.0", "2.0", "2.1"] {
+            plex_update(&n, &db, version, "1.0").await;
         }
-        assert_eq!(told(), 1);
-        assert!(version("v2.10.0") > version("2.9.9"));
-        assert!(version("nightly") < version("0.0.1"));
+        assert_eq!(told(), 2);
     }
 }
