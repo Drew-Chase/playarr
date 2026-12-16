@@ -131,7 +131,8 @@ Module → routes, as registered in `lib.rs::run()`:
   versions, text subtitles and the track rules for streams (`plex/stream.rs`,
   `plex/tracks.rs`), and adding subtitles (`plex/subtitles.rs`,
   `subtitles.add`); library create, edit and delete with a Plex-side folder browser
-  (`plex/library_admin.rs`, `/plex/libraries`, `libraries.edit`)
+  (`plex/library_admin.rs`, `/plex/libraries`, `libraries.edit`); an artist's
+  popular tracks and HLS audio for files a browser can't play (`plex/music.rs`)
 - `sonarr/`, `radarr/`: series/movies, episodes, calendar, queue, quality
   profiles, commands, manual-search releases (proxied)
 - `discover/`: TMDB search, trending, upcoming, recent, by-genre, logos,
@@ -154,7 +155,8 @@ Module → routes, as registered in `lib.rs::run()`:
   (`/indexers`). `indexers/proxy.rs` offers them all as one Newznab indexer at
   `/newznab/api`, and `indexers/apps.rs` adds that to Sonarr and Radarr.
   `/sabnzbd/api` and `/newznab/api` sit outside the `/api` session guard and
-  check their own API keys
+  check their own API keys. `indexers/rss.rs` downloads new releases by rule
+  (`/indexers/rss`) from the feeds it shares with the proxy
 - `users/`: users list, Plex user sync, roles, default role, audit log
 - `requests.rs`: requests for movies and shows (`/requests`). Every way of
   adding a title goes through it: with `requests.auto` it is added at once,
@@ -162,6 +164,11 @@ Module → routes, as registered in `lib.rs::run()`:
   user, and a background task that notices when titles arrive in Plex
 - `watchlist.rs`: each user's watchlist (`/watchlist`), kept in `playarr.db`,
   not on plex.tv; the shared guest account has none
+- `host.rs`: processor, memory, network and disks of Playarr's machine, with
+  alerts (`/host`)
+- `notifications/`: messages to Discord, Slack, Telegram, ntfy, Gotify, email or
+  a webhook (`/notifications`). Code that has news calls `emit(Event)`; a new
+  kind of event goes in `Kind`
 - `introdb/`, `status_endpoints.rs`: intro markers and service health
 
 ### Frontend (`src/`)
@@ -178,7 +185,11 @@ routes.
 - `src/components/media/ItemMenu.tsx`: the one menu of everything that can be
   done with a Plex item, on the details page and on every card (⋮ and
   right-click). New item actions go there
-- `hls.js` for transcoded video playback
+- `src/lib/music.ts`: the music player. It is a store outside React with two
+  audio elements, so it keeps playing across pages; `useMusic` reads its state
+  and `useMusicClock` the running time, which changes several times a second.
+  Its bar and full view are in `src/components/music/`
+- `hls.js` for transcoded video and audio
 
 Routes: `/` (Home), `/library/:key`, `/detail/:id` (Plex),
 `/detail/tmdb/:mediaType/:tmdbId` and
@@ -191,6 +202,9 @@ groups in a sidebar, with the library editor and the downloader's own pages;
 `/discover/:mediaType/:tmdbId` redirects to the TMDB detail route.
 
 TV navigation: Show → Seasons grid → Episodes grid → Episode detail → Player.
+Music: Artist → Album, both at `/detail/:id` (`src/pages/Music.tsx`); a track
+opens its album and plays in the bar, not at `/player`. The watchlist is a tab
+of each movie and show library; `/watchlist` shows all of it.
 
 ## Conventions
 
