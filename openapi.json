@@ -46,6 +46,7 @@
     { "name": "Tasks", "description": "Playarr's own background jobs and running them now." },
     { "name": "Backups", "description": "Backups of Playarr settings and database, made by hand or on a schedule, and restoring one. Downloading, uploading and restoring are the Plex server owner only." },
     { "name": "Header index", "description": "Playarr own Usenet index: it reads the headers of chosen newsgroups from a downloader news server, puts each post together and makes a release with an NZB of every complete one. The releases are searched with the indexers as Playarr headers, so they reach Indexer search, the RSS rules and the Newznab feed for Sonarr and Radarr." },
+    { "name": "Devices", "description": "Apps signed in with a device token (Authorization: Bearer pd_…) instead of the browser's cookie, media tokens for players, and pairing a TV by QR code. The token stands for the user like the cookie does: permissions and the audit log work the same." },
     { "name": "Indexers", "description": "Newznab indexers: settings, unified search and grabbing results. API keys never reach the browser; NZBs are fetched by Playarr." },
     { "name": "Preferences", "description": "The signed-in user's own preferences (library order, pins and hidden libraries in the navigation; Home row order and hidden rows; saved library views), stored on the server so they follow the user. Any signed-in user; nobody can read or change someone else's." }
   ],
@@ -118,6 +119,36 @@
                 }
               }
             }
+          },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/auth/pin/{id}/device": {
+      "post": {
+        "tags": ["Auth", "Devices"],
+        "operationId": "claimPinForDevice",
+        "summary": "Sign an app in with a claimed PIN",
+        "description": "The app version of polling a PIN. Until the PIN is claimed it answers {claimed: false}. Once claimed it signs in a new device and returns its token (shown only this once) instead of setting a cookie. The app sends it as `Authorization: Bearer pd_…` from then on. No session needed.",
+        "security": [],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "The PIN ID returned from POST /auth/pin", "schema": { "type": "integer", "format": "uint64" } }
+        ],
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeviceInfo" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Claim status, with the device and its token once claimed",
+            "content": { "application/json": { "schema": {
+              "type": "object",
+              "properties": {
+                "claimed": { "type": "boolean" },
+                "token": { "type": "string", "description": "Device token, starts with pd_" },
+                "device": { "$ref": "#/components/schemas/Device" }
+              },
+              "required": ["claimed"]
+            } } }
           },
           "500": { "$ref": "#/components/responses/InternalError" }
         }
@@ -5462,6 +5493,147 @@
         "responses": {
           "200": { "description": "Turned off" },
           "403": { "description": "The guest account" }
+        }
+      }
+    },
+    "/devices": {
+      "get": {
+        "tags": ["Devices"],
+        "operationId": "listDevices",
+        "summary": "List signed-in devices",
+        "description": "Apps signed in with a device token. Your own by default; everyone's with all=true, which needs users.manage. `current` marks the device making the request.",
+        "parameters": [
+          { "name": "all", "in": "query", "required": false, "schema": { "type": "boolean", "default": false } }
+        ],
+        "responses": {
+          "200": { "description": "Devices, most recently seen first", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Device" } } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/devices/{id}": {
+      "delete": {
+        "tags": ["Devices"],
+        "operationId": "removeDevice",
+        "summary": "Sign a device out",
+        "description": "Ends a device's token and its media tokens at once. Your own devices, or anyone's with users.manage (then recorded in the audit log). An app can also sign itself out with POST /auth/logout.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Signed out", "content": { "application/json": { "schema": { "type": "object", "properties": { "success": { "type": "boolean" } } } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/devices/media-token": {
+      "post": {
+        "tags": ["Devices"],
+        "operationId": "mediaToken",
+        "summary": "Get a media token",
+        "description": "For players that can't send the Authorization header. Only a request carrying a device token can ask. The token works as the `playarr_token` query parameter on any /api URL for 12 hours, as that device, and stops when the device is signed out.",
+        "responses": {
+          "200": { "description": "The token", "content": { "application/json": { "schema": {
+            "type": "object",
+            "properties": {
+              "token": { "type": "string" },
+              "query": { "type": "string", "const": "playarr_token" },
+              "expiresAt": { "type": "integer", "description": "Unix ms" }
+            }
+          } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" }
+        }
+      }
+    },
+    "/devices/pair": {
+      "post": {
+        "tags": ["Devices"],
+        "operationId": "startPairing",
+        "summary": "Ask for a pairing code (TV)",
+        "description": "No session needed. A TV asks for an 8-character code (letters and digits that can't be confused) to show with a QR code of `url`. It keeps `secret` and polls POST /devices/pair/status every `interval` seconds. Codes expire after 10 minutes and work once. Limited to 10 codes per address per 10 minutes (429).",
+        "security": [],
+        "requestBody": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeviceInfo" } } } },
+        "responses": {
+          "200": { "description": "A new code", "content": { "application/json": { "schema": {
+            "type": "object",
+            "properties": {
+              "code": { "type": "string" },
+              "secret": { "type": "string" },
+              "url": { "type": "string", "description": "The page to approve it on: /pair?code=…" },
+              "expiresAt": { "type": "integer", "description": "Unix ms" },
+              "interval": { "type": "integer", "description": "Seconds between polls" }
+            }
+          } } } },
+          "429": { "description": "Too many codes asked for", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/devices/pair/status": {
+      "post": {
+        "tags": ["Devices"],
+        "operationId": "pairingStatus",
+        "summary": "Check whether a pairing was approved (TV)",
+        "description": "No session needed. pending until someone approves it; then approved with the device token, once, and the code is gone. 404 when the code expired, was used, or the secret is wrong (5 wrong secrets end the code).",
+        "security": [],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": {
+          "type": "object",
+          "properties": { "code": { "type": "string" }, "secret": { "type": "string" } },
+          "required": ["code", "secret"]
+        } } } },
+        "responses": {
+          "200": { "description": "Pending, or approved with the token", "content": { "application/json": { "schema": {
+            "type": "object",
+            "properties": {
+              "status": { "type": "string", "enum": ["pending", "approved"] },
+              "expiresAt": { "type": "integer" },
+              "token": { "type": "string" },
+              "device": { "$ref": "#/components/schemas/Device" }
+            }
+          } } } },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/devices/pair/{code}": {
+      "get": {
+        "tags": ["Devices"],
+        "operationId": "showPairing",
+        "summary": "Show the device behind a pairing code",
+        "description": "For the /pair page. Codes are read in any case, with or without the dash. 10 wrong codes per user per 10 minutes, then 429.",
+        "parameters": [ { "name": "code", "in": "path", "required": true, "schema": { "type": "string" } } ],
+        "responses": {
+          "200": { "description": "The waiting device", "content": { "application/json": { "schema": {
+            "type": "object",
+            "properties": { "code": { "type": "string" }, "name": { "type": "string" }, "platform": { "type": "string" }, "expiresAt": { "type": "integer" } }
+          } } } },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "description": "Too many wrong codes", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/devices/pair/{code}/approve": {
+      "post": {
+        "tags": ["Devices"],
+        "operationId": "approvePairing",
+        "summary": "Approve a pairing code",
+        "description": "Signs the waiting device in as you, or as one of your Plex Home profiles (with its PIN when it has one). Recorded in the audit log and sent as the device.paired notification.",
+        "parameters": [ { "name": "code", "in": "path", "required": true, "schema": { "type": "string" } } ],
+        "requestBody": { "content": { "application/json": { "schema": {
+          "type": "object",
+          "properties": {
+            "profile": { "type": "integer", "description": "Plex Home profile id; yourself when missing" },
+            "pin": { "type": "string" }
+          }
+        } } } },
+        "responses": {
+          "200": { "description": "Approved", "content": { "application/json": { "schema": {
+            "type": "object", "properties": { "success": { "type": "boolean" }, "name": { "type": "string" } }
+          } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "description": "Too many wrong codes", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
         }
       }
     },
@@ -14608,6 +14780,8 @@
       "Permission": { "type": "string", "enum": ["metadata.edit", "collections.manage", "libraries.manage", "libraries.edit", "media.delete", "subtitles.add", "arr.request", "requests.auto", "requests.manage", "arr.manage", "downloads.manage", "activity.view", "dashboard.view", "streams.terminate", "settings.manage", "users.manage"] },
     "BandwidthShare": { "type": "object", "properties": { "name": { "type": "string" }, "platform": { "type": ["string", "null"] }, "local": { "type": "integer" }, "remote": { "type": "integer" } } },
     "PlayarrUser": { "type": "object", "properties": { "id": { "type": "integer" }, "title": { "type": "string" }, "username": { "type": ["string", "null"] }, "email": { "type": ["string", "null"] }, "thumb": { "type": ["string", "null"] }, "kind": { "type": "string", "enum": ["owner", "home", "shared", "guest"] }, "assignedRoleId": { "type": ["string", "null"], "description": "null: the default role" }, "roleId": { "type": "string" }, "roleName": { "type": "string" }, "disabled": { "type": "boolean" }, "firstSeen": { "type": ["integer", "null"] }, "lastSeen": { "type": ["integer", "null"] }, "overrides": { "type": "object", "additionalProperties": { "type": "boolean" } }, "permissions": { "type": "array", "items": { "$ref": "#/components/schemas/Permission" } } } },
+    "DeviceInfo": { "type": "object", "properties": { "name": { "type": "string", "description": "Shown in the devices list, up to 64 characters" }, "platform": { "type": "string", "description": "Such as android, ios or android-tv" } } },
+    "Device": { "type": "object", "properties": { "id": { "type": "string" }, "userId": { "type": "integer" }, "userTitle": { "type": ["string", "null"] }, "name": { "type": "string" }, "platform": { "type": "string" }, "createdAt": { "type": "integer", "description": "Unix ms" }, "lastSeen": { "type": "integer", "description": "Unix ms, written at most once a minute" }, "current": { "type": "boolean" } } },
     "ErrorResponse": {
         "type": "object",
         "properties": {

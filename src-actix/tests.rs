@@ -95,6 +95,7 @@ macro_rules! test_app {
                 .app_data(room_manager)
                 .app_data(usenet)
                 .app_data(backups)
+                .app_data(web::Data::new(crate::devices::Devices::new(crate::db::Db::open_temporary().unwrap())))
                 .app_data(web::Data::new(crate::headers::HeaderIndex::new(config_data.get_ref().clone(), crate::db::Db::open_temporary().unwrap())))
                 .app_data(indexers)
                 .app_data(rss)
@@ -161,6 +162,7 @@ macro_rules! test_app {
                         .configure(crate::users::preferences::configure)
                         .configure(crate::watchlist::configure)
                         .configure(crate::ical::configure)
+                        .configure(crate::devices::configure)
                         .configure(crate::tasks::configure)
                         .configure(crate::backup::configure)
                         .configure(crate::headers::configure),
@@ -5499,4 +5501,177 @@ async fn header_index_routes_need_permissions_and_check_group_names() {
     }
     let delete = test::TestRequest::delete().cookie(admin_cookie()).uri("/api/header-index/groups/alt.binaries.test").to_request();
     assert_eq!(test::call_service(&app, delete).await.status(), 200);
+}
+
+/* Devices ────────────────────────────────────────────────────────────────── */
+
+fn bearer(token: &str) -> (&'static str, String) {
+    ("Authorization", format!("Bearer {token}"))
+}
+
+#[actix_rt::test]
+async fn apps_sign_in_with_a_device_token() {
+    let plex_tv = MockServer::start().await;
+    crate::plex::client::PLEX_TV_URL.with(|u| *u.borrow_mut() = Some(plex_tv.uri()));
+    Mock::given(method("GET"))
+        .and(path("/api/v2/pins/5"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": 5, "authToken": "" })))
+        .up_to_n_times(1)
+        .mount(&plex_tv)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v2/pins/5"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": 5, "authToken": "app-tv-token" })))
+        .mount(&plex_tv)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v2/user"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": 0, "title": "Owner", "uuid": "u0" })))
+        .mount(&plex_tv)
+        .await;
+
+    let app = test_app!(mock_config("http://plex.invalid:32400", "admin-token"));
+    let device = json!({ "name": "Pixel", "platform": "Android" });
+
+    // Not claimed yet: no token.
+    let req = test::TestRequest::post().uri("/api/auth/pin/5/device").set_json(&device).to_request();
+    let body: Value = test::read_body_json(test::call_service(&app, req).await).await;
+    assert_eq!(body["claimed"], false);
+    assert!(body.get("token").is_none());
+
+    let req = test::TestRequest::post().uri("/api/auth/pin/5/device").set_json(&device).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert!(resp.headers().get("set-cookie").is_none(), "apps get a token, not a cookie");
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["claimed"], true);
+    assert_eq!(body["device"]["platform"], "android");
+    let token = body["token"].as_str().unwrap().to_string();
+    assert!(token.starts_with("pd_"));
+
+    // The token works like the cookie, permissions included.
+    let req = test::TestRequest::get().uri("/api/devices?all=true").insert_header(bearer(&token)).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let list: Value = test::read_body_json(resp).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    assert_eq!(list[0]["name"], "Pixel");
+    assert_eq!(list[0]["current"], true);
+
+    // A wrong token is refused.
+    let req = test::TestRequest::get().uri("/api/devices").insert_header(bearer("pd_nope")).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 401);
+
+    // Players that can't send headers use a media token in the query.
+    let req = test::TestRequest::post().uri("/api/devices/media-token").insert_header(bearer(&token)).to_request();
+    let body: Value = test::read_body_json(test::call_service(&app, req).await).await;
+    assert_eq!(body["query"], "playarr_token");
+    let media = body["token"].as_str().unwrap().replace('+', "%2B").replace('/', "%2F").replace('=', "%3D");
+    let req = test::TestRequest::get().uri(&format!("/api/devices?playarr_token={media}")).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 200);
+    let req = test::TestRequest::get().uri("/api/devices?playarr_token=forged").to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 401);
+    // A media token can't mint more media tokens.
+    let req = test::TestRequest::post().uri(&format!("/api/devices/media-token?playarr_token={media}")).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 400);
+    // The cookie session can't either.
+    let req = test::TestRequest::post().uri("/api/devices/media-token").cookie(admin_cookie()).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 400);
+
+    // Signing out ends the token and its media tokens.
+    let req = test::TestRequest::post().uri("/api/auth/logout").insert_header(bearer(&token)).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 200);
+    let req = test::TestRequest::get().uri("/api/devices").insert_header(bearer(&token)).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 401);
+    let req = test::TestRequest::get().uri(&format!("/api/devices?playarr_token={media}")).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 401);
+    crate::plex::client::PLEX_TV_URL.with(|u| *u.borrow_mut() = None);
+}
+
+#[actix_rt::test]
+async fn a_tv_is_paired_by_code() {
+    let app = test_app!(mock_config("http://plex.invalid:32400", "admin-token"));
+
+    let req = test::TestRequest::post()
+        .uri("/api/devices/pair")
+        .set_json(json!({ "name": "Living room", "platform": "android-tv" }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let pair: Value = test::read_body_json(resp).await;
+    let code = pair["code"].as_str().unwrap().to_string();
+    let secret = pair["secret"].as_str().unwrap().to_string();
+    assert_eq!(code.len(), 8);
+    assert!(pair["url"].as_str().unwrap().ends_with(&format!("/pair?code={code}")));
+
+    let status = |secret: &str| {
+        test::TestRequest::post()
+            .uri("/api/devices/pair/status")
+            .set_json(json!({ "code": code.to_lowercase(), "secret": secret }))
+            .to_request()
+    };
+    let body: Value = test::read_body_json(test::call_service(&app, status(&secret)).await).await;
+    assert_eq!(body["status"], "pending");
+
+    // Looking up and approving need a session.
+    let req = test::TestRequest::get().uri(&format!("/api/devices/pair/{code}")).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 401);
+    let req = test::TestRequest::get().uri(&format!("/api/devices/pair/{code}")).cookie(admin_cookie()).to_request();
+    let body: Value = test::read_body_json(test::call_service(&app, req).await).await;
+    assert_eq!(body["name"], "Living room");
+    let req = test::TestRequest::get().uri("/api/devices/pair/ZZZZZZZZ").cookie(admin_cookie()).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 404);
+
+    let req = test::TestRequest::post()
+        .uri(&format!("/api/devices/pair/{}-{}/approve", &code[..4], &code[4..]))
+        .cookie(admin_cookie())
+        .set_json(json!({}))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    assert!(
+        crate::notifications::SENT
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|e| e.kind == crate::notifications::Kind::DevicePaired)
+    );
+
+    // Someone who only saw the code can't take the token.
+    let resp = test::call_service(&app, status("wrong")).await;
+    assert_eq!(resp.status(), 404);
+
+    let body: Value = test::read_body_json(test::call_service(&app, status(&secret)).await).await;
+    assert_eq!(body["status"], "approved");
+    let token = body["token"].as_str().unwrap().to_string();
+    assert_eq!(body["device"]["userId"], 0);
+
+    // The code works once.
+    assert_eq!(test::call_service(&app, status(&secret)).await.status(), 404);
+
+    let req = test::TestRequest::get().uri("/api/devices").insert_header(bearer(&token)).to_request();
+    let list: Value = test::read_body_json(test::call_service(&app, req).await).await;
+    assert_eq!(list[0]["name"], "Living room");
+    let id = list[0]["id"].as_str().unwrap().to_string();
+
+    // The owner signs it out from the browser.
+    let req = test::TestRequest::delete().uri(&format!("/api/devices/{id}")).cookie(admin_cookie()).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 200);
+    let req = test::TestRequest::get().uri("/api/devices").insert_header(bearer(&token)).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 401);
+}
+
+#[actix_rt::test]
+async fn pairing_codes_are_rate_limited() {
+    let app = test_app!(mock_config("http://plex.invalid:32400", "admin-token"));
+    let mut statuses = Vec::new();
+    for _ in 0..12 {
+        let req = test::TestRequest::post()
+            .uri("/api/devices/pair")
+            .peer_addr("10.9.8.7:1234".parse().unwrap())
+            .set_json(json!({}))
+            .to_request();
+        statuses.push(test::call_service(&app, req).await.status().as_u16());
+    }
+    assert_eq!(statuses.iter().filter(|s| **s == 200).count(), 10);
+    assert_eq!(statuses.last(), Some(&429));
 }

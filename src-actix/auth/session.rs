@@ -32,6 +32,23 @@ impl SessionKey {
     pub fn generate_hex() -> String {
         encode_hex(Key::generate().master())
     }
+
+    /// `value` signed with this install's key, for tokens other than the
+    /// session cookie. `name` is signed with it (the signature alone doesn't
+    /// cover it), so one kind of token can't pass for another.
+    pub(crate) fn sign(&self, name: &'static str, value: String) -> String {
+        let mut jar = CookieJar::new();
+        jar.signed_mut(&self.0).add(Cookie::new(name, format!("{name}|{value}")));
+        jar.get(name).map(|c| c.value().to_string()).unwrap_or_default()
+    }
+
+    /// The value of a token made by [`Self::sign`] with the same `name`.
+    pub(crate) fn unsign(&self, name: &'static str, signed: &str) -> Option<String> {
+        let mut jar = CookieJar::new();
+        jar.add_original(Cookie::new(name, signed.to_string()));
+        let value = jar.signed(&self.0).get(name)?.value().to_string();
+        value.strip_prefix(name)?.strip_prefix('|').map(str::to_string)
+    }
 }
 
 fn encode_hex(bytes: &[u8]) -> String {
@@ -73,15 +90,23 @@ pub fn removal_cookie() -> Cookie<'static> {
 
 /// The verified session value (`user_id:plex_tv_token:server_token`), or None
 /// if there is no cookie, no key is configured, or the signature is invalid.
+/// Apps send a device token instead of the cookie (`crate::devices`).
 pub fn verified_value(req: &HttpRequest) -> Option<String> {
     let key = req.app_data::<web::Data<SessionKey>>()?;
-    verify(key, req.cookie(COOKIE_NAME)?)
+    if let Some(value) = req.cookie(COOKIE_NAME).and_then(|c| verify(key, c)) {
+        return Some(value);
+    }
+    crate::devices::session_value(req, key)
 }
 
 fn verify(key: &SessionKey, cookie: Cookie<'static>) -> Option<String> {
     let mut jar = CookieJar::new();
     jar.add_original(cookie);
-    jar.signed(&key.0).get(COOKIE_NAME).map(|c| c.value().to_string())
+    let value = jar.signed(&key.0).get(COOKIE_NAME)?.value().to_string();
+    // A session starts with the user id; other signed tokens (`SessionKey::sign`)
+    // don't, so they can't be passed off as a session.
+    value.split(':').next()?.parse::<i64>().ok()?;
+    Some(value)
 }
 
 /// Routes under `/api` that work without a session.
@@ -92,7 +117,9 @@ fn is_public(path: &str) -> bool {
         "/api/status", // health/status page
         "/api/health", // container liveness probe
     ];
-    PUBLIC_PREFIXES.iter().any(|p| path.starts_with(p))
+    // A TV asking to be paired, and waiting for it (`devices/pair.rs`).
+    const PUBLIC_PATHS: &[&str] = &["/api/devices/pair", "/api/devices/pair/status"];
+    PUBLIC_PREFIXES.iter().any(|p| path.starts_with(p)) || PUBLIC_PATHS.contains(&path)
 }
 
 /// Middleware for the `/api` scope: rejects requests without a valid signed
@@ -117,6 +144,9 @@ pub async fn require_session(
                 return Ok(req.into_response(resp).map_into_right_body());
             }
             users.touch(user_id);
+        }
+        if let Some(devices) = req.app_data::<web::Data<crate::devices::Devices>>() {
+            devices.touch(req.request());
         }
         return next.call(req).await.map(ServiceResponse::map_into_left_body);
     }
@@ -169,6 +199,17 @@ mod tests {
     }
 
     #[test]
+    fn signed_tokens_keep_their_kind() {
+        let key = key();
+        let token = key.sign("media", "abc.123".into());
+        assert_eq!(key.unsign("media", &token).as_deref(), Some("abc.123"));
+        assert!(key.unsign("other", &token).is_none());
+        assert!(key.unsign("media", "abc.123").is_none());
+        // Nor as a session cookie.
+        assert!(verify(&key, Cookie::new(COOKIE_NAME, token)).is_none());
+    }
+
+    #[test]
     fn public_routes() {
         assert!(is_public("/api/auth/pin"));
         assert!(is_public("/api/setup/test/sonarr"));
@@ -177,5 +218,9 @@ mod tests {
         assert!(!is_public("/api/settings"));
         assert!(!is_public("/api/media/stream-proxy/library/parts/1/file.mkv"));
         assert!(!is_public("/api/authx"));
+        assert!(is_public("/api/devices/pair"));
+        assert!(is_public("/api/devices/pair/status"));
+        assert!(!is_public("/api/devices/pair/ABCD2345/approve"));
+        assert!(!is_public("/api/devices"));
     }
 }

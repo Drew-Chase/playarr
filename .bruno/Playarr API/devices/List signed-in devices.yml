@@ -1,0 +1,15 @@
+info:
+  name: List signed-in devices
+  type: http
+  seq: 1
+
+http:
+  method: GET
+  url: "{{baseUrl}}/devices?all=false"
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

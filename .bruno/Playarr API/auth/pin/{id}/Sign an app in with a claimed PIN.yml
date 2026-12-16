@@ -1,0 +1,22 @@
+info:
+  name: Sign an app in with a claimed PIN
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: "{{baseUrl}}/auth/pin/{{pinId}}/device"
+  body:
+    type: json
+    data: |-
+      {
+        "name": "Pixel 9",
+        "platform": "android"
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

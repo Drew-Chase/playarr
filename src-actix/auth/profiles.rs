@@ -194,15 +194,36 @@ pub async fn switch_profile(
     path: web::Path<i64>,
     body: web::Json<SwitchBody>,
 ) -> Result<HttpResponse> {
-    let me = viewer(&req).await?;
-    let id = path.into_inner();
-    let members = home_members(&plex, me).await?;
+    let (id, token, server) = sign_in_as(&req, &plex, path.into_inner(), body.pin.as_deref()).await?;
+    // An app switches its device token over instead of getting a cookie.
+    if let Some(device) = crate::devices::current_device(&req)
+        && let Some(devices) = req.app_data::<web::Data<crate::devices::Devices>>()
+    {
+        devices.set_session(&device, format!("{id}:{token}:{server}")).await?;
+        return Ok(HttpResponse::Ok().json(json!({ "success": true })));
+    }
+    Ok(HttpResponse::Ok()
+        .cookie(session_cookie(&session_key, id, &token, &server))
+        .json(json!({ "success": true })))
+}
+
+/// Check that the signed-in user may become profile `id` of their Plex
+/// Home (with its PIN when it has one) and sign it in. Returns the profile's
+/// id, plex.tv token and server token.
+pub(crate) async fn sign_in_as(
+    req: &HttpRequest,
+    plex: &PlexClient,
+    id: i64,
+    pin: Option<&str>,
+) -> Result<(i64, String, String)> {
+    let me = viewer(req).await?;
+    let members = home_members(plex, me).await?;
     let target = members
         .iter()
         .find(|u| u["id"].as_i64() == Some(id))
         .ok_or_else(|| Error::NotFound("That profile isn't in your Plex Home".into()))?;
 
-    let pin = body.pin.as_deref().filter(|p| !p.is_empty());
+    let pin = pin.filter(|p| !p.is_empty());
     if pin.is_some_and(|p| p.len() > 8 || !p.bytes().all(|b| b.is_ascii_digit())) {
         return Err(Error::BadRequest("A PIN has only digits".into()));
     }
@@ -224,7 +245,7 @@ pub async fn switch_profile(
         }
     }
 
-    let Some(token) = switch_home_user(&plex, id, pin).await? else {
+    let Some(token) = switch_home_user(plex, id, pin).await? else {
         if protected {
             wrong.entry(id).or_insert((0, Instant::now())).0 += 1;
             return Err(Error::BadRequest("That PIN is wrong".into()));
@@ -237,7 +258,7 @@ pub async fn switch_profile(
 
     let owner = plex.config.read().map(|c| c.plex.admin_user_id).unwrap_or(-1);
     crate::users::signed_in(
-        &req,
+        req,
         PlexUser {
             id,
             uuid: plex_text(target, "uuid"),
@@ -250,9 +271,7 @@ pub async fn switch_profile(
     )
     .await?;
 
-    let server = server_token(&plex, id, &token).await?;
+    let server = server_token(plex, id, &token).await?;
     debug!("User {me} switched to profile {id}");
-    Ok(HttpResponse::Ok()
-        .cookie(session_cookie(&session_key, id, &token, &server))
-        .json(json!({ "success": true })))
+    Ok((id, token, server))
 }

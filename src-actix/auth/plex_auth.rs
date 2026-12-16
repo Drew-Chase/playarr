@@ -39,14 +39,10 @@ async fn request_pin(
     })))
 }
 
-#[get("/pin/{id}")]
-async fn poll_pin(
-    req: HttpRequest,
-    plex: web::Data<PlexClient>,
-    session_key: web::Data<SessionKey>,
-    path: web::Path<u64>,
-) -> Result<HttpResponse> {
-    let pin_id = path.into_inner();
+/// Ask plex.tv whether PIN `pin_id` was claimed. When it was, sign the user
+/// in (recording them in the users list) and return their id, plex.tv token
+/// and server token.
+async fn claim_pin(req: &HttpRequest, plex: &PlexClient, pin_id: u64) -> Result<Option<(i64, String, String)>> {
     let resp = plex
         .plex_tv_get(&format!("/api/v2/pins/{}", pin_id))
         .send()
@@ -60,57 +56,101 @@ async fn poll_pin(
 
     let auth_token = body["authToken"].as_str().unwrap_or("");
     debug!("PIN {} poll: claimed={}", pin_id, !auth_token.is_empty());
+    if auth_token.is_empty() {
+        return Ok(None);
+    }
 
-    if !auth_token.is_empty() {
-        // Fetch user info to get the Plex user ID for the cookie
-        let user_resp = plex
-            .plex_tv_get("/api/v2/user")
-            .header("X-Plex-Token", auth_token)
-            .send()
-            .await
-            .map_err(|e| color_eyre::eyre::eyre!("Failed to get user info: {}", e))?;
+    // Fetch user info to get the Plex user ID for the session
+    let user_resp = plex
+        .plex_tv_get("/api/v2/user")
+        .header("X-Plex-Token", auth_token)
+        .send()
+        .await
+        .map_err(|e| color_eyre::eyre::eyre!("Failed to get user info: {}", e))?;
 
-        let user: serde_json::Value = user_resp
-            .json()
-            .await
-            .map_err(|e| color_eyre::eyre::eyre!("Failed to parse user response: {}", e))?;
+    let user: serde_json::Value = user_resp
+        .json()
+        .await
+        .map_err(|e| color_eyre::eyre::eyre!("Failed to parse user response: {}", e))?;
 
-        let user_id = user["id"].as_i64().unwrap_or(0);
+    let user_id = user["id"].as_i64().unwrap_or(0);
 
-        let is_admin = {
-            let cfg = plex.config.read().map_err(|e| color_eyre::eyre::eyre!("Lock error: {}", e))?;
-            user_id == cfg.plex.admin_user_id
-        };
+    let is_admin = {
+        let cfg = plex.config.read().map_err(|e| color_eyre::eyre::eyre!("Lock error: {}", e))?;
+        user_id == cfg.plex.admin_user_id
+    };
 
-        let server_token = super::profiles::server_token(&plex, user_id, auth_token).await?;
+    let server_token = super::profiles::server_token(plex, user_id, auth_token).await?;
 
-        crate::users::signed_in(
-            &req,
-            crate::users::PlexUser {
-                id: user_id,
-                uuid: crate::users::plex_text(&user, "uuid"),
-                title: crate::users::plex_text(&user, "title")
-                    .or_else(|| crate::users::plex_text(&user, "username"))
-                    .unwrap_or_default(),
-                username: crate::users::plex_text(&user, "username"),
-                email: crate::users::plex_text(&user, "email"),
-                thumb: crate::users::plex_text(&user, "thumb"),
-                kind: is_admin.then_some("owner"),
-            },
+    crate::users::signed_in(
+        req,
+        crate::users::PlexUser {
+            id: user_id,
+            uuid: crate::users::plex_text(&user, "uuid"),
+            title: crate::users::plex_text(&user, "title")
+                .or_else(|| crate::users::plex_text(&user, "username"))
+                .unwrap_or_default(),
+            username: crate::users::plex_text(&user, "username"),
+            email: crate::users::plex_text(&user, "email"),
+            thumb: crate::users::plex_text(&user, "thumb"),
+            kind: is_admin.then_some("owner"),
+        },
+    )
+    .await?;
+    debug!("Plex user {} authenticated via PIN (admin={})", user_id, is_admin);
+    Ok(Some((user_id, auth_token.to_string(), server_token)))
+}
+
+#[get("/pin/{id}")]
+async fn poll_pin(
+    req: HttpRequest,
+    plex: web::Data<PlexClient>,
+    session_key: web::Data<SessionKey>,
+    path: web::Path<u64>,
+) -> Result<HttpResponse> {
+    match claim_pin(&req, &plex, path.into_inner()).await? {
+        // Signed HttpOnly cookie: "{user_id}:{plex_tv_token}:{server_access_token}"
+        Some((user_id, token, server)) => Ok(HttpResponse::Ok()
+            .cookie(session_cookie(&session_key, user_id, &token, &server))
+            .json(serde_json::json!({ "claimed": true }))),
+        None => Ok(HttpResponse::Ok().json(serde_json::json!({ "claimed": false }))),
+    }
+}
+
+#[derive(Deserialize)]
+struct DeviceBody {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    platform: Option<String>,
+}
+
+/// The app version of polling a PIN: once it is claimed, sign a new device
+/// in and return its token instead of setting a cookie.
+#[post("/pin/{id}/device")]
+async fn claim_pin_for_device(
+    req: HttpRequest,
+    plex: web::Data<PlexClient>,
+    devices: web::Data<crate::devices::Devices>,
+    path: web::Path<u64>,
+    body: web::Json<DeviceBody>,
+) -> Result<HttpResponse> {
+    let Some((user_id, token, server)) = claim_pin(&req, &plex, path.into_inner()).await? else {
+        return Ok(HttpResponse::Ok().json(serde_json::json!({ "claimed": false })));
+    };
+    let issued = devices
+        .issue(
+            body.name.as_deref().unwrap_or(""),
+            body.platform.as_deref().unwrap_or(""),
+            format!("{user_id}:{token}:{server}"),
         )
         .await?;
-
-        // Signed HttpOnly cookie: "{user_id}:{plex_tv_token}:{server_access_token}"
-        let cookie = session_cookie(&session_key, user_id, auth_token, &server_token);
-
-        debug!("Plex user {} authenticated via PIN, cookie set (admin={})", user_id, is_admin);
-
-        Ok(HttpResponse::Ok()
-            .cookie(cookie)
-            .json(serde_json::json!({ "claimed": true })))
-    } else {
-        Ok(HttpResponse::Ok().json(serde_json::json!({ "claimed": false })))
-    }
+    debug!("Plex user {user_id} signed in device {}", issued.device.id);
+    Ok(HttpResponse::Ok().json(serde_json::json!({
+        "claimed": true,
+        "token": issued.token,
+        "device": issued.device,
+    })))
 }
 
 #[get("/guest")]
@@ -351,7 +391,14 @@ async fn get_user(
 }
 
 #[post("/logout")]
-async fn logout() -> HttpResponse {
+async fn logout(req: HttpRequest) -> HttpResponse {
+    // An app signing out ends its device token.
+    if let Some(id) = crate::devices::current_device(&req)
+        && let Some(devices) = req.app_data::<web::Data<crate::devices::Devices>>()
+        && let Err(e) = devices.revoke(&id).await
+    {
+        warn!("Could not sign device {id} out: {e}");
+    }
     HttpResponse::Ok()
         .cookie(removal_cookie())
         .json(serde_json::json!({ "success": true }))
@@ -516,6 +563,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
         web::scope("/auth")
             .service(request_pin)
             .service(poll_pin)
+            .service(claim_pin_for_device)
             .service(get_user)
             .service(logout)
             .service(check_guest_available)

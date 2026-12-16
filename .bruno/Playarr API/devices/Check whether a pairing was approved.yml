@@ -1,0 +1,22 @@
+info:
+  name: Check whether a pairing was approved
+  type: http
+  seq: 5
+
+http:
+  method: POST
+  url: "{{baseUrl}}/devices/pair/status"
+  body:
+    type: json
+    data: |-
+      {
+        "code": "ABCD2345",
+        "secret": "{{pairSecret}}"
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

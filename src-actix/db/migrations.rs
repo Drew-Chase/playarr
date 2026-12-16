@@ -411,6 +411,22 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX header_releases_posted ON header_releases (posted);
     "#,
+    // 15: apps signed in with a bearer token (devices/)
+    r#"
+    CREATE TABLE devices (
+        id         TEXT PRIMARY KEY,
+        user_id    INTEGER NOT NULL,
+        name       TEXT NOT NULL,
+        platform   TEXT NOT NULL,
+        -- SHA-256 of the token, hex; the token itself is never stored
+        token_hash TEXT NOT NULL UNIQUE,
+        -- What a session cookie would hold: user_id:plex_tv_token:server_token
+        session    TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        last_seen  INTEGER NOT NULL
+    );
+    CREATE INDEX devices_user ON devices (user_id);
+    "#,
 ];
 
 /// How many migrations this build knows: the newest `user_version` it can open.

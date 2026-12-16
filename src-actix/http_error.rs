@@ -27,6 +27,9 @@ pub enum Error {
 
     #[error("upstream error: {0}")]
     UpstreamError(String),
+
+    #[error("too many requests: {0}")]
+    TooManyRequests(String),
 }
 
 impl ResponseError for Error {
@@ -40,6 +43,7 @@ impl ResponseError for Error {
             Self::Conflict(_) => StatusCode::CONFLICT,
             Self::ServiceUnavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
             Self::UpstreamError(_) => StatusCode::BAD_GATEWAY,
+            Self::TooManyRequests(_) => StatusCode::TOO_MANY_REQUESTS,
         }
     }
 

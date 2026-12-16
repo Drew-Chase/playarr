@@ -1,0 +1,22 @@
+info:
+  name: Ask for a pairing code
+  type: http
+  seq: 4
+
+http:
+  method: POST
+  url: "{{baseUrl}}/devices/pair"
+  body:
+    type: json
+    data: |-
+      {
+        "name": "Living room TV",
+        "platform": "android-tv"
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

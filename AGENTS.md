@@ -71,6 +71,9 @@ Key facts:
     `src-actix/watch_party/websocket.rs`, mirrored by `WsMessage` in
     `src/lib/types.ts`. Both sides must change together.
   - Auth is a `plex_user_token` cookie (`userId:plexTvToken[:serverToken]`).
+    Apps send a device token instead (`Authorization: Bearer pd_…`, see
+    `devices/`); `auth::session::verified_value` accepts either, so code that
+    reads the session never needs to know which.
   - `TMDB_API_KEY` is read at **compile time** (`env!` in
     `src-actix/discover/tmdb.rs`); builds fail without it set.
 - **Status:** released (v2.0.0), published as `ghcr.io/drew-chase/playarr`
@@ -164,6 +167,11 @@ Module → routes, as registered in `lib.rs::run()`:
   check their own API keys. `indexers/rss.rs` downloads new releases by rule
   (`/indexers/rss`) from the feeds it shares with the proxy
 - `users/`: users list, Plex user sync, roles, default role, audit log
+- `devices/`: apps signed in with a device token (`/devices`, the
+  `devices` table stores only its hash), media tokens for players that can't
+  send headers (`?playarr_token=`), and pairing a TV by QR code
+  (`devices/pair.rs`, codes in memory; the TV's routes are public). Apps sign
+  in with `POST /api/auth/pin/{id}/device`; the web page is `/pair`
 - `requests.rs`: requests for movies and shows (`/requests`). Every way of
   adding a title goes through it: with `requests.auto` it is added at once,
   otherwise it waits for someone with `requests.manage`. Limits per role or
@@ -210,7 +218,7 @@ Routes: `/` (Home), `/library/:key`, `/detail/:id` (Plex),
 `/detail/tmdb/:mediaType/:tmdbId` and
 `/detail/tmdb/tv/:tmdbId/season/:season` (titles not in Plex),
 `/person/:personId` and `/person/lookup` (cast profiles), `/search`,
-`/calendar`, `/watchlist`, `/playlists`, `/playlist/:id`, `/collection/:id`, `/player/:id`, and the Server area at
+`/calendar`, `/watchlist`, `/playlists`, `/playlist/:id`, `/collection/:id`, `/player/:id`, `/pair` (approve a TV), and the Server area at
 `/server/:section` (Status, Downloads, Requests, Users, Settings and This browser
 groups in a sidebar, with the library editor and the downloader's own pages;
 `/activity?tab=` and `/users?tab=` redirect into it). The legacy

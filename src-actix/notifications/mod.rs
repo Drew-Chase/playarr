@@ -70,6 +70,7 @@ events! {
     HostResolved => "host.resolved", "Playarr's machine", "Back to normal";
     UpdateAvailable => "update.available", "Updates", "Playarr";
     PlexUpdateAvailable => "update.plex", "Updates", "Plex Media Server";
+    DevicePaired => "device.paired", "Devices", "A TV or app was paired";
 }
 
 /// How good the news is; services with colours or priorities show it.

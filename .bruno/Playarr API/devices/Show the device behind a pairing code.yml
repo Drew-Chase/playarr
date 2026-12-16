@@ -1,0 +1,15 @@
+info:
+  name: Show the device behind a pairing code
+  type: http
+  seq: 6
+
+http:
+  method: GET
+  url: "{{baseUrl}}/devices/pair/{{pairCode}}"
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

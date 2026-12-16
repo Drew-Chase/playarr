@@ -1,0 +1,19 @@
+info:
+  name: Approve a pairing code
+  type: http
+  seq: 7
+
+http:
+  method: POST
+  url: "{{baseUrl}}/devices/pair/{{pairCode}}/approve"
+  body:
+    type: json
+    data: |-
+      {}
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

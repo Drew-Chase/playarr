@@ -1,0 +1,15 @@
+info:
+  name: Get a media token
+  type: http
+  seq: 3
+
+http:
+  method: POST
+  url: "{{baseUrl}}/devices/media-token"
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

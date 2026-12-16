@@ -11,6 +11,7 @@ use watch_party::websocket::WsMessage;
 
 mod asset_endpoint;
 mod db;
+mod devices;
 mod auth;
 mod backup;
 pub mod config;
@@ -148,6 +149,8 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
     actix_web::rt::spawn(backups.get_ref().clone().run());
     let header_index = web::Data::new(headers::HeaderIndex::new(shared_config.clone(), database.clone()));
     actix_web::rt::spawn(header_index.get_ref().clone().run());
+    let devices = web::Data::new(devices::Devices::new(database.clone()));
+    devices.load().await?;
     let users = web::Data::new(users::Users::new(database, shared_config.clone()));
     usenet.start().await?;
 
@@ -230,6 +233,7 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
             .app_data(logs.clone())
             .app_data(backups.clone())
             .app_data(header_index.clone())
+            .app_data(devices.clone())
             .service(
                 web::scope("api")
                     // Every /api route needs a signed session except sign-in, setup and status.
@@ -298,6 +302,7 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
                     .configure(users::preferences::configure)
                     .configure(watchlist::configure)
                     .configure(ical::configure)
+                    .configure(devices::configure)
                     .configure(tasks::configure)
                     .configure(backup::configure)
                     .configure(headers::configure),
