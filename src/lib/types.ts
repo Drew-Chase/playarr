@@ -345,6 +345,7 @@ export interface PlexUser {
 /** What a user may do in Playarr (`src-actix/users/permissions.rs`). */
 export type Permission =
     | "metadata.edit"
+    | "subtitles.add"
     | "collections.manage"
     | "libraries.manage"
     | "libraries.edit"

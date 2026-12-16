@@ -66,6 +66,32 @@ export interface PlexButler {
     end_hour: number | null;
 }
 
+export interface SubtitleOptions {
+    /** Two-letter code. */
+    language: string;
+    sdh: boolean;
+    /** Only for the parts spoken in another language. */
+    forced: boolean;
+}
+
+/** A subtitle file found online. */
+export interface FoundSubtitle {
+    key: string;
+    title: string;
+    provider?: string | null;
+    format?: string | null;
+    downloads?: number | null;
+    sdh: boolean;
+    forced: boolean;
+    perfectMatch: boolean;
+}
+
+/** The track Plex made of it; null while Plex is still at it. */
+export interface AddedSubtitle {
+    partId: number | null;
+    streamId: number | null;
+}
+
 export const plexApi = {
     getStatus: () => api.get<{ setup_complete: boolean; version: string; debug: boolean }>("/status"),
 
@@ -138,6 +164,15 @@ export const plexApi = {
 
     /** The other editions of a movie, such as a Director's Cut. */
     getEditions: (id: string) => api.get<{ ratingKey: string; title: string; editionTitle: string | null }[]>(`/media/${id}/editions`),
+
+    /** Search the subtitle services the Plex server uses. */
+    searchSubtitles: (id: string, {language, sdh, forced}: SubtitleOptions) =>
+        api.get<FoundSubtitle[]>(`/metadata/${id}/subtitles`, {language, sdh: String(sdh), forced: String(forced)}),
+
+    downloadSubtitles: (id: string, key: string) => api.post<AddedSubtitle>(`/metadata/${id}/subtitles/download`, {key}),
+
+    uploadSubtitles: (id: string, file: File, {language, sdh, forced}: SubtitleOptions) =>
+        api.upload<AddedSubtitle>(`/metadata/${id}/subtitles/upload?${new URLSearchParams({name: file.name, language, sdh: String(sdh), forced: String(forced)})}`, file),
 
     getBifData: async (id: string, version?: number | null): Promise<ArrayBuffer | null> => {
         try {

@@ -15,6 +15,7 @@ import ContentRow from "../components/layout/ContentRow.tsx";
 import MediaCard from "../components/media/MediaCard.tsx";
 import ResumePlaybackModal from "../components/media/ResumePlaybackModal.tsx";
 import {AddToCollectionModal, AddToPlaylistModal} from "../components/media/SaveToListModal.tsx";
+import AddSubtitlesModal from "../components/media/AddSubtitlesModal.tsx";
 import EditMetadataModal from "../components/media/EditMetadataModal.tsx";
 import FixMatchModal from "../components/media/FixMatchModal.tsx";
 import AdvancedSettingsModal from "../components/media/AdvancedSettingsModal.tsx";
@@ -432,7 +433,7 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
     const location = useLocation();
     const {isGuest, can} = useAuth();
     const {addToQueue, clearQueue, requestPlay} = usePlayer();
-    const [dialog, setDialog] = useState<"playlist" | "collection" | "edit" | "match" | "advanced" | "arr-edit" | "arr-delete" | "arr-history" | "delete-files" | null>(null);
+    const [dialog, setDialog] = useState<"playlist" | "collection" | "edit" | "match" | "advanced" | "arr-edit" | "arr-delete" | "arr-history" | "delete-files" | "subtitles" | null>(null);
     const maintenance = useItemMaintenance(item.ratingKey, item.title);
     const isTitle = item.type === "movie" || item.type === "show";
     const canCollect = can("collections.manage") && isTitle;
@@ -441,6 +442,7 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
     const canManageArr = can("arr.manage") && !!arr && isTitle;
     const canSeeHistory = can("activity.view") && !!arr;
     const canMaintain = can("metadata.edit");
+    const canAddSubtitles = can("subtitles.add") && (item.type === "movie" || item.type === "episode");
     const canDeleteFiles = can("media.delete");
     // Where to go once the item is deleted: its parent, or its library.
     const afterDelete = () => {
@@ -601,6 +603,7 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
                         if (key === "refresh") maintenance.refresh.mutate(false);
                         if (key === "refresh-all") maintenance.refresh.mutate(true);
                         if (key === "analyze") maintenance.analyze.mutate();
+                        if (key === "subtitles") setDialog("subtitles");
                         if (key === "delete-files") setDialog("delete-files");
                     }}>
                         {can("indexers.search") ? (
@@ -652,6 +655,11 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
                                 {canCollect ? (
                                     <DropdownItem key="add-to-collection" startContent={<Icon icon="mdi:folder-multiple-image" width="18"/>}>
                                         Collections…
+                                    </DropdownItem>
+                                ) : null}
+                                {canAddSubtitles ? (
+                                    <DropdownItem key="subtitles" startContent={<Icon icon="mdi:subtitles-outline" width="18"/>}>
+                                        Add Subtitles…
                                     </DropdownItem>
                                 ) : null}
                                 {can("metadata.edit") ? (
@@ -729,6 +737,7 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
             />
             {dialog === "playlist" && <AddToPlaylistModal isOpen onClose={() => setDialog(null)} items={[item]}/>}
             {dialog === "collection" && <AddToCollectionModal isOpen onClose={() => setDialog(null)} items={[item]}/>}
+            {dialog === "subtitles" && <AddSubtitlesModal item={item} onClose={() => setDialog(null)}/>}
             {dialog === "edit" && <EditMetadataModal isOpen onClose={() => setDialog(null)} item={item}/>}
             {dialog === "match" && <FixMatchModal item={item} onClose={() => setDialog(null)}/>}
             {dialog === "advanced" && <AdvancedSettingsModal item={item} onClose={() => setDialog(null)}/>}

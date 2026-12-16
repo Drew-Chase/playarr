@@ -6,6 +6,8 @@ import {plexApi} from "../../lib/plex.ts";
 import {checkDirectPlayability, type PlayRecommendation} from "../../lib/codec-support.ts";
 import {QUALITY_GROUPS, ALL_QUALITY_KEYS} from "./PlayerSettingsMenu.tsx";
 import {parseBif} from "../../lib/bif-parser.ts";
+import {toast} from "sonner";
+import AddSubtitlesModal from "../media/AddSubtitlesModal.tsx";
 import SubtitleOverlay from "./SubtitleOverlay.tsx";
 import {readOffset, saveOffset, useSubtitleStyle} from "../../lib/subtitles.ts";
 import type {SubtitleCue} from "../../lib/subtitles.ts";
@@ -50,7 +52,7 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
     const fromParam = searchParams.get("from");
     const versionParam = searchParams.get("v");
     const backPath = fromParam || "/";
-    const {isGuest, user} = useAuth();
+    const {isGuest, user, can} = useAuth();
     const {isDrawerOpen, isQueueActive, isShuffled, toggleShuffle, clearQueue} = usePlayer();
     const watchParty = useWatchPartyContext();
     const videoRef = useRef<HTMLVideoElement>(null);
@@ -120,6 +122,7 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
     subtitleSizeRef.current = subtitleStyle.size;
     const subtitleId = streamInfo?.part?.Stream?.find(s => s.streamType === 3 && s.selected)?.id;
     const [subtitleOffset, setSubtitleOffset] = useState(0);
+    const [addingSubtitles, setAddingSubtitles] = useState(false);
     useEffect(() => setSubtitleOffset(readOffset(subtitleId)), [subtitleId]);
 
     const isDraggingRef = useRef(false);
@@ -1338,6 +1341,14 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
                 }}
             />
 
+            {addingSubtitles && (
+                <AddSubtitlesModal item={item} onClose={() => setAddingSubtitles(false)} onAdded={({partId: added, streamId}) => {
+                    // Show them right away; the reload brings the new list of tracks
+                    if (streamId && added === partId) handleSubtitleSelect(streamId);
+                    else toast.info("The subtitles were added to another version of this title");
+                }}/>
+            )}
+
             {streamInfo?.subtitles === "text" && !creditsActive && (
                 <SubtitleOverlay videoRef={videoRef} cuesRef={cuesRef} offset={subtitleOffset} controlsVisible={showControls}/>
             )}
@@ -1408,6 +1419,7 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
                 onAudioSelect={handleAudioSelect}
                 subtitleDelivery={streamInfo?.subtitles ?? undefined}
                 subtitleOffset={subtitleOffset}
+                onAddSubtitles={can("subtitles.add") ? () => setAddingSubtitles(true) : undefined}
                 onSubtitleOffset={seconds => {
                     if (!subtitleId) return;
                     saveOffset(subtitleId, seconds);

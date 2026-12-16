@@ -50,6 +50,7 @@ interface PlayerControlsProps
     /** How the chosen subtitles arrive; undefined when there are none. */
     subtitleDelivery?: "text" | "burned";
     subtitleOffset?: number;
+    onAddSubtitles?: () => void;
     onSubtitleOffset?: (seconds: number) => void;
     chapters?: PlexChapter[];
     markers?: TimelineMarker[];
@@ -98,6 +99,7 @@ export default function PlayerControls({
                                            onAudioSelect,
                                            subtitleDelivery,
                                            subtitleOffset,
+                                           onAddSubtitles,
                                            onSubtitleOffset,
                                            chapters,
                                            markers,
@@ -231,6 +233,7 @@ export default function PlayerControls({
                         onAudioSelect={onAudioSelect}
                         subtitleDelivery={subtitleDelivery}
                         subtitleOffset={subtitleOffset}
+                        onAddSubtitles={onAddSubtitles}
                         onSubtitleOffset={onSubtitleOffset}
                         chapters={chapters}
                         currentTime={currentTime}

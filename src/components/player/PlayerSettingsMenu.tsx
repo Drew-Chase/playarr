@@ -95,6 +95,8 @@ interface PlayerSettingsMenuProps {
     /** How the chosen subtitles arrive; undefined when there are none. */
     subtitleDelivery?: "text" | "burned";
     subtitleOffset?: number;
+    /** Opens the dialog to find or upload subtitles; absent when not allowed. */
+    onAddSubtitles?: () => void;
     onSubtitleOffset?: (seconds: number) => void;
     chapters?: PlexChapter[];
     currentTime?: number;
@@ -118,6 +120,7 @@ export default function PlayerSettingsMenu({
     onAudioSelect,
     subtitleDelivery,
     subtitleOffset = 0,
+    onAddSubtitles,
     onSubtitleOffset,
     chapters = [],
     currentTime = 0,
@@ -227,6 +230,7 @@ export default function PlayerSettingsMenu({
                                     currentChapter={currentChapterIndex >= 0 ? chapterTitle(chapters[currentChapterIndex], currentChapterIndex) : undefined}
                                     hasChapters={chapters.length > 0 && !!onChapterSelect}
                                     currentVersion={versions.length > 1 ? versions.filter(m => Number(m.id) === versionId).map(versionName)[0] ?? "" : undefined}
+                                    canAddSubtitles={!!onAddSubtitles}
                                     onGoTo={goTo}
                                 />
                             </motion.div>
@@ -249,10 +253,15 @@ export default function PlayerSettingsMenu({
                                         showNone
                                         onSelect={onSubtitleSelect}
                                     />
-                                    {subtitleDelivery && (
+                                    {(subtitleDelivery || onAddSubtitles) && (
                                         <div className="border-t border-default-200 mt-1 pt-1">
                                             {subtitleDelivery === "text" && <OffsetRow seconds={subtitleOffset} onChange={onSubtitleOffset}/>}
-                                            <MenuRow icon="mdi:format-size" label="Appearance" onClick={() => goTo("subtitle-style")}/>
+                                            {subtitleDelivery && <MenuRow icon="mdi:format-size" label="Appearance" onClick={() => goTo("subtitle-style")}/>}
+                                            {onAddSubtitles && <MenuRow icon="mdi:plus" label="Find or upload…" onClick={() => {
+                                                setIsOpen(false);
+                                                setActivePanel("main");
+                                                onAddSubtitles();
+                                            }}/>}
                                         </div>
                                     )}
                                 </SubPanel>
@@ -387,6 +396,7 @@ function MainPanel({
     currentChapter,
     hasChapters,
     currentVersion,
+    canAddSubtitles,
     onGoTo,
 }: {
     subtitleStreams: PlexStream[];
@@ -396,6 +406,7 @@ function MainPanel({
     currentQuality: string;
     currentChapter?: string;
     hasChapters: boolean;
+    canAddSubtitles: boolean;
     /** Undefined when there is only one version. */
     currentVersion?: string;
     onGoTo: (panel: PanelId) => void;
@@ -405,7 +416,7 @@ function MainPanel({
 
     return (
         <div className="flex flex-col">
-            {subtitleStreams.length > 0 && (
+            {(subtitleStreams.length > 0 || canAddSubtitles) && (
                 <MenuRow
                     icon="mdi:subtitles"
                     label="Subtitles"

@@ -1,13 +1,8 @@
-import {useMemo} from "react";
 import {Button} from "@heroui/react";
+import {LANGUAGES, knownLanguage} from "../../lib/languages.ts";
 import {usePreferences, useSavePreference} from "../../lib/preferences.ts";
 import type {LanguagePrefs} from "../../lib/preferences.ts";
 import {Loading, SettingControl, SettingsCard, SettingsList} from "./SettingsKit.tsx";
-
-const CODES = [
-    "ar", "bg", "bn", "bs", "ca", "cs", "da", "de", "el", "en", "es", "et", "fa", "fi", "fr", "he", "hi", "hr", "hu", "id", "is", "it", "ja",
-    "ko", "lt", "lv", "mk", "ms", "nl", "no", "pl", "pt", "ro", "ru", "sk", "sl", "sq", "sr", "sv", "ta", "te", "th", "tl", "tr", "uk", "ur", "vi", "zh",
-];
 
 const MODES: { value: LanguagePrefs["mode"]; label: string; help: string }[] = [
     {value: "plex", label: "As Plex chooses", help: "Subtitles start as they are set for your account in Plex."},
@@ -21,10 +16,6 @@ const MODES: { value: LanguagePrefs["mode"]; label: string; help: string }[] = [
 export default function LanguageSettings() {
     const {languages, hasLanguages, isLoading} = usePreferences();
     const save = useSavePreference("languages");
-    const options = useMemo(() => {
-        const names = new Intl.DisplayNames(undefined, {type: "language"});
-        return CODES.map(value => ({value, label: names.of(value) ?? value})).sort((a, b) => a.label.localeCompare(b.label));
-    }, []);
     if (isLoading) return <Loading/>;
 
     const set = (patch: Partial<LanguagePrefs>) => {
@@ -40,17 +31,15 @@ export default function LanguageSettings() {
             <SettingsList>
                 <SettingControl value={languages.audio || "any"} onChange={v => set({audio: v === "any" ? "" : String(v)})}
                                 field={{key: "audio", label: "Audio", kind: "select", help: "Videos without it play their usual audio.",
-                                    options: [{value: "any", label: "As Plex chooses"}, ...options]}}/>
+                                    options: [{value: "any", label: "As Plex chooses"}, ...LANGUAGES]}}/>
                 <SettingControl value={languages.mode}
                                 onChange={v => {
-                                    const mode = v as LanguagePrefs["mode"];
-                                    const fallback = languages.audio || navigator.language.split("-")[0];
-                                    set({mode, subtitles: languages.subtitles || (CODES.includes(fallback) ? fallback : "en")});
+                                    set({mode: v as LanguagePrefs["mode"], subtitles: knownLanguage(languages.subtitles, languages.audio)});
                                 }}
                                 field={{key: "mode", label: "Show subtitles", kind: "select", help: MODES.find(m => m.value === languages.mode)?.help, options: MODES}}/>
                 {needsLanguage && (
                     <SettingControl value={languages.subtitles} onChange={v => set({subtitles: String(v)})}
-                                    field={{key: "subtitles", label: "Subtitles", kind: "select", options}}/>
+                                    field={{key: "subtitles", label: "Subtitles", kind: "select", options: LANGUAGES}}/>
                 )}
                 {needsLanguage && (
                     <SettingControl value={languages.sdh} onChange={v => set({sdh: v === true})}
