@@ -70,7 +70,7 @@ function qualityLabel(quality: string, groups: QualityGroup[]): string {
 
 // ── Animation variants ──────────────────────────────────────────
 
-type PanelId = "main" | "subtitles" | "audio" | "sound" | "picture" | "quality" | "version" | "chapters" | "subtitle-style";
+type PanelId = "main" | "speed" | "subtitles" | "audio" | "sound" | "picture" | "quality" | "version" | "chapters" | "subtitle-style";
 
 const SLIDE_DISTANCE = 320;
 
@@ -103,7 +103,13 @@ interface PlayerSettingsMenuProps {
     chapters?: PlexChapter[];
     currentTime?: number;
     onChapterSelect?: (time: number) => void;
+    /** Playback speed; absent where it can't change (watch parties). */
+    speed?: number;
+    onSpeedChange?: (speed: number) => void;
 }
+
+export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+export const speedLabel = (speed: number) => speed === 1 ? "Normal" : `${speed}×`;
 
 function chapterTitle(chapter: PlexChapter, position: number): string {
     return chapter.tag?.trim() || `Chapter ${chapter.index ?? position + 1}`;
@@ -127,6 +133,8 @@ export default function PlayerSettingsMenu({
     chapters = [],
     currentTime = 0,
     onChapterSelect,
+    speed = 1,
+    onSpeedChange,
 }: PlayerSettingsMenuProps) {
     const [isOpen, setIsOpen] = useState(false);
     const [activePanel, setActivePanel] = useState<PanelId>("main");
@@ -233,6 +241,7 @@ export default function PlayerSettingsMenu({
                                     hasChapters={chapters.length > 0 && !!onChapterSelect}
                                     currentVersion={versions.length > 1 ? versions.filter(m => Number(m.id) === versionId).map(versionName)[0] ?? "" : undefined}
                                     canAddSubtitles={!!onAddSubtitles}
+                                    currentSpeed={onSpeedChange ? speedLabel(speed) : undefined}
                                     onGoTo={goTo}
                                 />
                             </motion.div>
@@ -396,6 +405,30 @@ export default function PlayerSettingsMenu({
                             </motion.div>
                         )}
 
+                        {activePanel === "speed" && (
+                            <motion.div
+                                key="speed"
+                                custom={dirRef.current}
+                                variants={panelVariants}
+                                initial="enter"
+                                animate="center"
+                                exit="exit"
+                                transition={{duration: 0.2, ease: "easeInOut"}}
+                                className="p-1.5"
+                            >
+                                <SubPanel title="Speed" onBack={goBack}>
+                                    {SPEEDS.map(s => (
+                                        <TrackRow key={s} label={speedLabel(s)} selected={s === speed} onClick={() => {
+                                            onSpeedChange?.(s);
+                                            setIsOpen(false);
+                                            setActivePanel("main");
+                                        }}/>
+                                    ))}
+                                    <p className="px-2.5 pt-1 pb-1.5 text-[11px] text-default-400">Press &lt; or &gt; to change it while watching.</p>
+                                </SubPanel>
+                            </motion.div>
+                        )}
+
                         {activePanel === "chapters" && (
                             <motion.div
                                 key="chapters"
@@ -435,6 +468,7 @@ function MainPanel({
     hasChapters,
     currentVersion,
     canAddSubtitles,
+    currentSpeed,
     onGoTo,
 }: {
     subtitleStreams: PlexStream[];
@@ -447,6 +481,8 @@ function MainPanel({
     canAddSubtitles: boolean;
     /** Undefined when there is only one version. */
     currentVersion?: string;
+    /** Undefined when the speed can't change. */
+    currentSpeed?: string;
     onGoTo: (panel: PanelId) => void;
 }) {
     const [autoSkipIntro, setAutoSkipIntro] = useAutoSkip("intro");
@@ -469,6 +505,9 @@ function MainPanel({
                     value={currentAudio}
                     onClick={() => onGoTo("audio")}
                 />
+            )}
+            {currentSpeed !== undefined && (
+                <MenuRow icon="mdi:play-speed" label="Speed" value={currentSpeed} onClick={() => onGoTo("speed")}/>
             )}
             <SoundRow onClick={() => onGoTo("sound")}/>
             <PictureRow onClick={() => onGoTo("picture")}/>

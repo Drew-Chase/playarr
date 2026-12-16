@@ -4,7 +4,7 @@ import {Icon} from "@iconify-icon/react";
 import {useNavigate, useSearchParams} from "react-router-dom";
 import {plexApi} from "../../lib/plex.ts";
 import {checkDirectPlayability, type PlayRecommendation} from "../../lib/codec-support.ts";
-import {QUALITY_GROUPS, ALL_QUALITY_KEYS} from "./PlayerSettingsMenu.tsx";
+import {QUALITY_GROUPS, ALL_QUALITY_KEYS, SPEEDS} from "./PlayerSettingsMenu.tsx";
 import {parseBif} from "../../lib/bif-parser.ts";
 import {toast} from "sonner";
 import AddSubtitlesModal from "../media/AddSubtitlesModal.tsx";
@@ -120,6 +120,12 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
     const detection = useDetection();
     const letterboxSkipRef = useRef<(time: number) => boolean>(() => false);
     const [frameAspects, setFrameAspects] = useState({video: 16 / 9, box: 16 / 9});
+    // Playback speed, kept across episodes; a watch party sets its own rate to stay in sync
+    const [speed, setSpeed] = useState(1);
+    const speedRef = useRef(speed);
+    speedRef.current = speed;
+    const [isPip, setIsPip] = useState(false);
+    const canPip = typeof document !== "undefined" && document.pictureInPictureEnabled === true;
 
     // Transcode session recovery: when Plex kills a stale transcode session,
     // incrementing this key triggers the loadStream effect to re-fetch a new session.
@@ -1051,6 +1057,47 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
         };
     }, []);
 
+    // Speed: on the element, and as its default so loading a new stream keeps it.
+    // In a party, applySync owns the rate.
+    useEffect(() => {
+        const video = videoRef.current;
+        if (!video) return;
+        const rate = isInParty ? 1 : speed;
+        video.defaultPlaybackRate = rate;
+        if (!isInParty) video.playbackRate = rate;
+    }, [speed, isInParty]);
+
+    const changeSpeed = useCallback((next: number) => {
+        speedRef.current = next;
+        setSpeed(next);
+        toast(next === 1 ? "Normal speed" : `${next}× speed`, {id: "speed", duration: 1500});
+    }, []);
+
+    const togglePip = useCallback(() => {
+        const video = videoRef.current;
+        if (!video) return;
+        if (document.pictureInPictureElement) {
+            document.exitPictureInPicture().catch(() => {});
+        } else {
+            video.requestPictureInPicture().catch(() => toast.error("This video can't open in picture in picture yet"));
+        }
+    }, []);
+
+    useEffect(() => {
+        const video = videoRef.current;
+        if (!video) return;
+        const enter = () => setIsPip(true);
+        const leave = () => setIsPip(false);
+        video.addEventListener("enterpictureinpicture", enter);
+        video.addEventListener("leavepictureinpicture", leave);
+        return () => {
+            video.removeEventListener("enterpictureinpicture", enter);
+            video.removeEventListener("leavepictureinpicture", leave);
+            // Leaving the player closes its little window too
+            if (document.pictureInPictureElement === video) document.exitPictureInPicture().catch(() => {});
+        };
+    }, []);
+
     // Media Session API — enables hardware media keys and OS transport controls.
     // Uses refs for all callbacks so this effect only re-runs when the media item
     // changes, preventing constant handler teardown/re-registration that stops
@@ -1094,29 +1141,53 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
         navigator.mediaSession.setActionHandler("seekto", (details) => {
             if (details.seekTime != null) handleSeekRef.current(details.seekTime);
         });
-        navigator.mediaSession.setActionHandler("previoustrack", () => onPreviousRef.current?.());
-        navigator.mediaSession.setActionHandler("nexttrack", () => onNextRef.current?.());
+        // Only offer next and previous when there is one, so the OS shows no dead buttons
+        navigator.mediaSession.setActionHandler("previoustrack", hasPrevious ? () => onPreviousRef.current?.() : null);
+        navigator.mediaSession.setActionHandler("nexttrack", hasNext ? () => onNextRef.current?.() : null);
+        // Chrome's media hub offers a picture-in-picture button with this
+        try {
+            navigator.mediaSession.setActionHandler("enterpictureinpicture" as MediaSessionAction,
+                canPip ? () => void videoRef.current?.requestPictureInPicture().catch(() => {}) : null);
+        } catch {
+            // not supported by this browser
+        }
 
-        // Update position state every 5s so the OS progress bar stays in sync
-        // without overwhelming the session with rapid updates
-        const positionInterval = window.setInterval(() => {
+        // Keep the OS progress bar in step: every 5s, and right after a seek or speed change
+        const updatePosition = () => {
             const video = videoRef.current;
-            if (!video || !video.duration) return;
-            navigator.mediaSession.setPositionState({
-                duration: video.duration,
-                playbackRate: video.playbackRate,
-                position: Math.min(video.currentTime, video.duration),
-            });
-        }, 5000);
+            if (!video || !video.duration || !Number.isFinite(video.duration)) return;
+            try {
+                navigator.mediaSession.setPositionState({
+                    duration: video.duration,
+                    playbackRate: video.playbackRate || 1,
+                    position: Math.min(video.currentTime, video.duration),
+                });
+            } catch {
+                // a position the browser won't take; the next update fixes it
+            }
+        };
+        const positionInterval = window.setInterval(updatePosition, 5000);
+        const video = videoRef.current;
+        video?.addEventListener("seeked", updatePosition);
+        video?.addEventListener("ratechange", updatePosition);
+        video?.addEventListener("durationchange", updatePosition);
 
         return () => {
             clearInterval(positionInterval);
+            video?.removeEventListener("seeked", updatePosition);
+            video?.removeEventListener("ratechange", updatePosition);
+            video?.removeEventListener("durationchange", updatePosition);
             const actions: MediaSessionAction[] = ["play", "pause", "seekbackward", "seekforward", "seekto", "previoustrack", "nexttrack"];
             for (const action of actions) {
                 navigator.mediaSession.setActionHandler(action, null);
             }
+            try {
+                navigator.mediaSession.setActionHandler("enterpictureinpicture" as MediaSessionAction, null);
+            } catch {
+                // not supported by this browser
+            }
         };
-    }, [item.ratingKey]);
+    }, [item.ratingKey, hasNext, hasPrevious]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Update Media Session playback state on play/pause
     useEffect(() => {
@@ -1146,6 +1217,22 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
                     e.preventDefault();
                     handleMuteToggle();
                     break;
+                case "p":
+                    if (canPip && !e.ctrlKey && !e.metaKey) {
+                        e.preventDefault();
+                        togglePip();
+                    }
+                    break;
+                case ">":
+                case "<": {
+                    if (isInParty) break;
+                    e.preventDefault();
+                    // Through the ref: keys pressed quickly come before the next render
+                    const i = SPEEDS.indexOf(speedRef.current);
+                    const next = SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, (i < 0 ? SPEEDS.indexOf(1) : i) + (e.key === ">" ? 1 : -1)))];
+                    if (next !== speedRef.current) changeSpeed(next);
+                    break;
+                }
                 case "z": {
                     // Fit → Crop black bars → Fill screen
                     e.preventDefault();
@@ -1198,7 +1285,7 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
 
         document.addEventListener("keydown", handleKeyDown);
         return () => document.removeEventListener("keydown", handleKeyDown);
-    }, [volume, isPlaying, isFullscreen, isDrawerOpen, handleSeek, togglePlay, toggleFullscreen, handleMuteToggle, handleVolumeChange, frameMode, setFrameMode]);
+    }, [volume, isPlaying, isFullscreen, isDrawerOpen, handleSeek, togglePlay, toggleFullscreen, handleMuteToggle, handleVolumeChange, frameMode, setFrameMode, canPip, togglePip, isInParty, changeSpeed]);
 
     // TheIntroDB fills in intro/recap/credits that Plex markers and chapters don't cover
     const {data: introDb} = useIntroDb(item.ratingKey, item.type === "episode");
@@ -1511,6 +1598,10 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
                 syncStatus={isInParty ? syncStatus : undefined}
                 displayRate={isInParty ? displayRate : undefined}
                 onDragChange={handleDragChange}
+                speed={isInParty ? undefined : speed}
+                onSpeedChange={isInParty ? undefined : changeSpeed}
+                onTogglePip={canPip ? togglePip : undefined}
+                isPip={isPip}
 
                 onMouseEnter={() => { isOverControlsRef.current = true; }}
                 onMouseLeave={() => { isOverControlsRef.current = false; }}

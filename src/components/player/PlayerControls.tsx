@@ -70,6 +70,11 @@ interface PlayerControlsProps
     onMouseLeave?: () => void;
     isShuffled?: boolean;
     onToggleShuffle?: () => void;
+    speed?: number;
+    onSpeedChange?: (speed: number) => void;
+    /** Absent where the browser has no picture-in-picture. */
+    onTogglePip?: () => void;
+    isPip?: boolean;
 }
 
 export default function PlayerControls({
@@ -119,6 +124,10 @@ export default function PlayerControls({
                                            onMouseLeave,
                                            isShuffled,
                                            onToggleShuffle,
+                                           speed,
+                                           onSpeedChange,
+                                           onTogglePip,
+                                           isPip,
                                        }: PlayerControlsProps)
 {
     return (
@@ -190,7 +199,7 @@ export default function PlayerControls({
                         {formatTimestamp(currentTime * 1000)} / {formatTimestamp(duration * 1000)}
                         {duration > 0 && (
                             <span className="text-white/60" title="When this ends at the current speed">
-                                {" "}- {endTime(duration - currentTime, displayRate)}
+                                {" "}- {endTime(duration - currentTime, displayRate ?? speed)}
                             </span>
                         )}
                     </span>
@@ -238,6 +247,8 @@ export default function PlayerControls({
                         chapters={chapters}
                         currentTime={currentTime}
                         onChapterSelect={onSeek}
+                        speed={speed}
+                        onSpeedChange={onSpeedChange}
                     />
                     {isInParty && participants && hostUserId !== undefined && (
                         <ParticipantsPopover participants={participants} hostUserId={hostUserId} bufferingUsers={bufferingUsers}/>
@@ -263,6 +274,15 @@ export default function PlayerControls({
                         >
                             <Icon icon="mdi:playlist-play" width="20"/>
                         </Button>
+                    )}
+                    {onTogglePip && (
+                        <Tooltip content={isPip ? "Back to the player (P)" : "Picture in picture (P)"} delay={600} closeDelay={0}>
+                            <Button isIconOnly variant="light" size="sm" onPress={onTogglePip}
+                                    aria-label={isPip ? "Leave picture in picture" : "Picture in picture"}
+                                    className={isPip ? "text-primary" : "text-white"}>
+                                <Icon icon={isPip ? "mdi:picture-in-picture-bottom-right" : "mdi:picture-in-picture-bottom-right-outline"} width="20"/>
+                            </Button>
+                        </Tooltip>
                     )}
                     <Button
                         isIconOnly
