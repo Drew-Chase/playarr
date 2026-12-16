@@ -2,6 +2,7 @@ import {keepPreviousData, useMutation, useQuery, useQueryClient} from "@tanstack
 import {toast} from "sonner";
 import {sharesApi, usersApi} from "../lib/users.ts";
 import type {RoleInput, UserUpdate} from "../lib/users.ts";
+import type {ShareRestrictions} from "../lib/types.ts";
 
 const errorText = (e: unknown) => e instanceof Error ? e.message : undefined;
 
@@ -97,7 +98,9 @@ export function useInviteUser() {
 
 export function useUpdateShare() {
     return useUsersMutation(
-        ({id, libraryIds}: { id: number; name: string; libraryIds: number[] }) => sharesApi.update(id, libraryIds),
+        ({id, libraryIds, restrictions, allowDownloads}: {
+            id: number; name: string; libraryIds: number[]; restrictions?: ShareRestrictions; allowDownloads?: boolean;
+        }) => sharesApi.update(id, libraryIds, restrictions, allowDownloads),
         ({name}) => `Updated what ${name} can see`,
         "Couldn't change the libraries",
     );

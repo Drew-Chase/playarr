@@ -1,5 +1,5 @@
 import {api} from "./api.ts";
-import type {AuditEntry, Permission, PlayarrUser, RolesResponse, SharesResponse} from "./types.ts";
+import type {AuditEntry, Permission, PlayarrUser, RolesResponse, ShareRestrictions, SharesResponse} from "./types.ts";
 
 export interface UserUpdate {
     /** null puts the user back on the default role. */
@@ -19,7 +19,8 @@ export interface RoleInput {
 export const sharesApi = {
     list: () => api.get<SharesResponse>("/plex/shares"),
     invite: (invitee: string, libraryIds: number[]) => api.post<{ success: boolean }>("/plex/shares", {invitee, libraryIds}),
-    update: (id: number, libraryIds: number[]) => api.put<{ success: boolean }>(`/plex/shares/${id}`, {libraryIds}),
+    update: (id: number, libraryIds: number[], restrictions?: ShareRestrictions, allowDownloads?: boolean) =>
+        api.put<{ success: boolean }>(`/plex/shares/${id}`, {libraryIds, restrictions, allowDownloads}),
     remove: (id: number) => api.delete<{ success: boolean }>(`/plex/shares/${id}`),
     cancelInvite: (id: string) => api.delete<{ success: boolean }>(`/plex/shares/invites/${encodeURIComponent(id)}`),
 };

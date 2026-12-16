@@ -149,6 +149,22 @@ export interface PlexShare {
     email: string | null;
     allLibraries: boolean;
     libraryIds: number[];
+    /** Missing when plex.tv didn't say. */
+    restrictions?: ShareRestrictions;
+    allowDownloads?: boolean;
+}
+
+/** What one kind of library shows someone; empty lists mean no limit. */
+export interface ShareRestriction {
+    allowedLabels: string[];
+    excludedLabels: string[];
+    allowedRatings: string[];
+    excludedRatings: string[];
+}
+
+export interface ShareRestrictions {
+    movies: ShareRestriction;
+    television: ShareRestriction;
 }
 
 export interface ServerInvite {
