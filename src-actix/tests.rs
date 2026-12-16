@@ -1061,6 +1061,29 @@ async fn rating_sends_plex_its_ten_point_scale() {
     assert_eq!(test::call_service(&app, rate("/api/player/rate/abc", json!({ "stars": 1 }))).await.status(), 400);
 }
 
+#[actix_rt::test]
+async fn theme_music_plays_the_shows_theme_for_people_who_can_see_it() {
+    let plex = MockServer::start().await;
+    // The episode is read with the viewer's token; it carries its show's theme.
+    Mock::given(method("GET")).and(path("/library/metadata/7")).and(header("X-Plex-Token", "user-token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Metadata": [{ "type": "episode", "grandparentTheme": "/library/metadata/5/theme/1700" }] } })))
+        .mount(&plex).await;
+    Mock::given(method("GET")).and(path("/library/metadata/8"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Metadata": [{ "type": "movie" }] } })))
+        .mount(&plex).await;
+    Mock::given(method("GET")).and(path("/library/metadata/5/theme/1700"))
+        .respond_with(ResponseTemplate::new(200).insert_header("content-type", "audio/mpeg").set_body_bytes(b"ID3song".to_vec()))
+        .mount(&plex).await;
+    let app = test_app!(mock_config(&plex.uri(), "admin-token"));
+    let get = |uri: &str| test::TestRequest::get().cookie(shared_user_cookie()).uri(uri).to_request();
+    let resp = test::call_service(&app, get("/api/media/7/theme")).await;
+    assert_eq!(resp.status(), 200);
+    assert_eq!(resp.headers().get("content-type").unwrap(), "audio/mpeg");
+    assert_eq!(test::read_body(resp).await.as_ref(), b"ID3song");
+    assert_eq!(test::call_service(&app, get("/api/media/8/theme")).await.status(), 404);
+    assert_eq!(test::call_service(&app, get("/api/media/x/theme")).await.status(), 400);
+}
+
 // ─── Plex Error Handling ─────────────────────────────────────────────────────
 
 #[actix_rt::test]

@@ -391,6 +391,29 @@
         }
       }
     },
+    "/media/{id}/theme": {
+      "get": {
+        "tags": ["Media"],
+        "operationId": "getThemeMusic",
+        "summary": "Get an item's theme song",
+        "description": "The item is read with the signed-in user's token, so only people who can see it hear it. Seasons and episodes play their show's theme. Forwards Range requests.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Plex rating key",
+            "schema": { "type": "string", "pattern": "^[0-9]+$" }
+          }
+        ],
+        "responses": {
+          "200": { "description": "The audio file", "content": { "audio/*": { "schema": { "type": "string", "format": "binary" } } } },
+          "206": { "description": "Part of the audio file" },
+          "400": { "description": "Not a Plex id" },
+          "404": { "description": "The item has no theme music" }
+        }
+      }
+    },
     "/media/{id}/related": {
       "get": {
         "tags": ["Media"],

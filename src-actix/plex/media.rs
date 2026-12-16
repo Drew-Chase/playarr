@@ -366,6 +366,52 @@ async fn stream_proxy(
     Ok(builder.body(bytes))
 }
 
+/// An item's theme song, read with the viewer's token so it plays only for
+/// people who can see the item. Seasons and episodes use their show's.
+#[get("/{id}/theme")]
+async fn get_theme(
+    req: HttpRequest,
+    plex: web::Data<PlexClient>,
+    path: web::Path<String>,
+) -> Result<HttpResponse> {
+    let id = super::plex_id(&path)?;
+    let user_token = PlexClient::user_token_from_request(&req).unwrap_or_default();
+    let body = plex
+        .get_json_as_user(&format!("/library/metadata/{id}"), &user_token, &[])
+        .await?;
+    let item = &body["MediaContainer"]["Metadata"][0];
+    let theme = ["theme", "parentTheme", "grandparentTheme"]
+        .iter()
+        .find_map(|k| item[*k].as_str())
+        .filter(|t| t.starts_with("/library/metadata/") && is_safe_proxy_path(t))
+        .ok_or_else(|| crate::http_error::Error::NotFound("This item has no theme music".into()))?;
+
+    let mut request = plex.get_image(theme)?;
+    if let Some(range) = req.headers().get("Range").and_then(|r| r.to_str().ok()) {
+        request = request.header("Range", range);
+    }
+    let resp = request
+        .send()
+        .await
+        .map_err(|e| color_eyre::eyre::eyre!("Plex theme request failed: {}", e.without_url()))?;
+    let mut builder = match resp.status() {
+        reqwest::StatusCode::PARTIAL_CONTENT => HttpResponse::PartialContent(),
+        s if s.is_success() => HttpResponse::Ok(),
+        _ => return Err(crate::http_error::Error::NotFound("Plex couldn't find the theme music".into())),
+    };
+    for name in ["content-type", "content-length", "content-range", "accept-ranges"] {
+        if let Some(val) = resp.headers().get(name).and_then(|v| v.to_str().ok()) {
+            builder.insert_header((name, val.to_string()));
+        }
+    }
+    builder.insert_header(("Cache-Control", "private, max-age=86400"));
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| color_eyre::eyre::eyre!("Failed to read theme music: {}", e))?;
+    Ok(builder.body(bytes))
+}
+
 /// Ping the Plex transcode session to keep it alive during pause.
 /// Without periodic pings, Plex cleans up idle transcode sessions after a few minutes.
 #[get("/transcode-ping/{session_id}")]
@@ -524,6 +570,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
             .service(get_editions)
             .service(get_thumb)
             .service(get_art)
+            .service(get_theme)
             .service(get_children)
             .service(get_all_leaves)
             .service(get_on_deck)
