@@ -42,7 +42,7 @@ function SkeletonCard() {
 export default function LibraryGrid({library, onCount}: { library: PlexLibrary; onCount: (text: string) => void }) {
     const {isGuest} = useAuth();
     const sectionId = library.key;
-    const filterable = ["movie", "show", "artist"].includes(library.type);
+    const filterable = ["movie", "show"].includes(library.type);
     const watchable = library.type === "movie" || library.type === "show";
     const types = itemTypesFor(library.type);
     const defaultType = types[0].key;

@@ -39,7 +39,7 @@ export default function SmartListModal({kind, onClose, sectionId: fixedSection, 
     const navigate = useNavigate();
     const qc = useQueryClient();
     const {data: libraries} = useLibraries();
-    const usable = (libraries ?? []).filter(l => ["movie", "show", "artist"].includes(l.type));
+    const usable = (libraries ?? []).filter(l => ["movie", "show"].includes(l.type));
 
     const initial = existing?.filter;
     const [title, setTitle] = useState(existing?.title ?? "");

@@ -158,10 +158,10 @@ export function useLibraryCollections(key: string) {
 }
 
 /** The signed-in user's playlists holding items from one library. */
-export function useLibraryPlaylists(sectionId: string, kind: "video" | "audio" = "video") {
+export function useLibraryPlaylists(sectionId: string) {
     return useQuery({
-        queryKey: ["plex", "playlists", "section", sectionId, kind],
-        queryFn: () => plexApi.getLibraryPlaylists(sectionId, kind),
+        queryKey: ["plex", "playlists", "section", sectionId],
+        queryFn: () => plexApi.getLibraryPlaylists(sectionId),
         enabled: !!sectionId,
     });
 }

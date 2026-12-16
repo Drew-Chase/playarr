@@ -81,12 +81,12 @@ export default function Library() {
         tabs.unshift(["recommended", "Recommended"]);
         tabs.push(["collections", "Collections"]);
     }
-    if (video || library?.type === "artist") tabs.push(["playlists", "Playlists"]);
+    if (video) tabs.push(["playlists", "Playlists"]);
     if (video && !isGuest) tabs.push(["watchlist", "Watchlist"]);
     if (video) tabs.push(["categories", "Categories"], ["folders", "Folders"]);
     if (video && can("metadata.edit")) tabs.push(["cleanup", "Clean up"]);
     const view = tabs.find(([k]) => k === params.get("tab"))?.[0] ?? "library";
-    const playlists = useLibraryPlaylists(view === "playlists" ? key : "", library?.type === "artist" ? "audio" : "video");
+    const playlists = useLibraryPlaylists(view === "playlists" ? key : "");
 
     const libIcon = library?.type === "movie" ? "mdi:movie-open" : library?.type === "show" ? "mdi:television-classic" : "mdi:folder-play";
 

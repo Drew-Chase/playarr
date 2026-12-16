@@ -25,8 +25,6 @@ import {Loading, Problem, SettingControl, SettingsCard, SettingsList, plexSettin
 const TYPES: { key: LibraryType; label: string; icon: string }[] = [
     {key: "movie", label: "Movies", icon: "mdi:movie-open"},
     {key: "show", label: "TV shows", icon: "mdi:television-classic"},
-    {key: "artist", label: "Music", icon: "mdi:music"},
-    {key: "photo", label: "Photos", icon: "mdi:image-multiple"},
 ];
 const typeOf = (t?: string) => TYPES.find(x => x.key === t) ?? {key: t as LibraryType, label: t ?? "Library", icon: "mdi:folder-play"};
 const errText = (e: unknown) => e instanceof Error ? e.message : String(e);

@@ -126,7 +126,7 @@ export default function SelectionBar({selection, total}: { selection: Selection;
     const collectable = items.length > 0 && items.every(i => i.type === "movie" || i.type === "show")
         && new Set(items.map(i => i.librarySectionID)).size <= 1;
 
-    const mergeable = can("metadata.edit") && count > 1 && count <= 51 && ["movie", "show", "artist", "album"].includes(items[0].type)
+    const mergeable = can("metadata.edit") && count > 1 && count <= 51 && ["movie", "show"].includes(items[0].type)
         && items.every(i => i.type === items[0].type && i.librarySectionID === items[0].librarySectionID);
 
     const run = async (label: string, done: string, fn: (i: PlexMediaItem) => Promise<unknown>, refresh = true) => {

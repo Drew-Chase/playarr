@@ -3,7 +3,7 @@ import type {PlexCollection, PlexMediaItem, PlexPlaylist} from "./types.ts";
 import type {PlexServerSetting} from "./serverSettings.ts";
 
 /** Item types a smart list can hold. */
-export type SmartItemType = "movie" | "show" | "season" | "episode" | "artist" | "album" | "track";
+export type SmartItemType = "movie" | "show" | "season" | "episode";
 
 export interface SmartRule {
     field: string;
@@ -68,7 +68,7 @@ export const smartApi = {
 
 /* Libraries ──────────────────────────────────────────────────────────────── */
 
-export type LibraryType = "movie" | "show" | "artist" | "photo";
+export type LibraryType = "movie" | "show";
 
 export interface Choice {
     value: string;
@@ -142,7 +142,7 @@ export interface ManagedHub {
 
 /* Reading a saved filter ─────────────────────────────────────────────────── */
 
-const TYPES: Record<string, SmartItemType> = {"1": "movie", "2": "show", "3": "season", "4": "episode", "8": "artist", "9": "album", "10": "track"};
+const TYPES: Record<string, SmartItemType> = {"1": "movie", "2": "show", "3": "season", "4": "episode"};
 const OPS = ["!==", "==", "!=", "<<=", ">>=", "<=", ">=", "="];
 
 /** A smart list's `content` URI back into a filter, or null if it isn't one Playarr can edit. */
@@ -186,8 +186,6 @@ export function itemTypesFor(libraryType?: string): { key: SmartItemType; label:
     switch (libraryType) {
         case "show":
             return [{key: "show", label: "Shows"}, {key: "season", label: "Seasons"}, {key: "episode", label: "Episodes"}];
-        case "artist":
-            return [{key: "artist", label: "Artists"}, {key: "album", label: "Albums"}, {key: "track", label: "Tracks"}];
         default:
             return [{key: "movie", label: "Movies"}];
     }

@@ -11,8 +11,6 @@ import {Loading, SettingsCard} from "./SettingsKit.tsx";
 const LIBRARY_ICON: Record<string, string> = {
     movie: "mdi:movie-open-outline",
     show: "mdi:television-classic",
-    artist: "mdi:music",
-    photo: "mdi:image-multiple-outline",
 };
 
 /** One draggable row: handle, icon, name, then the row's own controls. */

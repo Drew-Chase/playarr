@@ -71,8 +71,8 @@ function PickRow({item, isSelected, role, onPress, hint}: {
 const about = (item: PlexMediaItem) =>
     [item.year, item.parentTitle, ...(item.Media ?? []).map(versionName)].filter(Boolean).join(" · ") || item.type;
 
-const MERGEABLE = ["movie", "show", "artist", "album"];
-const NOUN: Record<string, string> = {movie: "movie", show: "show", artist: "artist", album: "album"};
+const MERGEABLE = ["movie", "show"];
+const NOUN: Record<string, string> = {movie: "movie", show: "show"};
 
 function MergeSection({item, onDone}: { item: PlexMediaItem; onDone: () => void }) {
     const [query, setQuery] = useState(item.title);
