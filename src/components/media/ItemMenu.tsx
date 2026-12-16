@@ -26,6 +26,7 @@ import AdvancedSettingsModal from "./AdvancedSettingsModal.tsx";
 import DeleteMediaModal from "./DeleteMediaModal.tsx";
 import EditMetadataModal from "./EditMetadataModal.tsx";
 import FixMatchModal from "./FixMatchModal.tsx";
+import OptimizeModal from "./OptimizeModal.tsx";
 import VersionsModal from "./VersionsModal.tsx";
 import {AddToCollectionModal, AddToPlaylistModal} from "./SaveToListModal.tsx";
 
@@ -46,7 +47,7 @@ interface MenuProps {
     onWatchedChange?: (watched: boolean) => void;
 }
 
-type Dialog = "manual-search" | "playlist" | "collection" | "subtitles" | "edit" | "match" | "advanced" | "versions" | "delete-files"
+type Dialog = "manual-search" | "playlist" | "collection" | "subtitles" | "edit" | "match" | "advanced" | "versions" | "optimize" | "delete-files"
     | "arr-edit" | "arr-files" | "arr-rename" | "arr-delete" | "arr-history";
 
 type Action = { key: string; label: string; icon: string; run: () => void; description?: string; danger?: boolean };
@@ -74,7 +75,7 @@ function ItemMenuList({item, playback, isWatched, onWatchedChange, onDialog, ...
 
     const artistKey = item.type === "track" ? item.grandparentRatingKey : item.parentRatingKey;
     const isTitle = item.type === "movie" || item.type === "show";
-    const isCollectionType = item.type === "show" || item.type === "season";
+    const isCollectionType = isCollection(item);
     const manages = can("arr.manage");
     const maintains = can("metadata.edit");
     const service = ARR_NAME[arr?.svc ?? (item.type === "movie" ? "radarr" : "sonarr")];
@@ -140,6 +141,8 @@ function ItemMenuList({item, playback, isWatched, onWatchedChange, onDialog, ...
             maintains && action("refresh-all", "Refresh All Metadata", "mdi:database-refresh-outline", () => maintenance.refresh.mutate(true),
                 {description: "Replace all details that aren't locked"}),
             maintains && action("analyze", "Analyze Media", "mdi:chart-timeline-variant", () => maintenance.analyze.mutate(), {description: "Read the files' streams and bitrate"}),
+            !musical && ["movie", "show", "season", "episode"].includes(item.type) && can("libraries.manage")
+                && dialog("optimize", "Optimize…", "mdi:movie-cog-outline", {description: "Have Plex convert it ahead of time"}),
             can("media.delete") && dialog("delete-files", "Delete from Disk…", "mdi:delete-forever-outline", {danger: true}),
         ]],
     ] as [string, (Action | false | "" | undefined)[] | false | undefined][])
@@ -163,6 +166,8 @@ function ItemMenuList({item, playback, isWatched, onWatchedChange, onDialog, ...
         </DropdownMenu>
     );
 }
+
+const isCollection = (item: PlexMediaItem) => item.type === "show" || item.type === "season";
 
 function ItemDialog({item: listed, dialog, onChange, onDeleted}: {
     item: PlexMediaItem; dialog: Dialog; onChange: (d: Dialog | null) => void; onDeleted?: () => void;
@@ -188,6 +193,10 @@ function ItemDialog({item: listed, dialog, onChange, onDeleted}: {
             return <AdvancedSettingsModal item={item} onClose={onClose}/>;
         case "versions":
             return <VersionsModal item={item} onClose={onClose}/>;
+        case "optimize":
+            return <OptimizeModal title={[item.grandparentTitle ?? (item.type === "season" ? item.parentTitle : undefined), item.title].filter(Boolean).join(" · ")}
+                                  source={{rating_key: item.ratingKey}} section={String(item.librarySectionID ?? "")}
+                                  many={isCollection(item)} onClose={onClose}/>;
         case "delete-files":
             return <DeleteMediaModal item={item} arr={can("arr.manage") ? arr : undefined} onClose={onClose} onDeleted={onDeleted ?? onClose}/>;
         case "manual-search":

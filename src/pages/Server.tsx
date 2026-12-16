@@ -26,6 +26,7 @@ import WatchHistory from "../components/activity/WatchHistory.tsx";
 import PlexTasks from "../components/activity/PlexTasks.tsx";
 import NotificationsPage from "../components/settings/NotificationsPage.tsx";
 import CustomizePage from "../components/settings/CustomizePage.tsx";
+import OptimizedVersions from "../components/activity/OptimizedVersions.tsx";
 import UpdatesPage from "../components/settings/UpdatesPage.tsx";
 import {useUpdateCount} from "../hooks/useUpdates.ts";
 import WatchStats from "../components/activity/WatchStats.tsx";
@@ -52,6 +53,8 @@ const GROUPS: Group[] = [
                 description: "CPU, memory, network and disk space of the machines Playarr and Plex run on"},
             {key: "tasks", label: "Background tasks", icon: "mdi:cog-sync-outline", permission: "libraries.manage",
                 description: "What Plex is doing in the background, and its scheduled maintenance"},
+            {key: "optimized", label: "Optimized versions", icon: "mdi:movie-cog-outline", permission: "libraries.manage",
+                description: "Copies Plex makes ahead of time so videos play without converting"},
             {key: "watch-history", label: "Watch history", icon: "mdi:play-box-multiple-outline", permission: "dashboard.view",
                 description: "Who watched what, when and on which device"},
             {key: "statistics", label: "Statistics", icon: "mdi:chart-box-outline", permission: "dashboard.view",
@@ -189,6 +192,7 @@ function SectionContent({section}: { section: string }) {
     if (section === "indexer-search") return <IndexerSearch/>;
     if (section === "downloader-settings") return <DownloaderSettingsPage/>;
     if (section === "notifications") return <NotificationsPage/>;
+    if (section === "optimized") return <OptimizedVersions/>;
     if (section === "updates") return <UpdatesPage/>;
     if (section === "rss") return <RssPage/>;
     if (section === "indexers") return <IndexersSettingsPage/>;

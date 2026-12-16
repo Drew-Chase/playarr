@@ -10,15 +10,18 @@ import {CategoriesTab, FoldersTab, RecommendedTab} from "../components/library/L
 import CleanupTab from "../components/library/CleanupTab.tsx";
 import WatchlistTab from "../components/library/WatchlistTab.tsx";
 import CollectionsGrid from "../components/media/CollectionsGrid.tsx";
+import OptimizeModal from "../components/media/OptimizeModal.tsx";
 import SmartListModal from "../components/media/SmartListModal.tsx";
 import PlaylistsGrid from "../components/media/PlaylistsGrid.tsx";
 
 /** Scan, refresh and analyze a whole library (owner only). */
-function LibraryManageMenu({sectionKey, title}: { sectionKey: string; title: string }) {
+function LibraryManageMenu({sectionKey, title, video}: { sectionKey: string; title: string; video: boolean }) {
+    const [optimizing, setOptimizing] = useState(false);
     const {refresh, analyze, emptyTrash} = useLibraryMaintenance(sectionKey, title);
     const {data: activities} = usePlexActivities();
     const running = activities?.find(a => a.library_key === sectionKey);
     return (
+        <>
         <Dropdown placement="bottom-end">
             <DropdownTrigger>
                 <Button size="sm" radius="full" variant="flat" className="h-9 px-4 bg-content2/80 ring-1 ring-white/5 font-semibold"
@@ -32,7 +35,8 @@ function LibraryManageMenu({sectionKey, title}: { sectionKey: string; title: str
                 if (k === "refresh") refresh.mutate(true);
                 if (k === "analyze") analyze.mutate();
                 if (k === "trash") emptyTrash.mutate();
-            }}>
+                if (k === "optimize") setOptimizing(true);
+            }} disabledKeys={video ? [] : ["optimize"]}>
                 <DropdownItem key="scan" startContent={<Icon icon="mdi:folder-search-outline" width="18"/>}
                               description="Find new and removed files">
                     Scan Library Files
@@ -49,8 +53,14 @@ function LibraryManageMenu({sectionKey, title}: { sectionKey: string; title: str
                               description="Remove items whose files are gone">
                     Empty Trash
                 </DropdownItem>
+                <DropdownItem key="optimize" startContent={<Icon icon="mdi:movie-cog-outline" width="18"/>}
+                              description="Have Plex convert its videos ahead of time">
+                    Optimize Library…
+                </DropdownItem>
             </DropdownMenu>
         </Dropdown>
+        {optimizing && <OptimizeModal title={title} source={{library: sectionKey}} section={sectionKey} many onClose={() => setOptimizing(false)}/>}
+        </>
     );
 }
 
@@ -105,7 +115,7 @@ export default function Library() {
                             New smart playlist
                         </Button>
                     )}
-                    {can("libraries.manage") && key && <LibraryManageMenu sectionKey={key} title={library?.title ?? "the library"}/>}
+                    {can("libraries.manage") && key && <LibraryManageMenu video={video} sectionKey={key} title={library?.title ?? "the library"}/>}
                 </div>
             </div>
 
