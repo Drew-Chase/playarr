@@ -27,6 +27,8 @@ export default defineConfig({
         }
     },
     build: {
-        outDir: "target/wwwroot"
+        // The server embeds the bundle from the repository's target/wwwroot.
+        outDir: "../../target/wwwroot",
+        emptyOutDir: true
     }
 });

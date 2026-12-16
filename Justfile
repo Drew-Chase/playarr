@@ -12,8 +12,8 @@ image := "playarr:dev"
 export TMDB_API_KEY := env("TMDB_API_KEY", "")
 export OPENSUBTITLES_API_KEY := env("OPENSUBTITLES_API_KEY", "")
 
-# Debug builds start Vite themselves (vite-actix looks `vite` up on PATH), so
-# put the project's own Vite first.
+# Debug builds start Vite themselves in apps/web (vite-actix looks `vite` up on
+# PATH), so put the workspace's own Vite first.
 export PATH := justfile_directory() / "node_modules" / ".bin" + (if os_family() == "windows" { ";" } else { ":" }) + env("PATH")
 
 @default:
@@ -21,7 +21,7 @@ export PATH := justfile_directory() / "node_modules" / ".bin" + (if os_family() 
 
 # ── Setup ─────────────────────────────────────────────────────────────────────
 
-# Install the frontend dependencies
+# Install the dependencies of every app and package in the pnpm workspace
 install:
     pnpm install
 
@@ -41,7 +41,7 @@ watch:
 
 # Run the frontend alone on :3000 (API calls need a backend on :8080)
 frontend:
-    pnpm exec vite
+    pnpm --filter @playarr/web exec vite
 
 # Run an optimized build locally, serving the bundled frontend (builds the frontend first)
 run-release: build-frontend
@@ -52,12 +52,16 @@ run-release: build-frontend
 # Type-check the backend and the frontend
 check:
     cargo check --all-targets
-    pnpm exec tsc --noEmit
+    just apps-check
 
 # Lint the backend (clippy) and type-check the frontend
 lint:
     cargo clippy --all-targets
-    pnpm exec tsc --noEmit
+    just apps-check
+
+# Type-check every app and package in the workspace (apps/*, packages/*)
+apps-check:
+    pnpm run typecheck
 
 # Run the backend tests (upstream services are mocked with wiremock)
 test *args:

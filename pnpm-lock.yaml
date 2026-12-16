@@ -7,6 +7,12 @@ settings:
 importers:
 
   .:
+    devDependencies:
+      vite:
+        specifier: ^8.4.2
+        version: 8.4.2(jiti@1.21.7)(sass@1.83.4)(yaml@2.9.1)
+
+  apps/web:
     dependencies:
       '@heroui/react':
         specifier: 2.8.10

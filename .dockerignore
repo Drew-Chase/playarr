@@ -1,6 +1,6 @@
 # Build outputs and dependencies are recreated inside the image
 target/
-node_modules/
+**/node_modules/
 dist/
 
 # Local tooling and editor state

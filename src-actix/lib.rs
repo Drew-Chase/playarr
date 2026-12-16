@@ -348,7 +348,13 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
     );
 
     let vite = if DEBUG {
-	    ProxyViteOptions::default().disable_logging().build().map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+        // The web UI lives in apps/web of the pnpm workspace; vite-actix would
+        // only look for vite.config.ts in the working directory and above it.
+        ProxyViteOptions::default()
+            .working_directory(concat!(env!("CARGO_MANIFEST_DIR"), "/apps/web"))
+            .disable_logging()
+            .build()
+            .map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
         Some(start_vite_server().expect("Failed to start vite server"))
     } else {
         None
