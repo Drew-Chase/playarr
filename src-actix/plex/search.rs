@@ -19,14 +19,31 @@ async fn search(
     plex: web::Data<PlexClient>,
     query: web::Query<SearchQuery>,
 ) -> Result<impl Responder> {
-    let body = plex.get_json_as_user("/hubs/search", &user_token(&req), &[
-            ("query", query.q.as_str()),
-            ("limit", "20"),
-            ("includeCollections", "1"),
-            // Lets the client match results to TMDB titles
-            ("includeGuids", "1"),
-        ]).await?;
-    Ok(HttpResponse::Ok().json(&body["MediaContainer"]["Hub"]))
+    let token = user_token(&req);
+    let params = [
+        ("query", query.q.as_str()),
+        ("limit", "20"),
+        ("includeCollections", "1"),
+        // Lets the client match results to TMDB titles
+        ("includeGuids", "1"),
+    ];
+    let (body, sections) = futures_util::try_join!(
+        plex.get_json_as_user("/hubs/search", &token, &params),
+        super::libraries::video_section_keys(&plex, &token),
+    )?;
+    // Only movies, shows and episodes, and none from music, photo or home video libraries.
+    let hubs: Vec<serde_json::Value> = body["MediaContainer"]["Hub"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|h| matches!(h["type"].as_str(), Some("movie" | "show" | "episode")))
+        .map(|h| {
+            let mut h = h.clone();
+            h["Metadata"] = super::libraries::only_video_items(&h["Metadata"], &sections).into();
+            h
+        })
+        .collect();
+    Ok(HttpResponse::Ok().json(hubs))
 }
 
 #[derive(Deserialize)]

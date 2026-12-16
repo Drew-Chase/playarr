@@ -18,7 +18,54 @@ async fn list_libraries(
     let body = plex
         .get_json_as_user("/library/sections", &user_token(&req), &[])
         .await?;
-    Ok(HttpResponse::Ok().json(&body["MediaContainer"]["Directory"]))
+    let libraries: Vec<&serde_json::Value> = body["MediaContainer"]["Directory"]
+        .as_array()
+        .map(|d| d.iter().filter(|s| is_video_library(s)).collect())
+        .unwrap_or_default();
+    Ok(HttpResponse::Ok().json(libraries))
+}
+
+/// The keys of the user's movie and show libraries.
+pub(crate) async fn video_section_keys(plex: &PlexClient, token: &str) -> Result<std::collections::HashSet<String>> {
+    let body = plex.get_json_as_user("/library/sections", token, &[]).await?;
+    Ok(body["MediaContainer"]["Directory"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|s| is_video_library(s))
+        .filter_map(|s| match &s["key"] {
+            serde_json::Value::String(k) => Some(k.clone()),
+            serde_json::Value::Number(n) => Some(n.to_string()),
+            _ => None,
+        })
+        .collect())
+}
+
+/// Keeps the movies, shows, seasons and episodes of `sections`, dropping
+/// music, photos and home videos from Plex's server-wide lists.
+pub(crate) fn only_video_items(items: &serde_json::Value, sections: &std::collections::HashSet<String>) -> Vec<serde_json::Value> {
+    items
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|m| matches!(m["type"].as_str(), Some("movie" | "show" | "season" | "episode")))
+        .filter(|m| match &m["librarySectionID"] {
+            serde_json::Value::String(k) => sections.contains(k),
+            serde_json::Value::Number(n) => sections.contains(&n.to_string()),
+            _ => true,
+        })
+        .cloned()
+        .collect()
+}
+
+/// Playarr is for movies and TV shows: music, photo and home video ("Other
+/// Videos", a movie or show library without a metadata agent) libraries are
+/// left out.
+pub(crate) fn is_video_library(section: &serde_json::Value) -> bool {
+    let kind = section["type"].as_str().unwrap_or_default();
+    let agent = section["agent"].as_str().unwrap_or_default();
+    matches!(kind, "movie" | "show")
+        && !matches!(agent, "com.plexapp.agents.none" | "tv.plex.agents.none")
 }
 
 #[derive(Deserialize)]

@@ -47,9 +47,6 @@ fn search_type(kind: &str) -> Option<&'static str> {
         "show" => "2",
         "season" => "3",
         "episode" => "4",
-        "artist" => "8",
-        "album" => "9",
-        "track" => "10",
         "collection" => "18",
         _ => return None,
     })

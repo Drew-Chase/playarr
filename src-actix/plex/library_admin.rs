@@ -18,18 +18,12 @@ use super::server_settings::{encode, settings};
 use crate::http_error::{Error, Result};
 use crate::users::{Permission, require};
 
-/// Library types Playarr can create, with Plex's numeric type and the
+/// Library types Playarr can create (only movies and shows: Playarr doesn't
+/// do music or photos), with Plex's numeric type and the
 /// current agent and scanner Plex Web picks for each.
 const TYPES: &[(&str, &str, &str, &str)] = &[
     ("movie", "1", "tv.plex.agents.movie", "Plex Movie"),
     ("show", "2", "tv.plex.agents.series", "Plex TV Series"),
-    ("artist", "8", "tv.plex.agents.music", "Plex Music"),
-    (
-        "photo",
-        "13",
-        "com.plexapp.agents.none",
-        "Plex Photo Scanner",
-    ),
 ];
 
 fn library_type(

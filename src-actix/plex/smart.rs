@@ -23,9 +23,6 @@ pub(crate) fn type_number(kind: &str) -> Result<&'static str> {
         "show" => "2",
         "season" => "3",
         "episode" => "4",
-        "artist" => "8",
-        "album" => "9",
-        "track" => "10",
         _ => {
             return Err(Error::BadRequest(format!(
                 "Smart lists can't hold {kind:?} items"
@@ -48,7 +45,7 @@ pub struct Rule {
 #[serde(rename_all = "camelCase")]
 pub struct SmartFilter {
     pub section_id: String,
-    /// movie, show, season, episode, artist, album or track.
+    /// movie, show, season or episode.
     pub item_type: String,
     #[serde(default)]
     pub rules: Vec<Rule>,
@@ -346,17 +343,13 @@ async fn create_smart_playlist(
 ) -> Result<impl Responder> {
     let title = title(&body.title)?;
     let uri = smart_uri(&plex, &body.filter).await?;
-    let kind = match body.filter.item_type.as_str() {
-        "artist" | "album" | "track" => "audio",
-        _ => "video",
-    };
     let created = plex
         .send_as_user_method(
             Method::POST,
             "/playlists",
             &user_token(&req),
             &[
-                ("type", kind),
+                ("type", "video"),
                 ("title", &title),
                 ("smart", "1"),
                 ("uri", &uri),

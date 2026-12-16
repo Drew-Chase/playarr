@@ -15,8 +15,8 @@ use super::{plex_id, plex_ids};
 use crate::http_error::{Error, Result};
 use crate::users::{self, Permission};
 
-/// Plex merges whole titles; episodes and tracks follow their show and album.
-const MERGEABLE: &[&str] = &["movie", "show", "artist", "album"];
+/// Plex merges whole titles; episodes follow their show.
+const MERGEABLE: &[&str] = &["movie", "show"];
 
 async fn items(plex: &PlexClient, ids: &str) -> Result<Vec<Value>> {
     let body = plex
@@ -70,7 +70,7 @@ async fn merge(
         .is_some_and(|t| MERGEABLE.contains(&t))
     {
         return Err(Error::BadRequest(
-            "Only movies, shows, artists and albums can be merged".to_string(),
+            "Only movies and shows can be merged".to_string(),
         ));
     }
     plex.send_admin(

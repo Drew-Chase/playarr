@@ -858,6 +858,13 @@ async fn media_stream_directstream() {
 
 // ─── Plex Hubs ───────────────────────────────────────────────────────────────
 
+/// One movie library, key 1, for routes that keep only movie and show libraries.
+async fn mount_video_sections(server: &MockServer) {
+    Mock::given(method("GET")).and(path("/library/sections"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Directory": [{ "key": "1", "type": "movie" }] } })))
+        .mount(server).await;
+}
+
 #[actix_rt::test]
 async fn hubs_continue_watching() {
     let mock_server = MockServer::start().await;
@@ -866,11 +873,12 @@ async fn hubs_continue_watching() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "MediaContainer": { "Hub": [{
                 "title": "Continue Watching",
-                "Metadata": [{"ratingKey": "1", "title": "In Progress Movie"}]
+                "Metadata": [{"ratingKey": "1", "type": "movie", "librarySectionID": 1, "title": "In Progress Movie"}, {"ratingKey": "2", "type": "track", "title": "Song"}]
             }] }
         })))
         .mount(&mock_server).await;
 
+    mount_video_sections(&mock_server).await;
     let app = test_app!(mock_config(&mock_server.uri(), "valid-token"));
 
     let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/hubs/continue-watching").to_request();
@@ -879,6 +887,7 @@ async fn hubs_continue_watching() {
 
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body[0]["title"], "In Progress Movie");
+    assert_eq!(body.as_array().unwrap().len(), 1);
 }
 
 #[actix_rt::test]
@@ -891,6 +900,7 @@ async fn hubs_continue_watching_empty() {
         })))
         .mount(&mock_server).await;
 
+    mount_video_sections(&mock_server).await;
     let app = test_app!(mock_config(&mock_server.uri(), "valid-token"));
 
     let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/hubs/continue-watching").to_request();
@@ -907,10 +917,11 @@ async fn hubs_on_deck() {
     Mock::given(method("GET"))
         .and(path("/library/onDeck"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "MediaContainer": { "Metadata": [{"ratingKey": "5", "title": "Next Episode"}] }
+            "MediaContainer": { "Metadata": [{"ratingKey": "5", "type": "episode", "librarySectionID": "1", "title": "Next Episode"}] }
         })))
         .mount(&mock_server).await;
 
+    mount_video_sections(&mock_server).await;
     let app = test_app!(mock_config(&mock_server.uri(), "valid-token"));
 
     let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/hubs/on-deck").to_request();
@@ -927,10 +938,11 @@ async fn hubs_recently_added() {
     Mock::given(method("GET"))
         .and(path("/library/recentlyAdded"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "MediaContainer": { "Metadata": [{"ratingKey": "99", "title": "Just Added"}] }
+            "MediaContainer": { "Metadata": [{"ratingKey": "98", "type": "movie", "librarySectionID": 7, "title": "Home video"}, {"ratingKey": "99", "type": "movie", "librarySectionID": 1, "title": "Just Added"}] }
         })))
         .mount(&mock_server).await;
 
+    mount_video_sections(&mock_server).await;
     let app = test_app!(mock_config(&mock_server.uri(), "valid-token"));
 
     let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/hubs/recently-added").to_request();
@@ -939,6 +951,7 @@ async fn hubs_recently_added() {
 
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body[0]["title"], "Just Added");
+    assert_eq!(body.as_array().unwrap().len(), 1);
 }
 
 // ─── Plex Search ─────────────────────────────────────────────────────────────
@@ -952,11 +965,12 @@ async fn search_returns_hub_results() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "MediaContainer": { "Hub": [{
                 "type": "movie", "title": "Movies",
-                "Metadata": [{"title": "Batman Begins"}]
-            }] }
+                "Metadata": [{"type": "movie", "librarySectionID": 1, "title": "Batman Begins"}]
+            }, { "type": "artist", "title": "Artists", "Metadata": [{"type": "artist", "title": "Batman OST"}] }] }
         })))
         .mount(&mock_server).await;
 
+    mount_video_sections(&mock_server).await;
     let app = test_app!(mock_config(&mock_server.uri(), "valid-token"));
 
     let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/search?q=batman").to_request();
@@ -965,6 +979,7 @@ async fn search_returns_hub_results() {
 
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body[0]["title"], "Movies");
+    assert_eq!(body.as_array().unwrap().len(), 1);
 }
 
 // ─── Plex Timeline / Scrobble ────────────────────────────────────────────────
@@ -1065,6 +1080,24 @@ async fn plex_500_returns_internal_error() {
     let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/libraries").to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 500);
+}
+
+#[actix_rt::test]
+async fn library_list_leaves_out_music_photos_and_home_videos() {
+    let plex = MockServer::start().await;
+    Mock::given(method("GET")).and(path("/library/sections"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Directory": [
+            { "key": "1", "type": "movie", "agent": "tv.plex.agents.movie" },
+            { "key": "2", "type": "show", "agent": "tv.plex.agents.series" },
+            { "key": "3", "type": "artist", "agent": "tv.plex.agents.music" },
+            { "key": "4", "type": "photo", "agent": "com.plexapp.agents.none" },
+            { "key": "5", "type": "movie", "agent": "tv.plex.agents.none" },
+        ] } }))).mount(&plex).await;
+    let app = test_app!(mock_config(&plex.uri(), "admin-token"));
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/libraries").to_request();
+    let v: Value = test::call_and_read_body_json(&app, req).await;
+    let keys: Vec<&str> = v.as_array().unwrap().iter().map(|s| s["key"].as_str().unwrap()).collect();
+    assert_eq!(keys, ["1", "2"]);
 }
 
 // ─── Sonarr ──────────────────────────────────────────────────────────────────
@@ -3616,7 +3649,7 @@ async fn libraries_are_read_with_the_viewers_token() {
             .and(path(p))
             .and(header("X-Plex-Token", "user-token"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "MediaContainer": { "Directory": [{"key": "1"}], "Metadata": [{"ratingKey": "9"}] }
+                "MediaContainer": { "Directory": [{"key": "1", "type": "movie"}], "Metadata": [{"ratingKey": "9"}] }
             })))
             .expect(1..)
             .mount(&server)

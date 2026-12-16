@@ -2,6 +2,7 @@ use crate::http_error::Result;
 use crate::plex::client::PlexClient;
 use actix_web::{get, web, HttpRequest, HttpResponse, Responder};
 use chrono::Utc;
+use super::libraries::{only_video_items, video_section_keys};
 use serde::Deserialize;
 use std::collections::HashSet;
 
@@ -17,47 +18,36 @@ async fn continue_watching(
     plex: web::Data<PlexClient>,
 ) -> Result<impl Responder> {
     let user_token = PlexClient::user_token_from_request(&req).unwrap_or_default();
-    let body = plex
-        .get_json_as_user(
+    let (body, sections) = futures_util::try_join!(
+        plex.get_json_as_user(
             "/hubs/continueWatching",
             &user_token,
             &[("X-Plex-Container-Size", "20")],
-        )
-        .await?;
+        ),
+        video_section_keys(&plex, &user_token),
+    )?;
+    let first = body["MediaContainer"]["Hub"].as_array().and_then(|a| a.first()).map(|h| &h["Metadata"]);
+    Ok(HttpResponse::Ok().json(first.map(|m| only_video_items(m, &sections)).unwrap_or_default()))
+}
 
-    // Extract from Hub container
-    let hubs = &body["MediaContainer"]["Hub"];
-    if let Some(hub) = hubs.as_array().and_then(|a| a.first()) {
-        Ok(HttpResponse::Ok().json(&hub["Metadata"]))
-    } else {
-        Ok(HttpResponse::Ok().json(serde_json::json!([])))
-    }
+/// A server-wide Plex list, without music, photos and home videos.
+async fn video_list(req: &HttpRequest, plex: &PlexClient, path: &str) -> Result<HttpResponse> {
+    let user_token = PlexClient::user_token_from_request(req).unwrap_or_default();
+    let (body, sections) = futures_util::try_join!(
+        plex.get_json_as_user(path, &user_token, &[("X-Plex-Container-Size", "20")]),
+        video_section_keys(plex, &user_token),
+    )?;
+    Ok(HttpResponse::Ok().json(only_video_items(&body["MediaContainer"]["Metadata"], &sections)))
 }
 
 #[get("/on-deck")]
 async fn on_deck(req: HttpRequest, plex: web::Data<PlexClient>) -> Result<impl Responder> {
-    let user_token = PlexClient::user_token_from_request(&req).unwrap_or_default();
-    let body = plex
-        .get_json_as_user(
-            "/library/onDeck",
-            &user_token,
-            &[("X-Plex-Container-Size", "20")],
-        )
-        .await?;
-    Ok(HttpResponse::Ok().json(&body["MediaContainer"]["Metadata"]))
+    video_list(&req, &plex, "/library/onDeck").await
 }
 
 #[get("/recently-added")]
 async fn recently_added(req: HttpRequest, plex: web::Data<PlexClient>) -> Result<impl Responder> {
-    let user_token = PlexClient::user_token_from_request(&req).unwrap_or_default();
-    let body = plex
-        .get_json_as_user(
-            "/library/recentlyAdded",
-            &user_token,
-            &[("X-Plex-Container-Size", "20")],
-        )
-        .await?;
-    Ok(HttpResponse::Ok().json(&body["MediaContainer"]["Metadata"]))
+    video_list(&req, &plex, "/library/recentlyAdded").await
 }
 
 #[get("/recently-aired")]
@@ -336,8 +326,6 @@ async fn recommendations(
 struct PlaylistsQuery {
     /// Only playlists holding items from this library section.
     section: Option<String>,
-    /// `video` (the default) or `audio`.
-    kind: Option<String>,
 }
 
 #[get("/playlists")]
@@ -347,16 +335,7 @@ async fn playlists(
     query: web::Query<PlaylistsQuery>,
 ) -> Result<impl Responder> {
     let user_token = PlexClient::user_token_from_request(&req).unwrap_or_default();
-    let kind = match query.kind.as_deref() {
-        None | Some("video") => "video",
-        Some("audio") => "audio",
-        Some(other) => {
-            return Err(crate::http_error::Error::BadRequest(format!(
-                "Unknown playlist type {other:?}"
-            )));
-        }
-    };
-    let mut params = vec![("playlistType", kind), ("X-Plex-Container-Size", "200")];
+    let mut params = vec![("playlistType", "video"), ("X-Plex-Container-Size", "200")];
     if let Some(section) = query.section.as_deref() {
         params.push(("sectionID", super::plex_id(section)?));
     }
