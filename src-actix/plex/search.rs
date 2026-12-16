@@ -28,7 +28,7 @@ fn in_sections(v: &Value, sections: &HashSet<String>) -> bool {
 }
 
 /// One search hub, keeping only what comes from movie and show libraries.
-fn video_hub(hub: &Value, sections: &HashSet<String>) -> Option<Value> {
+fn video_hub(hub: &Value, sections: &HashSet<String>, all_libraries: bool) -> Option<Value> {
     let kind = hub["type"].as_str()?;
     if !HUBS.contains(&kind) {
         return None;
@@ -44,6 +44,8 @@ fn video_hub(hub: &Value, sections: &HashSet<String>) -> Option<Value> {
         "collection" => {
             hub["Metadata"] = keep(&hub["Metadata"], &|m| m["type"] == "collection" && in_sections(m, sections));
         }
+        // Playlists belong to no library, so a search of one library leaves them out.
+        "playlist" if !all_libraries => hub["Metadata"] = json!([]),
         "playlist" => {
             hub["Metadata"] = keep(&hub["Metadata"], &|m| m["playlistType"] == "video");
         }
@@ -70,19 +72,21 @@ async fn search(
         // Lets the client match results to TMDB titles
         ("includeGuids", "1"),
     ];
-    if let Some(section) = query.section.as_deref() {
-        params.push(("sectionId", super::plex_id(section)?));
-    }
-    let (body, sections) = futures_util::try_join!(
+    // Plex's search has no library filter, so one is applied to what it finds.
+    let section = query.section.as_deref().map(super::plex_id).transpose()?;
+    let (body, mut sections) = futures_util::try_join!(
         plex.get_json_as_user("/hubs/search", &token, &params),
         super::libraries::video_section_keys(&plex, &token),
     )?;
+    if let Some(section) = section {
+        sections.retain(|k| k == section);
+    }
     // Nothing from music, photo or home video libraries.
     let hubs: Vec<Value> = body["MediaContainer"]["Hub"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|h| video_hub(h, &sections))
+        .filter_map(|h| video_hub(h, &sections, section.is_none()))
         .collect();
     Ok(HttpResponse::Ok().json(hubs))
 }

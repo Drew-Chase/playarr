@@ -985,7 +985,7 @@ async fn search_returns_hub_results() {
 #[actix_rt::test]
 async fn search_lists_people_genres_collections_and_playlists_from_video_libraries() {
     let mock_server = MockServer::start().await;
-    Mock::given(method("GET")).and(path("/hubs/search")).and(query_param("sectionId", "1"))
+    Mock::given(method("GET")).and(path("/hubs/search"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Hub": [
             { "type": "actor", "Directory": [{ "tag": "Ana", "librarySectionID": 1 }, { "tag": "Singer", "librarySectionID": 3 }] },
             { "type": "genre", "Directory": [{ "tag": "Jazz", "librarySectionID": 3 }] },
@@ -996,12 +996,18 @@ async fn search_lists_people_genres_collections_and_playlists_from_video_librari
         .mount(&mock_server).await;
     mount_video_sections(&mock_server).await;
     let app = test_app!(mock_config(&mock_server.uri(), "valid-token"));
-    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/search?q=a&section=1").to_request();
-    let body: Value = test::call_and_read_body_json(&app, req).await;
+    let search = |uri: &str| test::TestRequest::get().cookie(admin_cookie()).uri(uri).to_request();
+    let body: Value = test::call_and_read_body_json(&app, search("/api/search?q=a")).await;
     let kinds: Vec<&str> = body.as_array().unwrap().iter().map(|h| h["type"].as_str().unwrap()).collect();
     assert_eq!(kinds, ["actor", "collection", "playlist"]);
     assert_eq!(body[0]["Directory"].as_array().unwrap().len(), 1);
     assert_eq!(body[2]["Metadata"][0]["title"], "Movie night");
+    // Plex ignores a library in search, so Playarr keeps to it: playlists belong to none.
+    let body: Value = test::call_and_read_body_json(&app, search("/api/search?q=a&section=1")).await;
+    let kinds: Vec<&str> = body.as_array().unwrap().iter().map(|h| h["type"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["actor", "collection"]);
+    let body: Value = test::call_and_read_body_json(&app, search("/api/search?q=a&section=2")).await;
+    assert_eq!(body, json!([]));
     let bad = test::TestRequest::get().cookie(admin_cookie()).uri("/api/search?q=a&section=x").to_request();
     assert_eq!(test::call_service(&app, bad).await.status(), 400);
 }
