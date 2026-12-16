@@ -1,4 +1,4 @@
-import type { BifData, BifIndex } from "./types";
+import type { BifData, BifIndex } from "@playarr/core";
 
 const BIF_MAGIC = 0x89424946;
 

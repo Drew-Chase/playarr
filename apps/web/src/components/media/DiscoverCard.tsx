@@ -4,7 +4,7 @@ import {WatchlistCorner} from "./WatchlistButton.tsx";
 import {tmdbTitle} from "../../hooks/useWatchlist.ts";
 import {Icon} from "@iconify-icon/react";
 import {useNavigate} from "react-router-dom";
-import type {TmdbItem} from "../../lib/types.ts";
+import type {TmdbItem} from "@playarr/core";
 import {tmdbImage} from "../../lib/utils.ts";
 
 interface DiscoverCardProps {

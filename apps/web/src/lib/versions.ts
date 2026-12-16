@@ -1,4 +1,4 @@
-import type {PlexMedia, PlexMediaItem} from "./types.ts";
+import type {PlexMedia, PlexMediaItem} from "@playarr/core";
 import {formatFileSize} from "./utils.ts";
 
 /** The version with this id, or the first one when there is none. */

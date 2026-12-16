@@ -1,7 +1,7 @@
 import {Button, Tooltip} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {formatTimestamp} from "../../lib/utils.ts";
-import type {BifData, PlexChapter, PlexMedia, PlexStream, WatchPartyParticipant} from "../../lib/types.ts";
+import type {BifData, PlexChapter, PlexMedia, PlexStream, WatchPartyParticipant} from "@playarr/core";
 import PlayerSettingsMenu, {type QualityGroup} from "./PlayerSettingsMenu.tsx";
 import SeekBar, {type TimelineMarker} from "./SeekBar.tsx";
 import ParticipantsPopover from "./ParticipantsPopover.tsx";

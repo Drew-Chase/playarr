@@ -2,7 +2,7 @@ import {useEffect, useMemo, useState} from "react";
 import {Button, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Select, SelectItem, Spinner, Switch} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useItemSettings, useSaveItemSettings} from "../../hooks/useLibraryEdits.ts";
-import type {PlexItemSetting, PlexMediaItem} from "../../lib/types.ts";
+import type {PlexItemSetting, PlexMediaItem} from "@playarr/core";
 
 /** Settings values as strings, the form Plex takes them in; booleans as "1"/"0". */
 function asString(setting: PlexItemSetting): string {

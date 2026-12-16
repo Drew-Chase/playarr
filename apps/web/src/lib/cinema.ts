@@ -1,15 +1,7 @@
 import {useCallback, useEffect, useState} from "react";
 
 /** A trailer or pre-roll video Plex plays before a movie (`GET /api/media/{id}/cinema`). */
-export interface CinemaItem {
-    ratingKey: string;
-    title: string;
-    /** Cinema trailers, or the server's own pre-roll videos. */
-    kind: "trailer" | "preroll";
-    duration: number;
-    thumb?: string | null;
-    year?: number | null;
-}
+export type {CinemaItem} from "@playarr/core";
 
 /** How many cinema trailers to play before a movie in this browser; 0 for none. */
 export const MAX_CINEMA_TRAILERS = 5;

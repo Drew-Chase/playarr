@@ -3,7 +3,7 @@ import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {useMemo} from "react";
 import {toast} from "sonner";
 import {serverSettingsApi, type ClientSetting} from "../../lib/serverSettings.ts";
-import type {RedactedSettings} from "../../lib/types.ts";
+import type {RedactedSettings} from "@playarr/core";
 import DownloadClientSettings from "./DownloadClientSettings.tsx";
 import {type Field, Loading, Problem, SaveBar, SettingControl, SettingsCard, SettingsList, SettingsPage, useDraft} from "./SettingsKit.tsx";
 

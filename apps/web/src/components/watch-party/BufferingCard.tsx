@@ -1,6 +1,6 @@
 import {Avatar, Spinner} from "@heroui/react";
 import {AnimatePresence, motion} from "framer-motion";
-import type {WatchPartyParticipant} from "../../lib/types.ts";
+import type {WatchPartyParticipant} from "@playarr/core";
 
 interface BufferingCardProps {
     /** Participants currently buffering (excluding the local user). */

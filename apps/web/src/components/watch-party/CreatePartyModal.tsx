@@ -13,7 +13,7 @@ import {
 } from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useWatchPartyContext} from "../../providers/WatchPartyProvider.tsx";
-import type {WatchPartyAccessMode} from "../../lib/types.ts";
+import type {WatchPartyAccessMode} from "@playarr/core";
 import UserPicker from "./UserPicker.tsx";
 
 interface CreatePartyModalProps {

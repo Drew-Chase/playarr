@@ -1,4 +1,60 @@
-const API_BASE = "/api";
+/**
+ * How this package reaches Playarr. The web UI keeps the defaults (same
+ * origin, the session cookie); an app sets its server's address and its
+ * device token with `configureCore` before making requests.
+ */
+export interface CoreConfig {
+    /** The API's address without a trailing slash: "/api", or "https://host/api". */
+    baseUrl: string;
+    /** Device token for apps (sent as `Authorization: Bearer`); the web uses its cookie. */
+    token?: () => string | null | undefined;
+    /** Whether fetch sends cookies. */
+    credentials: RequestCredentials;
+    /** Playback session id, one per browser tab or app install, so viewers don't clash. */
+    sessionId: string;
+    /** Send a request that has to outlive the page or screen, such as stopping playback. */
+    beacon?: (url: string, body: string) => void;
+}
+
+function randomId(): string {
+    const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
+    if (c?.randomUUID) return c.randomUUID();
+    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, ch => {
+        const r = Math.random() * 16 | 0;
+        return (ch === "x" ? r : (r & 0x3) | 0x8).toString(16);
+    });
+}
+
+let config: CoreConfig = {baseUrl: "/api", credentials: "same-origin", sessionId: randomId()};
+
+/** Set how requests are made. Call once at startup, before the first request. */
+export function configureCore(changes: Partial<CoreConfig>) {
+    config = {...config, ...changes};
+}
+
+export function coreConfig(): Readonly<CoreConfig> {
+    return config;
+}
+
+/** The full address of an API path such as "/media/1/bif". */
+export function apiUrl(path: string): string {
+    return `${config.baseUrl}${path}`;
+}
+
+/** The headers that sign a request: the device token in apps, none on the web. */
+export function authHeaders(): Record<string, string> {
+    const token = config.token?.();
+    return token ? {Authorization: `Bearer ${token}`} : {};
+}
+
+/** A plain fetch of an API path, signed like every other request. */
+export function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
+    return fetch(apiUrl(path), {
+        ...init,
+        credentials: config.credentials,
+        headers: {...authHeaders(), ...(init.headers as Record<string, string> | undefined)},
+    });
+}
 
 /** An error response from the API, with its HTTP status. */
 export class ApiError extends Error {
@@ -20,7 +76,7 @@ interface FetchOptions extends RequestInit {
 async function request<T>(path: string, options: FetchOptions = {}): Promise<T> {
     const { params, ...fetchOptions } = options;
 
-    let url = `${API_BASE}${path}`;
+    let url = apiUrl(path);
     if (params) {
         const searchParams = new URLSearchParams(params);
         url += `?${searchParams.toString()}`;
@@ -28,9 +84,10 @@ async function request<T>(path: string, options: FetchOptions = {}): Promise<T> 
 
     const response = await fetch(url, {
         ...fetchOptions,
-        credentials: "same-origin",
+        credentials: config.credentials,
         headers: {
             "Content-Type": "application/json",
+            ...authHeaders(),
             ...fetchOptions.headers,
         },
     });

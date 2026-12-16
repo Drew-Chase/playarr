@@ -5,7 +5,7 @@ import {formatDistanceToNowStrict} from "date-fns";
 import {useState} from "react";
 import {useNavigate, useSearchParams} from "react-router-dom";
 import {devicesApi, formatCode, platformIcon, platformName} from "../lib/devices.ts";
-import {plexApi} from "../lib/plex.ts";
+import {plexApi} from "@playarr/core";
 import {useAuth} from "../providers/AuthProvider.tsx";
 
 const CODE_LEN = 8;

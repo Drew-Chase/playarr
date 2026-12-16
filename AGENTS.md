@@ -20,7 +20,7 @@ into a single web interface, with an in-browser video player and synchronized
 |---|---|---|---|
 | Backend | `src-actix/` | Actix-web server: `/api` endpoints, Plex/Sonarr/Radarr/TMDB/download-client proxies, watch party WebSocket rooms, serves the built SPA | Windows, macOS, Linux, Docker (Alpine/musl) |
 | Frontend | `apps/web/` | React SPA (pages, player, watch party UI) | Browser, served by the backend |
-| Wire protocol | `src-actix/**` ↔ `apps/web/src/lib/types.ts`, `apps/web/src/lib/api.ts`, `apps/web/src/lib/plex.ts` | REST JSON under `/api`, plus the watch party WebSocket at `/api/watch-party/rooms/{id}/ws` | — |
+| Wire protocol | `src-actix/**` ↔ `packages/core/src/types.ts`, `packages/core/src/api.ts`, `packages/core/src/plex.ts` | REST JSON under `/api`, plus the watch party WebSocket at `/api/watch-party/rooms/{id}/ws` | — |
 | API docs | `openapi.json`, `.bruno/` | OpenAPI spec and Bruno request collection | — |
 
 The Cargo package is `playarr` with a binary at `src-actix/main.rs` and a
@@ -32,7 +32,13 @@ The JavaScript side is a **pnpm workspace** (`pnpm-workspace.yaml`): the web
 UI is `apps/web` (package `@playarr/web`, with its own `vite.config.ts`,
 `tailwind.config.js` and `tsconfig.json` extending the root
 `tsconfig.base.json`), and `apps/*` and `packages/*` will hold the native apps
-and the code they share. There is one lockfile at the root; run `pnpm install`
+and the code they share. `packages/core` (`@playarr/core`) holds the wire
+types, the API client and the TanStack Query hooks; the web UI imports them
+from `"@playarr/core"`. It must not touch the DOM, `window` or browser storage
+(`check-no-dom.mjs` runs with `pnpm run typecheck`): the host app calls
+`configureCore({baseUrl, token, sessionId, beacon})` at startup, as
+`apps/web/src/main.tsx` does (same origin, the cookie, a per-tab session id
+and `sendBeacon`). Apps set the server's address and their device token. There is one lockfile at the root; run `pnpm install`
 there. Vite builds `apps/web` into the repository's `target/wwwroot`, which the
 release binary embeds, and in debug builds the backend starts Vite in
 `apps/web` itself (`ProxyViteOptions::working_directory` in `lib.rs`). The
@@ -75,13 +81,13 @@ Key facts:
     (`src-actix/users/`). `/api/auth/user` returns `permissions`, and the
     UI uses `useAuth().can("…")` to hide what a user can't do. New routes
     need a permission check, a `Permission` entry when none fits (mirrored in
-    `Permission` in `apps/web/src/lib/types.ts`), and a note in `openapi.json`.
+    `Permission` in `packages/core/src/types.ts`), and a note in `openapi.json`.
     Successful non-GET requests made under a permission land in the audit log.
   - REST JSON under `/api`; errors use the `http_error::Error` enum and return
     `{ error, status }`.
   - Watch party messages are the `WsMessage` enum in
     `src-actix/watch_party/websocket.rs`, mirrored by `WsMessage` in
-    `apps/web/src/lib/types.ts`. Both sides must change together.
+    `packages/core/src/types.ts`. Both sides must change together.
   - Auth is a `plex_user_token` cookie (`userId:plexTvToken[:serverToken]`).
     Apps send a device token instead (`Authorization: Bearer pd_…`, see
     `devices/`); `auth::session::verified_value` accepts either, so code that
@@ -95,7 +101,7 @@ Key facts:
 
 Notes for the frontend:
 
-- Keep server data in TanStack Query hooks (`apps/web/src/hooks/usePlex.ts` and
+- Keep server data in TanStack Query hooks (`packages/core/src/hooks/usePlex.ts` and
   similar). Do not copy server responses into local state unless the UI needs
   an edit buffer.
 - Use `sonner` for toasts and `framer-motion` for animation. Do not introduce a
@@ -211,9 +217,9 @@ routes.
 
 - `@tanstack/react-query` for all server data (30 s stale time, 1 retry by
   default)
-- `apps/web/src/lib/api.ts`: generic fetch wrapper; `apps/web/src/lib/plex.ts`: Plex API
-  functions; `apps/web/src/lib/tmdb.ts`, `apps/web/src/lib/person.ts`: TMDB helpers
-- `apps/web/src/hooks/usePlex.ts`, `apps/web/src/hooks/useDiscover.ts`: query hooks
+- `packages/core/src/api.ts`: generic fetch wrapper; `packages/core/src/plex.ts`: Plex API
+  functions; `packages/core/src/tmdb.ts`, `packages/core/src/person.ts`: TMDB helpers
+- `packages/core/src/hooks/usePlex.ts`, `packages/core/src/hooks/useDiscover.ts`: query hooks
 - `apps/web/src/components/media/ItemMenu.tsx`: the one menu of everything that can be
   done with a Plex item, on the details page and on every card (⋮ and
   right-click). New item actions go there
@@ -286,7 +292,7 @@ When reasoning about a change or answering a question about impact, work through
 1. **Dependency Mapping**: Search the whole project for every file, function,
    type, trait/interface, component, hook, route, and module that references
    the code in question. Do NOT rely on memory or assumptions. Keep these in
-   sync: Rust response structs ↔ `apps/web/src/lib/types.ts`; `WsMessage` in
+   sync: Rust response structs ↔ `packages/core/src/types.ts`; `WsMessage` in
    `websocket.rs` ↔ `types.ts`; endpoints ↔ `openapi.json` and `.bruno/`.
 
 2. **Impact Classification**: For each dependent, classify the impact:
@@ -430,7 +436,7 @@ where.
 Examples of what to record:
 
 - The `/api` JSON shapes and the watch party `WsMessage` enum, and where each
-  side defines them (`src-actix/**` vs `apps/web/src/lib/types.ts`)
+  side defines them (`src-actix/**` vs `packages/core/src/types.ts`)
 - Where core state lives (`RoomManager` in `src-actix/watch_party/room.rs`,
   `SharedConfig` in `src-actix/config/`) and how it is synchronized
 - Platform-specific code paths (config directory, Docker/musl build)

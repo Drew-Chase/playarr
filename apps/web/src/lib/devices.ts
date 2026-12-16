@@ -1,4 +1,4 @@
-import {api} from "./api.ts";
+import {api} from "@playarr/core";
 
 /** An app or TV signed in with a device token. */
 export interface Device {

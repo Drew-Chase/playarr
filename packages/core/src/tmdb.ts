@@ -1,5 +1,11 @@
-import {tmdbImage} from "./utils.ts";
 import type {TmdbCastMember, TmdbVideo} from "./types.ts";
+
+/** A TMDB image at a given size, or "" without a path. */
+export function tmdbImage(path: string | null, size = "w500"): string {
+    if (!path) return "";
+    return `https://image.tmdb.org/t/p/${size}${path}`;
+}
+
 
 /** TMDB cast as rows for the shared cast strip. */
 export function tmdbCastPeople(cast: TmdbCastMember[] | undefined) {

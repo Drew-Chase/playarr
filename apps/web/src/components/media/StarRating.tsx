@@ -3,8 +3,8 @@ import {Icon} from "@iconify-icon/react";
 import {Tooltip} from "@heroui/react";
 import {useMutation, useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
-import {plexApi} from "../../lib/plex.ts";
-import type {PlexMediaItem} from "../../lib/types.ts";
+import {plexApi} from "@playarr/core";
+import type {PlexMediaItem} from "@playarr/core";
 
 const STARS = [1, 2, 3, 4, 5];
 

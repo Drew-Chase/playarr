@@ -30,11 +30,11 @@ import {useArrQueue, useNowPlaying, useWatchPartyRooms, useQueueActions, useTerm
 import {HistoryList} from "../components/arr/ArrHistory.tsx";
 import {BlocklistList} from "../components/arr/ArrBlocklist.tsx";
 import ManualImportModal from "../components/arr/ManualImportModal.tsx";
-import {useServiceUrls} from "../hooks/useDiscover.ts";
+import {useServiceUrls} from "@playarr/core";
 import {ARR_NAME, type ArrService, arrPoster, type WantedList} from "../lib/arr.ts";
 import {formatFileSize, formatTimestamp, plexImage} from "../lib/utils.ts";
 import {useAuth} from "../providers/AuthProvider.tsx";
-import type {ArrQueueItem, PlexNowPlaying, RadarrWantedMovie, SonarrWantedEpisode} from "../lib/types.ts";
+import type {ArrQueueItem, PlexNowPlaying, RadarrWantedMovie, SonarrWantedEpisode} from "@playarr/core";
 
 export type ActivityTab = "watching" | "server" | "queue" | "history" | "blocklist" | WantedList;
 type Source = "all" | ArrService;

@@ -1,7 +1,7 @@
 import {Button, Dropdown, DropdownItem, DropdownMenu, DropdownTrigger} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useSearchParams} from "react-router-dom";
-import type {PlexMediaItem} from "../../lib/types.ts";
+import type {PlexMediaItem} from "@playarr/core";
 import {findVersion, versionDetail, versionName} from "../../lib/versions.ts";
 
 /**

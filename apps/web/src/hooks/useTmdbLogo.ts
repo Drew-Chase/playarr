@@ -1,8 +1,8 @@
 import {useQuery} from "@tanstack/react-query";
-import {api} from "../lib/api.ts";
-import {plexApi} from "../lib/plex.ts";
+import {api} from "@playarr/core";
+import {plexApi} from "@playarr/core";
 import {tmdbImage} from "../lib/utils.ts";
-import type {PlexMediaItem} from "../lib/types.ts";
+import type {PlexMediaItem} from "@playarr/core";
 
 interface LogoResponse {
     logo_path: string | null;

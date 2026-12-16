@@ -1,7 +1,7 @@
 import {Avatar, AvatarGroup, Chip, Progress} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {Link} from "react-router-dom";
-import type {WatchPartyRoomSummary} from "../../lib/types.ts";
+import type {WatchPartyRoomSummary} from "@playarr/core";
 import {formatTimestamp} from "../../lib/utils.ts";
 
 const STATUS: Record<string, string> = {

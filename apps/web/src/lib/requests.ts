@@ -1,5 +1,5 @@
-import {api} from "./api.ts";
-import type {TmdbTvDetail} from "./types.ts";
+import {api} from "@playarr/core";
+import type {TmdbTvDetail} from "@playarr/core";
 
 export type RequestStatus = "pending" | "adding" | "approved" | "available" | "denied";
 

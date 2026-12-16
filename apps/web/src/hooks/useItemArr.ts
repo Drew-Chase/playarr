@@ -1,9 +1,9 @@
 import {toast} from "sonner";
 import {arrApi, type ArrService} from "../lib/arr.ts";
 import {radarrMovieUrl, sonarrSeriesUrl} from "../lib/serviceLinks.ts";
-import type {PlexMediaItem, RadarrMovie, SonarrSeries} from "../lib/types.ts";
-import {useRadarrMovies, useServiceUrls, useSonarrEpisodes, useSonarrSeries} from "./useDiscover.ts";
-import {useMetadata} from "./usePlex.ts";
+import type {PlexMediaItem, RadarrMovie, SonarrSeries} from "@playarr/core";
+import {useRadarrMovies, useServiceUrls, useSonarrEpisodes, useSonarrSeries} from "@playarr/core";
+import {useMetadata} from "@playarr/core";
 
 export function extractTmdbId(item: PlexMediaItem): number | undefined {
     const guid = item.Guid?.find(g => g.id.startsWith("tmdb://"));

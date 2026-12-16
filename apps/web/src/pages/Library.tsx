@@ -2,7 +2,7 @@ import {useParams, useSearchParams} from "react-router-dom";
 import {Button, Dropdown, DropdownItem, DropdownMenu, DropdownTrigger, Spinner, Tab, Tabs} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useState} from "react";
-import {useLibraries, useLibraryPlaylists} from "../hooks/usePlex.ts";
+import {useLibraries, useLibraryPlaylists} from "@playarr/core";
 import {useLibraryMaintenance, usePlexActivities} from "../hooks/useArr.ts";
 import {useAuth} from "../providers/AuthProvider.tsx";
 import LibraryGrid from "../components/library/LibraryGrid.tsx";

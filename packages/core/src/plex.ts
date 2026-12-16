@@ -1,5 +1,5 @@
-import { api } from "./api.ts";
-import type {CinemaItem} from "./cinema.ts";
+import {api, apiFetch, apiUrl, authHeaders, coreConfig} from "./api.ts";
+import type {CinemaItem} from "./types.ts";
 import type {BandwidthRange, BandwidthSummary, ResourcePoint, WatchPartyRoomSummary, PlexDeletionPreview, PlexNowPlaying, WatchHistoryFilters, WatchHistoryPage, WatchStats} from "./types.ts";
 import type {
     HomeProfile,
@@ -26,19 +26,9 @@ import type {
     MetadataEdit,
 } from "./types.ts";
 
-// Generate a unique session ID per browser tab so each tab gets its own
-// Plex playback session. This prevents multiple viewers from conflicting.
-function getPlaybackSessionId(): string {
-    let id = sessionStorage.getItem("playarr-session-id");
-    if (!id) {
-        id = crypto.randomUUID();
-        sessionStorage.setItem("playarr-session-id", id);
-    }
-    return id;
-}
-
-export const playbackSessionId = getPlaybackSessionId();
-const sessionHeaders = { "X-Playarr-Session": playbackSessionId };
+// Each browser tab (or app) has its own Plex playback session, so viewers
+// don't conflict. The host app picks the id (`configureCore({sessionId})`).
+const sessionHeaders = () => ({ "X-Playarr-Session": coreConfig().sessionId });
 
 // Status
 function historyParams(values: Record<string, string | number | undefined>): string {
@@ -162,11 +152,11 @@ export const plexApi = {
             ...(version ? { version: String(version) } : {}),
             ...(subtitleSize ? { subtitle_size: String(subtitleSize) } : {}),
             ...(textSubtitles ? { text_subtitles: "true" } : {}),
-        }, sessionHeaders),
+        }, sessionHeaders()),
 
     /** Ping a Plex transcode session to keep it alive during pause. */
     pingTranscode: (sessionId: string) =>
-        api.get(`/media/transcode-ping/${sessionId}`, undefined, sessionHeaders),
+        api.get(`/media/transcode-ping/${sessionId}`, undefined, sessionHeaders()),
 
     /** The other editions of a movie, such as a Director's Cut. */
     getEditions: (id: string) => api.get<{ ratingKey: string; title: string; editionTitle: string | null }[]>(`/media/${id}/editions`),
@@ -182,7 +172,7 @@ export const plexApi = {
 
     getBifData: async (id: string, version?: number | null): Promise<ArrayBuffer | null> => {
         try {
-            const response = await fetch(`/api/media/${id}/bif${version ? `?version=${version}` : ""}`, { credentials: "same-origin" });
+            const response = await apiFetch(`/media/${id}/bif${version ? `?version=${version}` : ""}`);
             if (!response.ok) return null;
             return response.arrayBuffer();
         } catch {
@@ -233,23 +223,32 @@ export const plexApi = {
 
     // Player
     updateTimeline: (update: TimelineUpdate) =>
-        api.put("/player/timeline", update, sessionHeaders),
+        api.put("/player/timeline", update, sessionHeaders()),
 
-    scrobble: (id: string) => api.put(`/player/scrobble/${id}`, undefined, sessionHeaders),
+    scrobble: (id: string) => api.put(`/player/scrobble/${id}`, undefined, sessionHeaders()),
 
-    unscrobble: (id: string) => api.put(`/player/unscrobble/${id}`, undefined, sessionHeaders),
+    unscrobble: (id: string) => api.put(`/player/unscrobble/${id}`, undefined, sessionHeaders()),
 
     /** 0.5 to 5 stars, or null to clear the signed-in user's rating. */
     rate: (id: string, stars: number | null) => api.put(`/player/rate/${id}`, {stars}),
 
-    // Send stop signal via sendBeacon (reliable during page unload/SPA navigation)
+    // Send the stop signal in a way that survives the page or screen closing:
+    // the host's beacon (sendBeacon on the web), or a keepalive fetch.
     sendStopBeacon: (ratingKey: string, key: string, timeMs: number, durationMs: number) => {
         const body = JSON.stringify({
             ratingKey, key, state: "stopped",
             time: timeMs, duration: durationMs,
-            sessionId: playbackSessionId,
+            sessionId: coreConfig().sessionId,
         });
-        navigator.sendBeacon("/api/player/stop", new Blob([body], { type: "application/json" }));
+        const {beacon, credentials} = coreConfig();
+        if (beacon) {
+            beacon(apiUrl("/player/stop"), body);
+            return;
+        }
+        void fetch(apiUrl("/player/stop"), {
+            method: "POST", body, keepalive: true, credentials,
+            headers: {"Content-Type": "application/json", ...authHeaders()},
+        }).catch(() => undefined);
     },
 
     setPartStreams: (partId: number, opts: { subtitleStreamId?: number | null; audioStreamId?: number }) =>

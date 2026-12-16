@@ -3,7 +3,7 @@ import {AnimatePresence, motion} from "framer-motion";
 import {Select, SelectItem, Switch, Tab, Tabs} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import CreditCard, {type CreditStatus} from "./CreditCard.tsx";
-import {type CreditSort, isAppearance, type MergedCredit, sortCredits} from "../../lib/person.ts";
+import {type CreditSort, isAppearance, type MergedCredit, sortCredits} from "@playarr/core";
 
 type KindFilter = "all" | "movie" | "tv";
 type RoleFilter = "acting" | "crew";

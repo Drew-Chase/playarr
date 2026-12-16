@@ -1,15 +1,15 @@
 import {useEffect, useMemo, useRef, useState} from "react";
 import {useNavigate, useParams, useSearchParams} from "react-router-dom";
 import {Spinner} from "@heroui/react";
-import {useMetadata, useChildren, useAllEpisodes} from "../hooks/usePlex.ts";
+import {useMetadata, useChildren, useAllEpisodes} from "@playarr/core";
 import {usePlayer} from "../providers/PlayerProvider.tsx";
 import {versionId} from "../lib/versions.ts";
-import type {PlexMediaItem} from "../lib/types.ts";
+import type {PlexMediaItem} from "@playarr/core";
 import VideoPlayer from "../components/player/VideoPlayer.tsx";
 import QueueConflictDialog from "../components/player/QueueConflictDialog.tsx";
 import CinemaPreroll from "../components/player/CinemaPreroll.tsx";
 import {type CinemaItem, useCinemaTrailers} from "../lib/cinema.ts";
-import {plexApi} from "../lib/plex.ts";
+import {plexApi} from "@playarr/core";
 import {useWatchPartyContext} from "../providers/WatchPartyProvider.tsx";
 
 export default function Player() {

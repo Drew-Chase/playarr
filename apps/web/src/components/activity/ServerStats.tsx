@@ -3,7 +3,7 @@ import {Icon} from "@iconify-icon/react";
 import {useEffect, useRef, useState} from "react";
 import type {PointerEvent as ReactPointerEvent, ReactNode} from "react";
 import {useBandwidth, useServerResources} from "../../hooks/useArr.ts";
-import type {BandwidthRange, BandwidthShare} from "../../lib/types.ts";
+import type {BandwidthRange, BandwidthShare} from "@playarr/core";
 import {formatFileSize} from "../../lib/utils.ts";
 import HostStats from "./HostStats.tsx";
 

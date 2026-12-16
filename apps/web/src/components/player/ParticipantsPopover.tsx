@@ -1,6 +1,6 @@
 import {Avatar, AvatarGroup, Popover, PopoverTrigger, PopoverContent, Spinner} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
-import type {WatchPartyParticipant} from "../../lib/types.ts";
+import type {WatchPartyParticipant} from "@playarr/core";
 
 interface ParticipantsPopoverProps {
     participants: WatchPartyParticipant[];

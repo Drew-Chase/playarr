@@ -1,5 +1,5 @@
 import {createContext, ReactNode, useCallback, useContext, useMemo, useRef, useState} from "react";
-import type {PlexMediaItem, StreamInfo} from "../lib/types.ts";
+import type {PlexMediaItem, StreamInfo} from "@playarr/core";
 import {shuffleArray} from "../lib/utils.ts";
 
 interface PlayerState {

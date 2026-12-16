@@ -1,4 +1,4 @@
-import {api} from "./api.ts";
+import {api} from "@playarr/core";
 
 /** One measurement: percentages of the whole machine, and bytes a second. */
 export interface HostSample {

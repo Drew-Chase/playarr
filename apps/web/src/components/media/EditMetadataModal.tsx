@@ -15,10 +15,10 @@ import {
     Tooltip,
 } from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
-import {useMetadata} from "../../hooks/usePlex.ts";
+import {useMetadata} from "@playarr/core";
 import {type ArtworkChange, useArtworkOptions, useItemSave} from "../../hooks/useLibraryEdits.ts";
 import {plexThumb, plexImage} from "../../lib/utils.ts";
-import type {ArtworkKind, MetadataEdit, PlexArtwork, PlexMediaItem, PlexTag} from "../../lib/types.ts";
+import type {ArtworkKind, MetadataEdit, PlexArtwork, PlexMediaItem, PlexTag} from "@playarr/core";
 
 /** Collections share the editor for their title, summary and artwork. */
 type ItemType = PlexMediaItem["type"] | "collection";

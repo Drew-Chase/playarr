@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // DOM only for the types of fetch, Response and URLSearchParams, which React
+    // Native has too. check-no-dom.mjs keeps browser-only globals out.
+    "lib": ["ES2020", "DOM"]
+  },
+  "include": ["src"]
+}

@@ -3,7 +3,7 @@ import {Icon} from "@iconify-icon/react";
 import {useState} from "react";
 import {Link} from "react-router-dom";
 import {useWatchStats} from "../../hooks/useArr.ts";
-import type {DayValue, PlayCount, WatchStats as Stats} from "../../lib/types.ts";
+import type {DayValue, PlayCount, WatchStats as Stats} from "@playarr/core";
 import {plexImage} from "../../lib/utils.ts";
 import {Card, LineChart, S1, S2, SERIES, type Series, Tooltip, useWidth} from "./ServerStats.tsx";
 

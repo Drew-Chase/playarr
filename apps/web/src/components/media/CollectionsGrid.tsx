@@ -1,6 +1,6 @@
 import {useNavigate} from "react-router-dom";
 import {Icon} from "@iconify-icon/react";
-import {useLibraryCollections} from "../../hooks/usePlex.ts";
+import {useLibraryCollections} from "@playarr/core";
 import {plexImage} from "../../lib/utils.ts";
 
 /** A library's collections as a poster grid; each opens its collection page. */

@@ -18,10 +18,10 @@ import {
 } from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useManualImport, useManualImportCandidates, useQualityDefinitions} from "../../hooks/useArr.ts";
-import {useRadarrMovies, useSonarrEpisodes, useSonarrSeries} from "../../hooks/useDiscover.ts";
+import {useRadarrMovies, useSonarrEpisodes, useSonarrSeries} from "@playarr/core";
 import {ARR_NAME, type ArrService, type ImportMode} from "../../lib/arr.ts";
 import {formatFileSize} from "../../lib/utils.ts";
-import type {ArrManualImportItem, ArrQualityDefinition} from "../../lib/types.ts";
+import type {ArrManualImportItem, ArrQualityDefinition} from "@playarr/core";
 
 /** The choices for one file, starting from what the arr detected. */
 interface Draft {

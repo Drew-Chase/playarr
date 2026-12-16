@@ -1,6 +1,6 @@
 import {useNavigate} from "react-router-dom";
 import {Icon} from "@iconify-icon/react";
-import type {CalendarEvent, CalendarEventStatus} from "../../lib/types.ts";
+import type {CalendarEvent, CalendarEventStatus} from "@playarr/core";
 
 interface StatusStyle
 {

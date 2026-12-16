@@ -15,7 +15,7 @@ import {
 import {Icon} from "@iconify-icon/react";
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
-import {useLibraries} from "../../hooks/usePlex.ts";
+import {useLibraries} from "@playarr/core";
 import {useServerMaintenance} from "../../hooks/useArr.ts";
 import {RunningActivities} from "../activity/PlexTasks.tsx";
 import LibraryRecommendations from "./LibraryRecommendations.tsx";

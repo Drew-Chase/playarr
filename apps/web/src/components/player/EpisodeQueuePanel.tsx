@@ -2,7 +2,7 @@ import {useEffect, useMemo, useRef, useState} from "react";
 import {Accordion, AccordionItem, Button, Tab, Tabs} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {motion, AnimatePresence} from "framer-motion";
-import type {PlexMediaItem} from "../../lib/types.ts";
+import type {PlexMediaItem} from "@playarr/core";
 import {formatDuration, plexThumb} from "../../lib/utils.ts";
 import {usePlayer} from "../../providers/PlayerProvider.tsx";
 

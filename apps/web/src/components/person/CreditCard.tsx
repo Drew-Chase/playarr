@@ -5,7 +5,7 @@ import {Spinner, Tooltip} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import PosterImage from "../media/PosterImage.tsx";
 import {tmdbImage} from "../../lib/utils.ts";
-import {creditTitle, creditYear, type MergedCredit} from "../../lib/person.ts";
+import {creditTitle, creditYear, type MergedCredit} from "@playarr/core";
 
 export type CreditStatus = "library" | "requested" | "none";
 

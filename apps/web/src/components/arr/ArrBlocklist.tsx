@@ -3,7 +3,7 @@ import {Button, Checkbox, Chip, Modal, ModalBody, ModalContent, ModalFooter, Mod
 import {Icon} from "@iconify-icon/react";
 import {useArrBlocklist, useUnblock} from "../../hooks/useArr.ts";
 import {ARR_NAME, type ArrService, arrPoster} from "../../lib/arr.ts";
-import type {ArrBlocklistItem} from "../../lib/types.ts";
+import type {ArrBlocklistItem} from "@playarr/core";
 
 const PAGE_SIZE = 25;
 

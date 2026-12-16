@@ -2,7 +2,7 @@ import {useState} from "react";
 import {Button} from "@heroui/react";
 import SmartListModal from "../components/media/SmartListModal.tsx";
 import {Icon} from "@iconify-icon/react";
-import {usePlaylists} from "../hooks/usePlex.ts";
+import {usePlaylists} from "@playarr/core";
 import PlaylistsGrid from "../components/media/PlaylistsGrid.tsx";
 import {useAuth} from "../providers/AuthProvider.tsx";
 

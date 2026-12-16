@@ -18,9 +18,9 @@ import {
 import {Icon} from "@iconify-icon/react";
 import {useQuery} from "@tanstack/react-query";
 import {useWatchPartyContext} from "../../providers/WatchPartyProvider.tsx";
-import {api} from "../../lib/api.ts";
+import {api} from "@playarr/core";
 import {formatTimestamp} from "../../lib/utils.ts";
-import type {WatchRoom} from "../../lib/types.ts";
+import type {WatchRoom} from "@playarr/core";
 
 interface JoinPartyModalProps {
     isOpen: boolean;

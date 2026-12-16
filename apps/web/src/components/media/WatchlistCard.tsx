@@ -1,4 +1,4 @@
-import type {WatchlistEntry} from "../../lib/types.ts";
+import type {WatchlistEntry} from "@playarr/core";
 import DiscoverCard from "./DiscoverCard.tsx";
 import MediaCard from "./MediaCard.tsx";
 

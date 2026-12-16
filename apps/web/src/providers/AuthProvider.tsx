@@ -1,7 +1,7 @@
 import {createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState} from "react";
-import {plexApi} from "../lib/plex.ts";
-import {isSignedOut} from "../lib/api.ts";
-import type {Permission, PlexUser, SetupData} from "../lib/types.ts";
+import {plexApi} from "@playarr/core";
+import {isSignedOut} from "@playarr/core";
+import type {Permission, PlexUser, SetupData} from "@playarr/core";
 
 interface AuthContextType {
     user: PlexUser | null;

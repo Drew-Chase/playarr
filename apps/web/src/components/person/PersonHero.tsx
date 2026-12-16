@@ -3,8 +3,8 @@ import {Button, Tooltip} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {DetailHero, Summary} from "../media/DetailLayout.tsx";
 import {tmdbImage} from "../../lib/utils.ts";
-import {age, formatDate, heroBackdrop} from "../../lib/person.ts";
-import type {TmdbPerson} from "../../lib/types.ts";
+import {age, formatDate, heroBackdrop} from "@playarr/core";
+import type {TmdbPerson} from "@playarr/core";
 
 const container: Variants = {
     hidden: {},

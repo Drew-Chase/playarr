@@ -1,8 +1,8 @@
 import {Button, Chip} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useState} from "react";
-import {api} from "../../lib/api.ts";
-import type {ConnectionTestResult} from "../../lib/types.ts";
+import {api} from "@playarr/core";
+import type {ConnectionTestResult} from "@playarr/core";
 
 interface ConnectionTestProps {
     service: string;

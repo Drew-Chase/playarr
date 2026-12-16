@@ -1,10 +1,10 @@
 import {useMemo, useState} from "react";
 import {Button, Input, Modal, ModalBody, ModalContent, ModalHeader, Spinner} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
-import {useLibraryCollections, useMetadata, usePlaylists} from "../../hooks/usePlex.ts";
+import {useLibraryCollections, useMetadata, usePlaylists} from "@playarr/core";
 import {useCollectionEdits, usePlaylistEdits} from "../../hooks/useLibraryEdits.ts";
 import {plexImage} from "../../lib/utils.ts";
-import type {PlexMediaItem} from "../../lib/types.ts";
+import type {PlexMediaItem} from "@playarr/core";
 
 interface ListEntry {
     id: string;

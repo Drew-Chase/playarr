@@ -4,7 +4,7 @@ import {Button, Input, Spinner, Tab, Tabs} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useQuery} from "@tanstack/react-query";
 import {browseApi, type Folder} from "../../lib/browse.ts";
-import type {PlexLibrary, PlexMediaItem} from "../../lib/types.ts";
+import type {PlexLibrary, PlexMediaItem} from "@playarr/core";
 import ContentRow from "../layout/ContentRow.tsx";
 import MediaCard from "../media/MediaCard.tsx";
 import {useFilterValues} from "../media/RuleRow.tsx";

@@ -2,10 +2,10 @@ import {type ReactNode, useMemo, useState} from "react";
 import {Button, Checkbox, Chip, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Select, SelectItem, Switch} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useArrMediaEdits, useArrTags} from "../../hooks/useArr.ts";
-import {useRadarrProfiles, useRadarrRootFolders, useSonarrProfiles, useSonarrRootFolders} from "../../hooks/useDiscover.ts";
+import {useRadarrProfiles, useRadarrRootFolders, useSonarrProfiles, useSonarrRootFolders} from "@playarr/core";
 import {ARR_NAME, type ArrService, arrPoster} from "../../lib/arr.ts";
 import {formatFileSize} from "../../lib/utils.ts";
-import type {RadarrMovie, RootFolder, SonarrSeries} from "../../lib/types.ts";
+import type {RadarrMovie, RootFolder, SonarrSeries} from "@playarr/core";
 
 type Media = SonarrSeries | RadarrMovie;
 

@@ -2,9 +2,9 @@ import {Button, Chip, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalH
 import {Icon} from "@iconify-icon/react";
 import {useMemo, useState} from "react";
 import {Link} from "react-router-dom";
-import {useRadarrProfiles, useRadarrRootFolders} from "../../hooks/useDiscover.ts";
+import {useRadarrProfiles, useRadarrRootFolders} from "@playarr/core";
 import {useRadarrCollections, useRefreshCollections, useSearchCollection, useUpdateCollection} from "../../hooks/useRadarrCollections.ts";
-import type {RadarrCollection, RadarrCollectionChange, RadarrCollectionMovie} from "../../lib/types.ts";
+import type {RadarrCollection, RadarrCollectionChange, RadarrCollectionMovie} from "@playarr/core";
 import {EmptyState} from "../downloads/DownloadsModal.tsx";
 import {Problem} from "../settings/SettingsKit.tsx";
 

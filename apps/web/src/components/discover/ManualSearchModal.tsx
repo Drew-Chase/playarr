@@ -7,9 +7,9 @@ import {
 import {Icon} from "@iconify-icon/react";
 import {useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
-import {api} from "../../lib/api.ts";
-import {useSonarrReleases, useRadarrReleases} from "../../hooks/useDiscover.ts";
-import type {ReleaseResource} from "../../lib/types.ts";
+import {api} from "@playarr/core";
+import {useSonarrReleases, useRadarrReleases} from "@playarr/core";
+import type {ReleaseResource} from "@playarr/core";
 
 type SortColumn = "age" | "title" | "indexer" | "size" | "peers" | "quality" | "language" | "score";
 type SortDirection = "ascending" | "descending";

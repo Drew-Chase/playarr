@@ -2,8 +2,8 @@ import {Button, Input, Select, SelectItem, Switch, Card, CardBody, Chip} from "@
 import {Icon} from "@iconify-icon/react";
 import {useState} from "react";
 import {toast} from "sonner";
-import {api} from "../../lib/api.ts";
-import type {ConnectionTestResult, DownloadClientConfig} from "../../lib/types.ts";
+import {api} from "@playarr/core";
+import type {ConnectionTestResult, DownloadClientConfig} from "@playarr/core";
 
 interface RedactedDownloadClient {
     name: string;

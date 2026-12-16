@@ -8,7 +8,7 @@ import {
     isSameMonth,
     isToday,
 } from "date-fns";
-import type {CalendarEvent} from "../../lib/types.ts";
+import type {CalendarEvent} from "@playarr/core";
 import CalendarDayCell from "./CalendarDayCell.tsx";
 
 interface MonthViewProps

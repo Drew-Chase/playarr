@@ -2,7 +2,7 @@ import {Button, Chip, Modal, ModalBody, ModalContent, ModalHeader, Tab, Tabs} fr
 import {Icon} from "@iconify-icon/react";
 import {useState} from "react";
 import {toast} from "sonner";
-import type {PlexMedia, PlexMediaItem, PlexPart, PlexStream} from "../../lib/types.ts";
+import type {PlexMedia, PlexMediaItem, PlexPart, PlexStream} from "@playarr/core";
 import {formatFileSize, formatTimestamp} from "../../lib/utils.ts";
 import {startDownload} from "../../lib/download.ts";
 import {isOptimized, versionName} from "../../lib/versions.ts";

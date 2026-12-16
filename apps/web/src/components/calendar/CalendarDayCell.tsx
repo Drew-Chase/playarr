@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState} from "react";
 import {format, isBefore, isToday, startOfDay} from "date-fns";
-import type {CalendarEvent} from "../../lib/types.ts";
+import type {CalendarEvent} from "@playarr/core";
 import CalendarEventBar from "./CalendarEventBar.tsx";
 
 interface CalendarDayCellProps

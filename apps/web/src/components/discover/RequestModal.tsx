@@ -2,7 +2,7 @@ import {useState} from "react";
 import {Button, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader} from "@heroui/react";
 import {useRequestQuota, useRequestTitle} from "../../hooks/useRequests.ts";
 import type {RequestOptions} from "../../lib/requests.ts";
-import type {TmdbMovieDetail, TmdbTvDetail} from "../../lib/types.ts";
+import type {TmdbMovieDetail, TmdbTvDetail} from "@playarr/core";
 import {tmdbImage} from "../../lib/utils.ts";
 import {useAuth} from "../../providers/AuthProvider.tsx";
 import RequestOptionsForm from "../requests/RequestOptionsForm.tsx";

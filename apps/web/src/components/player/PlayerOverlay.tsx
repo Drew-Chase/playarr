@@ -1,7 +1,7 @@
 import {Button, Chip, Spinner} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {Link} from "react-router-dom";
-import type {PlexMediaItem} from "../../lib/types.ts";
+import type {PlexMediaItem} from "@playarr/core";
 
 interface PlayerOverlayProps {
     item: PlexMediaItem;

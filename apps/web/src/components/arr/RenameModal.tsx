@@ -2,7 +2,7 @@ import {Button, Checkbox, Modal, ModalBody, ModalContent, ModalFooter, ModalHead
 import {useState} from "react";
 import {useArrFileActions, useRenamePreview} from "../../hooks/useArr.ts";
 import {ARR_NAME, type ArrService} from "../../lib/arr.ts";
-import type {RadarrMovie, SonarrSeries} from "../../lib/types.ts";
+import type {RadarrMovie, SonarrSeries} from "@playarr/core";
 import {EmptyState} from "../downloads/DownloadsModal.tsx";
 import {Problem} from "../settings/SettingsKit.tsx";
 

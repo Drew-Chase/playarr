@@ -4,10 +4,10 @@ import {Icon} from "@iconify-icon/react";
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
 import {LANGUAGES, knownLanguage} from "../../lib/languages.ts";
-import {plexApi} from "../../lib/plex.ts";
-import type {AddedSubtitle} from "../../lib/plex.ts";
+import {plexApi} from "@playarr/core";
+import type {AddedSubtitle} from "@playarr/core";
 import {usePreferences} from "../../lib/preferences.ts";
-import type {PlexMediaItem} from "../../lib/types.ts";
+import type {PlexMediaItem} from "@playarr/core";
 import {formatFileSize} from "../../lib/utils.ts";
 
 const ACCEPT = ".srt,.ass,.ssa,.vtt,.smi";

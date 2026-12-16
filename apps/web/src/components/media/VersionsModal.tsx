@@ -1,9 +1,9 @@
 import {Button, Chip, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Spinner} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {type ReactNode, useState} from "react";
-import {useSearch} from "../../hooks/usePlex.ts";
+import {useSearch} from "@playarr/core";
 import {useVersionActions} from "../../hooks/useVersions.ts";
-import type {PlexMedia, PlexMediaItem} from "../../lib/types.ts";
+import type {PlexMedia, PlexMediaItem} from "@playarr/core";
 import {formatFileSize, plexThumb} from "../../lib/utils.ts";
 import {isOptimized, versionDetail, versionName} from "../../lib/versions.ts";
 import {useAuth} from "../../providers/AuthProvider.tsx";

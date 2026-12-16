@@ -2,7 +2,7 @@ import {Button, Modal, ModalBody, ModalContent, ModalHeader} from "@heroui/react
 import {Icon} from "@iconify-icon/react";
 import {useState} from "react";
 import {startDownload} from "../../lib/download.ts";
-import type {PlexMediaItem} from "../../lib/types.ts";
+import type {PlexMediaItem} from "@playarr/core";
 import {formatFileSize} from "../../lib/utils.ts";
 import {versionName} from "../../lib/versions.ts";
 

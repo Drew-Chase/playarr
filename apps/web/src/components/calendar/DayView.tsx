@@ -1,6 +1,6 @@
 import {format} from "date-fns";
 import {Icon} from "@iconify-icon/react";
-import type {CalendarEvent} from "../../lib/types.ts";
+import type {CalendarEvent} from "@playarr/core";
 import CalendarEventBar from "./CalendarEventBar.tsx";
 
 interface DayViewProps

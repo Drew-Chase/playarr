@@ -3,8 +3,8 @@ import {useRef, useState} from "react";
 import {AnimatePresence} from "framer-motion";
 import {Button, Chip, Progress, Spinner, Tooltip} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
-import {useAllEpisodes, useChildren, useLibraryCollections, useMetadata, useShowOnDeck, useTmdbTrailer} from "../hooks/usePlex.ts";
-import {useSonarrSeries} from "../hooks/useDiscover.ts";
+import {useAllEpisodes, useChildren, useLibraryCollections, useMetadata, useShowOnDeck, useTmdbTrailer} from "@playarr/core";
+import {useSonarrSeries} from "@playarr/core";
 import {useItemArr} from "../hooks/useItemArr.ts";
 import ItemMenu, {useHasItemMenu} from "../components/media/ItemMenu.tsx";
 import SeasonCard from "../components/media/SeasonCard.tsx";
@@ -19,7 +19,7 @@ import ExtrasRow from "../components/media/ExtrasRow.tsx";
 import TrailerModal, {type TrailerSource} from "../components/media/TrailerModal.tsx";
 import WatchlistButton from "../components/media/WatchlistButton.tsx";
 import {plexTitle} from "../hooks/useWatchlist.ts";
-import {plexApi} from "../lib/plex.ts";
+import {plexApi} from "@playarr/core";
 import {findVersion, playerPath} from "../lib/versions.ts";
 import VersionPicker from "../components/media/VersionPicker.tsx";
 import {formatDuration, plexImage, plexThumb, shuffleArray} from "../lib/utils.ts";
@@ -27,7 +27,7 @@ import {useAuth} from "../providers/AuthProvider.tsx";
 import {usePlayer} from "../providers/PlayerProvider.tsx";
 import {useQuery} from "@tanstack/react-query";
 import {toast} from "sonner";
-import type {PlexExtra, PlexMediaItem, PlexReview, PlexRole, TmdbVideo} from "../lib/types.ts";
+import type {PlexExtra, PlexMediaItem, PlexReview, PlexRole, TmdbVideo} from "@playarr/core";
 
 function DetailBreadcrumbs({item}: { item: PlexMediaItem }) {
     const crumbs: Crumb[] = [];

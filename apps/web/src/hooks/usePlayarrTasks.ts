@@ -1,6 +1,6 @@
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
-import {api} from "../lib/api.ts";
+import {api} from "@playarr/core";
 
 /** One of Playarr's own background jobs. Times are Unix seconds. */
 export interface PlayarrTask {

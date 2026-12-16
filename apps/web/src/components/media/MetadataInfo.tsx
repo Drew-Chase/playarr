@@ -1,7 +1,7 @@
 import {type ReactNode, useState} from "react";
 import {Icon} from "@iconify-icon/react";
 import {Link} from "react-router-dom";
-import type {PlexMediaItem} from "../../lib/types.ts";
+import type {PlexMediaItem} from "@playarr/core";
 import {formatDuration} from "../../lib/utils.ts";
 import {usePlexLogo} from "../../hooks/usePlexLogo.ts";
 import {DetailTitle} from "./DetailLayout.tsx";

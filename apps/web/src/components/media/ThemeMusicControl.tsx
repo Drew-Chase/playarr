@@ -1,6 +1,6 @@
 import {Button, Popover, PopoverContent, PopoverTrigger, Slider, Switch} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
-import type {PlexMediaItem} from "../../lib/types.ts";
+import type {PlexMediaItem} from "@playarr/core";
 import {useThemeMusic, useThemeMusicPrefs} from "../../hooks/useThemeMusic.ts";
 
 /** Plays a title's theme song, with a small button to stop it or change its volume. */

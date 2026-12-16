@@ -1,7 +1,7 @@
 import {keepPreviousData, useInfiniteQuery, useMutation, useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
-import {type CleanupKind, plexApi} from "../lib/plex.ts";
-import type {PlexMedia, PlexMediaItem} from "../lib/types.ts";
+import {type CleanupKind, plexApi} from "@playarr/core";
+import type {PlexMedia, PlexMediaItem} from "@playarr/core";
 
 /** Merging items, splitting them and deleting one version. All of them can change any list, so every Plex answer is read again. */
 export function useVersionActions(item: PlexMediaItem) {

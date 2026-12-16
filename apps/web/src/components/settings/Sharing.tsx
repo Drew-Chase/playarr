@@ -2,7 +2,7 @@ import {useRef, useState} from "react";
 import {Button, Checkbox, CheckboxGroup, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Select, SelectItem, Switch, Tab, Tabs} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useCancelInvite, useInviteUser, useStopSharing, useUpdateShare} from "../../hooks/useUsers.ts";
-import type {PlexShare, ServerInvite, ShareLibrary, ShareRestriction, ShareRestrictions, SharesResponse} from "../../lib/types.ts";
+import type {PlexShare, ServerInvite, ShareLibrary, ShareRestriction, ShareRestrictions, SharesResponse} from "@playarr/core";
 
 const LIBRARY_ICON: Record<string, string> = {
     movie: "mdi:movie-outline",

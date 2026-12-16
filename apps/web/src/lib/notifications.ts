@@ -1,4 +1,4 @@
-import {api} from "./api.ts";
+import {api} from "@playarr/core";
 
 export type NotifyService = "discord" | "slack" | "telegram" | "ntfy" | "gotify" | "email" | "webhook";
 

@@ -3,7 +3,7 @@ import {Icon} from "@iconify-icon/react";
 import Hls from "hls.js";
 import {useEffect, useRef, useState} from "react";
 import type {CinemaItem} from "../../lib/cinema.ts";
-import {plexApi} from "../../lib/plex.ts";
+import {plexApi} from "@playarr/core";
 
 /**
  * Plays Plex's cinema trailers and pre-roll videos one after another before a

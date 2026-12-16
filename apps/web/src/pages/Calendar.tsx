@@ -23,7 +23,7 @@ import WeekView from "../components/calendar/WeekView.tsx";
 import ForecastView, {forecastDays} from "../components/calendar/ForecastView.tsx";
 import DayView from "../components/calendar/DayView.tsx";
 import {STATUS_LEGEND} from "../components/calendar/CalendarEventBar.tsx";
-import type {CalendarEvent, CalendarEventStatus} from "../lib/types.ts";
+import type {CalendarEvent, CalendarEventStatus} from "@playarr/core";
 
 const VIEW_KEY = "playarr.calendar.view";
 const HIDDEN_KEY = "playarr.calendar.hiddenStatuses";

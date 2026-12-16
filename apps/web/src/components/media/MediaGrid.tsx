@@ -1,4 +1,4 @@
-import type {PlexMediaItem} from "../../lib/types.ts";
+import type {PlexMediaItem} from "@playarr/core";
 import MediaCard from "./MediaCard.tsx";
 
 interface MediaGridProps {

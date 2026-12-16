@@ -6,12 +6,12 @@ import {Icon} from "@iconify-icon/react";
 import {useQueryClient} from "@tanstack/react-query";
 import {formatDistanceToNowStrict} from "date-fns";
 import {toast} from "sonner";
-import {api} from "../../lib/api.ts";
+import {api} from "@playarr/core";
 import {useDownloads} from "../../hooks/useDownloads.ts";
 import {useEdgeAutoScroll} from "../../hooks/useEdgeAutoScroll.ts";
 import {formatFileSize, formatSpeed} from "../../lib/utils.ts";
 import {parseReleaseName} from "../../lib/releaseName.ts";
-import type {DownloadHistoryItem, DownloadItem} from "../../lib/types.ts";
+import type {DownloadHistoryItem, DownloadItem} from "@playarr/core";
 
 interface DownloadsModalProps
 {

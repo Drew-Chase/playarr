@@ -1,8 +1,8 @@
 import {useCallback, useMemo, useState} from "react";
 import {useQueries, useQuery, useQueryClient} from "@tanstack/react-query";
 import {browseApi, DEFAULT_SORT, type BrowsePage, type LibraryView} from "../lib/browse.ts";
-import {plexApi} from "../lib/plex.ts";
-import type {PlexMediaItem} from "../lib/types.ts";
+import {plexApi} from "@playarr/core";
+import type {PlexMediaItem} from "@playarr/core";
 
 const PAGE = 100;
 /** Plex shuffles every request anew, so a random list is read in one go. */

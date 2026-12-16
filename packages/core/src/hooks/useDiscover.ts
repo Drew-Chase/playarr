@@ -1,5 +1,5 @@
 import {useQuery} from "@tanstack/react-query";
-import {api} from "../lib/api.ts";
+import {api} from "../api.ts";
 import type {
     TmdbMovieDetail,
     TmdbTvDetail,
@@ -15,7 +15,7 @@ import type {
     ReleaseResource,
     QueueResponse,
     ServiceUrls,
-} from "../lib/types.ts";
+} from "../types.ts";
 
 export function useTmdbMovieDetail(tmdbId: string | undefined) {
     return useQuery({

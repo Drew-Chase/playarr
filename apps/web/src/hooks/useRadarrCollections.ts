@@ -1,7 +1,7 @@
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
 import {arrApi} from "../lib/arr.ts";
-import type {RadarrCollection, RadarrCollectionChange} from "../lib/types.ts";
+import type {RadarrCollection, RadarrCollectionChange} from "@playarr/core";
 
 const KEY = ["radarr", "collections"];
 const message = (err: unknown) => err instanceof Error ? err.message : String(err);

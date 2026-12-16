@@ -1,6 +1,6 @@
 import {keepPreviousData, useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
-import {api} from "../lib/api.ts";
+import {api} from "@playarr/core";
 import {ARR_NAME, arrApi, type ArrService} from "../lib/arr.ts";
 import {useAuth} from "../providers/AuthProvider.tsx";
 

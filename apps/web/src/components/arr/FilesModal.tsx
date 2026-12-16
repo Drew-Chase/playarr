@@ -2,9 +2,9 @@ import {Button, Checkbox, Chip, Input, Modal, ModalBody, ModalContent, ModalFoot
 import {Icon} from "@iconify-icon/react";
 import {useMemo, useState} from "react";
 import {useArrFileActions, useArrFiles, useArrLanguages, useQualityDefinitions} from "../../hooks/useArr.ts";
-import {useSonarrEpisodes} from "../../hooks/useDiscover.ts";
+import {useSonarrEpisodes} from "@playarr/core";
 import {ARR_NAME, type ArrService} from "../../lib/arr.ts";
-import type {ArrMediaFile, RadarrMovie, SonarrSeries} from "../../lib/types.ts";
+import type {ArrMediaFile, RadarrMovie, SonarrSeries} from "@playarr/core";
 import {formatFileSize} from "../../lib/utils.ts";
 import {EmptyState} from "../downloads/DownloadsModal.tsx";
 import {Problem} from "../settings/SettingsKit.tsx";

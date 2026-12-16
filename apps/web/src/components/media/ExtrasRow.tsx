@@ -1,6 +1,6 @@
 import {useState} from "react";
 import {Icon} from "@iconify-icon/react";
-import type {PlexExtra} from "../../lib/types.ts";
+import type {PlexExtra} from "@playarr/core";
 import {formatDuration, plexImage} from "../../lib/utils.ts";
 import ContentRow from "../layout/ContentRow.tsx";
 import TrailerModal from "./TrailerModal.tsx";

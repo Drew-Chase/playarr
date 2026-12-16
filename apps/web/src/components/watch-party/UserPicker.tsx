@@ -2,8 +2,8 @@ import {useState} from "react";
 import {Avatar, Button, Checkbox, Input, Spinner} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useQuery} from "@tanstack/react-query";
-import {api} from "../../lib/api.ts";
-import type {PlexServerUser} from "../../lib/types.ts";
+import {api} from "@playarr/core";
+import type {PlexServerUser} from "@playarr/core";
 
 interface UserPickerProps {
     selectedIds: number[];

@@ -1,5 +1,5 @@
 import {addDays, differenceInCalendarDays, eachDayOfInterval, subDays} from "date-fns";
-import type {CalendarEvent} from "../../lib/types.ts";
+import type {CalendarEvent} from "@playarr/core";
 import DayColumns from "./DayColumns.tsx";
 
 /** The upcoming window: the day before the anchor plus the next six days. */

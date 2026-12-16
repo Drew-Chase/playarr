@@ -4,7 +4,7 @@ import {AnimatePresence, motion} from "framer-motion";
 import {useEffect, useRef, useState} from "react";
 import SubtitleStyleForm from "./SubtitleStyleForm.tsx";
 import {versionDetail, versionName} from "../../lib/versions.ts";
-import type {PlexChapter, PlexMedia, PlexStream} from "../../lib/types.ts";
+import type {PlexChapter, PlexMedia, PlexStream} from "@playarr/core";
 import {useAutoSkip} from "../../hooks/usePlaybackPrefs.ts";
 import {MAX_DELAY_MS, useAudioEnhance} from "../../lib/audioEnhance.ts";
 import {FRAME_MODES, useDetection, useFrameMode} from "../../lib/letterbox.ts";

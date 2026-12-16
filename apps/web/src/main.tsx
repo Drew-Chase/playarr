@@ -33,6 +33,24 @@ import WatchPartyProvider from "./providers/WatchPartyProvider.tsx";
 import {HeroUIProvider} from "@heroui/react";
 import {ReactScanComponent} from "./components/ReactScanComponent.tsx";
 
+import {configureCore} from "@playarr/core";
+
+// One Plex playback session per browser tab, kept across reloads of that tab,
+// so several viewers in one browser don't conflict. The stop signal uses
+// sendBeacon, which survives the page closing. Requests go to /api with the
+// session cookie, the package's defaults.
+configureCore({
+    sessionId: (() => {
+        let id = sessionStorage.getItem("playarr-session-id");
+        if (!id) {
+            id = crypto.randomUUID();
+            sessionStorage.setItem("playarr-session-id", id);
+        }
+        return id;
+    })(),
+    beacon: (url, body) => navigator.sendBeacon(url, new Blob([body], {type: "application/json"})),
+});
+
 function ScrollToTop() {
     const {pathname} = useLocation();
     // Before paint, and before the new page works out which rows are on screen

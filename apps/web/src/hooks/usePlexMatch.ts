@@ -1,5 +1,5 @@
 import {useQuery} from "@tanstack/react-query";
-import {api} from "../lib/api.ts";
+import {api} from "@playarr/core";
 
 interface PlexMatch {
     ratingKey: string | null;

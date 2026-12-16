@@ -1,4 +1,4 @@
-import {api} from "./api.ts";
+import {api} from "@playarr/core";
 
 export type UpdateProgress =
     | { step: "idle" | "installing" | "restarting" }

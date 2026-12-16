@@ -1,6 +1,6 @@
 import {useQuery} from "@tanstack/react-query";
-import {api} from "../lib/api.ts";
-import type {DownloadStatus} from "../lib/types.ts";
+import {api} from "@playarr/core";
+import type {DownloadStatus} from "@playarr/core";
 
 /**
  * Download client status, shared across components under one query key.

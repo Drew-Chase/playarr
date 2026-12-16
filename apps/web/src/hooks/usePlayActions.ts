@@ -1,8 +1,8 @@
 import {useLocation, useNavigate} from "react-router-dom";
 import {toast} from "sonner";
 import type {PlayActions} from "../components/media/ItemMenu.tsx";
-import {plexApi} from "../lib/plex.ts";
-import type {PlexMediaItem} from "../lib/types.ts";
+import {plexApi} from "@playarr/core";
+import type {PlexMediaItem} from "@playarr/core";
 import {shuffleArray} from "../lib/utils.ts";
 import {usePlayer} from "../providers/PlayerProvider.tsx";
 

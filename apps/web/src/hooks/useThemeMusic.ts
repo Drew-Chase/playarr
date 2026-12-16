@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useRef, useState} from "react";
-import type {PlexMediaItem} from "../lib/types.ts";
+import type {PlexMediaItem} from "@playarr/core";
 
 const KEY = "playarr-theme-music";
 const EVENT = "playarr-theme-music-change";

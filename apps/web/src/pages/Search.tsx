@@ -3,12 +3,12 @@ import {plexImage, plexThumb} from "../lib/utils.ts";
 import {Icon} from "@iconify-icon/react";
 import {useEffect, useMemo, useRef, useState} from "react";
 import {Link, useNavigate, useSearchParams} from "react-router-dom";
-import {useLibraries, useSearch} from "../hooks/usePlex.ts";
-import {useTmdbSearch} from "../hooks/useDiscover.ts";
+import {useLibraries, useSearch} from "@playarr/core";
+import {useTmdbSearch} from "@playarr/core";
 import {useDebounce} from "../hooks/useDebounce.ts";
 import MediaGrid from "../components/media/MediaGrid.tsx";
 import DiscoverCard from "../components/media/DiscoverCard.tsx";
-import type {PlexMediaItem, SearchTag} from "../lib/types.ts";
+import type {PlexMediaItem, SearchTag} from "@playarr/core";
 
 type Filter = "all" | "library" | "movie" | "show" | "episode" | "collection" | "playlist" | "people" | "genre" | "discover";
 

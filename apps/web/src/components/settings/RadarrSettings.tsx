@@ -1,7 +1,7 @@
 import {Button, Input} from "@heroui/react";
 import {useState} from "react";
 import {toast} from "sonner";
-import {api} from "../../lib/api.ts";
+import {api} from "@playarr/core";
 import ConnectionTest from "./ConnectionTest.tsx";
 
 interface RadarrSettingsProps {

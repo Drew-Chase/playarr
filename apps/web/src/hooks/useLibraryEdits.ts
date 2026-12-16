@@ -1,7 +1,7 @@
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
-import {plexApi} from "../lib/plex.ts";
-import type {ArtworkKind, MetadataEdit, PlexMediaItem} from "../lib/types.ts";
+import {plexApi} from "@playarr/core";
+import type {ArtworkKind, MetadataEdit, PlexMediaItem} from "@playarr/core";
 
 function errorMessage(err: unknown): string {
     return err instanceof Error ? err.message : String(err);

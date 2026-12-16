@@ -2,9 +2,9 @@ import {useCallback, useEffect, useRef, useState} from "react";
 import {useNavigate} from "react-router-dom";
 import {useQuery} from "@tanstack/react-query";
 import {Icon} from "@iconify-icon/react";
-import type {PlexMediaItem} from "../../lib/types.ts";
+import type {PlexMediaItem} from "@playarr/core";
 import {formatDuration} from "../../lib/utils.ts";
-import {plexApi} from "../../lib/plex.ts";
+import {plexApi} from "@playarr/core";
 
 const CARD_WIDTH = 300;
 const CARD_GAP = 16;

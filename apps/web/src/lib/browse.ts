@@ -1,6 +1,6 @@
-import {api} from "./api.ts";
+import {api} from "@playarr/core";
 import type {SmartItemType, SmartRule} from "./smart.ts";
-import type {PlexMediaItem} from "./types.ts";
+import type {PlexMediaItem} from "@playarr/core";
 
 export type Watch = "unwatched" | "inProgress";
 

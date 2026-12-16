@@ -6,7 +6,7 @@ import {type ReactNode, useEffect, useRef, useState} from "react";
 import {toast} from "sonner";
 import {useNowPlaying} from "../../hooks/useArr.ts";
 import {usePlayarrUpdate, usePlexUpdate} from "../../hooks/useUpdates.ts";
-import {api} from "../../lib/api.ts";
+import {api} from "@playarr/core";
 import {isUpdating, type PlayarrUpdate, type PlexUpdate, type UpdateProgress, updatesApi} from "../../lib/updates.ts";
 import {formatFileSize} from "../../lib/utils.ts";
 import Markdown from "../Markdown.tsx";

@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useRef, useState} from "react";
-import type {WsMessage} from "../lib/types.ts";
+import type {WsMessage} from "@playarr/core";
 
 /** What the client reports in each keepalive ping, so the server can reconcile lost messages. */
 export interface ClientStatus {

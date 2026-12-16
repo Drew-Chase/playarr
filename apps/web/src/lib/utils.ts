@@ -58,13 +58,8 @@ export function plexImage(path: string | undefined, width = 300, height = 450): 
     return `/api/media/image?path=${encodeURIComponent(path)}&width=${width}&height=${height}`;
 }
 
-/**
- * Get TMDB image URL
- */
-export function tmdbImage(path: string | null, size = "w500"): string {
-    if (!path) return "";
-    return `https://image.tmdb.org/t/p/${size}${path}`;
-}
+// TMDB image URLs are built in @playarr/core, shared with the apps.
+export {tmdbImage} from "@playarr/core";
 
 /**
  * Get display title for a media item, handling episodes with show/season info

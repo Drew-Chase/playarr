@@ -1577,3 +1577,14 @@ export interface RadarrCollection {
 }
 
 export type RadarrCollectionChange = Partial<Pick<RadarrCollection, "monitored" | "qualityProfileId" | "rootFolderPath" | "minimumAvailability" | "searchOnAdd">>;
+
+/** A trailer or pre-roll played before a movie (`/media/{id}/cinema`). */
+export interface CinemaItem {
+    ratingKey: string;
+    title: string;
+    /** Cinema trailers, or the server's own pre-roll videos. */
+    kind: "trailer" | "preroll";
+    duration: number;
+    thumb?: string | null;
+    year?: number | null;
+}

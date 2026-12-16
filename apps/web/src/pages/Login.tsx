@@ -3,7 +3,7 @@ import {LogoMark} from "../components/Logo.tsx";
 import {Button, Card, CardBody, Spinner} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useAuth} from "../providers/AuthProvider.tsx";
-import {plexApi} from "../lib/plex.ts";
+import {plexApi} from "@playarr/core";
 import {toast} from "sonner";
 
 export default function Login() {

@@ -1,4 +1,4 @@
-import type {IntroDbData, IntroDbSegment, PlexMediaItem} from "./types.ts";
+import type {IntroDbData, IntroDbSegment, PlexMediaItem} from "@playarr/core";
 
 export type SkipKind = "intro" | "recap";
 

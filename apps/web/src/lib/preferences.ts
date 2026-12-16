@@ -1,8 +1,8 @@
 import {useCallback, useEffect, useRef, useState} from "react";
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
-import {api} from "./api.ts";
-import type {PlexLibrary} from "./types.ts";
+import {api} from "@playarr/core";
+import type {PlexLibrary} from "@playarr/core";
 import {useAuth} from "../providers/AuthProvider.tsx";
 
 /** Libraries in the navigation: their order, which are pills, which are hidden. */

@@ -2,9 +2,9 @@ import {useState} from "react";
 import {Button, InputOtp, Modal, ModalBody, ModalContent, ModalHeader, Spinner} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useQuery} from "@tanstack/react-query";
-import {plexApi} from "../lib/plex.ts";
+import {plexApi} from "@playarr/core";
 import {useAuth} from "../providers/AuthProvider.tsx";
-import type {HomeProfile} from "../lib/types.ts";
+import type {HomeProfile} from "@playarr/core";
 
 /** Members of the Plex Home the signed-in user can switch to; empty when there is nobody else. */
 export function useProfiles() {

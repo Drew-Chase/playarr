@@ -1,5 +1,5 @@
 import {startOfWeek, endOfWeek, eachDayOfInterval} from "date-fns";
-import type {CalendarEvent} from "../../lib/types.ts";
+import type {CalendarEvent} from "@playarr/core";
 import DayColumns from "./DayColumns.tsx";
 
 interface WeekViewProps

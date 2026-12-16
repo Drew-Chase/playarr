@@ -6,7 +6,7 @@ import {useAuth} from "../providers/AuthProvider.tsx";
 import {useNowPlaying} from "../hooks/useArr.ts";
 import {countActiveDownloads, useDownloads} from "../hooks/useDownloads.ts";
 import {useWatchPartyContext} from "../providers/WatchPartyProvider.tsx";
-import {useLibraries} from "../hooks/usePlex.ts";
+import {useLibraries} from "@playarr/core";
 import {useRequestSummary} from "../hooks/useRequests.ts";
 import {navigationLibraries, usePreferences, type SavedView} from "../lib/preferences.ts";
 import {useServerHome} from "../pages/Server.tsx";

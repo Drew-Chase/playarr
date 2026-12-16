@@ -27,7 +27,7 @@ import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {type ReactNode, useEffect, useMemo, useState} from "react";
 import {toast} from "sonner";
 import {serverSettingsApi as sapi, type ArrField, type ArrProvider, type ArrService} from "../../lib/serverSettings.ts";
-import type {ArrLookup, RedactedSettings} from "../../lib/types.ts";
+import type {ArrLookup, RedactedSettings} from "@playarr/core";
 import {useArrLookup} from "../../hooks/useArr.ts";
 import {useDebounce} from "../../hooks/useDebounce.ts";
 import RadarrSettings from "./RadarrSettings.tsx";

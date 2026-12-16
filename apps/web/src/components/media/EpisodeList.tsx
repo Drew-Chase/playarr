@@ -6,14 +6,14 @@ import {Progress, CircularProgress, Dropdown, DropdownTrigger, DropdownMenu, Dro
 import {Icon} from "@iconify-icon/react";
 import {useNavigate, useLocation} from "react-router-dom";
 import {AnimatePresence, motion} from "framer-motion";
-import {useChildren} from "../../hooks/usePlex.ts";
-import {useSonarrQueue, useSonarrEpisodes, useTmdbSeason, useServiceUrls, useSonarrSeries} from "../../hooks/useDiscover.ts";
+import {useChildren} from "@playarr/core";
+import {useSonarrQueue, useSonarrEpisodes, useTmdbSeason, useServiceUrls, useSonarrSeries} from "@playarr/core";
 import {sonarrSeriesUrl} from "../../lib/serviceLinks.ts";
 import {useDownloads} from "../../hooks/useDownloads.ts";
 import {useQueryClient} from "@tanstack/react-query";
-import {api} from "../../lib/api.ts";
+import {api} from "@playarr/core";
 import {toast} from "sonner";
-import type {PlexMediaItem, QueueItem, SonarrEpisode, TmdbEpisode} from "../../lib/types.ts";
+import type {PlexMediaItem, QueueItem, SonarrEpisode, TmdbEpisode} from "@playarr/core";
 import {formatDuration, plexThumb, tmdbImage} from "../../lib/utils.ts";
 import {usePlayer} from "../../providers/PlayerProvider.tsx";
 import ItemMenu from "./ItemMenu.tsx";

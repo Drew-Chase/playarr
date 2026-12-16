@@ -1,4 +1,4 @@
-import type {TmdbItem} from "../../lib/types.ts";
+import type {TmdbItem} from "@playarr/core";
 import {Card, CardFooter, Image} from "@heroui/react";
 import {tmdbImage} from "../../lib/utils.ts";
 import ContentRow from "../layout/ContentRow.tsx";

@@ -3,7 +3,7 @@ import {Button, Progress} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useNavigate, useLocation} from "react-router-dom";
 import {AnimatePresence, motion} from "framer-motion";
-import type {PlexMediaItem} from "../../lib/types.ts";
+import type {PlexMediaItem} from "@playarr/core";
 import {formatDuration, plexImage} from "../../lib/utils.ts";
 import {usePlexLogo} from "../../hooks/usePlexLogo.ts";
 import TitleLogo from "./TitleLogo.tsx";

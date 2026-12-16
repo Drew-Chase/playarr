@@ -5,7 +5,7 @@ import {useCardMenu} from "../../hooks/useCardMenu.ts";
 import {Progress, Button} from "@heroui/react";
 import {Link, useNavigate, useLocation} from "react-router-dom";
 import {Icon} from "@iconify-icon/react";
-import type {PlexMediaItem} from "../../lib/types.ts";
+import type {PlexMediaItem} from "@playarr/core";
 import {plexImage} from "../../lib/utils.ts";
 import {usePlayer} from "../../providers/PlayerProvider.tsx";
 import ResumePlaybackModal from "./ResumePlaybackModal.tsx";

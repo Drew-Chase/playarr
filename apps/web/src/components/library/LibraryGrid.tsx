@@ -5,7 +5,7 @@ import {Icon} from "@iconify-icon/react";
 import {useLibraryBrowse} from "../../hooks/useLibraryBrowse.ts";
 import {DEFAULT_SORT, readView, viewQuery, type LibraryView, type Watch} from "../../lib/browse.ts";
 import {itemTypesFor} from "../../lib/smart.ts";
-import type {PlexLibrary} from "../../lib/types.ts";
+import type {PlexLibrary} from "@playarr/core";
 import {useAuth} from "../../providers/AuthProvider.tsx";
 import MediaCard from "../media/MediaCard.tsx";
 import SelectionBar, {SelectOverlay, useSelection} from "../media/SelectionBar.tsx";

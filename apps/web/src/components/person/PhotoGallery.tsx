@@ -3,7 +3,7 @@ import {AnimatePresence, motion} from "framer-motion";
 import {Modal, ModalContent} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {tmdbImage} from "../../lib/utils.ts";
-import type {TmdbImage} from "../../lib/types.ts";
+import type {TmdbImage} from "@playarr/core";
 
 const ROW_HEIGHT = 220;
 

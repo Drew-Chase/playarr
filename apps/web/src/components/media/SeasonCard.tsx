@@ -6,7 +6,7 @@ import {useNavigate} from "react-router-dom";
 import {Button} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {usePlayActions} from "../../hooks/usePlayActions.ts";
-import type {PlexMediaItem} from "../../lib/types.ts";
+import type {PlexMediaItem} from "@playarr/core";
 import ItemMenu from "./ItemMenu.tsx";
 
 interface SeasonCardProps {

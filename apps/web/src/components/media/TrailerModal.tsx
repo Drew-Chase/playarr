@@ -2,9 +2,9 @@ import {useEffect, useRef, useState} from "react";
 import Hls from "hls.js";
 import {Modal, ModalBody, ModalContent, ModalHeader} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
-import {plexApi} from "../../lib/plex.ts";
+import {plexApi} from "@playarr/core";
 import {formatTimestamp} from "../../lib/utils.ts";
-import type {StreamInfo} from "../../lib/types.ts";
+import type {StreamInfo} from "@playarr/core";
 import SeekBar from "../player/SeekBar.tsx";
 
 /** Where a trailer comes from: a Plex extra, or a TMDB YouTube video. */

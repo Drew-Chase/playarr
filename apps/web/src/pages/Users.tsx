@@ -22,7 +22,7 @@ import {
 import {Icon} from "@iconify-icon/react";
 import {useMemo, useState} from "react";
 import {useAuditLog, useDeleteRole, useRoles, useSaveRole, useSetDefaultRole, useShares, useSyncUsers, useUpdateUser, useUsers} from "../hooks/useUsers.ts";
-import type {Permission, PermissionInfo, PlayarrRole, PlayarrUser, PlexShare, RolesResponse, ShareLibrary} from "../lib/types.ts";
+import type {Permission, PermissionInfo, PlayarrRole, PlayarrUser, PlexShare, RolesResponse, ShareLibrary} from "@playarr/core";
 import {InviteModal, PendingInvites, ShareModal} from "../components/settings/Sharing.tsx";
 import {useAuth} from "../providers/AuthProvider.tsx";
 

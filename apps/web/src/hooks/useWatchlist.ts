@@ -1,9 +1,9 @@
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
-import {api, ApiError} from "../lib/api.ts";
+import {api, ApiError} from "@playarr/core";
 import {requestTitle} from "../lib/requests.ts";
 import {usePreferences} from "../lib/preferences.ts";
-import type {PlexMediaItem, TmdbItem, WatchlistEntry} from "../lib/types.ts";
+import type {PlexMediaItem, TmdbItem, WatchlistEntry} from "@playarr/core";
 import {useAuth} from "../providers/AuthProvider.tsx";
 
 const KEY = ["watchlist"];

@@ -1,7 +1,7 @@
 import {Chip} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import type {ReactNode} from "react";
-import type {PlexNowPlaying, PlexStreamInfo} from "../../lib/types.ts";
+import type {PlexNowPlaying, PlexStreamInfo} from "@playarr/core";
 
 const DECISION: Record<string, { label: string; icon: string; tone: string }> = {
     directplay: {label: "Direct Play", icon: "mdi:play-circle-outline", tone: "text-success"},

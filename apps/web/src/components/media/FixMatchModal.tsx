@@ -3,7 +3,7 @@ import {Button, Chip, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalH
 import {Icon} from "@iconify-icon/react";
 import {useMatchActions, useMatchSearch} from "../../hooks/useLibraryEdits.ts";
 import {plexThumb} from "../../lib/utils.ts";
-import type {PlexMatchResult, PlexMediaItem} from "../../lib/types.ts";
+import type {PlexMatchResult, PlexMediaItem} from "@playarr/core";
 
 /** "tmdb://603" → "TMDB 603", for the ids an item is matched to. */
 function guidLabel(id: string): string {

@@ -1,7 +1,7 @@
-import {useMetadata} from "./usePlex.ts";
+import {useMetadata} from "@playarr/core";
 import {useTmdbLogo} from "./useTmdbLogo.ts";
 import {plexImage} from "../lib/utils.ts";
-import type {PlexMediaItem} from "../lib/types.ts";
+import type {PlexMediaItem} from "@playarr/core";
 
 /** Plex clear-logo path, if the item's metadata includes one. */
 function clearLogoPath(item: PlexMediaItem | undefined): string | undefined {

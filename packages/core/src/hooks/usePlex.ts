@@ -1,6 +1,6 @@
 import {useQuery} from "@tanstack/react-query";
-import {plexApi} from "../lib/plex.ts";
-import type {PlexMediaItem} from "../lib/types.ts";
+import {plexApi} from "../plex.ts";
+import type {PlexMediaItem} from "../types.ts";
 
 export function useLibraries() {
     return useQuery({

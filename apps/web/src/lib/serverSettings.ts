@@ -1,4 +1,4 @@
-import {api} from "./api.ts";
+import {api} from "@playarr/core";
 
 /** One of the Plex Media Server's own settings. */
 export interface PlexServerSetting {

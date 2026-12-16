@@ -4,8 +4,8 @@ import {Button, Card, CardBody, Input, Spinner, Select, SelectItem, Switch} from
 import {Icon} from "@iconify-icon/react";
 import {useAuth} from "../providers/AuthProvider.tsx";
 import {toast} from "sonner";
-import {api} from "../lib/api.ts";
-import type {ConnectionTestResult, DownloadClientConfig} from "../lib/types.ts";
+import {api} from "@playarr/core";
+import type {ConnectionTestResult, DownloadClientConfig} from "@playarr/core";
 
 const TOTAL_STEPS = 5;
 

@@ -1,5 +1,5 @@
 import {Checkbox, Select, SelectItem} from "@heroui/react";
-import {useRadarrProfiles, useRadarrRootFolders, useSonarrProfiles, useSonarrRootFolders} from "../../hooks/useDiscover.ts";
+import {useRadarrProfiles, useRadarrRootFolders, useSonarrProfiles, useSonarrRootFolders} from "@playarr/core";
 import type {RequestOptions} from "../../lib/requests.ts";
 import {formatFileSize} from "../../lib/utils.ts";
 

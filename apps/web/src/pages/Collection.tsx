@@ -19,7 +19,7 @@ import {
 import {Icon} from "@iconify-icon/react";
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
-import {useCollectionItems, useMetadata} from "../hooks/usePlex.ts";
+import {useCollectionItems, useMetadata} from "@playarr/core";
 import {useCollectionEdits} from "../hooks/useLibraryEdits.ts";
 import MediaCard from "../components/media/MediaCard.tsx";
 import EditMetadataModal from "../components/media/EditMetadataModal.tsx";
@@ -28,7 +28,7 @@ import {parseSmartContent, smartApi, type CollectionSettings} from "../lib/smart
 import {plexImage, shuffleArray} from "../lib/utils.ts";
 import {usePlayer} from "../providers/PlayerProvider.tsx";
 import {useAuth} from "../providers/AuthProvider.tsx";
-import type {PlexCollection, PlexMediaItem} from "../lib/types.ts";
+import type {PlexCollection, PlexMediaItem} from "@playarr/core";
 
 const MODES = [
     {key: "-1", label: "Library default", help: "Follow the library's own setting"},

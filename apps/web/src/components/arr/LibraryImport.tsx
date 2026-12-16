@@ -6,9 +6,9 @@ import {useMemo, useState} from "react";
 import {useSearchParams} from "react-router-dom";
 import {useArrLookup, useImportFolders, useUnmappedFolders} from "../../hooks/useArr.ts";
 import {useDebounce} from "../../hooks/useDebounce.ts";
-import {useRadarrProfiles, useSonarrProfiles} from "../../hooks/useDiscover.ts";
+import {useRadarrProfiles, useSonarrProfiles} from "@playarr/core";
 import {ARR_NAME, arrApi, type ArrService, arrPoster} from "../../lib/arr.ts";
-import type {ArrLookup, ArrRootFolder, UnmappedFolder} from "../../lib/types.ts";
+import type {ArrLookup, ArrRootFolder, UnmappedFolder} from "@playarr/core";
 import {EmptyState} from "../downloads/DownloadsModal.tsx";
 import {Problem} from "../settings/SettingsKit.tsx";
 

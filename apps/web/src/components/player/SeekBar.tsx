@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {formatTimestamp} from "../../lib/utils.ts";
 import {getBifImageAtTime} from "../../lib/bif-parser.ts";
-import type {BifData} from "../../lib/types.ts";
+import type {BifData} from "@playarr/core";
 
 /** A skippable region or a point of interest shown as a dot on the seek bar. Times are in seconds. */
 export interface TimelineMarker

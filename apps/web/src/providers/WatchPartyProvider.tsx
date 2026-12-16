@@ -4,7 +4,7 @@ import {useDisclosure} from "@heroui/react";
 import {toast} from "sonner";
 import {useAuth} from "./AuthProvider.tsx";
 import {useWatchParty, type ClientStatus} from "../hooks/useWatchParty.ts";
-import {api} from "../lib/api.ts";
+import {api} from "@playarr/core";
 import {clearPartyActivity, pushPartyActivity, type PartyActivityKind} from "../lib/partyActivity.ts";
 import type {
     WatchRoom,
@@ -12,7 +12,7 @@ import type {
     CreateWatchPartyRequest,
     WatchPartyParticipant,
     WatchPartyStatus,
-} from "../lib/types.ts";
+} from "@playarr/core";
 import CreatePartyModal from "../components/watch-party/CreatePartyModal.tsx";
 import JoinPartyModal from "../components/watch-party/JoinPartyModal.tsx";
 import WatchPartyOverlay from "../components/watch-party/WatchPartyOverlay.tsx";

@@ -3,8 +3,8 @@ import {Icon} from "@iconify-icon/react";
 import {AnimatePresence, motion} from "framer-motion";
 import {useMemo, useState} from "react";
 import {useSeasonPass} from "../../hooks/useArr.ts";
-import {useSonarrSeries} from "../../hooks/useDiscover.ts";
-import type {SonarrSeason, SonarrSeries} from "../../lib/types.ts";
+import {useSonarrSeries} from "@playarr/core";
+import type {SonarrSeason, SonarrSeries} from "@playarr/core";
 import {EmptyState} from "../downloads/DownloadsModal.tsx";
 import {Problem} from "../settings/SettingsKit.tsx";
 

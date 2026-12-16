@@ -2,7 +2,7 @@ import {useNavigate} from "react-router-dom";
 import {Icon} from "@iconify-icon/react";
 import {formatDuration, plexImage} from "../../lib/utils.ts";
 import {useAuth} from "../../providers/AuthProvider.tsx";
-import type {PlexPlaylist} from "../../lib/types.ts";
+import type {PlexPlaylist} from "@playarr/core";
 
 /** Playlists as a poster grid; each opens its playlist page. */
 export default function PlaylistsGrid({playlists, isLoading, emptyHint}: {

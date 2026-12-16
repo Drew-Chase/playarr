@@ -4,7 +4,7 @@ import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {useMemo, useState} from "react";
 import {toast} from "sonner";
 import {serverSettingsApi, type PlexServerSetting} from "../../lib/serverSettings.ts";
-import type {RedactedSettings} from "../../lib/types.ts";
+import type {RedactedSettings} from "@playarr/core";
 import PlexSettings from "./PlexSettings.tsx";
 import {Loading, Problem, SaveBar, SettingControl, SettingsCard, SettingsList, SettingsPage, humanize, plexSettingField, plexSettingValue, useDraft} from "./SettingsKit.tsx";
 

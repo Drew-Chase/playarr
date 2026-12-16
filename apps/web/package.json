@@ -12,6 +12,7 @@
   "dependencies": {
     "@heroui/react": "2.8.10",
     "@iconify-icon/react": "^3.0.6",
+    "@playarr/core": "workspace:*",
     "@tanstack/react-query": "5.96.2",
     "date-fns": "4.1.0",
     "framer-motion": "11.18.2",

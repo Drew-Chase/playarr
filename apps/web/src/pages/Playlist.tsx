@@ -19,12 +19,12 @@ import {Icon} from "@iconify-icon/react";
 import {Reorder, useDragControls} from "framer-motion";
 import {useEdgeAutoScroll} from "../hooks/useEdgeAutoScroll.ts";
 import {toast} from "sonner";
-import {usePlaylistItems, usePlaylistMetadata} from "../hooks/usePlex.ts";
+import {usePlaylistItems, usePlaylistMetadata} from "@playarr/core";
 import {usePlaylistEdits} from "../hooks/useLibraryEdits.ts";
 import {formatDuration, plexImage, shuffleArray} from "../lib/utils.ts";
 import {usePlayer} from "../providers/PlayerProvider.tsx";
 import {useAuth} from "../providers/AuthProvider.tsx";
-import type {PlexMediaItem, PlexPlaylist} from "../lib/types.ts";
+import type {PlexMediaItem, PlexPlaylist} from "@playarr/core";
 import SmartListModal from "../components/media/SmartListModal.tsx";
 import {parseSmartContent} from "../lib/smart.ts";
 

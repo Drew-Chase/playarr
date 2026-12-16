@@ -3,7 +3,7 @@ import {Icon} from "@iconify-icon/react";
 import {Reorder, useDragControls} from "framer-motion";
 import type {ReactNode} from "react";
 import {Link} from "react-router-dom";
-import {useLibraries} from "../../hooks/usePlex.ts";
+import {useLibraries} from "@playarr/core";
 import {useEdgeAutoScroll} from "../../hooks/useEdgeAutoScroll.ts";
 import {arrange, HOME_ROWS, useDraftOrder, useSavePreference, usePreferences} from "../../lib/preferences.ts";
 import {Loading, SettingsCard} from "./SettingsKit.tsx";

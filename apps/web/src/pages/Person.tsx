@@ -6,16 +6,16 @@ import {Skeleton, Spinner} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
-import {api} from "../lib/api.ts";
-import {galleryImages, isAppearance, mergeCredits, type MergedCredit, sortCredits} from "../lib/person.ts";
-import {usePlexTmdbIndex, useRadarrMovies, useResolvePerson, useSonarrSeries, useTmdbPerson} from "../hooks/useDiscover.ts";
+import {api} from "@playarr/core";
+import {galleryImages, isAppearance, mergeCredits, type MergedCredit, sortCredits} from "@playarr/core";
+import {usePlexTmdbIndex, useRadarrMovies, useResolvePerson, useSonarrSeries, useTmdbPerson} from "@playarr/core";
 import PersonHero from "../components/person/PersonHero.tsx";
 import PhotoGallery from "../components/person/PhotoGallery.tsx";
 import Filmography, {creditKey} from "../components/person/Filmography.tsx";
 import CreditCard, {type CreditStatus} from "../components/person/CreditCard.tsx";
 import ContentRow from "../components/layout/ContentRow.tsx";
 import RequestModal from "../components/discover/RequestModal.tsx";
-import type {TmdbMovieDetail, TmdbTvDetail} from "../lib/types.ts";
+import type {TmdbMovieDetail, TmdbTvDetail} from "@playarr/core";
 
 type RequestTarget =
     | { mediaType: "movie"; movie: TmdbMovieDetail }

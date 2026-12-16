@@ -1,13 +1,13 @@
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
 import {useMemo} from "react";
-import {api} from "../lib/api.ts";
+import {api} from "@playarr/core";
 import type {
     SonarrCalendarEpisode,
     RadarrCalendarMovie,
     CalendarEvent,
     CalendarEventStatus,
-} from "../lib/types.ts";
+} from "@playarr/core";
 import {arrPosterUrl} from "../lib/utils.ts";
 import {format, isBefore} from "date-fns";
 

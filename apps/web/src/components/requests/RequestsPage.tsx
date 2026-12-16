@@ -5,7 +5,7 @@ import {
 } from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {Link, useSearchParams} from "react-router-dom";
-import {useRadarrProfiles, useSonarrProfiles} from "../../hooks/useDiscover.ts";
+import {useRadarrProfiles, useSonarrProfiles} from "@playarr/core";
 import {useDecideRequest, useMyRequests, useRequestLimits, useRequests, useSetRequestLimit} from "../../hooks/useRequests.ts";
 import type {RequestLimit, RequestOptions, RequestStatus, TitleRequest} from "../../lib/requests.ts";
 import {tmdbImage} from "../../lib/utils.ts";

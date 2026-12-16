@@ -19,7 +19,7 @@ import {
 import {Icon} from "@iconify-icon/react";
 import {useArrHistory, useMarkFailed} from "../../hooks/useArr.ts";
 import {ARR_NAME, type ArrService, arrPoster, type HistoryFilter} from "../../lib/arr.ts";
-import type {ArrHistoryRecord} from "../../lib/types.ts";
+import type {ArrHistoryRecord} from "@playarr/core";
 
 type Tone = "primary" | "success" | "danger" | "default" | "warning";
 

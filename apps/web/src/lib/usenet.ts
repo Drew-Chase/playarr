@@ -1,4 +1,4 @@
-import {api, ApiError} from "./api.ts";
+import {api, ApiError} from "@playarr/core";
 
 /* Playarr's own Usenet downloader (`/api/usenet`) and indexers
    (`/api/indexers`). Mirrors src-actix/usenet and src-actix/indexers. */

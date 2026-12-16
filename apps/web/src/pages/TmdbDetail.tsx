@@ -10,10 +10,10 @@ import {Button, Chip, Dropdown, DropdownItem, DropdownMenu, DropdownSection, Dro
 import {Icon} from "@iconify-icon/react";
 import {useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
-import {api} from "../lib/api.ts";
+import {api} from "@playarr/core";
 import {formatDuration, tmdbImage} from "../lib/utils.ts";
 import {radarrMovieUrl, sonarrSeriesUrl} from "../lib/serviceLinks.ts";
-import {useRadarrMovieByTmdb, useServiceUrls, useSonarrSeriesByTmdb, useTmdbMovieDetail, useTmdbTvDetail} from "../hooks/useDiscover.ts";
+import {useRadarrMovieByTmdb, useServiceUrls, useSonarrSeriesByTmdb, useTmdbMovieDetail, useTmdbTvDetail} from "@playarr/core";
 import {usePlexByTmdb} from "../hooks/usePlexMatch.ts";
 import {useTmdbLogoById} from "../hooks/useTmdbLogo.ts";
 import RequestAction from "../components/requests/RequestAction.tsx";
@@ -22,8 +22,8 @@ import ManualSearchModal from "../components/discover/ManualSearchModal.tsx";
 import {indexerSearchPath} from "../lib/usenet.ts";
 import TrailerModal from "../components/media/TrailerModal.tsx";
 import {CastRow, DetailHero, DetailPoster, DetailTitle, MetaLine, Summary} from "../components/media/DetailLayout.tsx";
-import type {SonarrSeries, TmdbCrewMember, TmdbSeasonSummary} from "../lib/types.ts";
-import {pickTrailer, tmdbCastPeople} from "../lib/tmdb.ts";
+import type {SonarrSeries, TmdbCrewMember, TmdbSeasonSummary} from "@playarr/core";
+import {pickTrailer, tmdbCastPeople} from "@playarr/core";
 
 function crewNames(crew: TmdbCrewMember[] | undefined, jobs: string[]): string {
     return [...new Set((crew ?? []).filter(c => jobs.includes(c.job)).map(c => c.name))].join(", ");

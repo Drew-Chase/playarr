@@ -4,12 +4,12 @@ import {Icon} from "@iconify-icon/react";
 import {useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
 import {useDeletionPreview} from "../../hooks/useArr.ts";
-import {useSonarrEpisodes} from "../../hooks/useDiscover.ts";
+import {useSonarrEpisodes} from "@playarr/core";
 import {ARR_NAME, arrApi, type ArrService} from "../../lib/arr.ts";
-import {api} from "../../lib/api.ts";
-import {plexApi} from "../../lib/plex.ts";
+import {api} from "@playarr/core";
+import {plexApi} from "@playarr/core";
 import {formatFileSize} from "../../lib/utils.ts";
-import type {PlexMediaItem, RadarrMovie, SonarrSeries} from "../../lib/types.ts";
+import type {PlexMediaItem, RadarrMovie, SonarrSeries} from "@playarr/core";
 
 type ArrChoice = "keep" | "unmonitor" | "remove";
 

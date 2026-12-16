@@ -6,17 +6,17 @@ import {Button, Dropdown, DropdownItem, DropdownMenu, DropdownSection, DropdownT
 import {Icon} from "@iconify-icon/react";
 import {useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
-import {api} from "../lib/api.ts";
+import {api} from "@playarr/core";
 import {tmdbImage} from "../lib/utils.ts";
 import {sonarrSeriesUrl} from "../lib/serviceLinks.ts";
-import {useServiceUrls, useSonarrSeriesByTmdb, useTmdbSeason, useTmdbTvDetail} from "../hooks/useDiscover.ts";
+import {useServiceUrls, useSonarrSeriesByTmdb, useTmdbSeason, useTmdbTvDetail} from "@playarr/core";
 import EpisodeList from "../components/media/EpisodeList.tsx";
 import RequestAction from "../components/requests/RequestAction.tsx";
 import RequestModal from "../components/discover/RequestModal.tsx";
 import ManualSearchModal from "../components/discover/ManualSearchModal.tsx";
 import {BreadcrumbTrail, CastRow, DetailHero, DetailPoster, DetailTitle, MetaLine, Summary} from "../components/media/DetailLayout.tsx";
-import {tmdbCastPeople} from "../lib/tmdb.ts";
-import type {TmdbEpisode} from "../lib/types.ts";
+import {tmdbCastPeople} from "@playarr/core";
+import type {TmdbEpisode} from "@playarr/core";
 
 /** "YYYY-MM-DD" as a local date, so it doesn't shift a day in some time zones. */
 function parseLocalDate(date: string | null): Date | null {
