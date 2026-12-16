@@ -6,6 +6,7 @@ import {formatDuration} from "../../lib/utils.ts";
 import {usePlexLogo} from "../../hooks/usePlexLogo.ts";
 import {DetailTitle} from "./DetailLayout.tsx";
 import StarRating from "./StarRating.tsx";
+import ThemeMusicControl from "./ThemeMusicControl.tsx";
 import {useAuth} from "../../providers/AuthProvider.tsx";
 
 interface MetadataInfoProps {
@@ -47,6 +48,7 @@ export default function MetadataInfo({item}: MetadataInfoProps) {
                         <StarRating item={item}/>
                     </span>
                 )}
+                <ThemeMusicControl item={item}/>
                 {item.viewCount && item.viewCount > 0 && (
                     <span className="text-primary flex items-center gap-1 ml-1">
                         <span className="text-default-300">|</span>

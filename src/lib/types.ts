@@ -199,6 +199,10 @@ export interface PlexMediaItem {
     originallyAvailableAt?: string;
     viewOffset?: number;
     viewCount?: number;
+    /** Theme song paths; seasons and episodes carry their show's. */
+    theme?: string;
+    parentTheme?: string;
+    grandparentTheme?: string;
     /** The signed-in user's own rating, 0–10 (two per star). */
     userRating?: number;
     parentTitle?: string;
