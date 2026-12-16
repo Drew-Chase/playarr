@@ -6049,6 +6049,256 @@
           }
         }
       }
+    },
+    "/metadata/{id}/subtitles": {
+      "get": {
+        "tags": [
+          "Metadata"
+        ],
+        "operationId": "searchSubtitles",
+        "summary": "Search for subtitles online",
+        "description": "Uses the Plex server's own subtitle search. Best match first.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Plex rating key of a movie or episode",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "required": false,
+            "description": "Two-letter language code",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sdh",
+            "in": "query",
+            "required": false,
+            "description": "For the deaf and hard of hearing",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "forced",
+            "in": "query",
+            "required": false,
+            "description": "Only the parts spoken in another language",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Subtitles found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "description": "Pass it to the download endpoint"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "provider": {
+                        "type": "string"
+                      },
+                      "format": {
+                        "type": "string"
+                      },
+                      "downloads": {
+                        "type": "integer"
+                      },
+                      "sdh": {
+                        "type": "boolean"
+                      },
+                      "forced": {
+                        "type": "boolean"
+                      },
+                      "perfectMatch": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a movie or episode, or a wrong value"
+          },
+          "403": {
+            "description": "Needs the subtitles.add permission"
+          }
+        }
+      }
+    },
+    "/metadata/{id}/subtitles/download": {
+      "post": {
+        "tags": [
+          "Metadata"
+        ],
+        "operationId": "downloadSubtitles",
+        "summary": "Add subtitles found online",
+        "description": "Adds a search result to the title, for everyone who watches it. Waits up to ten seconds for Plex to have it.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Plex rating key of a movie or episode",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "key"
+                ],
+                "properties": {
+                  "key": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The new track; null when Plex is still adding it",
+                  "properties": {
+                    "partId": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "streamId": {
+                      "type": "integer",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a movie or episode, or a wrong value"
+          },
+          "403": {
+            "description": "Needs the subtitles.add permission"
+          }
+        }
+      }
+    },
+    "/metadata/{id}/subtitles/upload": {
+      "post": {
+        "tags": [
+          "Metadata"
+        ],
+        "operationId": "uploadSubtitles",
+        "summary": "Upload a subtitle file",
+        "description": "The request body is the file: srt, ass, ssa, vtt or smi, up to 2 MB.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Plex rating key of a movie or episode",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "description": "File name, with its extension",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "required": false,
+            "description": "Two-letter language code",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sdh",
+            "in": "query",
+            "required": false,
+            "description": "For the deaf and hard of hearing",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "forced",
+            "in": "query",
+            "required": false,
+            "description": "Only the parts spoken in another language",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "The new track; null when Plex is still adding it",
+                  "properties": {
+                    "partId": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "streamId": {
+                      "type": "integer",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a movie or episode, or a wrong value"
+          },
+          "403": {
+            "description": "Needs the subtitles.add permission"
+          }
+        }
+      }
     }
   },
   "components": {

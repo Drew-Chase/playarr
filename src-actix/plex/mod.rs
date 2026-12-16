@@ -15,6 +15,7 @@ pub mod shares;
 pub mod smart;
 pub mod statistics;
 pub mod stream;
+pub mod subtitles;
 pub mod tracks;
 pub mod server_settings;
 pub mod history;

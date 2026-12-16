@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 pub enum Permission {
     #[serde(rename = "metadata.edit")]
     MetadataEdit,
+    #[serde(rename = "subtitles.add")]
+    SubtitlesAdd,
     #[serde(rename = "collections.manage")]
     CollectionsManage,
     #[serde(rename = "libraries.manage")]
@@ -41,6 +43,7 @@ use Permission::*;
 /// Every permission, in the order the roles editor lists them.
 pub const ALL: &[Permission] = &[
     MetadataEdit,
+    SubtitlesAdd,
     CollectionsManage,
     LibrariesManage,
     LibrariesEdit,
@@ -60,6 +63,7 @@ impl Permission {
     pub fn key(self) -> &'static str {
         match self {
             MetadataEdit => "metadata.edit",
+            SubtitlesAdd => "subtitles.add",
             CollectionsManage => "collections.manage",
             LibrariesManage => "libraries.manage",
             LibrariesEdit => "libraries.edit",
@@ -84,6 +88,7 @@ impl Permission {
     pub fn label(self) -> &'static str {
         match self {
             MetadataEdit => "Edit metadata and artwork",
+            SubtitlesAdd => "Add subtitles",
             CollectionsManage => "Manage collections",
             LibrariesManage => "Scan and refresh libraries",
             LibrariesEdit => "Add, change and remove libraries",
@@ -105,6 +110,7 @@ impl Permission {
             MetadataEdit => {
                 "Fix matches, edit details, choose posters and change a title's advanced settings."
             }
+            SubtitlesAdd => "Find subtitles online or upload them, for everyone who watches a title.",
             CollectionsManage => "Create and delete collections and change what is in them.",
             LibrariesManage => "Scan, refresh, analyze and empty the trash of libraries, clean bundles and optimize the Plex database.",
             LibrariesEdit => {
@@ -130,7 +136,7 @@ impl Permission {
     /// Section of the roles editor.
     pub fn group(self) -> &'static str {
         match self {
-            MetadataEdit | CollectionsManage | LibrariesManage | LibrariesEdit | MediaDelete => {
+            MetadataEdit | SubtitlesAdd | CollectionsManage | LibrariesManage | LibrariesEdit | MediaDelete => {
                 "Library"
             },
             ArrRequest | ArrManage | DownloadsManage | IndexersSearch | ActivityView => "Downloads",
@@ -171,6 +177,7 @@ pub const PRESETS: &[Preset] = &[
         description: "Looks after the library and downloads, without settings or user access.",
         permissions: &[
             MetadataEdit,
+            SubtitlesAdd,
             CollectionsManage,
             LibrariesManage,
             ArrRequest,

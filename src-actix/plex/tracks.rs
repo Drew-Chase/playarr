@@ -40,6 +40,58 @@ pub struct Languages {
     sdh: bool,
 }
 
+/// Three-letter codes (ISO 639-2, both variants) of the languages to choose from.
+const THREE_LETTERS: &[(&str, &str)] = &[
+    ("ara", "ar"),
+    ("bul", "bg"),
+    ("ben", "bn"),
+    ("bos", "bs"),
+    ("cat", "ca"),
+    ("ces", "cs"), ("cze", "cs"),
+    ("dan", "da"),
+    ("deu", "de"), ("ger", "de"),
+    ("ell", "el"), ("gre", "el"),
+    ("eng", "en"),
+    ("spa", "es"),
+    ("est", "et"),
+    ("fas", "fa"), ("per", "fa"),
+    ("fin", "fi"),
+    ("fra", "fr"), ("fre", "fr"),
+    ("heb", "he"),
+    ("hin", "hi"),
+    ("hrv", "hr"),
+    ("hun", "hu"),
+    ("ind", "id"),
+    ("isl", "is"), ("ice", "is"),
+    ("ita", "it"),
+    ("jpn", "ja"),
+    ("kor", "ko"),
+    ("lit", "lt"),
+    ("lav", "lv"),
+    ("mkd", "mk"), ("mac", "mk"),
+    ("msa", "ms"), ("may", "ms"),
+    ("nld", "nl"), ("dut", "nl"),
+    ("nor", "no"), ("nob", "no"),
+    ("pol", "pl"),
+    ("por", "pt"), ("pob", "pt"),
+    ("ron", "ro"), ("rum", "ro"),
+    ("rus", "ru"),
+    ("slk", "sk"), ("slo", "sk"),
+    ("slv", "sl"),
+    ("sqi", "sq"), ("alb", "sq"),
+    ("srp", "sr"),
+    ("swe", "sv"),
+    ("tam", "ta"),
+    ("tel", "te"),
+    ("tha", "th"),
+    ("tgl", "tl"), ("fil", "tl"),
+    ("tur", "tr"),
+    ("ukr", "uk"),
+    ("urd", "ur"),
+    ("vie", "vi"),
+    ("zho", "zh"), ("chi", "zh"),
+];
+
 /// Which of a file's tracks the viewer picked by hand.
 #[derive(Default, Debug, Clone, Copy)]
 struct Picked {
@@ -48,7 +100,9 @@ struct Picked {
 }
 
 fn language(stream: &Value) -> Option<&str> {
-    stream["languageTag"].as_str()?.split('-').next()
+    let tag = stream["languageTag"].as_str()?.split('-').next()?;
+    // Tracks that were downloaded or uploaded may carry a three-letter tag
+    Some(THREE_LETTERS.iter().find(|(three, _)| *three == tag).map_or(tag, |(_, two)| two))
 }
 
 fn titled(stream: &Value, words: &[&str]) -> bool {
@@ -249,6 +303,7 @@ mod tests {
         assert_eq!(wanted(&selected, &manual, Picked::default()).1, Some(0));
         let sdh = Languages { sdh: true, ..prefs(None, Some("en"), Some(Mode::Always)) };
         assert_eq!(wanted(&file(), &sdh, Picked::default()).1, Some(12));
+        assert_eq!(language(&json!({ "languageTag": "fre" })), Some("fr"));
     }
 
     #[test]

@@ -4179,3 +4179,45 @@ async fn videos_start_in_the_viewers_languages_until_a_track_is_picked() {
     let picked: Value = test::call_and_read_body_json(&app, play()).await;
     assert_eq!(picked["type"], "direct");
 }
+
+#[actix_rt::test]
+async fn subtitles_are_searched_downloaded_and_uploaded_with_the_permission() {
+    let server = MockServer::start().await;
+    let item = |subs: Vec<Value>| json!({ "MediaContainer": { "Metadata": [{ "ratingKey": "50", "type": "movie", "Media": [{ "id": 1, "Part": [{ "id": 11, "Stream": subs }] }] }] } });
+    let sub = |id: u64| json!({ "id": id, "streamType": 3, "codec": "srt" });
+    // Plex has the new track from the second look on.
+    Mock::given(method("GET")).and(path("/library/metadata/50"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(item(vec![sub(3)]))).up_to_n_times(1).with_priority(1).mount(&server).await;
+    Mock::given(method("GET")).and(path("/library/metadata/50"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(item(vec![sub(3), sub(4)]))).with_priority(2).mount(&server).await;
+    Mock::given(method("PUT")).and(path("/library/metadata/50/subtitles")).and(query_param("key", "/library/streams/77"))
+        .and(header("X-Plex-Token", "admin-token"))
+        .respond_with(ResponseTemplate::new(200)).expect(1).mount(&server).await;
+    Mock::given(method("GET")).and(path("/library/metadata/50/subtitles")).and(query_param("language", "fr")).and(query_param("hearingImpaired", "1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Stream": [{ "key": "/library/streams/77", "title": "A", "providerTitle": "OpenSubtitles", "codec": "srt", "score": "12" }] } })))
+        .mount(&server).await;
+    Mock::given(method("POST")).and(path("/library/metadata/50/subtitles")).and(query_param("format", "srt")).and(query_param("title", "a.SRT")).and(query_param("language", "fr"))
+        .respond_with(ResponseTemplate::new(200)).expect(1).mount(&server).await;
+    let app = test_app!(mock_config(&server.uri(), "admin-token"));
+
+    let post = |uri: &str| test::TestRequest::post().uri(uri);
+    let resp = test::call_service(&app, post("/api/metadata/50/subtitles/download").cookie(shared_user_cookie()).set_json(json!({ "key": "/library/streams/77" })).to_request()).await;
+    assert_eq!(resp.status(), 403);
+
+    let resp = test::call_service(&app, post("/api/metadata/50/subtitles/download").cookie(admin_cookie()).set_json(json!({ "key": "/library/sections" })).to_request()).await;
+    assert_eq!(resp.status(), 400);
+    let added: Value = test::call_and_read_body_json(&app, post("/api/metadata/50/subtitles/download").cookie(admin_cookie()).set_json(json!({ "key": "/library/streams/77" })).to_request()).await;
+    assert_eq!(added, json!({ "partId": 11, "streamId": 4 }));
+
+    let found: Value = test::call_and_read_body_json(&app, test::TestRequest::get().cookie(admin_cookie()).uri("/api/metadata/50/subtitles?language=fr&sdh=true&forced=false").to_request()).await;
+    assert_eq!(found[0]["key"], "/library/streams/77");
+    assert_eq!(found[0]["downloads"], 12);
+
+    for (uri, body) in [("name=a.exe&language=fr", "1"), ("name=a.srt&language=fr", "a\0b"), ("name=a.srt&language=french", "1")] {
+        let resp = test::call_service(&app, post(&format!("/api/metadata/50/subtitles/upload?{uri}")).cookie(admin_cookie()).set_payload(body).to_request()).await;
+        assert_eq!(resp.status(), 400, "{uri}");
+    }
+    // Nothing new ever appears here, so this doesn't wait for the answer.
+    let upload = post("/api/metadata/50/subtitles/upload?name=a.SRT&language=fr").cookie(admin_cookie()).set_payload("1\n00:00:01,000 --> 00:00:02,000\nHi").to_request();
+    let _ = tokio::time::timeout(std::time::Duration::from_millis(400), test::call_service(&app, upload)).await;
+}
