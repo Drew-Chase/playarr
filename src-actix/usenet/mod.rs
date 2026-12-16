@@ -4,6 +4,9 @@
 //! - `nzb`, `queue`, `jobs`: NZBs, the job queue and history (SQLite)
 //! - `engine`, `yenc`: fetching, decoding and writing articles
 //! - `postproc`: verify, repair, unpack and move finished jobs
+//! - `cleanup`: names files that lost theirs, removes samples and spots
+//!   unwanted files
+//! - `script`: runs scripts after a job, as SABnzbd does
 //! - `folders`: free space, permissions, leftovers, and whether Sonarr and
 //!   Radarr can read the finished folder
 //! - `settings`: servers, categories, folders and post-processing (in
@@ -11,6 +14,7 @@
 //! - `endpoints`: `/api/usenet/...` for the UI
 //! - `sabapi`: the SABnzbd-compatible API at `/sabnzbd/api` for Sonarr and Radarr
 
+pub mod cleanup;
 pub mod endpoints;
 pub mod engine;
 pub mod failure;
@@ -23,6 +27,7 @@ pub mod pool;
 pub mod postproc;
 pub mod queue;
 pub mod sabapi;
+pub mod script;
 pub mod settings;
 #[cfg(test)]
 mod tests;

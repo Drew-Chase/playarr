@@ -35,7 +35,9 @@ pub async fn harness(
         incomplete_dir: base.join("incomplete").to_string_lossy().into(),
         ..Default::default()
     };
-    // Tests run without par2/7z unless a test sets them up.
+    // Tests run without par2/7z unless a test sets them up, and expect the
+    // names they post.
+    usenet_cfg.post.deobfuscate = false;
     usenet_cfg.post.check_availability = false;
     tweak(&mut usenet_cfg);
     let config = Arc::new(RwLock::new(AppConfig {
@@ -430,4 +432,157 @@ async fn downloads_stop_once_missing_data_exceeds_the_recovery_data() {
         "{:?}",
         done.fail_message
     );
+}
+
+/// Serve files as one job and wait for its end.
+async fn run_job(
+    name: &str,
+    files: &[(&str, Vec<u8>)],
+    tweak: impl FnOnce(&mut UsenetConfig),
+) -> (Harness, HistoryItem) {
+    let mut served = HashMap::new();
+    let mut listed = Vec::new();
+    for (i, (file, data)) in files.iter().enumerate() {
+        let parts = articles(file, data, 50_000, &format!("f{i}"));
+        listed.push((
+            *file,
+            parts
+                .iter()
+                .map(|(id, b)| (id.clone(), b.len() as u64))
+                .collect::<Vec<_>>(),
+        ));
+        served.extend(parts);
+    }
+    let srv = test_server::start(served, None).await;
+    let h = harness(vec![test_server::config(srv.port)], tweak).await;
+    let listed: Vec<(&str, Vec<(&str, u64)>)> =
+        listed.iter().map(|(n, s)| (*n, as_ref(s))).collect();
+    let id = h
+        .usenet
+        .add_job(NewJob {
+            data: nzb::build(&listed, None),
+            filename: Some(format!("{name}.nzb")),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let done = wait_finished(&h.usenet, &id, 20).await;
+    (h, done)
+}
+
+#[actix_web::test]
+async fn obfuscated_jobs_get_their_names_back() {
+    let video = [&[0x1a, 0x45, 0xdf, 0xa3][..], &[7; 9000]].concat();
+    // The par2 index has no extension either, and knows the file's real name
+    let index = super::par2::build::index(&[("b082fa0beaa644d3aa01045d5b8d0b36.mkv", &video)], 4096);
+    let files = [("f00dfeedfacecafe", video.clone()), ("deadbeefdeadbeef", index)];
+    let (_h, done) = run_job("Film.2020.1080p", &files, |c| c.post.deobfuscate = true).await;
+    assert_eq!(done.status, JobStatus::Completed, "{:?}", done.fail_message);
+    let storage = PathBuf::from(done.storage.unwrap());
+    assert_eq!(
+        std::fs::read(storage.join("Film.2020.1080p.mkv")).unwrap(),
+        video,
+        "{:?}",
+        done.post_log
+    );
+}
+
+#[actix_web::test]
+async fn unwanted_files_fail_the_job_or_are_deleted() {
+    use crate::config::models::UnwantedAction;
+    let files = [("Film.mkv", vec![1; 5000]), ("codec.exe", vec![2; 100])];
+    let (_h, done) = run_job("Film", &files, |_| {}).await;
+    assert_eq!(done.status, JobStatus::Failed);
+    assert!(done.fail_message.unwrap().contains("codec.exe"));
+    let (_h, done) = run_job("Film", &files, |c| {
+        c.post.unwanted_action = UnwantedAction::Delete
+    })
+    .await;
+    assert_eq!(done.status, JobStatus::Completed, "{:?}", done.fail_message);
+    let storage = PathBuf::from(done.storage.unwrap());
+    assert_eq!(super::unpack::list_files(&storage), ["Film.mkv"]);
+}
+
+#[actix_web::test]
+async fn archives_are_judged_by_their_contents_before_unpacking() {
+    let tools = super::unpack::Tools::find("", "");
+    let Some(sz) = tools.sevenzip.clone() else {
+        eprintln!("7z not installed; skipping");
+        return;
+    };
+    let work = std::env::temp_dir().join(format!("playarr-insp-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::write(work.join("film.mkv"), vec![3; 400]).unwrap();
+    std::fs::write(work.join("film.lnk"), vec![3; 400]).unwrap();
+    for (archive, file, extra) in [
+        ("open.7z", "film.lnk", vec![]),
+        ("locked.7z", "film.mkv", vec!["-psecret"]),
+        ("sealed.7z", "film.mkv", vec!["-psecret", "-mhe=on"]),
+    ] {
+        let ok = std::process::Command::new(&sz)
+            .arg("a")
+            .args(extra)
+            .args([archive, file])
+            .current_dir(&work)
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok);
+    }
+    let look = async |name: &str, passwords: &[String]| {
+        let set = super::unpack::archive_sets(&[name.to_string()]).remove(0);
+        super::unpack::inspect(&tools, &set, &work, passwords)
+            .await
+            .unwrap()
+    };
+    assert_eq!(look("open.7z", &[]).await.names, ["film.lnk"]);
+    assert!(look("locked.7z", &[]).await.locked);
+    assert!(!look("locked.7z", &["maybe".into()]).await.locked);
+    assert!(look("sealed.7z", &["wrong".into()]).await.locked);
+    let opened = look("sealed.7z", &["wrong".into(), "secret".into()]).await;
+    assert_eq!((opened.names, opened.locked), (vec!["film.mkv".to_string()], false));
+    std::fs::remove_dir_all(work).unwrap();
+}
+
+#[cfg(unix)]
+#[actix_web::test]
+async fn scripts_get_sabnzbds_arguments_and_variables() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("playarr-script-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let script = dir.join("after.sh");
+    std::fs::write(
+        &script,
+        "#!/bin/sh\necho \"n=$# cat=$5 status=$7\"\necho \"$SAB_FINAL_NAME|$SAB_PP_STATUS|$SAB_FAIL_MSG\"\n[ \"$1\" = \"$SAB_COMPLETE_DIR\" ] || exit 9\nexit $CODE\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = script.to_string_lossy().into_owned();
+    let good = [("Film.mkv", vec![1; 500])];
+    let (_h, done) = run_job("My $(film)", &good, |c| c.post.script = path.clone()).await;
+    assert_eq!(done.status, JobStatus::Completed);
+    let step = done.post_log.iter().find(|s| s.stage == "script").unwrap();
+    assert!(step.ok, "{step:?}");
+    assert_eq!(step.output.as_deref(), Some("n=8 cat= status=0\nMy $(film)|0|"));
+
+    // For failed jobs only when asked to, with the reason
+    let bad = [("Film.exe", vec![1; 500]), ("Film.mkv", vec![1; 500])];
+    let (_h, done) = run_job("Bad", &bad, |c| {
+        c.post.script = path.clone();
+        c.post.script_on_failure = true;
+    })
+    .await;
+    assert_eq!(done.status, JobStatus::Failed);
+
+    // A failing script fails the job when set to, and the files stay
+    std::fs::write(&script, "#!/bin/sh\nexit 3\n").unwrap();
+    let (_h, done) = run_job("Film", &good, |c| {
+        c.post.script = path.clone();
+        c.post.script_can_fail = true;
+    })
+    .await;
+    assert_eq!(done.status, JobStatus::Failed);
+    assert!(PathBuf::from(done.storage.unwrap()).join("Film.mkv").exists());
+    std::fs::remove_dir_all(dir).unwrap();
 }

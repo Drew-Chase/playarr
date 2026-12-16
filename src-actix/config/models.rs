@@ -284,6 +284,56 @@ pub struct PostProcessingConfig {
     /// Keep the files of failed jobs (otherwise they are deleted).
     #[serde(default)]
     pub keep_failed_files: bool,
+    /// Name a job's main file after the job when its own name is random.
+    #[serde(default = "default_true")]
+    pub deobfuscate: bool,
+    /// Delete sample videos.
+    #[serde(default)]
+    pub remove_samples: bool,
+    /// File extensions that don't belong in a download, without the dot.
+    #[serde(default = "default_unwanted_extensions")]
+    pub unwanted_extensions: Vec<String>,
+    #[serde(default)]
+    pub unwanted_action: UnwantedAction,
+    /// Fail a job as soon as its archive turns out to be encrypted and no
+    /// password is known.
+    #[serde(default = "default_true")]
+    pub abort_encrypted: bool,
+    /// Script for jobs whose category has none of its own.
+    #[serde(default)]
+    pub script: String,
+    /// Run the script for failed jobs too.
+    #[serde(default)]
+    pub script_on_failure: bool,
+    /// A script that fails makes its job failed.
+    #[serde(default)]
+    pub script_can_fail: bool,
+    #[serde(default = "default_script_timeout")]
+    pub script_timeout_minutes: u32,
+}
+
+/// What happens to a job with unwanted files in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum UnwantedAction {
+    /// The job fails, so Sonarr and Radarr look for another release.
+    #[default]
+    Fail,
+    Delete,
+    Off,
+}
+
+fn default_unwanted_extensions() -> Vec<String> {
+    [
+        "exe", "com", "scr", "pif", "lnk", "bat", "cmd", "vbs", "vbe", "js", "jse", "wsf", "hta",
+        "ps1", "msi", "dll", "jar", "apk", "dmg",
+    ]
+    .map(str::to_string)
+    .to_vec()
+}
+
+fn default_script_timeout() -> u32 {
+    60
 }
 
 impl Default for PostProcessingConfig {
@@ -299,6 +349,15 @@ impl Default for PostProcessingConfig {
             abort_unrecoverable: true,
             check_availability: true,
             keep_failed_files: false,
+            deobfuscate: true,
+            remove_samples: false,
+            unwanted_extensions: default_unwanted_extensions(),
+            unwanted_action: UnwantedAction::default(),
+            abort_encrypted: true,
+            script: String::new(),
+            script_on_failure: false,
+            script_can_fail: false,
+            script_timeout_minutes: default_script_timeout(),
         }
     }
 }

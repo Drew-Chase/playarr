@@ -151,8 +151,7 @@ impl Usenet {
         match verdict {
             Some(reason) => {
                 info!("Availability check failed: {reason}");
-                self.finish(&id, JobStatus::Failed, Some(reason), None)
-                    .await;
+                self.fail(&id, reason, -1).await;
             }
             None => {
                 if let Ok(mut q) = self.queue.lock()

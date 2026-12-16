@@ -260,6 +260,21 @@ pub struct PostStep {
     pub message: String,
     pub ok: bool,
     pub at: i64,
+    /// What a script printed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
+}
+
+impl PostStep {
+    pub fn new(stage: &str, message: impl Into<String>, ok: bool) -> Self {
+        Self {
+            stage: stage.to_string(),
+            message: message.into(),
+            ok,
+            at: chrono::Utc::now().timestamp(),
+            output: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -286,6 +301,8 @@ pub struct Job {
     pub unpacked_sets: HashSet<String>,
     /// Archive sets a direct unpack was started for (not stored).
     pub direct_tried: HashSet<String>,
+    /// Names and archives already checked for unwanted files (not stored).
+    pub screened: HashSet<String>,
     /// par2 block size, once the index has been read (not stored).
     pub par2_slice: Option<u64>,
     /// Check article availability before downloading (not stored).
@@ -326,12 +343,7 @@ impl Job {
     }
 
     pub fn log(&mut self, stage: &str, message: impl Into<String>, ok: bool) {
-        self.post_log.push(PostStep {
-            stage: stage.to_string(),
-            message: message.into(),
-            ok,
-            at: chrono::Utc::now().timestamp(),
-        });
+        self.post_log.push(PostStep::new(stage, message, ok));
     }
 }
 
@@ -553,6 +565,7 @@ impl Queue {
             fail_message: None,
             unpacked_sets: HashSet::new(),
             direct_tried: HashSet::new(),
+            screened: HashSet::new(),
             needs_check: cfg.post.check_availability,
             par2_slice: None,
             waiting: None,
@@ -885,6 +898,7 @@ pub fn load_active(c: &rusqlite::Connection) -> rusqlite::Result<Vec<Job>> {
             fail_message: fail,
             unpacked_sets: HashSet::new(),
             direct_tried: HashSet::new(),
+            screened: HashSet::new(),
             needs_check: false,
             par2_slice: None,
             waiting: None,

@@ -6,10 +6,12 @@ use std::path::{Path, PathBuf};
 use log::{info, warn};
 
 use super::Usenet;
+use super::cleanup;
 use super::par2::{self, Par2Status};
 use super::queue::{self, FileKind, JobStatus};
+use super::script::Finished;
 use super::unpack;
-use crate::config::models::UsenetConfig;
+use crate::config::models::{UnwantedAction, UsenetConfig};
 
 enum Par2Result {
     Verified,
@@ -26,6 +28,12 @@ pub(crate) enum Outcome {
     },
     Failed {
         reason: String,
+        /// For scripts: 1 verification failed, 2 unpacking failed, -1 another failure.
+        code: i32,
+    },
+    /// Finished, but its script says it failed.
+    ScriptFailed {
+        storage: PathBuf,
     },
     /// More files are needed (par2 recovery volumes): back to downloading.
     NeedsMore,
@@ -51,10 +59,12 @@ impl Usenet {
                 self.finish(&id, JobStatus::Completed, None, Some(storage))
                     .await
             }
-            Outcome::Failed { reason } => {
-                self.finish(&id, JobStatus::Failed, Some(reason), None)
+            Outcome::ScriptFailed { storage } => {
+                let reason = "The script after the download failed".to_string();
+                self.finish(&id, JobStatus::Failed, Some(reason), Some(storage))
                     .await
             }
+            Outcome::Failed { reason, code } => self.fail(&id, reason, code).await,
         }
         if let Ok(mut r) = self.engine.post_running.lock() {
             r.remove(&id);
@@ -62,6 +72,27 @@ impl Usenet {
         if let Ok(mut m) = self.par2.lock() {
             m.remove(&id);
         }
+    }
+
+    /// Fail a job: its script runs first when it wants failures too.
+    pub(crate) async fn fail(&self, id: &str, reason: String, code: i32) {
+        let cfg = self.usenet_config();
+        let dir = self
+            .queue
+            .lock()
+            .ok()
+            .and_then(|q| q.get(id).map(|j| j.work_dir.clone()));
+        if cfg.post.script_on_failure
+            && let Some(dir) = dir.filter(|d| d.exists())
+        {
+            let finished = Finished {
+                dir: &dir,
+                status: code,
+                fail_message: &reason,
+            };
+            self.run_script(id, &cfg, finished).await;
+        }
+        self.finish(id, JobStatus::Failed, Some(reason), None).await;
     }
 
     pub(crate) fn set_status(&self, id: &str, status: JobStatus) {
@@ -99,11 +130,13 @@ impl Usenet {
         }) else {
             return Outcome::Failed {
                 reason: "The job disappeared from the queue".into(),
+                code: -1,
             };
         };
         if !work_dir.exists() {
             return Outcome::Failed {
                 reason: "Nothing was downloaded".into(),
+                code: 1,
             };
         }
         if missing > 0 {
@@ -115,6 +148,7 @@ impl Usenet {
             );
         }
 
+        self.name_par2(id, &work_dir).await;
         match self.par2_stage(id, &work_dir, &cfg).await {
             Par2Result::Verified => {}
             Par2Result::Repaired => {
@@ -131,17 +165,22 @@ impl Usenet {
                         reason: format!(
                             "{missing} article(s) are missing and there is no par2 to repair them"
                         ),
+                        code: 1,
                     };
                 }
             }
             Par2Result::NeedsMore => return Outcome::NeedsMore,
-            Par2Result::Failed(reason) => return Outcome::Failed { reason },
+            Par2Result::Failed(reason) => return Outcome::Failed { reason, code: 1 },
         }
 
         if let Err(reason) = self.unpack_stage(id, &work_dir, &cfg).await {
             return Outcome::Failed {
                 reason: format!("Unpacking failed: {reason}"),
+                code: 2,
             };
+        }
+        if let Err(reason) = self.tidy_stage(id, &work_dir, &name, &cfg).await {
+            return Outcome::Failed { reason, code: -1 };
         }
 
         self.set_status(id, JobStatus::Moving);
@@ -154,11 +193,13 @@ impl Usenet {
             Ok(Err(e)) => {
                 return Outcome::Failed {
                     reason: format!("Moving to the completed folder failed: {e}"),
+                    code: -1,
                 };
             }
             Err(e) => {
                 return Outcome::Failed {
                     reason: format!("Moving failed: {e}"),
+                    code: -1,
                 };
             }
         };
@@ -172,8 +213,156 @@ impl Usenet {
                 self.log_step(id, "move", format!("Setting permissions failed: {e}"), false);
             }
         }
-        self.script_stage(id, &cfg, &category, &storage).await;
+        let finished = Finished {
+            dir: &storage,
+            status: 0,
+            fail_message: "",
+        };
+        if !self.run_script(id, &cfg, finished).await && cfg.post.script_can_fail {
+            return Outcome::ScriptFailed { storage };
+        }
         Outcome::Completed { storage }
+    }
+
+    /// Obfuscated posts can hide the par2 files' extension too.
+    async fn name_par2(&self, id: &str, dir: &Path) {
+        let names: Vec<(usize, String)> = self
+            .queue
+            .lock()
+            .ok()
+            .and_then(|q| {
+                q.get(id).map(|j| {
+                    j.files
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, f)| f.kind == FileKind::Data)
+                        .map(|(i, f)| (i, f.name.clone()))
+                        .collect()
+                })
+            })
+            .unwrap_or_default();
+        let dir = dir.to_path_buf();
+        let found = tokio::task::spawn_blocking(move || cleanup::name_par2_files(&dir, &names))
+            .await
+            .unwrap_or_default();
+        if found.is_empty() {
+            return;
+        }
+        self.log_step(
+            id,
+            "verify",
+            format!("Found {} par2 file(s) by their contents", found.len()),
+            true,
+        );
+        if let Ok(mut q) = self.queue.lock()
+            && let Some(job) = q.get_mut(id)
+        {
+            for (i, name, kind) in found {
+                if let Some(f) = job.files.get_mut(i) {
+                    f.name = name;
+                    f.kind = kind;
+                }
+            }
+        }
+    }
+
+    /// After unpacking: deal with unwanted files and samples, and give an
+    /// obfuscated main file the job's name.
+    async fn tidy_stage(
+        &self,
+        id: &str,
+        dir: &Path,
+        name: &str,
+        cfg: &UsenetConfig,
+    ) -> Result<(), String> {
+        let (post, dir, name) = (cfg.post.clone(), dir.to_path_buf(), name.to_string());
+        let steps = tokio::task::spawn_blocking(move || {
+            let mut steps = Vec::new();
+            if post.unwanted_action != UnwantedAction::Off {
+                let unwanted: Vec<PathBuf> = cleanup::all_files(&dir)
+                    .into_iter()
+                    .map(|(p, _)| p)
+                    .filter(|p| {
+                        cleanup::is_unwanted(&p.to_string_lossy(), &post.unwanted_extensions)
+                    })
+                    .collect();
+                if let Some(first) = unwanted.first() {
+                    let shown = first.strip_prefix(&dir).unwrap_or(first).display();
+                    if post.unwanted_action == UnwantedAction::Fail {
+                        return Err(format!("It contains an unwanted file: {shown}"));
+                    }
+                    for p in &unwanted {
+                        std::fs::remove_file(p).map_err(|e| format!("Deleting {shown}: {e}"))?;
+                    }
+                    steps.push(format!("Deleted {} unwanted file(s)", unwanted.len()));
+                }
+            }
+            if post.remove_samples {
+                let n = cleanup::remove_samples(&dir);
+                if n > 0 {
+                    steps.push(format!("Deleted {n} sample(s)"));
+                }
+            }
+            if post.deobfuscate
+                && let Some((old, new)) = cleanup::deobfuscate(&dir, &name)
+            {
+                steps.push(format!("Renamed {old} to {new}"));
+            }
+            Ok(steps)
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+        for step in steps {
+            self.log_step(id, "clean up", step, true);
+        }
+        Ok(())
+    }
+
+    /// Look inside an archive's first volume while the rest downloads: an
+    /// encrypted one without a known password, or one with unwanted files,
+    /// fails the job now instead of after the whole download.
+    pub(crate) async fn inspect(&self, id: String, set: unpack::ArchiveSet, dir: PathBuf) {
+        let cfg = self.usenet_config();
+        let tools = unpack::Tools::find(&cfg.post.sevenzip_path, &cfg.post.unrar_path);
+        let passwords = self.passwords(&id, &cfg);
+        let Some(found) = unpack::inspect(&tools, &set, &dir, &passwords).await else {
+            return;
+        };
+        let unwanted = (cfg.post.unwanted_action == UnwantedAction::Fail)
+            .then(|| {
+                found
+                    .names
+                    .iter()
+                    .find(|n| cleanup::is_unwanted(n, &cfg.post.unwanted_extensions))
+            })
+            .flatten();
+        let reason = if let Some(name) = unwanted {
+            format!("It contains an unwanted file: {name}")
+        } else if found.locked && cfg.post.unpack && cfg.post.abort_encrypted {
+            if passwords.is_empty() {
+                format!("{} is encrypted and no password is known", set.first)
+            } else {
+                format!("{} is encrypted and no known password opens it", set.first)
+            }
+        } else {
+            return;
+        };
+        let stopped = self.queue.lock().is_ok_and(|mut q| {
+            q.get_mut(&id).is_some_and(|job| {
+                // Past downloading, unpacking reports the same problem
+                let early = matches!(
+                    job.status,
+                    JobStatus::Queued | JobStatus::Paused | JobStatus::Downloading
+                );
+                if early {
+                    job.status = JobStatus::Failed;
+                }
+                early
+            })
+        });
+        if stopped {
+            self.fail(&id, reason, 2).await;
+        }
     }
 
     /// Passwords to try: the job's own, then the configured list.
@@ -196,6 +385,14 @@ impl Usenet {
     async fn unpack_stage(&self, id: &str, dir: &Path, cfg: &UsenetConfig) -> Result<(), String> {
         if !cfg.post.unpack {
             return Ok(());
+        }
+        let target = dir.to_path_buf();
+        let named = tokio::task::spawn_blocking(move || cleanup::name_archives(&target))
+            .await
+            .unwrap_or_default();
+        if !named.is_empty() {
+            let message = format!("Found {} archive(s) by their contents", named.len());
+            self.log_step(id, "unpack", message, true);
         }
         // Let a direct unpack that is still running finish first.
         let _direct = self.engine.direct_lock.lock().await;
@@ -316,66 +513,6 @@ impl Usenet {
                 true,
             );
             job.dirty = true;
-        }
-    }
-
-    /// Run the category's script with the job folder, name, category and
-    /// status (0). Its result is logged; it doesn't change the job's status.
-    async fn script_stage(&self, id: &str, cfg: &UsenetConfig, category: &str, storage: &Path) {
-        let Some(script) = cfg
-            .categories
-            .iter()
-            .find(|c| c.name == category)
-            .map(|c| c.script.trim().to_string())
-            .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("none"))
-        else {
-            return;
-        };
-        self.set_status(id, JobStatus::Running);
-        let name = self
-            .queue
-            .lock()
-            .ok()
-            .and_then(|q| q.get(id).map(|j| j.name.clone()))
-            .unwrap_or_default();
-        let run = tokio::process::Command::new(&script)
-            .arg(storage)
-            .arg(&name)
-            .arg(category)
-            .arg("0")
-            .current_dir(storage)
-            .stdin(std::process::Stdio::null())
-            .kill_on_drop(true)
-            .output();
-        match tokio::time::timeout(std::time::Duration::from_secs(3600), run).await {
-            Ok(Ok(out)) => {
-                let text = String::from_utf8_lossy(&out.stdout);
-                let last = text
-                    .lines()
-                    .map(str::trim)
-                    .rfind(|l| !l.is_empty())
-                    .unwrap_or("")
-                    .to_string();
-                self.log_step(
-                    id,
-                    "script",
-                    if out.status.success() {
-                        format!("Script finished. {last}")
-                    } else {
-                        format!("Script failed ({}). {last}", out.status)
-                    },
-                    out.status.success(),
-                );
-            }
-            Ok(Err(e)) => {
-                self.log_step(id, "script", format!("Could not run {script}: {e}"), false)
-            }
-            Err(_) => self.log_step(
-                id,
-                "script",
-                "Script ran for over an hour and was stopped",
-                false,
-            ),
         }
     }
 

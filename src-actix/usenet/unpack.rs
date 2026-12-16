@@ -272,14 +272,7 @@ pub async fn extract(
             String::from_utf8_lossy(&out.stdout),
             String::from_utf8_lossy(&out.stderr)
         );
-        let lower = text.to_lowercase();
-        // unrar exits 11 for a wrong password; 7z says so in its output.
-        let wrong_password = out.status.code() == Some(11)
-            || lower.contains("wrong password")
-            || lower.contains("incorrect password")
-            || lower.contains("enter password")
-            || (lower.contains("encrypted") && lower.contains("cannot open"));
-        if wrong_password {
+        if wrong_password(out.status.code(), &text) {
             last = UnpackError::WrongPassword;
             continue;
         }
@@ -293,6 +286,108 @@ pub async fn extract(
         return Err(UnpackError::Failed(line));
     }
     Err(last)
+}
+
+/// Whether an extractor gave up because of the password. unrar exits 11 for
+/// a wrong one; 7z says so in its output.
+fn wrong_password(code: Option<i32>, text: &str) -> bool {
+    let lower = text.to_lowercase();
+    code == Some(11)
+        || lower.contains("wrong password")
+        || lower.contains("incorrect password")
+        || lower.contains("password is incorrect")
+        || lower.contains("enter password")
+        || (lower.contains("encrypted") && lower.contains("cannot open"))
+}
+
+/// What the first volume of an archive says about the rest.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Contents {
+    pub names: Vec<String>,
+    /// Encrypted, and none of the known passwords can open it.
+    pub locked: bool,
+}
+
+/// List an archive from its first volume, while the others may be missing.
+/// `None` when nothing can be said yet (a split 7z keeps its list at the end).
+pub async fn inspect(
+    tools: &Tools,
+    set: &ArchiveSet,
+    dir: &Path,
+    passwords: &[String],
+) -> Option<Contents> {
+    let use_unrar = set.kind == ArchiveKind::Rar && tools.unrar.is_some();
+    let program = if use_unrar {
+        tools.unrar.as_ref()?
+    } else {
+        tools.sevenzip.as_ref()?
+    };
+    let mut locked = false;
+    for password in std::iter::once("").chain(passwords.iter().map(String::as_str)) {
+        let mut cmd = tokio::process::Command::new(program);
+        if use_unrar {
+            cmd.arg("lt").arg(if password.is_empty() {
+                "-p-".to_string()
+            } else {
+                format!("-p{password}")
+            });
+        } else {
+            cmd.arg("l").arg("-slt").arg(format!("-p{password}"));
+        }
+        let out = cmd
+            .arg(dir.join(&set.first))
+            .current_dir(dir)
+            .stdin(Stdio::null())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .output()
+            .await
+            .ok()?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        let (names, encrypted) = parse_listing(&text, use_unrar);
+        if !names.is_empty() {
+            return Some(Contents {
+                names,
+                // With a password at hand, only extracting tells if it's right
+                locked: encrypted && passwords.is_empty(),
+            });
+        }
+        let all = format!("{text}\n{}", String::from_utf8_lossy(&out.stderr));
+        if !wrong_password(out.status.code(), &all) {
+            return None;
+        }
+        locked = true;
+    }
+    locked.then(|| Contents {
+        names: Vec::new(),
+        locked: true,
+    })
+}
+
+/// File names in a technical listing (`unrar lt`, `7z l -slt`), and whether
+/// any file is encrypted.
+fn parse_listing(text: &str, unrar: bool) -> (Vec<String>, bool) {
+    // 7z describes the archive itself first, above a line of dashes
+    let text = if unrar {
+        text
+    } else {
+        text.split_once("----------").map_or("", |t| t.1)
+    };
+    let mut names = Vec::new();
+    let mut encrypted = false;
+    for line in text.lines() {
+        let Some((key, value)) = line.split_once(if unrar { ": " } else { " = " }) else {
+            continue;
+        };
+        match key.trim() {
+            "Name" if unrar => names.push(value.trim().to_string()),
+            "Path" if !unrar => names.push(value.trim().to_string()),
+            "Flags" if unrar => encrypted |= value.contains("encrypted"),
+            "Encrypted" if !unrar => encrypted |= value.trim() == "+",
+            _ => {}
+        }
+    }
+    (names, encrypted)
 }
 
 /// Move everything in `from` up into `to`, replacing files of the same name,

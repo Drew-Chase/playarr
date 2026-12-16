@@ -22,7 +22,7 @@ use super::Usenet;
 use super::pool::ServerPool;
 use super::queue::{JobStatus, Retry};
 use super::yenc;
-use crate::config::models::UsenetPriority;
+use crate::config::models::{UnwantedAction, UsenetPriority};
 
 /// One article to fetch.
 #[derive(Debug, Clone)]
@@ -154,6 +154,7 @@ impl Usenet {
     fn tick_jobs(&self) {
         let mut ready = Vec::new();
         let mut direct = Vec::new();
+        let mut inspect = Vec::new();
         let mut checks = Vec::new();
         let mut slices = Vec::new();
         let mut failed = Vec::new();
@@ -176,6 +177,34 @@ impl Usenet {
                     job.status = JobStatus::Failed;
                     failed.push((job.id.clone(), reason));
                     continue;
+                }
+                if post.unwanted_action == UnwantedAction::Fail
+                    && matches!(job.status, JobStatus::Queued | JobStatus::Downloading)
+                    && job.screened.insert(String::new())
+                    && let Some(f) = job.files.iter().find(|f| {
+                        super::cleanup::is_unwanted(&f.name, &post.unwanted_extensions)
+                    })
+                {
+                    let reason = format!("It contains an unwanted file: {}", f.name);
+                    job.status = JobStatus::Failed;
+                    failed.push((job.id.clone(), reason));
+                    continue;
+                }
+                if (post.abort_encrypted || post.unwanted_action == UnwantedAction::Fail)
+                    && job.status == JobStatus::Downloading
+                {
+                    let names: Vec<String> = job.files.iter().map(|f| f.name.clone()).collect();
+                    for set in super::unpack::archive_sets(&names) {
+                        let first_in = job.files.iter().any(|f| {
+                            f.name == set.first
+                                && f.is_complete()
+                                && f.missing.count() == 0
+                                && f.inflight.count() == 0
+                        });
+                        if first_in && job.screened.insert(set.key.clone()) {
+                            inspect.push((job.id.clone(), set, job.work_dir.clone()));
+                        }
+                    }
                 }
                 // Read the par2 block size once the index is in, for the
                 // missing-data check.
@@ -257,9 +286,13 @@ impl Usenet {
         }
         for (id, reason) in failed {
             let this = self.clone();
+            actix_web::rt::spawn(async move { this.fail(&id, reason, 1).await });
+        }
+        for (id, set, dir) in inspect {
+            let this = self.clone();
             actix_web::rt::spawn(async move {
-                this.finish(&id, JobStatus::Failed, Some(reason), None)
-                    .await
+                this.flush_writer().await;
+                this.inspect(id, set, dir).await
             });
         }
         for (id, set, dir) in direct {
