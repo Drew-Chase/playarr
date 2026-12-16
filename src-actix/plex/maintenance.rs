@@ -107,7 +107,7 @@ fn metadata_list(body: &Value) -> Vec<Value> {
 }
 
 /// Whether the server allows deleting media (Settings → Library).
-async fn deletion_allowed(plex: &PlexClient) -> Result<bool> {
+pub(crate) async fn deletion_allowed(plex: &PlexClient) -> Result<bool> {
     let prefs = plex.send_json(plex.get("/:/prefs")?).await?;
     Ok(prefs
         .pointer("/MediaContainer/Setting")
@@ -253,7 +253,7 @@ async fn empty_trash(
 }
 
 pub(crate) fn register_items(scope: Scope) -> Scope {
-    scope
+    super::versions::register_items(scope)
         .service(refresh_item)
         .service(analyze_item)
         .service(deletion_preview)
@@ -261,7 +261,7 @@ pub(crate) fn register_items(scope: Scope) -> Scope {
 }
 
 pub(crate) fn register_libraries(scope: Scope) -> Scope {
-    scope
+    super::versions::register_libraries(scope)
         .service(refresh_library)
         .service(analyze_library)
         .service(empty_trash)

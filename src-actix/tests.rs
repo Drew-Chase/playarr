@@ -4803,3 +4803,70 @@ async fn updates_need_the_settings_permission() {
     assert_eq!((&v["version"], &v["release"]["fixed"]), (&json!("1.43.0.1-a"), &json!(["A bug"])));
     assert_eq!(test::call_service(&app, post("/api/updates/plex/install", admin_cookie())).await.status(), 400, "it can't install");
 }
+
+#[actix_rt::test]
+async fn items_are_merged_and_split() {
+    let plex = MockServer::start().await;
+    let movie = |id: &str, section: u32| json!({ "ratingKey": id, "type": "movie", "librarySectionID": section });
+    for (ids, found) in [
+        ("5,6,7", json!([movie("5", 1), movie("6", 1), movie("7", 1)])),
+        ("5,8", json!([movie("5", 1), movie("8", 2)])),
+        ("5,9", json!([movie("5", 1)])),
+    ] {
+        Mock::given(method("GET")).and(path(format!("/library/metadata/{ids}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Metadata": found } }))).mount(&plex).await;
+    }
+    Mock::given(method("PUT")).and(path("/library/metadata/5/merge")).and(query_param("ids", "6,7")).and(header("X-Plex-Token", "admin-token"))
+        .respond_with(ResponseTemplate::new(200)).expect(1).mount(&plex).await;
+    Mock::given(method("PUT")).and(path("/library/metadata/5/split"))
+        .respond_with(ResponseTemplate::new(200)).expect(1).mount(&plex).await;
+    let app = test_app!(mock_config(&plex.uri(), "admin-token"));
+    let merge = |ids: Value, cookie| test::TestRequest::put().uri("/api/metadata/5/merge").cookie(cookie).set_json(json!({ "ids": ids })).to_request();
+    let split = |cookie| test::TestRequest::put().uri("/api/metadata/5/split").cookie(cookie).to_request();
+    assert_eq!(test::call_service(&app, merge(json!(["6"]), shared_user_cookie())).await.status(), 403);
+    assert_eq!(test::call_service(&app, split(shared_user_cookie())).await.status(), 403);
+    assert_eq!(test::call_service(&app, merge(json!(["7", "6", "7"]), admin_cookie())).await.status(), 200);
+    assert_eq!(test::call_service(&app, split(admin_cookie())).await.status(), 200);
+    for (ids, status) in [(json!([]), 400), (json!(["5"]), 400), (json!(["8"]), 400), (json!(["9"]), 404), (json!(["6/x"]), 400)] {
+        assert_eq!(test::call_service(&app, merge(ids.clone(), admin_cookie())).await.status(), status, "{ids}");
+    }
+}
+
+#[actix_rt::test]
+async fn a_version_is_deleted_but_never_the_last() {
+    let plex = MockServer::start().await;
+    Mock::given(method("GET")).and(path("/:/prefs"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(media_deletion_prefs(true))).mount(&plex).await;
+    for (id, media) in [("5", json!([{ "id": 50 }, { "id": 51 }])), ("6", json!([{ "id": 60 }]))] {
+        Mock::given(method("GET")).and(path(format!("/library/metadata/{id}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Metadata": [{ "ratingKey": id, "Media": media }] } }))).mount(&plex).await;
+    }
+    Mock::given(method("DELETE")).and(path("/library/metadata/5/media/51"))
+        .respond_with(ResponseTemplate::new(200)).expect(1).mount(&plex).await;
+    let app = test_app!(mock_config(&plex.uri(), "admin-token"));
+    let delete = |uri: &str, cookie| test::TestRequest::delete().uri(uri).cookie(cookie).to_request();
+    assert_eq!(test::call_service(&app, delete("/api/metadata/5/media/51", shared_user_cookie())).await.status(), 403);
+    for (uri, status) in [("/api/metadata/5/media/51", 200), ("/api/metadata/5/media/99", 404), ("/api/metadata/6/media/60", 400)] {
+        assert_eq!(test::call_service(&app, delete(uri, admin_cookie())).await.status(), status, "{uri}");
+    }
+}
+
+#[actix_rt::test]
+async fn unmatched_and_duplicate_items_are_listed() {
+    let plex = MockServer::start().await;
+    Mock::given(method("GET")).and(path("/library/sections"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Directory": [{ "key": "2", "type": "show" }, { "key": "3", "type": "artist" }] } }))).mount(&plex).await;
+    for (kind, number, total) in [("unmatched", "2", 1), ("duplicate", "4", 120)] {
+        Mock::given(method("GET")).and(path("/library/sections/2/all")).and(query_param(kind, "1")).and(query_param("type", number))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "size": 1, "totalSize": total, "Metadata": [{ "ratingKey": "9" }] } }))).mount(&plex).await;
+    }
+    let app = test_app!(mock_config(&plex.uri(), "admin-token"));
+    let get = |uri: &str, cookie| test::TestRequest::get().uri(uri).cookie(cookie).to_request();
+    assert_eq!(test::call_service(&app, get("/api/libraries/2/cleanup?kind=unmatched&size=5", shared_user_cookie())).await.status(), 403);
+    for (kind, total) in [("unmatched", 1), ("duplicates", 120)] {
+        let v: Value = test::call_and_read_body_json(&app, get(&format!("/api/libraries/2/cleanup?kind={kind}&size=5"), admin_cookie())).await;
+        assert_eq!((&v["total"], &v["items"][0]["ratingKey"]), (&json!(total), &json!("9")));
+    }
+    assert_eq!(test::call_service(&app, get("/api/libraries/3/cleanup?kind=unmatched", admin_cookie())).await.status(), 400);
+    assert_eq!(test::call_service(&app, get("/api/libraries/8/cleanup?kind=unmatched", admin_cookie())).await.status(), 404);
+}

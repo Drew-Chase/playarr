@@ -23,6 +23,7 @@ pub mod history;
 pub mod server_maintenance;
 pub mod timeline;
 pub mod users;
+pub mod versions;
 
 /// Validate a Plex id (rating key, playlist item id, section id) taken from a
 /// request before it is put into a Plex URL path. Plex ids are decimal numbers.
