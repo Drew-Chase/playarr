@@ -26,6 +26,8 @@ import WatchHistory from "../components/activity/WatchHistory.tsx";
 import PlexTasks from "../components/activity/PlexTasks.tsx";
 import NotificationsPage from "../components/settings/NotificationsPage.tsx";
 import CustomizePage from "../components/settings/CustomizePage.tsx";
+import UpdatesPage from "../components/settings/UpdatesPage.tsx";
+import {useUpdateCount} from "../hooks/useUpdates.ts";
 import WatchStats from "../components/activity/WatchStats.tsx";
 
 type Section = {
@@ -54,6 +56,8 @@ const GROUPS: Group[] = [
                 description: "Who watched what, when and on which device"},
             {key: "statistics", label: "Statistics", icon: "mdi:chart-box-outline", permission: "dashboard.view",
                 description: "What gets watched, by whom and when, and how the server and its libraries grow"},
+            {key: "updates", label: "Updates", icon: "mdi:update", permission: "settings.manage",
+                description: "New versions of Playarr and Plex Media Server, what they change, and installing them"},
         ],
     },
     {
@@ -185,6 +189,7 @@ function SectionContent({section}: { section: string }) {
     if (section === "indexer-search") return <IndexerSearch/>;
     if (section === "downloader-settings") return <DownloaderSettingsPage/>;
     if (section === "notifications") return <NotificationsPage/>;
+    if (section === "updates") return <UpdatesPage/>;
     if (section === "rss") return <RssPage/>;
     if (section === "indexers") return <IndexersSettingsPage/>;
     return <ServiceSettings key={section} service={section}/>;
@@ -223,6 +228,7 @@ export default function Server() {
     const {data: sessions} = useNowPlaying(can("dashboard.view"));
     const watching = sessions?.length ?? 0;
     const waiting = useRequestSummary().data?.pending;
+    const counts: Record<string, number | undefined> = {"now-playing": watching, requests: waiting, updates: useUpdateCount()};
 
     if (isLoading) return <div className="flex justify-center pt-40"><Spinner/></div>;
     const all = groups.flatMap(g => g.sections);
@@ -237,7 +243,7 @@ export default function Server() {
                         <div key={g.title}>
                             <p className="px-3 mb-1 text-xs font-semibold uppercase tracking-wider text-default-400">{g.title}</p>
                             <div className="flex flex-col gap-0.5">
-                                {g.sections.map(s => <SidebarLink key={s.key} section={s} count={s.key === "now-playing" ? watching : s.key === "requests" ? waiting : undefined}/>)}
+                                {g.sections.map(s => <SidebarLink key={s.key} section={s} count={counts[s.key]}/>)}
                             </div>
                         </div>
                     ))}
