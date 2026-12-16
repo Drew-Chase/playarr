@@ -4,6 +4,7 @@ import {useState} from "react";
 import {toast} from "sonner";
 import type {PlexMedia, PlexMediaItem, PlexPart, PlexStream} from "../../lib/types.ts";
 import {formatFileSize, formatTimestamp} from "../../lib/utils.ts";
+import {startDownload} from "../../lib/download.ts";
 import {isOptimized, versionName} from "../../lib/versions.ts";
 
 type Field = [label: string, value: string | number | null | undefined | false];
@@ -90,7 +91,7 @@ function StreamCard({stream, fields}: { stream: PlexStream; fields: Field[] }) {
     );
 }
 
-function PartInfo({part, showHeading, index}: { part: PlexPart; showHeading: boolean; index: number }) {
+function PartInfo({ratingKey, part, showHeading, index}: { ratingKey: string; part: PlexPart; showHeading: boolean; index: number }) {
     const streams = part.Stream ?? [];
     return (
         <section className="flex flex-col gap-4">
@@ -105,6 +106,9 @@ function PartInfo({part, showHeading, index}: { part: PlexPart; showHeading: boo
                                 .filter(Boolean).join(" · ")}
                         </p>
                     </div>
+                    <Button isIconOnly size="sm" variant="light" aria-label="Download this file" onPress={() => void startDownload(ratingKey, part.id)}>
+                        <Icon icon="mdi:download" width="16"/>
+                    </Button>
                     <Button isIconOnly size="sm" variant="light" aria-label="Copy the file's path"
                             onPress={() => navigator.clipboard.writeText(part.file).then(() => toast.success("Path copied"), () => toast.error("Couldn't copy"))}>
                         <Icon icon="mdi:content-copy" width="16"/>
@@ -133,7 +137,7 @@ function PartInfo({part, showHeading, index}: { part: PlexPart; showHeading: boo
     );
 }
 
-function VersionInfo({media}: { media: PlexMedia }) {
+function VersionInfo({ratingKey, media}: { ratingKey: string; media: PlexMedia }) {
     const size = media.Part?.reduce((sum, p) => sum + (p.size || 0), 0) ?? 0;
     return (
         <div className="flex flex-col gap-5">
@@ -147,7 +151,7 @@ function VersionInfo({media}: { media: PlexMedia }) {
                     ["Optimized by Plex", yes(isOptimized(media))],
                 ]}/>
             </div>
-            {media.Part?.map((part, i) => <PartInfo key={part.id} part={part} index={i} showHeading={media.Part.length > 1}/>)}
+            {media.Part?.map((part, i) => <PartInfo key={part.id} ratingKey={ratingKey} part={part} index={i} showHeading={media.Part.length > 1}/>)}
         </div>
     );
 }
@@ -167,13 +171,13 @@ export default function MediaInfoModal({item, onClose}: { item: PlexMediaItem; o
                 </ModalHeader>
                 <ModalBody className="pb-6">
                     {versions.length === 0 && <p className="text-sm text-default-500">This has no files in Plex.</p>}
-                    {versions.length === 1 && <VersionInfo media={versions[0]}/>}
+                    {versions.length === 1 && <VersionInfo ratingKey={item.ratingKey} media={versions[0]}/>}
                     {versions.length > 1 && (
                         <Tabs aria-label="Versions" selectedKey={selected} onSelectionChange={k => setSelected(String(k))} variant="underlined"
                               classNames={{tabList: "flex-wrap"}}>
                             {versions.map(m => (
                                 <Tab key={String(m.id)} title={versionName(m)}>
-                                    <VersionInfo media={m}/>
+                                    <VersionInfo ratingKey={item.ratingKey} media={m}/>
                                 </Tab>
                             ))}
                         </Tabs>

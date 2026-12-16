@@ -624,6 +624,108 @@ async fn get_cinema(
     Ok(HttpResponse::Ok().json(cinema_items(&queue, id)))
 }
 
+/// A filename safe for `Content-Disposition`: the file's own name, or the
+/// title with the container's extension.
+fn download_name(file: Option<&str>, title: &str, container: Option<&str>) -> String {
+    let base = file
+        .and_then(|f| f.rsplit(['/', '\\']).next())
+        .filter(|n| !n.trim().is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| match container {
+            Some(ext) if !ext.is_empty() => format!("{title}.{ext}"),
+            _ => title.to_string(),
+        });
+    base.chars().filter(|c| !c.is_control() && *c != '"').collect::<String>().trim().to_string()
+}
+
+/// `attachment` with an ASCII fallback and the full name, percent-encoded.
+fn content_disposition(name: &str) -> String {
+    let ascii: String = name.chars().map(|c| if c.is_ascii() && c != '\\' { c } else { '_' }).collect();
+    let encoded: String = name
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect();
+    format!("attachment; filename=\"{ascii}\"; filename*=UTF-8''{encoded}")
+}
+
+/// The original file of one part of an item, streamed through as it arrives.
+/// Asked for with the viewer's own token and Plex's `download=1`, so Plex
+/// decides who may download: the owner, and friends it allows downloads for.
+#[get("/{id}/download/{part}")]
+async fn download_part(
+    req: HttpRequest,
+    plex: web::Data<PlexClient>,
+    path: web::Path<(String, String)>,
+) -> Result<HttpResponse> {
+    let (id, part_id) = path.into_inner();
+    let id = super::plex_id(&id)?;
+    let part_id = super::plex_id(&part_id)?;
+    let user_token = PlexClient::user_token_from_request(&req).unwrap_or_default();
+    let body = plex.get_json_as_user(&format!("/library/metadata/{id}"), &user_token, &[]).await?;
+    let item = &body["MediaContainer"]["Metadata"][0];
+    let (media, part) = item["Media"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find_map(|m| {
+            let part = m["Part"].as_array()?.iter().find(|p| {
+                super::stream::number(&p["id"]).map(|n| n.to_string()).as_deref() == Some(part_id)
+            })?;
+            Some((m, part))
+        })
+        .ok_or_else(|| crate::http_error::Error::NotFound("That file isn't part of this item".into()))?;
+    let key = part["key"]
+        .as_str()
+        .filter(|k| k.starts_with("/library/parts/") && is_safe_proxy_path(k))
+        .ok_or_else(|| crate::http_error::Error::NotFound("Plex has no file for this part".into()))?;
+    let name = download_name(
+        part["file"].as_str(),
+        item["title"].as_str().unwrap_or("download"),
+        part["container"].as_str().or(media["container"].as_str()),
+    );
+
+    // A whole film takes longer than the client's usual 30 seconds
+    let mut request = plex
+        .get_as_user(key, &user_token)?
+        .query(&[("download", "1")])
+        .timeout(std::time::Duration::from_secs(24 * 60 * 60));
+    if let Some(range) = req.headers().get("Range").and_then(|r| r.to_str().ok()) {
+        request = request.header("Range", range);
+    }
+    let resp = request
+        .send()
+        .await
+        .map_err(|e| color_eyre::eyre::eyre!("Plex download request failed: {}", e.without_url()))?;
+    let mut builder = match resp.status() {
+        reqwest::StatusCode::PARTIAL_CONTENT => HttpResponse::PartialContent(),
+        s if s.is_success() => HttpResponse::Ok(),
+        reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN => {
+            return Err(crate::http_error::Error::Forbidden("Plex doesn't allow you to download from this server".into()));
+        }
+        reqwest::StatusCode::RANGE_NOT_SATISFIABLE => HttpResponse::RangeNotSatisfiable(),
+        s => return Err(crate::http_error::Error::UpstreamError(format!("Plex couldn't send the file (HTTP {})", s.as_u16()))),
+    };
+    for name in ["content-type", "content-length", "content-range", "accept-ranges", "last-modified"] {
+        if let Some(val) = resp.headers().get(name).and_then(|v| v.to_str().ok()) {
+            builder.insert_header((name, val.to_string()));
+        }
+    }
+    builder.insert_header(("Content-Disposition", content_disposition(&name)));
+    builder.insert_header(("Cache-Control", "private, no-store"));
+    // Chunk by chunk as Plex sends them, never the whole file in memory
+    let body = futures_util::stream::unfold(resp, |mut resp| async move {
+        match resp.chunk().await {
+            Ok(Some(bytes)) => Some((Ok::<_, std::io::Error>(bytes), resp)),
+            Ok(None) => None,
+            Err(e) => Some((Err(std::io::Error::other(e.without_url())), resp)),
+        }
+    });
+    Ok(builder.streaming(body))
+}
+
 
 pub fn configure(cfg: &mut web::ServiceConfig) {
     cfg.service(
@@ -639,6 +741,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
             .service(get_art)
             .service(get_theme)
             .service(get_cinema)
+            .service(download_part)
             .service(get_children)
             .service(get_all_leaves)
             .service(get_on_deck)
@@ -651,6 +754,18 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn downloads_keep_the_files_own_name() {
+        assert_eq!(download_name(Some("/mnt/Movies/Heat (1995)/Heat (1995).mkv"), "Heat", Some("mkv")), "Heat (1995).mkv");
+        assert_eq!(download_name(Some(r"D:\TV\Show\S01E01.mp4"), "Pilot", None), "S01E01.mp4");
+        assert_eq!(download_name(None, "Heat", Some("mkv")), "Heat.mkv");
+        assert_eq!(download_name(Some("/a/b\"c\n.mkv"), "x", None), "bc.mkv");
+        assert_eq!(
+            content_disposition("Amélie (2001).mkv"),
+            "attachment; filename=\"Am_lie (2001).mkv\"; filename*=UTF-8''Am%C3%A9lie%20%282001%29.mkv"
+        );
+    }
 
     #[test]
     fn proxy_paths_cannot_escape_their_prefix() {

@@ -439,6 +439,25 @@
         }
       }
     },
+    "/media/{id}/download/{partId}": {
+      "get": {
+        "tags": ["Media"],
+        "operationId": "downloadOriginalFile",
+        "summary": "Download an item's original file",
+        "description": "Streams one part's file from Plex as it arrives, never buffering it whole. Plex is asked with the signed-in user's token and `download=1`, so Plex decides who may download: the server owner, and friends whose share allows downloads. Forwards Range requests, so downloads can resume.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Plex rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } },
+          { "name": "partId", "in": "path", "required": true, "description": "Id of one of the item's parts (`Media[].Part[].id`)", "schema": { "type": "string", "pattern": "^[0-9]+$" } }
+        ],
+        "responses": {
+          "200": { "description": "The file, as an attachment named after it", "content": { "application/octet-stream": { "schema": { "type": "string", "format": "binary" } } } },
+          "206": { "description": "Part of the file" },
+          "400": { "description": "Not a Plex id" },
+          "403": { "description": "Plex doesn't let this user download" },
+          "404": { "description": "The part isn't one of this item's files" }
+        }
+      }
+    },
     "/media/{id}/theme": {
       "get": {
         "tags": ["Media"],

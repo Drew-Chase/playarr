@@ -1149,6 +1149,33 @@ async fn cinema_trailers_are_what_plex_queues_before_the_movie() {
     assert_eq!(test::call_service(&app, get("/api/media/4x/cinema")).await.status(), 400);
 }
 
+#[actix_rt::test]
+async fn downloads_stream_the_original_file_as_the_viewer() {
+    let plex = MockServer::start().await;
+    Mock::given(method("GET")).and(path("/library/metadata/42")).and(header("X-Plex-Token", "user-token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Metadata": [{ "title": "Heat", "Media": [
+            { "container": "mkv", "Part": [{ "id": 7, "key": "/library/parts/7/1650000000/file.mkv", "file": "/mnt/Movies/Heat (1995).mkv" }] }
+        ] }] } })))
+        .mount(&plex).await;
+    // Plex decides who may download: it is asked as the viewer, with download=1
+    Mock::given(method("GET")).and(path("/library/parts/7/1650000000/file.mkv"))
+        .and(header("X-Plex-Token", "user-token")).and(query_param("download", "1")).and(header("Range", "bytes=0-3"))
+        .respond_with(ResponseTemplate::new(206).insert_header("content-type", "video/x-matroska")
+            .insert_header("content-range", "bytes 0-3/100").set_body_bytes(b"\x1aE\xdf\xa3".to_vec()))
+        .expect(1).mount(&plex).await;
+    let app = test_app!(mock_config(&plex.uri(), "admin-token"));
+    let get = |uri: &str| test::TestRequest::get().cookie(shared_user_cookie()).uri(uri).insert_header(("Range", "bytes=0-3")).to_request();
+
+    let resp = test::call_service(&app, get("/api/media/42/download/7")).await;
+    assert_eq!(resp.status(), 206);
+    assert_eq!(resp.headers().get("content-range").unwrap(), "bytes 0-3/100");
+    assert!(resp.headers().get("content-disposition").unwrap().to_str().unwrap().contains("filename=\"Heat (1995).mkv\""));
+    assert_eq!(test::read_body(resp).await.as_ref(), b"\x1aE\xdf\xa3");
+    // Only the item's own files, by id
+    assert_eq!(test::call_service(&app, get("/api/media/42/download/8")).await.status(), 404);
+    assert_eq!(test::call_service(&app, get("/api/media/42/download/x")).await.status(), 400);
+}
+
 // ─── Plex Error Handling ─────────────────────────────────────────────────────
 
 #[actix_rt::test]
