@@ -66,7 +66,7 @@ function Confirm({title, children, onConfirm, onClose}: { title: string; childre
 }
 
 /** Covers the page while the server is away, and loads the new one when it is back. */
-function Restarting({since}: { since: number }) {
+export function Restarting({since}: { since: number }) {
     const [late, setLate] = useState(false);
     useEffect(() => {
         const timer = setInterval(() => {

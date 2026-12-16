@@ -33,6 +33,7 @@ import NotificationsPage from "../components/settings/NotificationsPage.tsx";
 import CustomizePage from "../components/settings/CustomizePage.tsx";
 import OptimizedVersions from "../components/activity/OptimizedVersions.tsx";
 import LogsPage from "../components/settings/LogsPage.tsx";
+import BackupsPage from "../components/settings/BackupsPage.tsx";
 import UpdatesPage from "../components/settings/UpdatesPage.tsx";
 import {useUpdateCount} from "../hooks/useUpdates.ts";
 import WatchStats from "../components/activity/WatchStats.tsx";
@@ -69,6 +70,8 @@ const GROUPS: Group[] = [
                 description: "Health checks, disk space, scheduled tasks, backups, updates and logs of Sonarr and Radarr"},
             {key: "updates", label: "Updates", icon: "mdi:update", permission: "settings.manage",
                 description: "New versions of Playarr and Plex Media Server, what they change, and installing them"},
+            {key: "backups", label: "Backups", icon: "mdi:archive-arrow-down-outline", permission: "settings.manage",
+                description: "Back up Playarr settings and database by hand or on a schedule, and restore one"},
             {key: "logs", label: "Logs", icon: "mdi:text-box-search-outline", permission: "settings.manage",
                 description: "What Playarr and Plex wrote down: search it, filter it by level, and download it"},
         ],
@@ -216,6 +219,7 @@ function SectionContent({section}: { section: string }) {
     if (section === "notifications") return <NotificationsPage/>;
     if (section === "optimized") return <OptimizedVersions/>;
     if (section === "logs") return <LogsPage/>;
+    if (section === "backups") return <BackupsPage/>;
     if (section === "updates") return <UpdatesPage/>;
     if (section === "rss") return <RssPage/>;
     if (section === "indexers") return <IndexersSettingsPage/>;
