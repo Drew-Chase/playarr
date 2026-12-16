@@ -201,6 +201,19 @@ const MIGRATIONS: &[&str] = &[
     CREATE UNIQUE INDEX watchlist_tmdb ON watchlist (user_id, media_type, tmdb_id) WHERE tmdb_id IS NOT NULL;
     CREATE UNIQUE INDEX watchlist_plex ON watchlist (user_id, rating_key) WHERE rating_key IS NOT NULL;
     "#,
+    // 7: files whose audio or subtitle track a user picked by hand, which the
+    // languages they prefer then leave alone
+    r#"
+    CREATE TABLE track_picks (
+        user_id   INTEGER NOT NULL,
+        -- The Plex Part
+        part_id   INTEGER NOT NULL,
+        audio     INTEGER NOT NULL DEFAULT 0,
+        subtitles INTEGER NOT NULL DEFAULT 0,
+        picked_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, part_id)
+    ) WITHOUT ROWID;
+    "#,
 ];
 
 #[cfg(test)]

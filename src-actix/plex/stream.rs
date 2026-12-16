@@ -28,11 +28,11 @@ struct StreamQuery {
 }
 
 /// Plex writes ids and flags as numbers, strings or booleans.
-fn number(v: &Value) -> Option<u64> {
+pub(super) fn number(v: &Value) -> Option<u64> {
     v.as_u64().or_else(|| v.as_str()?.parse().ok())
 }
 
-fn flag(v: &Value) -> bool {
+pub(super) fn flag(v: &Value) -> bool {
     v.as_bool().unwrap_or_else(|| number(v) == Some(1))
 }
 
@@ -64,7 +64,7 @@ fn plays_as_is(part: &Value) -> bool {
 const PROXY: &str = "/api/media/transcode/";
 /// Subtitles Plex turns into WebVTT, which the player draws itself. Styled
 /// (ASS) and picture (PGS, VobSub) ones would lose what makes them up.
-const TEXT_SUBTITLES: &[&str] = &["srt", "subrip", "vtt", "webvtt", "mov_text"];
+pub(super) const TEXT_SUBTITLES: &[&str] = &["srt", "subrip", "vtt", "webvtt", "mov_text"];
 /// Tells Plex the player takes subtitles next to the video.
 const WEBVTT_TARGET: &str = "add-transcode-target(type=subtitleProfile&context=streaming\
     &protocol=hls&container=webvtt&subtitleCodec=webvtt)";
@@ -209,10 +209,13 @@ pub async fn get_stream_url(
     // Read as the viewer: Plex refuses titles they have no access to, so
     // nobody streams from a library that isn't shared with them.
     let token = PlexClient::user_token_from_request(&req).unwrap_or_default();
-    let body = plex
+    let mut body = plex
         .get_json_as_user(&format!("/library/metadata/{id}"), &token, &[])
         .await?;
-    let (index, media) = version(&body["MediaContainer"]["Metadata"][0], query.version);
+    let item = &mut body["MediaContainer"]["Metadata"][0];
+    let index = version(item, query.version).0;
+    super::tracks::apply(&req, &plex, &token, &mut item["Media"][index]["Part"][0]).await;
+    let media = &item["Media"][index];
     let part = &media["Part"][0];
 
     let direct_stream = query.direct_stream.unwrap_or(false);

@@ -4137,3 +4137,45 @@ async fn text_subtitles_come_with_the_playlist_and_are_burned_in_when_plex_canno
         assert_eq!(burned["url"], "/api/media/transcode/session/b/base/index.m3u8");
     }
 }
+
+#[actix_rt::test]
+async fn videos_start_in_the_viewers_languages_until_a_track_is_picked() {
+    let server = MockServer::start().await;
+    let track = |id: u64, kind: u64, lang: &str, selected: bool| json!({ "id": id, "streamType": kind, "languageTag": lang, "codec": "srt", "selected": selected });
+    Mock::given(method("GET")).and(path("/library/metadata/50"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Metadata": [{ "ratingKey": "50", "Media": [{ "id": 1, "Part": [{ "id": 11, "key": "/library/parts/11/a.mkv",
+            "Stream": [track(1, 2, "en", true), track(2, 2, "ja", false), track(3, 3, "en", false)] }] }] }] } })))
+        .mount(&server).await;
+    // Once for the languages; the pick below is a request of its own.
+    Mock::given(method("PUT")).and(path("/library/parts/11")).and(header("X-Plex-Token", "user-token"))
+        .and(query_param("audioStreamID", "2")).and(query_param("subtitleStreamID", "3"))
+        .respond_with(ResponseTemplate::new(200)).expect(1).mount(&server).await;
+    Mock::given(method("PUT")).and(path("/library/parts/11")).and(query_param("subtitleStreamID", "0"))
+        .respond_with(ResponseTemplate::new(200)).expect(1).mount(&server).await;
+    Mock::given(method("PUT")).and(path("/library/parts/11")).and(query_param("audioStreamID", "1"))
+        .respond_with(ResponseTemplate::new(200)).expect(1).mount(&server).await;
+    for (name, body) in [("decision", "{}"), ("start.m3u8", "session/s/base/index.m3u8")] {
+        Mock::given(method("GET")).and(path(format!("/video/:/transcode/universal/{name}")))
+            .respond_with(ResponseTemplate::new(200).set_body_string(body)).mount(&server).await;
+    }
+    let app = test_app!(mock_config(&server.uri(), "admin-token"));
+    let play = || test::TestRequest::get().cookie(shared_user_cookie()).uri("/api/media/50/stream").to_request();
+
+    let before: Value = test::call_and_read_body_json(&app, play()).await;
+    assert_eq!(before["type"], "direct");
+
+    let save = test::TestRequest::put().cookie(shared_user_cookie()).uri("/api/preferences/languages")
+        .set_json(json!({ "audio": "ja", "subtitles": "en", "mode": "foreign" })).to_request();
+    assert_eq!(test::call_service(&app, save).await.status(), 200);
+    let after: Value = test::call_and_read_body_json(&app, play()).await;
+    assert_eq!(after["type"], "directstream");
+    let selected: Vec<_> = after["part"]["Stream"].as_array().unwrap().iter().filter(|s| s["selected"] == true).map(|s| s["id"].as_u64().unwrap()).collect();
+    assert_eq!(selected, [2, 3]);
+
+    for pick in [json!({ "subtitle_stream_id": 0 }), json!({ "audio_stream_id": 1 })] {
+        let req = test::TestRequest::put().cookie(shared_user_cookie()).uri("/api/media/parts/11/streams").set_json(pick).to_request();
+        assert_eq!(test::call_service(&app, req).await.status(), 200);
+    }
+    let picked: Value = test::call_and_read_body_json(&app, play()).await;
+    assert_eq!(picked["type"], "direct");
+}

@@ -5092,20 +5092,21 @@
         ],
         "operationId": "savePreference",
         "summary": "Save a preference",
-        "description": "Replaces one preference. key is navigation ({order, pinned, hidden}: library section keys), home ({order, hidden}: Home row ids) or views ({items: [{id, name, sectionId, query, pinned}]}: saved library views). The body must be a JSON object of at most 16 KB.",
+        "description": "Replaces one preference. key is navigation ({order, pinned, hidden}: library section keys), home ({order, hidden}: Home row ids) or views ({items: [{id, name, sectionId, query, pinned}]}: saved library views), watchlist ({autoRequest}) or languages ({audio, subtitles: two-letter codes, mode: manual, forced, foreign or always, sdh}: the tracks videos start with, where null leaves it to Plex). The body must be a JSON object of at most 16 KB.",
         "parameters": [
           {
             "name": "key",
             "in": "path",
             "required": true,
-            "description": "navigation, home, views or watchlist",
+            "description": "navigation, home, views, watchlist or languages",
             "schema": {
               "type": "string",
               "enum": [
                 "navigation",
                 "home",
                 "views",
-                "watchlist"
+                "watchlist",
+                "languages"
               ]
             }
           }
@@ -5145,14 +5146,15 @@
             "name": "key",
             "in": "path",
             "required": true,
-            "description": "navigation, home, views or watchlist",
+            "description": "navigation, home, views, watchlist or languages",
             "schema": {
               "type": "string",
               "enum": [
                 "navigation",
                 "home",
                 "views",
-                "watchlist"
+                "watchlist",
+                "languages"
               ]
             }
           }

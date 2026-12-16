@@ -500,9 +500,13 @@ async fn set_part_streams(
         &user_token,
     )?;
 
-    builder.query(&query_refs).send().await.map_err(|e| {
-        crate::http_error::Error::UpstreamError(format!("Plex request failed: {}", e))
+    let resp = builder.query(&query_refs).send().await.map_err(|e| {
+        crate::http_error::Error::UpstreamError(format!("Plex request failed: {}", e.without_url()))
     })?;
+    if !resp.status().is_success() {
+        return Err(crate::http_error::Error::UpstreamError(format!("Plex returned {}", resp.status())));
+    }
+    super::tracks::remember_pick(&req, part_id, body.audio_stream_id.is_some(), body.subtitle_stream_id.is_some()).await?;
 
     Ok(HttpResponse::Ok().json(serde_json::json!({"success": true})))
 }
