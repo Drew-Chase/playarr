@@ -21,9 +21,7 @@ import {useEdgeAutoScroll} from "../hooks/useEdgeAutoScroll.ts";
 import {toast} from "sonner";
 import {usePlaylistItems, usePlaylistMetadata} from "../hooks/usePlex.ts";
 import {usePlaylistEdits} from "../hooks/useLibraryEdits.ts";
-import Cover from "../components/music/Cover.tsx";
-import {isMusic, music, musicPath, trackArtist, useMusic} from "../lib/music.ts";
-import {formatDuration, formatTimestamp, plexImage, shuffleArray} from "../lib/utils.ts";
+import {formatDuration, plexImage, shuffleArray} from "../lib/utils.ts";
 import {usePlayer} from "../providers/PlayerProvider.tsx";
 import {useAuth} from "../providers/AuthProvider.tsx";
 import type {PlexMediaItem, PlexPlaylist} from "../lib/types.ts";
@@ -97,7 +95,7 @@ function DeletePlaylistModal({playlist, onClose, onDeleted}: { playlist: PlexPla
                 <ModalHeader>Delete "{playlist.title}"?</ModalHeader>
                 <ModalBody>
                     <p className="text-sm text-default-500">
-                        The playlist is removed from Plex for good. What's in it stays in your library.
+                        The playlist is removed from Plex for good. The movies and episodes in it stay in your library.
                     </p>
                 </ModalBody>
                 <ModalFooter>
@@ -118,7 +116,6 @@ function rowText(item: PlexMediaItem): { title: string; sub: string } {
         const code = `S${String(item.parentIndex ?? 0).padStart(2, "0")}E${String(item.index ?? 0).padStart(2, "0")}`;
         return {title: item.grandparentTitle ?? item.title, sub: `${code} · ${item.title}`};
     }
-    if (item.type === "track") return {title: item.title, sub: [trackArtist(item), item.parentTitle].filter(Boolean).join(" · ")};
     return {title: item.title, sub: item.year ? String(item.year) : item.type};
 }
 
@@ -131,8 +128,6 @@ function PlaylistRow({item, position, handle, actions, onOpen, onPlay}: {
     onPlay: () => void;
 }) {
     const {title, sub} = rowText(item);
-    const track = item.type === "track";
-    const current = useMusic(s => track && s.queue[s.index]?.track.ratingKey === item.ratingKey);
     const art = item.type === "episode" ? (item.thumb || item.art) : (item.art || item.thumb);
     const progress = item.viewOffset && item.duration ? (item.viewOffset / item.duration) * 100 : 0;
 
@@ -144,11 +139,11 @@ function PlaylistRow({item, position, handle, actions, onOpen, onPlay}: {
                 type="button"
                 onClick={onPlay}
                 aria-label={`Play ${title}`}
-                className={`relative ${track ? "w-12 aspect-square" : "w-28 sm:w-36 aspect-video"} shrink-0 rounded-lg overflow-hidden bg-content2 ring-1 ring-white/5 focus-visible:outline-2 focus-visible:outline-primary`}
+                className="relative w-28 sm:w-36 aspect-video shrink-0 rounded-lg overflow-hidden bg-content2 ring-1 ring-white/5 focus-visible:outline-2 focus-visible:outline-primary"
             >
-                {track ? <Cover item={item} size={96}/> : art && <img src={plexImage(art, 288, 162)} alt="" loading="lazy" className="w-full h-full object-cover"/>}
+                {art && <img src={plexImage(art, 288, 162)} alt="" loading="lazy" className="w-full h-full object-cover"/>}
                 <span className="absolute inset-0 flex items-center justify-center bg-black/0 group-hover:bg-black/40 transition-colors">
-                    <Icon noobserver icon="mdi:play-circle" width={track ? 24 : 32} className="text-white opacity-0 group-hover:opacity-100 transition-opacity"/>
+                    <Icon noobserver icon="mdi:play-circle" width="32" className="text-white opacity-0 group-hover:opacity-100 transition-opacity"/>
                 </span>
                 {progress > 0 && (
                     <span className="absolute bottom-0 left-0 h-1 bg-primary" style={{width: `${progress}%`}}/>
@@ -156,13 +151,13 @@ function PlaylistRow({item, position, handle, actions, onOpen, onPlay}: {
             </button>
             <button type="button" onClick={onOpen} className="flex-1 min-w-0 text-left focus-visible:outline-2 focus-visible:outline-primary rounded">
                 <span className="flex items-center gap-1.5">
-                    <span className={`block truncate font-semibold ${current ? "text-primary" : ""}`}>{title}</span>
-                    {!track && !!item.viewCount && !progress && <Icon noobserver icon="mdi:check-circle" width="16" className="text-primary shrink-0" aria-label="Watched"/>}
+                    <span className="block truncate font-semibold">{title}</span>
+                    {!!item.viewCount && !progress && <Icon noobserver icon="mdi:check-circle" width="16" className="text-primary shrink-0" aria-label="Watched"/>}
                 </span>
                 <span className="block truncate text-sm text-default-500">{sub}</span>
             </button>
             {item.duration > 0 && (
-                <span className="hidden sm:block text-sm tabular-nums text-default-500 shrink-0">{track ? formatTimestamp(item.duration) : formatDuration(item.duration)}</span>
+                <span className="hidden sm:block text-sm tabular-nums text-default-500 shrink-0">{formatDuration(item.duration)}</span>
             )}
             {actions}
         </div>
@@ -223,13 +218,8 @@ export default function Playlist() {
     const canEdit = !isGuest && !!playlist && !playlist.smart;
     const totalDuration = useMemo(() => (items ?? []).reduce((sum, i) => sum + (i.duration || 0), 0), [items]);
 
-    const audio = playlist?.playlistType === "audio";
-    const open = (item: PlexMediaItem) => navigate(isMusic(item) ? musicPath(item) : `/detail/${item.ratingKey}`);
-
     const play = (list: PlexMediaItem[], start = 0, label?: string) => {
         if (list.length === 0) return;
-        // The bar shows what's on, and the whole list stays in reach
-        if (audio) return music.play(list, start);
         clearQueue();
         const queue = list.slice(start);
         addToQueue(queue);
@@ -323,7 +313,7 @@ export default function Playlist() {
                             <Button color="primary" startContent={<Icon icon="mdi:play" width="18"/>} onPress={() => play(order, 0, `Playing ${order.length} items`)}>
                                 Play All
                             </Button>
-                            <Button variant="flat" startContent={<Icon icon="mdi:shuffle-variant" width="18"/>} onPress={() => audio ? music.play(order, 0, true) : play(shuffleArray(order), 0, `Shuffling ${order.length} items`)}>
+                            <Button variant="flat" startContent={<Icon icon="mdi:shuffle-variant" width="18"/>} onPress={() => play(shuffleArray(order), 0, `Shuffling ${order.length} items`)}>
                                 Shuffle
                             </Button>
                         </>
@@ -349,7 +339,7 @@ export default function Playlist() {
                     <div className="flex flex-col items-center text-center py-16 gap-2">
                         <Icon icon="mdi:playlist-plus" width="40" className="text-default-400"/>
                         <p className="font-semibold">This playlist is empty</p>
-                        <p className="text-sm text-default-500">Use "Add to Playlist…" on {audio ? "any artist, album or track" : "any movie or episode"} to add it here.</p>
+                        <p className="text-sm text-default-500">Use "Add to Playlist…" on any movie or episode to add it here.</p>
                     </div>
                 ) : canEdit ? (
                     <Reorder.Group axis="y" values={order} onReorder={setOrder} className="flex flex-col gap-1 m-0 p-0">
@@ -361,7 +351,7 @@ export default function Playlist() {
                                         position={index + 1}
                                         handle={handle}
                                         actions={rowActions(item, index)}
-                                        onOpen={() => open(item)}
+                                        onOpen={() => navigate(`/detail/${item.ratingKey}`)}
                                         onPlay={() => play(order, index)}
                                     />
                                 )}
@@ -375,7 +365,7 @@ export default function Playlist() {
                                 key={item.playlistItemID ?? item.ratingKey}
                                 item={item}
                                 position={index + 1}
-                                onOpen={() => open(item)}
+                                onOpen={() => navigate(`/detail/${item.ratingKey}`)}
                                 onPlay={() => play(order, index)}
                             />
                         ))}

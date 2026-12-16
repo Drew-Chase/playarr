@@ -32,19 +32,19 @@ interface FieldDef {
 }
 
 const FIELDS: FieldDef[] = [
-    {key: "title", label: "Title", kind: "text", types: ["movie", "show", "season", "episode", "artist", "album", "track", "collection"]},
-    {key: "titleSort", label: "Sort title", kind: "text", types: ["movie", "show", "episode", "artist", "album", "track", "collection"]},
+    {key: "title", label: "Title", kind: "text", types: ["movie", "show", "season", "episode", "collection"]},
+    {key: "titleSort", label: "Sort title", kind: "text", types: ["movie", "show", "episode", "collection"]},
     {key: "originalTitle", label: "Original title", kind: "text", types: ["movie", "show"]},
-    {key: "originallyAvailableAt", label: (t) => t === "movie" || t === "album" ? "Release date" : t === "show" ? "First aired" : "Air date", kind: "date", types: ["movie", "show", "episode", "album"]},
+    {key: "originallyAvailableAt", label: (t) => t === "movie" ? "Release date" : t === "show" ? "First aired" : "Air date", kind: "date", types: ["movie", "show", "episode"]},
     {key: "contentRating", label: "Content rating", kind: "text", types: ["movie", "show", "episode"]},
-    {key: "studio", label: (t) => t === "show" ? "Network" : t === "album" ? "Record label" : "Studio", kind: "text", types: ["movie", "show", "album"]},
+    {key: "studio", label: (t) => t === "show" ? "Network" : "Studio", kind: "text", types: ["movie", "show"]},
     {key: "tagline", label: "Tagline", kind: "text", types: ["movie", "show"]},
-    {key: "summary", label: "Summary", kind: "textarea", types: ["movie", "show", "season", "episode", "artist", "album", "track", "collection"]},
+    {key: "summary", label: "Summary", kind: "textarea", types: ["movie", "show", "season", "episode", "collection"]},
 ];
 
 /** Tag fields: API name, label, key in Plex metadata, item types that have it. */
 const TAGS: { key: string; label: string; json: keyof PlexMediaItem; types: ItemType[] }[] = [
-    {key: "genre", label: "Genres", json: "Genre", types: ["movie", "show", "artist", "album"]},
+    {key: "genre", label: "Genres", json: "Genre", types: ["movie", "show"]},
     {key: "label", label: "Labels", json: "Label", types: ["movie", "show", "season", "episode"]},
     {key: "director", label: "Directors", json: "Director", types: ["movie", "episode"]},
     {key: "writer", label: "Writers", json: "Writer", types: ["movie", "episode"]},
@@ -53,16 +53,14 @@ const TAGS: { key: string; label: string; json: keyof PlexMediaItem; types: Item
 ];
 
 const ARTWORK: { kind: ArtworkKind; label: string; types: ItemType[] }[] = [
-    {kind: "poster", label: "Poster", types: ["movie", "show", "season", "episode", "artist", "album", "collection"]},
-    {kind: "art", label: "Background", types: ["movie", "show", "season", "episode", "artist", "album", "collection"]},
+    {kind: "poster", label: "Poster", types: ["movie", "show", "season", "episode", "collection"]},
+    {kind: "art", label: "Background", types: ["movie", "show", "season", "episode", "collection"]},
     {kind: "logo", label: "Logo", types: ["movie", "show"]},
     {kind: "theme", label: "Theme music", types: ["movie", "show"]},
 ];
 
 function artworkLabel(kind: ArtworkKind, type: ItemType): string {
     if (kind === "poster" && type === "episode") return "Thumbnail";
-    if (kind === "poster" && type === "album") return "Cover";
-    if (kind === "poster" && type === "artist") return "Photo";
     return ARTWORK.find(a => a.kind === kind)?.label ?? kind;
 }
 
@@ -200,9 +198,6 @@ interface TileShape {
 
 /** Episode thumbnails and backgrounds are 16:9, logos 2:1, other posters 2:3. */
 function tileShape(kind: ArtworkKind, type: ItemType): TileShape {
-    if (kind === "poster" && (type === "album" || type === "artist")) {
-        return {aspect: "aspect-square", cols: "grid-cols-[repeat(auto-fill,minmax(130px,1fr))]", w: 300, h: 300, full: [1200, 1200]};
-    }
     if (kind === "poster" && type !== "episode") {
         return {aspect: "aspect-[2/3]", cols: "grid-cols-[repeat(auto-fill,minmax(110px,1fr))]", w: 220, h: 330, full: [1000, 1500]};
     }
@@ -678,7 +673,7 @@ export default function EditMetadataModal({isOpen, onClose, item, initialTab = "
 
     const heading = item.type === "episode" && source.grandparentTitle
         ? `${source.grandparentTitle} · S${source.parentIndex}E${source.index}`
-        : (item.type === "season" || item.type === "album") && source.parentTitle
+        : item.type === "season" && source.parentTitle
             ? source.parentTitle
             : null;
 

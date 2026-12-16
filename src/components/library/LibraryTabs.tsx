@@ -4,8 +4,6 @@ import {Button, Input, Spinner, Tab, Tabs} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useQuery} from "@tanstack/react-query";
 import {browseApi, type Folder} from "../../lib/browse.ts";
-import {isMusic} from "../../lib/music.ts";
-import type {SmartItemType} from "../../lib/smart.ts";
 import type {PlexLibrary, PlexMediaItem} from "../../lib/types.ts";
 import ContentRow from "../layout/ContentRow.tsx";
 import MediaCard from "../media/MediaCard.tsx";
@@ -41,15 +39,12 @@ export function RecommendedTab({library}: { library: PlexLibrary }) {
     });
     if (isLoading) return <Loading/>;
     if (isError) return <Failed onRetry={() => void refetch()}/>;
-    // Music libraries also list stations and playlists, which have pages of their own
-    const musical = library.type === "artist";
-    const rows = (hubs ?? []).map(h => musical ? {...h, items: h.items.filter(isMusic)} : h).filter(h => h.items.length);
-    if (!rows.length) return <Empty icon="mdi:star-outline" title="Nothing to recommend yet" hint="Plex fills this tab as the library grows and you use it."/>;
+    if (!hubs?.length) return <Empty icon="mdi:star-outline" title="Nothing to recommend yet" hint="Plex fills this tab as the library grows and you watch."/>;
     return (
         <div className="mt-6 -mx-4 md:-mx-12 lg:-mx-16">
-            {rows.map(hub => (
-                <ContentRow key={hub.id} title={hub.title} itemWidth={musical ? 196 : undefined}>
-                    {hub.items.map(item => <MediaCard key={item.ratingKey} item={item} width={musical ? 180 : 220} showProgress/>)}
+            {hubs.map(hub => (
+                <ContentRow key={hub.id} title={hub.title}>
+                    {hub.items.map(item => <MediaCard key={item.ratingKey} item={item} width={220} showProgress/>)}
                 </ContentRow>
             ))}
         </div>
@@ -58,7 +53,7 @@ export function RecommendedTab({library}: { library: PlexLibrary }) {
 
 /* Categories ────────────────────────────────────────────────────────────── */
 
-const CATEGORIES: Record<string, { field: string; title: string; type?: SmartItemType }[]> = {
+const CATEGORIES: Record<string, { field: string; title: string }[]> = {
     movie: [
         {field: "genre", title: "Genre"}, {field: "decade", title: "Decade"}, {field: "year", title: "Year"},
         {field: "contentRating", title: "Content rating"}, {field: "director", title: "Director"}, {field: "actor", title: "Actor"},
@@ -68,12 +63,6 @@ const CATEGORIES: Record<string, { field: string; title: string; type?: SmartIte
         {field: "show.genre", title: "Genre"}, {field: "show.network", title: "Network"}, {field: "show.decade", title: "Decade"}, {field: "show.year", title: "Year"},
         {field: "show.contentRating", title: "Content rating"}, {field: "show.actor", title: "Actor"}, {field: "show.studio", title: "Studio"},
         {field: "show.country", title: "Country"},
-    ],
-    // Albums and artists each have genres and moods of their own
-    artist: [
-        {field: "album.genre", title: "Genre", type: "album"}, {field: "album.mood", title: "Mood", type: "album"}, {field: "album.style", title: "Style", type: "album"},
-        {field: "album.decade", title: "Decade", type: "album"}, {field: "album.year", title: "Year", type: "album"}, {field: "album.studio", title: "Label", type: "album"},
-        {field: "artist.genre", title: "Artist genre"}, {field: "artist.country", title: "Artist country"},
     ],
 };
 /** Lists of people run to thousands; past this many, searching is quicker than scrolling. */
@@ -85,7 +74,7 @@ export function CategoriesTab({library}: { library: PlexLibrary }) {
     const [search, setSearch] = useState("");
     const categories = CATEGORIES[library.type] ?? [];
     const by = categories.find(c => c.field === params.get("by")) ?? categories[0];
-    const {data: values, isLoading, isError, refetch} = useFilterValues(library.key, by.type ?? library.type as SmartItemType, by.field);
+    const {data: values, isLoading, isError, refetch} = useFilterValues(library.key, library.type === "show" ? "show" : "movie", by.field);
     const found = useMemo(() => {
         const q = search.trim().toLowerCase();
         return (values ?? []).filter(v => v.title?.toLowerCase().includes(q));
@@ -119,7 +108,7 @@ export function CategoriesTab({library}: { library: PlexLibrary }) {
                     <ul className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6 gap-3">
                         {found.slice(0, MOST).map(v => (
                             <li key={v.value}>
-                                <Link to={`/library/${library.key}?${new URLSearchParams({...(by.type && {type: by.type}), f: `${by.field}=${v.value}`})}`}
+                                <Link to={`/library/${library.key}?${new URLSearchParams({f: `${by.field}=${v.value}`})}`}
                                       className="flex items-center h-16 px-4 rounded-xl bg-content1 ring-1 ring-white/5 font-semibold hover:bg-content2 hover:ring-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition">
                                     <span className="truncate" title={v.title}>{v.title}</span>
                                 </Link>

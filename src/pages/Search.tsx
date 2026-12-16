@@ -8,14 +8,9 @@ import {useTmdbSearch} from "../hooks/useDiscover.ts";
 import {useDebounce} from "../hooks/useDebounce.ts";
 import MediaGrid from "../components/media/MediaGrid.tsx";
 import DiscoverCard from "../components/media/DiscoverCard.tsx";
-import {TrackRow} from "../components/music/TrackRow.tsx";
-import {music} from "../lib/music.ts";
 import type {PlexMediaItem} from "../lib/types.ts";
 
-type Filter = "all" | "library" | "movie" | "show" | "episode" | "artist" | "album" | "track" | "discover";
-
-/** Only offered when there are any: most servers have no music. */
-const MUSIC = ["artist", "album", "track"] as const;
+type Filter = "all" | "library" | "movie" | "show" | "episode" | "discover";
 
 const FILTERS: { key: Filter; label: string }[] = [
     {key: "all", label: "All"},
@@ -23,9 +18,6 @@ const FILTERS: { key: Filter; label: string }[] = [
     {key: "movie", label: "Movies"},
     {key: "show", label: "TV Shows"},
     {key: "episode", label: "Episodes"},
-    {key: "artist", label: "Artists"},
-    {key: "album", label: "Albums"},
-    {key: "track", label: "Songs"},
     {key: "discover", label: "Discover"}
 ];
 
@@ -173,10 +165,7 @@ export default function Search()
         return {
             movies: byType("movie"),
             shows: byType("show"),
-            episodes: byType("episode"),
-            artists: byType("artist"),
-            albums: byType("album"),
-            tracks: byType("track")
+            episodes: byType("episode")
         };
     }, [hubs]);
 
@@ -191,22 +180,18 @@ export default function Search()
     const tmdbTv = (tmdbResults?.tv ?? []).filter(item => !libraryTmdbIds.has(`tmdb://${item.id}`));
 
     const counts = {
-        library: groups.movies.length + groups.shows.length + groups.episodes.length
-            + groups.artists.length + groups.albums.length + groups.tracks.length,
+        library: groups.movies.length + groups.shows.length + groups.episodes.length,
         movie: groups.movies.length,
         show: groups.shows.length,
         episode: groups.episodes.length,
-        artist: groups.artists.length,
-        album: groups.albums.length,
-        track: groups.tracks.length,
         discover: tmdbMovies.length + tmdbTv.length
     };
     const total = counts.library + counts.discover;
 
     const show = (section: Filter) => filter === "all" || filter === section ||
-        (filter === "library" && section !== "discover");
+        (filter === "library" && (section === "movie" || section === "show" || section === "episode"));
 
-    const showLibrary = counts.library > 0 && (["movie", "show", "episode", ...MUSIC] as const).some(show);
+    const showLibrary = counts.library > 0 && (show("movie") || show("show") || show("episode"));
     const showDiscover = counts.discover > 0 && show("discover");
     const anyLoading = isLoading || tmdbLoading;
     const hasResults = counts.library > 0 || counts.discover > 0;
@@ -215,7 +200,7 @@ export default function Search()
         <div className="px-6 md:px-12 lg:px-16 py-6">
             <Input
                 ref={inputRef}
-                placeholder="Search movies, TV shows, music, and more..."
+                placeholder="Search movies, TV shows, and more..."
                 value={query}
                 onValueChange={setQuery}
                 autoFocus
@@ -238,7 +223,7 @@ export default function Search()
 
             {hasResults && (
                 <div className="mt-4 flex flex-wrap items-center gap-2">
-                    {FILTERS.filter(f => counts[f.key as keyof typeof counts] || !(MUSIC as readonly string[]).includes(f.key)).map(({key, label}) => (
+                    {FILTERS.map(({key, label}) => (
                         <FilterChip
                             key={key}
                             label={label}
@@ -282,27 +267,6 @@ export default function Search()
                                     <EpisodeResult key={episode.ratingKey} episode={episode}/>
                                 ))}
                             </div>
-                        </div>
-                    )}
-
-                    {show("artist") && groups.artists.length > 0 && (
-                        <div className="mb-7">
-                            <GroupLabel label="Artists" count={groups.artists.length}/>
-                            <MediaGrid items={groups.artists} minWidth={130} maxWidth={160}/>
-                        </div>
-                    )}
-
-                    {show("album") && groups.albums.length > 0 && (
-                        <div className="mb-7">
-                            <GroupLabel label="Albums" count={groups.albums.length}/>
-                            <MediaGrid items={groups.albums} minWidth={150} maxWidth={180}/>
-                        </div>
-                    )}
-
-                    {show("track") && groups.tracks.length > 0 && (
-                        <div className="mb-7">
-                            <GroupLabel label="Songs" count={groups.tracks.length}/>
-                            {groups.tracks.map(t => <TrackRow key={t.ratingKey} track={t} cover album onPlay={() => music.play([t])}/>)}
                         </div>
                     )}
                 </div>

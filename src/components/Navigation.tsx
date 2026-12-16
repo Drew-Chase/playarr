@@ -63,9 +63,6 @@ function ActivityButton({active, showCount}: { active: boolean; showCount: boole
     );
 }
 
-/** Libraries with a place in the bar: one is a link, more of a kind share a menu. */
-const LIBRARY_GROUPS = [["movie", "Movies"], ["show", "TV Shows"], ["artist", "Music"]] as const;
-
 export default function Navigation()
 {
     const [isMenuOpen, setIsMenuOpen] = React.useState(false);
@@ -102,6 +99,8 @@ export default function Navigation()
     const onView = pinnedViews.some(v => viewPath(v) === here);
     const inLibrary = (key: string) => !onView && location.pathname === `/library/${key}`;
     const {visible: navLibraries, pinned: pinnedLibraries, unpinned} = navigationLibraries(libraries, navPrefs);
+    const movieLibraries = unpinned.filter(l => l.type === "movie");
+    const tvLibraries = unpinned.filter(l => l.type === "show");
 
     return (
         <>
@@ -149,41 +148,73 @@ export default function Navigation()
                         </NavbarItem>
                     ))}
 
-                    {LIBRARY_GROUPS.map(([type, title]) => {
-                        const group = unpinned.filter(l => l.type === type);
-                        if (!group.length) return null;
-                        if (group.length === 1) {
-                            return (
-                                <NavbarItem key={type}>
-                                    <Link to={`/library/${group[0].key}`} className={pillClass(inLibrary(group[0].key))}>{group[0].title}</Link>
-                                </NavbarItem>
-                            );
-                        }
-                        return (
-                            <Dropdown key={type}>
-                                <NavbarItem>
-                                    <DropdownTrigger>
-                                        <Button
-                                            variant="light"
-                                            size="sm"
-                                            radius="full"
-                                            className={`h-auto min-w-0 ${pillClass(group.some(l => inLibrary(l.key)))}`}
-                                            endContent={<Icon icon="mdi:chevron-down" width="16"/>}
-                                        >
-                                            {title}
-                                        </Button>
-                                    </DropdownTrigger>
-                                </NavbarItem>
-                                <DropdownMenu aria-label={`${title} libraries`}>
-                                    {group.map(lib => (
-                                        <DropdownItem key={lib.key} onPress={() => navigate(`/library/${lib.key}`)} data-href={`/library/${lib.key}`}>
-                                            {lib.title}
-                                        </DropdownItem>
-                                    ))}
-                                </DropdownMenu>
-                            </Dropdown>
-                        );
-                    })}
+                    {movieLibraries.length === 1 ? (
+                        <NavbarItem>
+                            <Link
+                                to={`/library/${movieLibraries[0].key}`}
+                                className={pillClass(inLibrary(movieLibraries[0].key))}
+                            >
+                                {movieLibraries[0].title}
+                            </Link>
+                        </NavbarItem>
+                    ) : movieLibraries.length > 1 ? (
+                        <Dropdown>
+                            <NavbarItem>
+                                <DropdownTrigger>
+                                    <Button
+                                        variant="light"
+                                        size="sm"
+                                        radius="full"
+                                        className={`h-auto min-w-0 ${pillClass(movieLibraries.some(l => inLibrary(l.key)))}`}
+                                        endContent={<Icon icon="mdi:chevron-down" width="16"/>}
+                                    >
+                                        Movies
+                                    </Button>
+                                </DropdownTrigger>
+                            </NavbarItem>
+                            <DropdownMenu aria-label="Movie Libraries">
+                                {movieLibraries.map((lib) => (
+                                    <DropdownItem key={lib.key} onPress={() => navigate(`/library/${lib.key}`)} data-href={`/library/${lib.key}`}>
+                                        {lib.title}
+                                    </DropdownItem>
+                                ))}
+                            </DropdownMenu>
+                        </Dropdown>
+                    ) : null}
+
+                    {tvLibraries.length === 1 ? (
+                        <NavbarItem>
+                            <Link
+                                to={`/library/${tvLibraries[0].key}`}
+                                className={pillClass(inLibrary(tvLibraries[0].key))}
+                            >
+                                {tvLibraries[0].title}
+                            </Link>
+                        </NavbarItem>
+                    ) : tvLibraries.length > 1 ? (
+                        <Dropdown>
+                            <NavbarItem>
+                                <DropdownTrigger>
+                                    <Button
+                                        variant="light"
+                                        size="sm"
+                                        radius="full"
+                                        className={`h-auto min-w-0 ${pillClass(tvLibraries.some(l => inLibrary(l.key)))}`}
+                                        endContent={<Icon icon="mdi:chevron-down" width="16"/>}
+                                    >
+                                        TV Shows
+                                    </Button>
+                                </DropdownTrigger>
+                            </NavbarItem>
+                            <DropdownMenu aria-label="TV Libraries">
+                                {tvLibraries.map((lib) => (
+                                    <DropdownItem key={lib.key} onPress={() => navigate(`/library/${lib.key}`)} data-href={`/library/${lib.key}`}>
+                                        {lib.title}
+                                    </DropdownItem>
+                                ))}
+                            </DropdownMenu>
+                        </Dropdown>
+                    ) : null}
 
                     <NavbarItem>
                         <Link
@@ -339,7 +370,7 @@ export default function Navigation()
                                 onClick={() => setIsMenuOpen(false)}
                             >
                                 <Icon
-                                    icon={lib.type === "movie" ? "mdi:movie" : lib.type === "show" ? "mdi:television" : lib.type === "artist" ? "mdi:music" : "mdi:folder"}
+                                    icon={lib.type === "movie" ? "mdi:movie" : lib.type === "show" ? "mdi:television" : "mdi:folder"}
                                     width="18"
                                 />
                                 {lib.title}

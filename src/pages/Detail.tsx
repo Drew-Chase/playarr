@@ -23,8 +23,6 @@ import {plexApi} from "../lib/plex.ts";
 import {findVersion, playerPath} from "../lib/versions.ts";
 import VersionPicker from "../components/media/VersionPicker.tsx";
 import {formatDuration, plexImage, plexThumb, shuffleArray} from "../lib/utils.ts";
-import {isMusic} from "../lib/music.ts";
-import Music from "./Music.tsx";
 import {useAuth} from "../providers/AuthProvider.tsx";
 import {usePlayer} from "../providers/PlayerProvider.tsx";
 import {useQuery} from "@tanstack/react-query";
@@ -591,14 +589,7 @@ function EpisodeDetail({item, castContext}: { item: PlexMediaItem; castContext?:
     );
 }
 
-/** The page of anything in Plex. */
 export default function Detail() {
-    const {id} = useParams<{ id: string }>();
-    const {data: item} = useMetadata(id || "");
-    return item && isMusic(item) ? <Music item={item}/> : <VideoDetail/>;
-}
-
-function VideoDetail() {
     const {id} = useParams<{ id: string }>();
     const {data: item, isLoading} = useMetadata(id || "");
     const {data: related} = useQuery({

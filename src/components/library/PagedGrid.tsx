@@ -14,19 +14,15 @@ export interface PagedGridHandle {
 
 /**
  * A poster grid that only draws the rows near the screen, so a library of any
- * size stays quick. `textHeight` is the room under each poster. With `listRow`
- * it is a list instead, of rows that high.
+ * size stays quick. `textHeight` is the room under each poster.
  */
 const PagedGrid = forwardRef<PagedGridHandle, {
     total: number;
     textHeight: number;
-    /** Height over width of a card's picture. */
-    aspect?: number;
-    listRow?: number;
     renderItem: (index: number) => ReactNode;
     /** The indexes drawn, and the last one of the first row below the toolbar. */
     onRange: (first: number, last: number, top: number) => void;
-}>(function PagedGrid({total, textHeight, aspect = 1.5, listRow, renderItem, onRange}, ref) {
+}>(function PagedGrid({total, textHeight, renderItem, onRange}, ref) {
     const box = useRef<HTMLDivElement>(null);
     const grid = useRef<HTMLDivElement>(null);
     const [{cols, rowHeight}, setLayout] = useState({cols: 0, rowHeight: 0});
@@ -35,21 +31,17 @@ const PagedGrid = forwardRef<PagedGridHandle, {
     useLayoutEffect(() => {
         const measure = () => {
             if (!grid.current) return;
-            if (listRow) {
-                setLayout(old => old.cols === 1 && old.rowHeight === listRow ? old : {cols: 1, rowHeight: listRow});
-                return;
-            }
             const columns = getComputedStyle(grid.current).gridTemplateColumns.split(" ");
             const width = Math.min(parseFloat(columns[0]) || 0, MAX_CARD);
             if (!width) return;
-            const next = {cols: columns.length, rowHeight: Math.ceil(width * aspect + textHeight + GAP)};
+            const next = {cols: columns.length, rowHeight: Math.ceil(width * 1.5 + textHeight + GAP)};
             setLayout(old => old.cols === next.cols && old.rowHeight === next.rowHeight ? old : next);
         };
         measure();
         const ro = new ResizeObserver(measure);
         ro.observe(box.current!);
         return () => ro.disconnect();
-    }, [textHeight, aspect, listRow]);
+    }, [textHeight]);
 
     const rowCount = cols ? Math.ceil(total / cols) : 0;
 
@@ -103,8 +95,8 @@ const PagedGrid = forwardRef<PagedGridHandle, {
 
     return (
         <div ref={box} className="relative" style={{height: rowCount * rowHeight}}>
-            <div ref={grid} className={listRow ? "absolute inset-x-0" : "grid-posters absolute inset-x-0"}
-                 style={{top: first * rowHeight, gridAutoRows: rowHeight && !listRow ? rowHeight - GAP : undefined}}>
+            <div ref={grid} className="grid-posters absolute inset-x-0"
+                 style={{top: first * rowHeight, gridAutoRows: rowHeight ? rowHeight - GAP : undefined}}>
                 {indexes.map(renderItem)}
             </div>
         </div>

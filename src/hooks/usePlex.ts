@@ -166,10 +166,10 @@ export function useLibraryPlaylists(sectionId: string, kind: "video" | "audio" =
     });
 }
 
-export function usePlaylists(kind: "video" | "audio" = "video") {
+export function usePlaylists() {
     return useQuery({
-        queryKey: kind === "video" ? ["plex", "playlists"] : ["plex", "playlists", kind],
-        queryFn: () => plexApi.getPlaylists(kind),
+        queryKey: ["plex", "playlists"],
+        queryFn: plexApi.getPlaylists,
         staleTime: 60_000,
         refetchInterval: 120_000,
     });

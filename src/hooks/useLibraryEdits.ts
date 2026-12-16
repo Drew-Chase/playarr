@@ -19,8 +19,8 @@ export function usePlaylistEdits() {
     ]);
 
     const create = useMutation({
-        mutationFn: ({title, ratingKeys, kind}: { title: string; ratingKeys: string[]; kind?: "video" | "audio" }) =>
-            plexApi.createPlaylist(title, ratingKeys, kind),
+        mutationFn: ({title, ratingKeys}: { title: string; ratingKeys: string[] }) =>
+            plexApi.createPlaylist(title, ratingKeys),
         onSuccess: (playlist) => {
             refreshList();
             toast.success(`Created "${playlist.title}"`);

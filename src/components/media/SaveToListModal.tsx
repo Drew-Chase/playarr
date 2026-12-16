@@ -3,7 +3,6 @@ import {Button, Input, Modal, ModalBody, ModalContent, ModalHeader, Spinner} fro
 import {Icon} from "@iconify-icon/react";
 import {useLibraryCollections, useMetadata, usePlaylists} from "../../hooks/usePlex.ts";
 import {useCollectionEdits, usePlaylistEdits} from "../../hooks/useLibraryEdits.ts";
-import {isMusic} from "../../lib/music.ts";
 import {plexImage} from "../../lib/utils.ts";
 import type {PlexMediaItem} from "../../lib/types.ts";
 
@@ -141,7 +140,7 @@ function describe(items: PlexMediaItem[]): string {
     if (items.length !== 1) return `${items.length} items`;
     const item = items[0];
     if (item.type === "episode" && item.grandparentTitle) return `${item.grandparentTitle}: ${item.title}`;
-    if ((item.type === "season" || item.type === "album") && item.parentTitle) return `${item.parentTitle}: ${item.title}`;
+    if (item.type === "season" && item.parentTitle) return `${item.parentTitle}: ${item.title}`;
     return item.title;
 }
 
@@ -153,15 +152,13 @@ interface PickerProps {
 
 /** Add one or more items to one of the user's playlists, or to a new one. */
 export function AddToPlaylistModal({isOpen, onClose, items}: PickerProps) {
-    // Plex keeps music and video apart
-    const kind = isMusic(items[0]) ? "audio" : "video";
-    const {data: playlists, isLoading} = usePlaylists(kind);
+    const {data: playlists, isLoading} = usePlaylists();
     const {create, add} = usePlaylistEdits();
     const [busyId, setBusyId] = useState<string | null>(null);
     const ratingKeys = items.map(i => i.ratingKey);
 
     const entries: ListEntry[] = (playlists ?? [])
-        .filter(p => !p.playlistType || p.playlistType === kind)
+        .filter(p => !p.playlistType || p.playlistType === "video")
         .map(p => ({id: p.ratingKey, title: p.title, thumb: p.composite || p.thumb, count: p.leafCount}));
 
     return (
@@ -178,7 +175,7 @@ export function AddToPlaylistModal({isOpen, onClose, items}: PickerProps) {
                         isLoading={isLoading}
                         busyId={busyId}
                         isCreating={create.isPending}
-                        onCreate={(title) => create.mutate({title, ratingKeys, kind}, {onSuccess: onClose})}
+                        onCreate={(title) => create.mutate({title, ratingKeys}, {onSuccess: onClose})}
                         onPick={(entry) => {
                             setBusyId(entry.id);
                             add.mutate({id: entry.id, title: entry.title, ratingKeys}, {
