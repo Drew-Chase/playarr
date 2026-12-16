@@ -4097,3 +4097,43 @@ async fn editions_are_the_other_items_with_the_same_guid() {
     let body: Value = test::call_and_read_body_json(&app, req).await;
     assert_eq!(body, json!([{ "ratingKey": "2", "title": "Alien", "editionTitle": "Director's Cut" }]));
 }
+
+#[actix_rt::test]
+async fn text_subtitles_come_with_the_playlist_and_are_burned_in_when_plex_cannot() {
+    let server = MockServer::start().await;
+    let item = |id: &str| json!({ "MediaContainer": { "Metadata": [{ "ratingKey": id, "Media": [{ "id": 1, "Part": [{ "id": 11, "key": "/library/parts/11/a.mkv",
+        "Stream": [{ "id": 3, "streamType": 3, "codec": "srt", "selected": true }] }] }] }] } });
+    for id in ["1", "2"] {
+        Mock::given(method("GET")).and(path(format!("/library/metadata/{id}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(item(id))).mount(&server).await;
+        let decision = if id == "1" { "transcode" } else { "unavailable" };
+        Mock::given(method("GET")).and(path("/video/:/transcode/universal/decision")).and(query_param("subtitles", "segmented"))
+            .and(query_param("path", format!("/library/metadata/{id}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Metadata": [{ "Media": [{ "Part": [{
+                "Stream": [{ "streamType": 3, "decision": decision }] }] }] }] } })))
+            .expect(1).mount(&server).await;
+    }
+    Mock::given(method("GET")).and(path("/video/:/transcode/universal/decision")).and(query_param("subtitles", "burn"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({}))).expect(2).mount(&server).await;
+    Mock::given(method("GET")).and(path("/video/:/transcode/universal/start.m3u8")).and(query_param("subtitles", "segmented"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("#EXTM3U\n#EXT-X-MEDIA:TYPE=SUBTITLES,URI=\"session/s/vtt-base/index.m3u8\"\nsession/s/base/index.m3u8"))
+        .expect(1).mount(&server).await;
+    Mock::given(method("GET")).and(path("/video/:/transcode/universal/start.m3u8")).and(query_param("subtitles", "burn"))
+        .and(query_param("subtitleSize", "150"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("#EXTM3U\nsession/b/base/index.m3u8"))
+        .expect(2).mount(&server).await;
+    let app = test_app!(mock_config(&server.uri(), "admin-token"));
+    let get = |id: &str, q: &str| test::TestRequest::get().cookie(shared_user_cookie())
+        .uri(&format!("/api/media/{id}/stream?direct_stream=true&subtitle_size=150{q}")).to_request();
+
+    let text: Value = test::call_and_read_body_json(&app, get("1", "&text_subtitles=true")).await;
+    assert_eq!(text["subtitles"], "text");
+    assert!(text["playlist"].as_str().unwrap().contains("URI=\"/api/media/transcode/session/s/vtt-base/index.m3u8\""));
+    // Players that don't draw subtitles, and tracks Plex can't convert.
+    for (id, q) in [("1", ""), ("2", "&text_subtitles=true")] {
+        let burned: Value = test::call_and_read_body_json(&app, get(id, q)).await;
+        assert_eq!(burned["subtitles"], "burned");
+        assert!(burned["playlist"].is_null());
+        assert_eq!(burned["url"], "/api/media/transcode/session/b/base/index.m3u8");
+    }
+}

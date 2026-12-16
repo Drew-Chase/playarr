@@ -441,6 +441,18 @@
             "schema": { "type": "integer" }
           },
           {
+            "name": "text_subtitles",
+            "in": "query",
+            "description": "The player draws plain text subtitles itself. They are then a WebVTT rendition in the returned `playlist`, and the video isn't transcoded for them.",
+            "schema": { "type": "boolean", "default": false }
+          },
+          {
+            "name": "subtitle_size",
+            "in": "query",
+            "description": "Size in percent of subtitles drawn into the video",
+            "schema": { "type": "integer", "minimum": 50, "maximum": 250, "default": 100 }
+          },
+          {
             "name": "direct_play",
             "in": "query",
             "description": "Whether to use direct play (true) or HLS transcode (false). Default: true.",

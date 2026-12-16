@@ -20,6 +20,11 @@ struct StreamQuery {
     direct_stream: Option<bool>,
     /// Id of the version (`Media`) to play; the first one without it.
     version: Option<u64>,
+    /// Whether the player draws text subtitles itself. They are drawn into the
+    /// video for one that doesn't say so.
+    text_subtitles: Option<bool>,
+    /// Size in percent of subtitles drawn into the video.
+    subtitle_size: Option<u16>,
 }
 
 /// Plex writes ids and flags as numbers, strings or booleans.
@@ -55,6 +60,48 @@ fn plays_as_is(part: &Value) -> bool {
     !subtitles && !other_audio
 }
 
+/// Where the files of a transcode session are served.
+const PROXY: &str = "/api/media/transcode/";
+/// Subtitles Plex turns into WebVTT, which the player draws itself. Styled
+/// (ASS) and picture (PGS, VobSub) ones would lose what makes them up.
+const TEXT_SUBTITLES: &[&str] = &["srt", "subrip", "vtt", "webvtt", "mov_text"];
+/// Tells Plex the player takes subtitles next to the video.
+const WEBVTT_TARGET: &str = "add-transcode-target(type=subtitleProfile&context=streaming\
+    &protocol=hls&container=webvtt&subtitleCodec=webvtt)";
+
+/// How the chosen subtitles reach the viewer.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Subtitles {
+    None,
+    /// As text next to the video.
+    Text,
+    /// Drawn into the video, which Plex has to transcode for it.
+    Burned,
+}
+
+impl Subtitles {
+    fn chosen(part: &Value) -> Self {
+        let selected = part["Stream"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|s| number(&s["streamType"]) == Some(3) && flag(&s["selected"]));
+        match selected.map(|s| s["codec"].as_str().unwrap_or_default().to_lowercase()) {
+            None => Self::None,
+            Some(codec) if TEXT_SUBTITLES.contains(&codec.as_str()) => Self::Text,
+            Some(_) => Self::Burned,
+        }
+    }
+
+    fn name(self) -> Option<&'static str> {
+        match self {
+            Self::None => None,
+            Self::Text => Some("text"),
+            Self::Burned => Some("burned"),
+        }
+    }
+}
+
 /// Bitrate in kbps and resolution of a quality preset.
 fn preset(quality: Option<&str>) -> (&'static str, &'static str) {
     match quality {
@@ -72,19 +119,39 @@ fn preset(quality: Option<&str>) -> (&'static str, &'static str) {
     }
 }
 
-/// Start a Plex HLS session and return its playlist, as a path on our proxy.
+/// Ask Plex how it would deliver a stream. It reuses the last decision made for
+/// a client, so without asking for a new one first a change of quality or
+/// track would have no effect.
+///
+/// Returns false when Plex can't deliver the chosen subtitles this way.
+async fn decide(plex: &PlexClient, params: &[(&str, String)]) -> Result<bool> {
+    let url = format!("{}/video/:/transcode/universal/decision", plex.base_url()?);
+    let answer = async {
+        plex.http
+            .get(url)
+            .query(params)
+            .header("Accept", "application/json")
+            .send()
+            .await
+            .ok()?
+            .json::<Value>()
+            .await
+            .ok()
+    }
+    .await
+    .unwrap_or_default();
+    let refused = answer["MediaContainer"]["Metadata"][0]["Media"][0]["Part"][0]["Stream"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|s| number(&s["streamType"]) == Some(3) && s["decision"] == "unavailable");
+    Ok(!refused)
+}
+
+/// Start a Plex HLS session and return its master playlist, with the paths in
+/// it leading through our proxy.
 async fn start_session(plex: &PlexClient, params: &[(&str, String)]) -> Result<String> {
     let base_url = plex.base_url()?;
-    // Plex reuses the last decision made for a client, so without asking for a
-    // new one first a change of quality or track would have no effect.
-    let _ = plex
-        .http
-        .get(format!("{base_url}/video/:/transcode/universal/decision"))
-        .query(params)
-        .header("Accept", "application/json")
-        .send()
-        .await;
-
     let resp = plex
         .http
         .get(format!("{base_url}/video/:/transcode/universal/start.m3u8"))
@@ -102,16 +169,32 @@ async fn start_session(plex: &PlexClient, params: &[(&str, String)]) -> Result<S
         return Err(color_eyre::eyre::eyre!("Plex returned {} for the stream: {text}", status.as_u16()).into());
     }
 
-    let playlist = body
-        .lines()
-        .find(|line| !line.starts_with('#') && !line.is_empty())
-        .ok_or_else(|| color_eyre::eyre::eyre!("No session URL in m3u8 response"))?;
     // Through our proxy, so the address of the Plex server is never exposed
-    let prefix = format!("{base_url}/video/:/transcode/universal/");
-    Ok(format!(
-        "/api/media/transcode/{}",
-        playlist.strip_prefix(&prefix).unwrap_or(playlist)
-    ))
+    Ok(proxied(&body, &format!("{base_url}/video/:/transcode/universal/")))
+}
+
+/// Point the paths in a master playlist at our proxy, both the streams (on
+/// lines of their own) and the subtitles (in a `URI` attribute).
+fn proxied(playlist: &str, prefix: &str) -> String {
+    let path = |p: &str| format!("{PROXY}{}", p.strip_prefix(prefix).unwrap_or(p));
+    let lines = playlist.lines().map(|line| {
+        if line.is_empty() {
+            return line.to_string();
+        }
+        if !line.starts_with('#') {
+            return path(line);
+        }
+        match line.split_once("URI=\"").and_then(|(head, rest)| Some((head, rest.split_once('"')?))) {
+            Some((head, (uri, tail))) => format!("{head}URI=\"{}\"{tail}", path(uri)),
+            None => line.to_string(),
+        }
+    });
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+/// The stream a master playlist leads to.
+fn stream_url(playlist: &str) -> Option<&str> {
+    playlist.lines().find(|line| !line.starts_with('#') && !line.is_empty())
 }
 
 #[get("/{id}/stream")]
@@ -156,10 +239,9 @@ pub async fn get_stream_url(
         ("directPlay", "0".into()),
         ("directStreamAudio", "0".into()),
         ("autoAdjustQuality", "0".into()),
-        ("subtitleSize", "100".into()),
+        ("subtitleSize", query.subtitle_size.unwrap_or(100).clamp(50, 250).to_string()),
         ("audioBoost", "100".into()),
-        // Draws any kind of subtitle, pictures included, into the video
-        ("subtitles", "burn".into()),
+        ("hasMDE", "1".into()),
         ("location", "lan".into()),
         ("session", session.clone()),
         ("X-Plex-Token", token),
@@ -169,6 +251,7 @@ pub async fn get_stream_url(
         ("X-Plex-Product", "Playarr".into()),
         ("X-Plex-Platform", "Chrome".into()),
     ];
+    let mut profile: Vec<String> = Vec::new();
     let kind = if direct_play || direct_stream {
         // The video passes through untouched
         params.extend([("directStream", "1".to_string()), ("videoBitrate", "200000".to_string())]);
@@ -178,30 +261,53 @@ pub async fn get_stream_url(
         let height = resolution.split('x').nth(1).unwrap_or("1080");
         params.extend([
             ("directStream", "0".to_string()),
-            ("hasMDE", "1".to_string()),
             ("fastSeek", "1".to_string()),
             ("videoResolution", resolution.to_string()),
             ("videoQuality", "100".to_string()),
             ("maxVideoBitrate", bitrate.to_string()),
             ("mediaBufferSize", "102400".to_string()),
-            (
-                "X-Plex-Client-Profile-Extra",
-                format!(
-                    "add-limitation(scope=videoCodec&scopeName=*&type=upperBound\
-                    &name=video.bitrate&value={bitrate}&replace=true)\
-                    +add-limitation(scope=videoCodec&scopeName=*&type=upperBound\
-                    &name=video.height&value={height}&replace=true)\
-                    +append-transcode-target-codec(type=videoProfile&context=streaming\
-                    &videoCodec=h264&audioCodec=aac&protocol=hls)"
-                ),
-            ),
         ]);
+        profile.push(format!(
+            "add-limitation(scope=videoCodec&scopeName=*&type=upperBound\
+            &name=video.bitrate&value={bitrate}&replace=true)\
+            +add-limitation(scope=videoCodec&scopeName=*&type=upperBound\
+            &name=video.height&value={height}&replace=true)\
+            +append-transcode-target-codec(type=videoProfile&context=streaming\
+            &videoCodec=h264&audioCodec=aac&protocol=hls)"
+        ));
         "hls"
     };
 
-    let url = start_session(&plex, &params).await?;
+    let with_subtitles = |mode: &str, extra: Option<&str>| {
+        let mut params = params.clone();
+        params.push(("subtitles", mode.to_string()));
+        let profile: Vec<&str> = profile.iter().map(String::as_str).chain(extra).collect();
+        if !profile.is_empty() {
+            params.push(("X-Plex-Client-Profile-Extra", profile.join("+")));
+        }
+        params
+    };
+    let mut subtitles = Subtitles::chosen(part);
+    if subtitles == Subtitles::Text && !query.text_subtitles.unwrap_or(false) {
+        subtitles = Subtitles::Burned;
+    }
+    let mut params = with_subtitles("segmented", Some(WEBVTT_TARGET));
+    if subtitles != Subtitles::Text || !decide(&plex, &params).await? {
+        if subtitles == Subtitles::Text {
+            subtitles = Subtitles::Burned;
+        }
+        params = with_subtitles("burn", None);
+        decide(&plex, &params).await?;
+    }
+
+    let playlist = start_session(&plex, &params).await?;
+    let url = stream_url(&playlist)
+        .ok_or_else(|| color_eyre::eyre::eyre!("No session URL in m3u8 response"))?;
     Ok(HttpResponse::Ok().json(serde_json::json!({
         "url": url,
+        // Only the master playlist names the subtitles
+        "playlist": (subtitles == Subtitles::Text).then_some(&playlist),
+        "subtitles": subtitles.name(),
         "type": kind,
         "session": session,
         "media": media,
@@ -220,6 +326,24 @@ mod tests {
         assert_eq!(version(&item, Some(9)).0, 1);
         assert_eq!(version(&item, Some(7)).0, 0);
         assert_eq!(version(&item, None).1["id"], 5);
+    }
+
+    #[test]
+    fn playlists_lead_through_the_proxy() {
+        let master = "#EXTM3U\n#EXT-X-MEDIA:TYPE=SUBTITLES,URI=\"session/a/vtt-base/index.m3u8\",NAME=\"x\"\n#EXT-X-STREAM-INF:BANDWIDTH=1\nhttp://plex/t/session/a/base/index.m3u8";
+        let ours = proxied(master, "http://plex/t/");
+        assert!(ours.contains("URI=\"/api/media/transcode/session/a/vtt-base/index.m3u8\",NAME=\"x\""));
+        assert_eq!(stream_url(&ours), Some("/api/media/transcode/session/a/base/index.m3u8"));
+        assert!(!ours.contains("http://plex"));
+    }
+
+    #[test]
+    fn only_plain_text_subtitles_are_sent_as_text() {
+        let part = |codec: &str| json!({ "Stream": [{ "streamType": 3, "codec": codec, "selected": true }] });
+        assert_eq!(Subtitles::chosen(&part("srt")), Subtitles::Text);
+        assert_eq!(Subtitles::chosen(&part("ass")), Subtitles::Burned);
+        assert_eq!(Subtitles::chosen(&part("pgs")), Subtitles::Burned);
+        assert_eq!(Subtitles::chosen(&json!({})), Subtitles::None);
     }
 
     #[test]
