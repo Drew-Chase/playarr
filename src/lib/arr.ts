@@ -1,5 +1,6 @@
 import {api} from "./api.ts";
 import type {
+    ArrBlocklistItem,
     ArrHistoryRecord,
     ArrManualImportItem,
     ArrMediaFile,
@@ -94,6 +95,13 @@ export const arrApi = {
             page: String(page), pageSize: String(pageSize), event,
             ...(mediaId !== undefined ? {mediaId: String(mediaId)} : {}),
         }),
+
+    blocklist: (svc: ArrService, page: number, pageSize: number) =>
+        api.get<ArrPage<ArrBlocklistItem>>(`/${svc}/blocklist`, {page: String(page), pageSize: String(pageSize)}),
+
+    unblock: (svc: ArrService, ids: number[]) => ids.length === 1
+        ? api.delete<{ success: boolean }>(`/${svc}/blocklist/${ids[0]}`)
+        : api.delete<{ success: boolean }>(`/${svc}/blocklist/bulk`, undefined, {ids}),
 
     markFailed: (svc: ArrService, historyId: number) => api.post<{ success: boolean }>(`/${svc}/history/failed/${historyId}`),
 

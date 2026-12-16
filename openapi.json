@@ -1053,6 +1053,55 @@
         }
       }
     },
+    "/sonarr/blocklist": {
+      "get": {
+        "tags": ["Sonarr"],
+        "operationId": "sonarrBlocklist",
+        "summary": "List the Sonarr blocklist, newest first (needs the activity.view permission)",
+        "description": "Releases Sonarr won't grab again, with each entry's series.",
+        "parameters": [
+          { "name": "page", "in": "query", "required": false, "description": "Page number", "schema": { "type": "integer", "default": 1, "minimum": 1 } },
+          { "name": "pageSize", "in": "query", "required": false, "description": "Entries per page", "schema": { "type": "integer", "default": 25, "minimum": 1, "maximum": 200 } }
+        ],
+        "responses": {
+          "200": { "description": "Sonarr page object (page, pageSize, totalRecords, records)", "content": { "application/json": { "schema": { "type": "object" } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/sonarr/blocklist/{id}": {
+      "delete": {
+        "tags": ["Sonarr"],
+        "operationId": "sonarrUnblock",
+        "summary": "Remove a release from the blocklist (needs the arr.manage permission)",
+        "description": "Sonarr may grab it again.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Blocklist entry id", "schema": { "type": "integer" } }
+        ],
+        "responses": {
+          "200": { "description": "Removed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/sonarr/blocklist/bulk": {
+      "delete": {
+        "tags": ["Sonarr"],
+        "operationId": "sonarrUnblockMany",
+        "summary": "Remove many releases from the blocklist (needs the arr.manage permission)",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "type": "object", "required": ["ids"], "properties": { "ids": { "type": "array", "items": { "type": "integer" }, "minItems": 1, "maxItems": 1000 } } } } }
+        },
+        "responses": {
+          "200": { "description": "Removed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
     "/sonarr/history": {
       "get": {
         "tags": ["Sonarr"],
@@ -1339,6 +1388,55 @@
           "200": { "description": "Radarr page object (page, pageSize, totalRecords, records)", "content": { "application/json": { "schema": { "type": "object" } } } },
           "400": { "$ref": "#/components/responses/BadRequest" },
           "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/radarr/blocklist": {
+      "get": {
+        "tags": ["Radarr"],
+        "operationId": "radarrBlocklist",
+        "summary": "List the Radarr blocklist, newest first (needs the activity.view permission)",
+        "description": "Releases Radarr won't grab again, with each entry's movie.",
+        "parameters": [
+          { "name": "page", "in": "query", "required": false, "description": "Page number", "schema": { "type": "integer", "default": 1, "minimum": 1 } },
+          { "name": "pageSize", "in": "query", "required": false, "description": "Entries per page", "schema": { "type": "integer", "default": 25, "minimum": 1, "maximum": 200 } }
+        ],
+        "responses": {
+          "200": { "description": "Radarr page object (page, pageSize, totalRecords, records)", "content": { "application/json": { "schema": { "type": "object" } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/radarr/blocklist/{id}": {
+      "delete": {
+        "tags": ["Radarr"],
+        "operationId": "radarrUnblock",
+        "summary": "Remove a release from the blocklist (needs the arr.manage permission)",
+        "description": "Radarr may grab it again.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Blocklist entry id", "schema": { "type": "integer" } }
+        ],
+        "responses": {
+          "200": { "description": "Removed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/radarr/blocklist/bulk": {
+      "delete": {
+        "tags": ["Radarr"],
+        "operationId": "radarrUnblockMany",
+        "summary": "Remove many releases from the blocklist (needs the arr.manage permission)",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "type": "object", "required": ["ids"], "properties": { "ids": { "type": "array", "items": { "type": "integer" }, "minItems": 1, "maxItems": 1000 } } } } }
+        },
+        "responses": {
+          "200": { "description": "Removed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SuccessResponse" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
         }
       }
     },

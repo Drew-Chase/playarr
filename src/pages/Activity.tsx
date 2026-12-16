@@ -28,6 +28,7 @@ import {
 import {Icon} from "@iconify-icon/react";
 import {useArrQueue, useNowPlaying, useWatchPartyRooms, useQueueActions, useTerminateSession, useWanted, useWantedSearch} from "../hooks/useArr.ts";
 import {HistoryList} from "../components/arr/ArrHistory.tsx";
+import {BlocklistList} from "../components/arr/ArrBlocklist.tsx";
 import ManualImportModal from "../components/arr/ManualImportModal.tsx";
 import {useServiceUrls} from "../hooks/useDiscover.ts";
 import {ARR_NAME, type ArrService, arrPoster, type WantedList} from "../lib/arr.ts";
@@ -35,7 +36,7 @@ import {formatFileSize, formatTimestamp, plexImage} from "../lib/utils.ts";
 import {useAuth} from "../providers/AuthProvider.tsx";
 import type {ArrQueueItem, PlexNowPlaying, RadarrWantedMovie, SonarrWantedEpisode} from "../lib/types.ts";
 
-export type ActivityTab = "watching" | "server" | "queue" | "history" | WantedList;
+export type ActivityTab = "watching" | "server" | "queue" | "history" | "blocklist" | WantedList;
 type Source = "all" | ArrService;
 
 const episodeCode = (season?: number, episode?: number) =>
@@ -668,6 +669,8 @@ export default function Activity({tab}: { tab: ActivityTab }) {
                           urls={{sonarr: urls?.sonarr_url || undefined, radarr: urls?.radarr_url || undefined}}/>
             ) : source === "all" ? null : tab === "history" ? (
                 <HistoryList key={source} svc={source} canManage={canManageArr}/>
+            ) : tab === "blocklist" ? (
+                <BlocklistList key={source} svc={source} canManage={canManageArr}/>
             ) : (
                 <WantedTab key={`${source}-${tab}`} svc={source} list={tab} canSearch={canManageArr} canSearchAll={canManageArr}/>
             )}

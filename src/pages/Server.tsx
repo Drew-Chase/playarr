@@ -73,6 +73,8 @@ const GROUPS: Group[] = [
                 description: "What Sonarr and Radarr are downloading now"},
             {key: "history", label: "History", icon: "mdi:history", permission: "activity.view",
                 description: "Grabs, imports and failures, newest first"},
+            {key: "blocklist", label: "Blocklist", icon: "mdi:cancel", permission: "activity.view",
+                description: "Releases Sonarr and Radarr won't grab again"},
             {key: "missing", label: "Missing", icon: "mdi:file-question-outline", permission: "activity.view",
                 description: "Monitored episodes and movies that aren't downloaded yet"},
             {key: "cutoff", label: "Cutoff unmet", icon: "mdi:arrow-up-bold-circle-outline", permission: "activity.view",
@@ -147,7 +149,7 @@ const GROUPS: Group[] = [
 ];
 
 const ACTIVITY: Record<string, ActivityTab> = {
-    "now-playing": "watching", resources: "server", queue: "queue", history: "history", missing: "missing", cutoff: "cutoff",
+    "now-playing": "watching", resources: "server", queue: "queue", history: "history", blocklist: "blocklist", missing: "missing", cutoff: "cutoff",
 };
 
 /** The sections a user may open, grouped, leaving out empty groups. */

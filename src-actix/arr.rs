@@ -394,6 +394,65 @@ async fn mark_failed<C: Arr>(
     forward::<C>(arr.request(Method::POST, &format!("/history/failed/{id}"))).await
 }
 
+/* Blocklist ─────────────────────────────────────────────────────────────── */
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BlocklistQuery {
+    page: Option<u32>,
+    page_size: Option<u32>,
+}
+
+/// Releases the arr won't grab again, newest first.
+async fn blocklist<C: Arr>(
+    req: HttpRequest,
+    arr: web::Data<C>,
+    query: web::Query<BlocklistQuery>,
+) -> Result<HttpResponse> {
+    crate::users::require(&req, crate::users::Permission::ActivityView).await?;
+    let page = query.page.unwrap_or(1).max(1).to_string();
+    let page_size = query.page_size.unwrap_or(25).clamp(1, 200).to_string();
+    let mut params: Vec<(&str, &str)> = vec![
+        ("page", page.as_str()),
+        ("pageSize", page_size.as_str()),
+        ("sortKey", "date"),
+        ("sortDirection", "descending"),
+    ];
+    params.extend_from_slice(C::HISTORY_EXTRA);
+    forward::<C>(arr.request(Method::GET, "/blocklist").query(&params)).await
+}
+
+/// Let the arr grab a blocklisted release again.
+async fn unblock<C: Arr>(
+    req: HttpRequest,
+    arr: web::Data<C>,
+    path: web::Path<u64>,
+) -> Result<HttpResponse> {
+    crate::users::require(&req, crate::users::Permission::ArrManage).await?;
+    let id = path.into_inner();
+    info!("{}: blocklist entry {id} removed", C::NAME);
+    forward::<C>(arr.request(Method::DELETE, &format!("/blocklist/{id}"))).await
+}
+
+#[derive(Deserialize)]
+struct IdsBody {
+    ids: Vec<u64>,
+}
+
+/// Remove many blocklist entries at once.
+async fn unblock_many<C: Arr>(
+    req: HttpRequest,
+    arr: web::Data<C>,
+    body: web::Json<IdsBody>,
+) -> Result<HttpResponse> {
+    crate::users::require(&req, crate::users::Permission::ArrManage).await?;
+    if body.ids.is_empty() || body.ids.len() > 1000 {
+        return Err(Error::BadRequest("Pick between 1 and 1000 entries".into()));
+    }
+    info!("{}: {} blocklist entries removed", C::NAME, body.ids.len());
+    forward::<C>(arr.request(Method::DELETE, "/blocklist/bulk").json(&json!({ "ids": body.ids }))).await
+}
+
 /* Manual import ─────────────────────────────────────────────────────────── */
 
 #[derive(Deserialize)]
@@ -523,6 +582,21 @@ pub fn configure<C: Arr>(cfg: &mut web::ServiceConfig) {
         web::resource("/history")
             .guard(guard::Get())
             .to(history::<C>),
+    )
+    .service(
+        web::resource("/blocklist")
+            .guard(guard::Get())
+            .to(blocklist::<C>),
+    )
+    .service(
+        web::resource("/blocklist/bulk")
+            .guard(guard::Delete())
+            .to(unblock_many::<C>),
+    )
+    .service(
+        web::resource("/blocklist/{id}")
+            .guard(guard::Delete())
+            .to(unblock::<C>),
     )
     .service(
         web::resource("/history/failed/{id}")

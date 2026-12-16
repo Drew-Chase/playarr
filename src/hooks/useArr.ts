@@ -175,6 +175,31 @@ export function useArrHistory(svc: ArrService, page: number, pageSize: number, e
     });
 }
 
+/* Blocklist ───────────────────────────────────────────────────────────── */
+
+export function useArrBlocklist(svc: ArrService, page: number, pageSize: number) {
+    return useQuery({
+        queryKey: [svc, "blocklist", page, pageSize],
+        queryFn: () => arrApi.blocklist(svc, page, pageSize),
+        placeholderData: keepPreviousData,
+        retry: false,
+    });
+}
+
+/** Let the arr grab these releases again. */
+export function useUnblock(svc: ArrService) {
+    const qc = useQueryClient();
+    return useMutation({
+        mutationFn: (ids: number[]) => arrApi.unblock(svc, ids),
+        onSuccess: (_, ids) => {
+            qc.invalidateQueries({queryKey: [svc, "blocklist"]});
+            toast.success(ids.length === 1 ? "Removed from the blocklist" : `Removed ${ids.length} releases from the blocklist`,
+                {description: `${ARR_NAME[svc]} may grab ${ids.length === 1 ? "it" : "them"} again.`});
+        },
+        onError: (err) => toast.error(`Could not remove from the blocklist: ${errorMessage(err)}`),
+    });
+}
+
 /** Blocklist a grabbed release and search for another. */
 export function useMarkFailed(svc: ArrService) {
     const qc = useQueryClient();

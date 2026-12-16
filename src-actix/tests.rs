@@ -3198,6 +3198,41 @@ async fn history_maps_filters_onto_each_arr() {
 }
 
 #[actix_rt::test]
+async fn blocklist_is_listed_and_cleared_through_each_arr() {
+    let sonarr = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/v3/blocklist"))
+        .and(query_param("page", "2"))
+        .and(query_param("pageSize", "10"))
+        .and(query_param("sortKey", "date"))
+        .and(query_param("includeSeries", "true"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "page": 2, "totalRecords": 11, "records": [{ "id": 4 }] })))
+        .expect(1)
+        .mount(&sonarr)
+        .await;
+    Mock::given(method("DELETE")).and(path("/api/v3/blocklist/4"))
+        .respond_with(ResponseTemplate::new(200)).expect(1).mount(&sonarr).await;
+    Mock::given(method("DELETE")).and(path("/api/v3/blocklist/bulk"))
+        .and(wiremock::matchers::body_json(json!({ "ids": [4, 5] })))
+        .respond_with(ResponseTemplate::new(200)).expect(1).mount(&sonarr).await;
+
+    let app = test_app!(full_mock_config("http://plex.invalid:32400", &sonarr.uri(), "http://radarr.invalid"));
+    let list = test::TestRequest::get().cookie(shared_user_cookie()).uri("/api/sonarr/blocklist?page=2&pageSize=10").to_request();
+    let body: Value = test::call_and_read_body_json(&app, list).await;
+    assert_eq!(body["totalRecords"], 11);
+
+    // Taking releases off is for people who manage the arrs
+    let shared = test::TestRequest::delete().cookie(shared_user_cookie()).uri("/api/sonarr/blocklist/4").to_request();
+    assert_eq!(test::call_service(&app, shared).await.status(), 403);
+    let one = test::TestRequest::delete().cookie(admin_cookie()).uri("/api/sonarr/blocklist/4").to_request();
+    assert_eq!(test::call_service(&app, one).await.status(), 200);
+    let many = test::TestRequest::delete().cookie(admin_cookie()).uri("/api/sonarr/blocklist/bulk").set_json(json!({ "ids": [4, 5] })).to_request();
+    assert_eq!(test::call_service(&app, many).await.status(), 200);
+    let none = test::TestRequest::delete().cookie(admin_cookie()).uri("/api/sonarr/blocklist/bulk").set_json(json!({ "ids": [] })).to_request();
+    assert_eq!(test::call_service(&app, none).await.status(), 400);
+}
+
+#[actix_rt::test]
 async fn manual_import_sends_the_command() {
     let radarr = MockServer::start().await;
     Mock::given(method("POST"))

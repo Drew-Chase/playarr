@@ -1324,6 +1324,23 @@ export interface ArrHistoryRecord {
     movie?: { id: number; title: string; year?: number; images?: { coverType: string; url?: string; remoteUrl?: string }[] };
 }
 
+/** A release Sonarr or Radarr won't grab again (`GET /api/{svc}/blocklist`). */
+export interface ArrBlocklistItem {
+    id: number;
+    date: string;
+    sourceTitle: string;
+    message?: string;
+    indexer?: string;
+    protocol?: string;
+    quality?: ArrQuality;
+    languages?: { id: number; name: string }[];
+    episodeIds?: number[];
+    seriesId?: number;
+    movieId?: number;
+    series?: ArrHistoryRecord["series"];
+    movie?: ArrHistoryRecord["movie"];
+}
+
 /** A file Sonarr or Radarr has for a series or movie (`GET /api/{svc}/files`). */
 export interface ArrMediaFile {
     id: number;
