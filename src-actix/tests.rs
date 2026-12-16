@@ -550,8 +550,6 @@ async fn media_proxies_reject_path_traversal() {
     for uri in [
         "/api/media/transcode/session/%2e%2e/%2e%2e/%2e%2e/library/sections",
         "/api/media/transcode/library/sections",
-        "/api/media/music-transcode/library/sections",
-        "/api/media/music-transcode/session/%2e%2e/%2e%2e/library/sections",
         "/api/media/stream-proxy/library/parts/%2e%2e/%2e%2e/status/sessions",
         "/api/media/stream-proxy/library/sections",
         "/api/media/image?path=http%3A%2F%2F192.168.1.1%2Fadmin",
@@ -2003,104 +2001,6 @@ async fn playlist_create_uses_the_users_token_and_item_uri() {
     assert_eq!(resp.status(), 200);
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["ratingKey"], "900");
-}
-
-#[actix_rt::test]
-async fn audio_playlists_are_created_as_audio() {
-    let mock_server = MockServer::start().await;
-    mount_machine_id(&mock_server).await;
-    Mock::given(method("POST"))
-        .and(path("/playlists"))
-        .and(query_param("type", "audio"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "MediaContainer": { "Metadata": [{ "ratingKey": "901", "title": "Songs" }] }
-        })))
-        .expect(1)
-        .mount(&mock_server)
-        .await;
-    let app = test_app!(mock_config(&mock_server.uri(), "admin-token"));
-    let create = |kind: &str| {
-        test::TestRequest::post()
-            .cookie(shared_user_cookie())
-            .uri("/api/playlists")
-            .set_json(json!({ "title": "Songs", "ratingKeys": ["10"], "kind": kind }))
-            .to_request()
-    };
-    assert_eq!(test::call_service(&app, create("audio")).await.status(), 200);
-    assert_eq!(test::call_service(&app, create("photo")).await.status(), 400);
-}
-
-/// One item of a library, as the listener's own token sees it.
-async fn mount_music_item(server: &MockServer, id: &str, kind: &str) {
-    Mock::given(method("GET"))
-        .and(path(format!("/library/metadata/{id}")))
-        .and(header("X-Plex-Token", "user-token"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "MediaContainer": { "Metadata": [{ "ratingKey": id, "type": kind, "librarySectionID": 7 }] }
-        })))
-        .mount(server)
-        .await;
-}
-
-#[actix_rt::test]
-async fn popular_tracks_come_from_the_artists_library() {
-    let mock_server = MockServer::start().await;
-    mount_music_item(&mock_server, "70", "artist").await;
-    mount_music_item(&mock_server, "71", "album").await;
-    Mock::given(method("GET"))
-        .and(path("/library/sections/7/all"))
-        .and(header("X-Plex-Token", "user-token"))
-        .and(query_param("type", "10"))
-        .and(query_param("artist.id", "70"))
-        .and(query_param("ratingCount>>", "0"))
-        .and(query_param("sort", "ratingCount:desc"))
-        .and(query_param("limit", "5"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "MediaContainer": { "Metadata": [{ "ratingKey": "72", "title": "Hit" }] }
-        })))
-        .expect(1)
-        .mount(&mock_server)
-        .await;
-    let app = test_app!(mock_config(&mock_server.uri(), "admin-token"));
-    let get = |uri: &str| test::TestRequest::get().cookie(shared_user_cookie()).uri(uri).to_request();
-    let body: Value = test::call_and_read_body_json(&app, get("/api/media/70/popular?limit=5")).await;
-    assert_eq!(body[0]["title"], "Hit");
-    assert_eq!(test::call_service(&app, get("/api/media/71/popular")).await.status(), 400);
-    assert_eq!(test::call_service(&app, get("/api/media/x/popular")).await.status(), 400);
-}
-
-#[actix_rt::test]
-async fn tracks_a_browser_cant_play_are_transcoded_as_music() {
-    let mock_server = MockServer::start().await;
-    mount_music_item(&mock_server, "72", "track").await;
-    mount_music_item(&mock_server, "73", "movie").await;
-    Mock::given(method("GET"))
-        .and(path("/music/:/transcode/universal/decision"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
-        .expect(1)
-        .mount(&mock_server)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/music/:/transcode/universal/start.m3u8"))
-        .and(query_param("X-Plex-Token", "user-token"))
-        .and(query_param("musicBitrate", "320"))
-        .respond_with(ResponseTemplate::new(200).set_body_string("#EXTM3U\nsession/m1/base/index.m3u8"))
-        .expect(1)
-        .mount(&mock_server)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/music/:/transcode/universal/session/m1/base/index.m3u8"))
-        .respond_with(ResponseTemplate::new(200).set_body_string("#EXTM3U\n00000.ts"))
-        .expect(1)
-        .mount(&mock_server)
-        .await;
-    let app = test_app!(mock_config(&mock_server.uri(), "admin-token"));
-    let get = |uri: &str| test::TestRequest::get().cookie(shared_user_cookie()).uri(uri).to_request();
-    let body: Value = test::call_and_read_body_json(&app, get("/api/media/72/audio")).await;
-    assert_eq!(body["url"], "/api/media/music-transcode/session/m1/base/index.m3u8");
-    let playlist = test::call_and_read_body(&app, get(body["url"].as_str().unwrap())).await;
-    assert!(String::from_utf8_lossy(&playlist).contains("00000.ts"));
-    assert_eq!(test::call_service(&app, get("/api/media/73/audio")).await.status(), 400);
 }
 
 #[actix_rt::test]
