@@ -278,6 +278,10 @@ export interface PlexMedia {
     videoCodec: string;
     audioCodec: string;
     container: string;
+    aspectRatio?: number;
+    audioChannels?: number;
+    videoFrameRate?: string;
+    videoProfile?: string;
     Part: PlexPart[];
 }
 
@@ -287,6 +291,7 @@ export interface PlexPart {
     duration: number;
     file: string;
     size: number;
+    container?: string;
     Stream?: PlexStream[];
 }
 
@@ -301,6 +306,29 @@ export interface PlexStream {
     title?: string;
     selected?: boolean;
     default?: boolean;
+    forced?: boolean;
+    /** Present for subtitles that sit in their own file. */
+    key?: string;
+    index?: number;
+    bitrate?: number;
+    profile?: string;
+    // Video
+    width?: number;
+    height?: number;
+    frameRate?: number;
+    bitDepth?: number;
+    chromaSubsampling?: string;
+    scanType?: string;
+    colorPrimaries?: string;
+    colorTrc?: string;
+    colorSpace?: string;
+    colorRange?: string;
+    DOVIPresent?: boolean;
+    DOVIProfile?: number;
+    // Audio
+    channels?: number;
+    audioChannelLayout?: string;
+    samplingRate?: number;
 }
 
 export interface StreamInfo {

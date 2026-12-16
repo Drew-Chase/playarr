@@ -25,6 +25,7 @@ import AdvancedSettingsModal from "./AdvancedSettingsModal.tsx";
 import DeleteMediaModal from "./DeleteMediaModal.tsx";
 import EditMetadataModal from "./EditMetadataModal.tsx";
 import FixMatchModal from "./FixMatchModal.tsx";
+import MediaInfoModal from "./MediaInfoModal.tsx";
 import OptimizeModal from "./OptimizeModal.tsx";
 import VersionsModal from "./VersionsModal.tsx";
 import {AddToCollectionModal, AddToPlaylistModal} from "./SaveToListModal.tsx";
@@ -48,7 +49,7 @@ interface MenuProps {
     inContinueWatching?: boolean;
 }
 
-type Dialog = "manual-search" | "playlist" | "collection" | "subtitles" | "edit" | "match" | "advanced" | "versions" | "optimize" | "delete-files"
+type Dialog = "info" | "manual-search" | "playlist" | "collection" | "subtitles" | "edit" | "match" | "advanced" | "versions" | "optimize" | "delete-files"
     | "arr-edit" | "arr-files" | "arr-rename" | "arr-delete" | "arr-history";
 
 type Action = { key: string; label: string; icon: string; run: () => void; description?: string; danger?: boolean };
@@ -151,6 +152,7 @@ function ItemMenuList({item, playback, isWatched, onWatchedChange, inContinueWat
             plexUrl && action("open-plex", "Open in Plex", "mdi:open-in-new", open(plexUrl)),
         ]],
         ["Manage", [
+            (item.type === "movie" || item.type === "episode") && dialog("info", "Media Info…", "mdi:information-outline", {description: "Files, video, audio and subtitles"}),
             maintains && action("refresh", "Refresh Metadata", "mdi:refresh", () => maintenance.refresh.mutate(false), {description: "Fill in missing details and artwork"}),
             maintains && action("refresh-all", "Refresh All Metadata", "mdi:database-refresh-outline", () => maintenance.refresh.mutate(true),
                 {description: "Replace all details that aren't locked"}),
@@ -205,6 +207,8 @@ function ItemDialog({item: listed, dialog, onChange, onDeleted}: {
             return <FixMatchModal item={item} onClose={onClose}/>;
         case "advanced":
             return <AdvancedSettingsModal item={item} onClose={onClose}/>;
+        case "info":
+            return <MediaInfoModal item={item} onClose={onClose}/>;
         case "versions":
             return <VersionsModal item={item} onClose={onClose}/>;
         case "optimize":
