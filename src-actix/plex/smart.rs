@@ -268,7 +268,12 @@ async fn filter_values(
     let body = plex
         .send_as_user_method(
             Method::GET,
-            &format!("/library/sections/{key}/{}", query.field),
+            // Plex names TV fields `show.genre` in filters but lists their
+            // values under `genre`, for the type asked for.
+            &format!(
+                "/library/sections/{key}/{}",
+                query.field.rsplit('.').next().unwrap_or_default()
+            ),
             &user_token(&req),
             &[("type", n)],
         )

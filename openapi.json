@@ -293,11 +293,18 @@
             "required": true,
             "description": "Library section key",
             "schema": { "type": "string" }
+          },
+          {
+            "name": "parent",
+            "in": "query",
+            "required": false,
+            "description": "A folder id from an earlier answer; the top level without it",
+            "schema": { "type": "string" }
           }
         ],
         "responses": {
           "200": {
-            "description": "Array of folder metadata items",
+            "description": "Folders as `folder` (id) and `title`, and titles with their full metadata",
             "content": {
               "application/json": {
                 "schema": {
@@ -5066,18 +5073,19 @@
         ],
         "operationId": "savePreference",
         "summary": "Save a preference",
-        "description": "Replaces one preference. key is navigation ({order, pinned, hidden}: library section keys) or home ({order, hidden}: Home row ids). The body must be a JSON object of at most 16 KB.",
+        "description": "Replaces one preference. key is navigation ({order, pinned, hidden}: library section keys), home ({order, hidden}: Home row ids) or views ({items: [{id, name, sectionId, query, pinned}]}: saved library views). The body must be a JSON object of at most 16 KB.",
         "parameters": [
           {
             "name": "key",
             "in": "path",
             "required": true,
-            "description": "navigation or home",
+            "description": "navigation, home or views",
             "schema": {
               "type": "string",
               "enum": [
                 "navigation",
-                "home"
+                "home",
+                "views"
               ]
             }
           }
@@ -5117,12 +5125,13 @@
             "name": "key",
             "in": "path",
             "required": true,
-            "description": "navigation or home",
+            "description": "navigation, home or views",
             "schema": {
               "type": "string",
               "enum": [
                 "navigation",
-                "home"
+                "home",
+                "views"
               ]
             }
           }
@@ -5709,6 +5718,45 @@
           },
           "400": {
             "description": "A part of the filter isn't valid"
+          },
+          "401": {
+            "description": "Not signed in"
+          }
+        }
+      }
+    },
+    "/libraries/{key}/hubs": {
+      "get": {
+        "tags": [
+          "Libraries"
+        ],
+        "operationId": "libraryHubs",
+        "summary": "A library's recommendation rows",
+        "description": "Plex's Recommended tab, read with the signed-in user's token. Empty rows are left out.",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "description": "Library section key",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rows: `id`, `title` and `items`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Not signed in"
