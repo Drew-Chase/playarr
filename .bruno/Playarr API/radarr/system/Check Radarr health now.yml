@@ -1,0 +1,15 @@
+info:
+  name: Check Radarr health now
+  type: http
+  seq: 3
+
+http:
+  method: POST
+  url: "{{baseUrl}}/radarr/system/health"
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

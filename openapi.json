@@ -1150,6 +1150,380 @@
         }
       }
     },
+    "/sonarr/system/status": {
+      "get": {
+        "tags": [
+          "Sonarr"
+        ],
+        "operationId": "sonarrSystemStatus",
+        "summary": "Sonarr's version, start time, branch and update mechanism (needs the arr.manage permission)",
+        "responses": {
+          "200": {
+            "description": "Status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/sonarr/system/health": {
+      "get": {
+        "tags": [
+          "Sonarr"
+        ],
+        "operationId": "sonarrHealth",
+        "summary": "What Sonarr's health checks found (needs the arr.manage permission)",
+        "responses": {
+          "200": {
+            "description": "Checks: type ok, notice, warning or error, with message, source and wikiUrl",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Sonarr"
+        ],
+        "operationId": "sonarrCheckHealth",
+        "summary": "Run Sonarr's health checks now (needs the arr.manage permission)",
+        "responses": {
+          "200": {
+            "description": "The command started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/sonarr/system/disks": {
+      "get": {
+        "tags": [
+          "Sonarr"
+        ],
+        "operationId": "sonarrDisks",
+        "summary": "Free and total space of each disk Sonarr uses (needs the arr.manage permission)",
+        "responses": {
+          "200": {
+            "description": "Disks",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/sonarr/system/tasks": {
+      "get": {
+        "tags": [
+          "Sonarr"
+        ],
+        "operationId": "sonarrTasks",
+        "summary": "Sonarr's scheduled tasks (needs the arr.manage permission)",
+        "responses": {
+          "200": {
+            "description": "Tasks with interval (minutes), lastExecution, nextExecution and taskName",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/sonarr/system/tasks/{name}": {
+      "post": {
+        "tags": [
+          "Sonarr"
+        ],
+        "operationId": "sonarrRunTask",
+        "summary": "Run one of Sonarr's scheduled tasks now; only taskNames in its task list are accepted (needs the arr.manage permission)",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The task's taskName"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The command started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/sonarr/system/backups": {
+      "get": {
+        "tags": [
+          "Sonarr"
+        ],
+        "operationId": "sonarrBackups",
+        "summary": "Sonarr's backups (needs the arr.manage permission)",
+        "responses": {
+          "200": {
+            "description": "Backups",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Sonarr"
+        ],
+        "operationId": "sonarrBackUp",
+        "summary": "Make a Sonarr backup now (needs the arr.manage permission)",
+        "responses": {
+          "200": {
+            "description": "The command started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/sonarr/system/updates": {
+      "get": {
+        "tags": [
+          "Sonarr"
+        ],
+        "operationId": "sonarrUpdates",
+        "summary": "Sonarr versions, installed and newer, with their changes (needs the arr.manage permission)",
+        "responses": {
+          "200": {
+            "description": "Versions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Sonarr"
+        ],
+        "operationId": "sonarrInstallUpdate",
+        "summary": "Have Sonarr install its newest version and restart; refused when it isn't updated by itself (Docker, package managers) (needs the arr.manage permission)",
+        "responses": {
+          "200": {
+            "description": "The command started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/sonarr/system/logs": {
+      "get": {
+        "tags": [
+          "Sonarr"
+        ],
+        "operationId": "sonarrLogs",
+        "summary": "Sonarr's log, newest first (needs the arr.manage permission)",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "trace",
+                "debug",
+                "info",
+                "warn",
+                "error"
+              ],
+              "default": "info"
+            },
+            "description": "This level and worse"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of log entries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/sonarr/blocklist": {
       "get": {
         "tags": ["Sonarr"],
@@ -1562,6 +1936,380 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/radarr/system/status": {
+      "get": {
+        "tags": [
+          "Radarr"
+        ],
+        "operationId": "radarrSystemStatus",
+        "summary": "Radarr's version, start time, branch and update mechanism (needs the arr.manage permission)",
+        "responses": {
+          "200": {
+            "description": "Status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/radarr/system/health": {
+      "get": {
+        "tags": [
+          "Radarr"
+        ],
+        "operationId": "radarrHealth",
+        "summary": "What Radarr's health checks found (needs the arr.manage permission)",
+        "responses": {
+          "200": {
+            "description": "Checks: type ok, notice, warning or error, with message, source and wikiUrl",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Radarr"
+        ],
+        "operationId": "radarrCheckHealth",
+        "summary": "Run Radarr's health checks now (needs the arr.manage permission)",
+        "responses": {
+          "200": {
+            "description": "The command started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/radarr/system/disks": {
+      "get": {
+        "tags": [
+          "Radarr"
+        ],
+        "operationId": "radarrDisks",
+        "summary": "Free and total space of each disk Radarr uses (needs the arr.manage permission)",
+        "responses": {
+          "200": {
+            "description": "Disks",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/radarr/system/tasks": {
+      "get": {
+        "tags": [
+          "Radarr"
+        ],
+        "operationId": "radarrTasks",
+        "summary": "Radarr's scheduled tasks (needs the arr.manage permission)",
+        "responses": {
+          "200": {
+            "description": "Tasks with interval (minutes), lastExecution, nextExecution and taskName",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/radarr/system/tasks/{name}": {
+      "post": {
+        "tags": [
+          "Radarr"
+        ],
+        "operationId": "radarrRunTask",
+        "summary": "Run one of Radarr's scheduled tasks now; only taskNames in its task list are accepted (needs the arr.manage permission)",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The task's taskName"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The command started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/radarr/system/backups": {
+      "get": {
+        "tags": [
+          "Radarr"
+        ],
+        "operationId": "radarrBackups",
+        "summary": "Radarr's backups (needs the arr.manage permission)",
+        "responses": {
+          "200": {
+            "description": "Backups",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Radarr"
+        ],
+        "operationId": "radarrBackUp",
+        "summary": "Make a Radarr backup now (needs the arr.manage permission)",
+        "responses": {
+          "200": {
+            "description": "The command started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/radarr/system/updates": {
+      "get": {
+        "tags": [
+          "Radarr"
+        ],
+        "operationId": "radarrUpdates",
+        "summary": "Radarr versions, installed and newer, with their changes (needs the arr.manage permission)",
+        "responses": {
+          "200": {
+            "description": "Versions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Radarr"
+        ],
+        "operationId": "radarrInstallUpdate",
+        "summary": "Have Radarr install its newest version and restart; refused when it isn't updated by itself (Docker, package managers) (needs the arr.manage permission)",
+        "responses": {
+          "200": {
+            "description": "The command started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/radarr/system/logs": {
+      "get": {
+        "tags": [
+          "Radarr"
+        ],
+        "operationId": "radarrLogs",
+        "summary": "Radarr's log, newest first (needs the arr.manage permission)",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "trace",
+                "debug",
+                "info",
+                "warn",
+                "error"
+              ],
+              "default": "info"
+            },
+            "description": "This level and worse"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of log entries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           }
         }
       }

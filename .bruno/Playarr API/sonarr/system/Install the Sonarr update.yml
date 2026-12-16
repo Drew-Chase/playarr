@@ -1,0 +1,15 @@
+info:
+  name: Install the Sonarr update
+  type: http
+  seq: 10
+
+http:
+  method: POST
+  url: "{{baseUrl}}/sonarr/system/updates"
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

@@ -1,0 +1,15 @@
+info:
+  name: Install the Radarr update
+  type: http
+  seq: 10
+
+http:
+  method: POST
+  url: "{{baseUrl}}/radarr/system/updates"
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

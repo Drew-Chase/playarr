@@ -23,6 +23,8 @@ import RssPage from "../components/usenet/RssPage.tsx";
 import IndexerSearch from "../components/usenet/IndexerSearch.tsx";
 import LibraryEditor from "../components/arr/LibraryEditor.tsx";
 import LibraryImport from "../components/arr/LibraryImport.tsx";
+import ArrSystem from "../components/arr/ArrSystem.tsx";
+import {useArrIssueCount} from "../hooks/useArrSystem.ts";
 import WatchHistory from "../components/activity/WatchHistory.tsx";
 import PlexTasks from "../components/activity/PlexTasks.tsx";
 import NotificationsPage from "../components/settings/NotificationsPage.tsx";
@@ -61,6 +63,8 @@ const GROUPS: Group[] = [
                 description: "Who watched what, when and on which device"},
             {key: "statistics", label: "Statistics", icon: "mdi:chart-box-outline", permission: "dashboard.view",
                 description: "What gets watched, by whom and when, and how the server and its libraries grow"},
+            {key: "arr-system", label: "Sonarr & Radarr", icon: "mdi:heart-pulse", permission: "arr.manage",
+                description: "Health checks, disk space, scheduled tasks, backups, updates and logs of Sonarr and Radarr"},
             {key: "updates", label: "Updates", icon: "mdi:update", permission: "settings.manage",
                 description: "New versions of Playarr and Plex Media Server, what they change, and installing them"},
             {key: "logs", label: "Logs", icon: "mdi:text-box-search-outline", permission: "settings.manage",
@@ -197,6 +201,7 @@ function SectionContent({section}: { section: string }) {
     if (section === "statistics") return <WatchStats/>;
     if (section === "library-editor") return <LibraryEditor/>;
     if (section === "library-import") return <LibraryImport/>;
+    if (section === "arr-system") return <ArrSystem/>;
     if (section === "downloader") return <DownloaderPage/>;
     if (section === "indexer-search") return <IndexerSearch/>;
     if (section === "downloader-settings") return <DownloaderSettingsPage/>;
@@ -242,7 +247,7 @@ export default function Server() {
     const {data: sessions} = useNowPlaying(can("dashboard.view"));
     const watching = sessions?.length ?? 0;
     const waiting = useRequestSummary().data?.pending;
-    const counts: Record<string, number | undefined> = {"now-playing": watching, requests: waiting, updates: useUpdateCount()};
+    const counts: Record<string, number | undefined> = {"now-playing": watching, requests: waiting, updates: useUpdateCount(), "arr-system": useArrIssueCount()};
 
     if (isLoading) return <div className="flex justify-center pt-40"><Spinner/></div>;
     const all = groups.flatMap(g => g.sections);

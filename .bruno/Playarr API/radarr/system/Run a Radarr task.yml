@@ -1,0 +1,19 @@
+info:
+  name: Run a Radarr task
+  type: http
+  seq: 6
+
+http:
+  method: POST
+  url: "{{baseUrl}}/radarr/system/tasks/:name"
+  params:
+    - name: name
+      value: "RefreshMonitoredDownloads"
+      type: path
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

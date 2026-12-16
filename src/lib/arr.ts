@@ -1,6 +1,13 @@
 import {api} from "./api.ts";
 import type {
+    ArrBackup,
     ArrBlocklistItem,
+    ArrDisk,
+    ArrHealthCheck,
+    ArrLogEntry,
+    ArrSystemStatus,
+    ArrTask,
+    ArrUpdate,
     ArrHistoryRecord,
     ArrLookup,
     ArrManualImportItem,
@@ -97,6 +104,21 @@ export const arrApi = {
             page: String(page), pageSize: String(pageSize), event,
             ...(mediaId !== undefined ? {mediaId: String(mediaId)} : {}),
         }),
+
+    system: {
+        status: (svc: ArrService) => api.get<ArrSystemStatus>(`/${svc}/system/status`),
+        health: (svc: ArrService) => api.get<ArrHealthCheck[]>(`/${svc}/system/health`),
+        checkHealth: (svc: ArrService) => api.post<unknown>(`/${svc}/system/health`),
+        disks: (svc: ArrService) => api.get<ArrDisk[]>(`/${svc}/system/disks`),
+        tasks: (svc: ArrService) => api.get<ArrTask[]>(`/${svc}/system/tasks`),
+        runTask: (svc: ArrService, taskName: string) => api.post<unknown>(`/${svc}/system/tasks/${encodeURIComponent(taskName)}`),
+        backups: (svc: ArrService) => api.get<ArrBackup[]>(`/${svc}/system/backups`),
+        backUp: (svc: ArrService) => api.post<unknown>(`/${svc}/system/backups`),
+        updates: (svc: ArrService) => api.get<ArrUpdate[]>(`/${svc}/system/updates`),
+        installUpdate: (svc: ArrService) => api.post<unknown>(`/${svc}/system/updates`),
+        logs: (svc: ArrService, page: number, pageSize: number, level: string) =>
+            api.get<ArrPage<ArrLogEntry>>(`/${svc}/system/logs`, {page: String(page), pageSize: String(pageSize), level}),
+    },
 
     /** Root folders with the folders in them no series or movie uses yet. */
     unmapped: (svc: ArrService) => api.get<ArrRootFolder[]>(`/${svc}/import`),

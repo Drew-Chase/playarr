@@ -50,6 +50,10 @@ struct ServiceHealth {
     version: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     last_checked: Option<u64>,
+    /// Warnings and errors from Sonarr's or Radarr's own health checks. Only
+    /// the count: this endpoint is open before sign-in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    issues: Option<usize>,
 }
 
 #[derive(Serialize, Clone)]
@@ -205,6 +209,7 @@ async fn check_plex(
                 reachable: Some(true),
                 version,
                 last_checked: Some(now),
+                issues: None,
             }
         }
         Ok(r) => {
@@ -214,6 +219,7 @@ async fn check_plex(
                 reachable: Some(false),
                 version: None,
                 last_checked: Some(now),
+                issues: None,
             }
         }
         Err(e) => {
@@ -223,6 +229,7 @@ async fn check_plex(
                 reachable: Some(false),
                 version: None,
                 last_checked: Some(now),
+                issues: None,
             }
         }
     }
@@ -257,11 +264,13 @@ async fn check_arr<C: HasHttp>(client: &C, url: &str, api_key: &str, now: u64) -
                 .await
                 .ok()
                 .and_then(|v| v["version"].as_str().map(|s| s.to_string()));
+            let issues = arr_issues(client, url, api_key).await;
             ServiceHealth {
                 configured: true,
                 reachable: Some(true),
                 version,
                 last_checked: Some(now),
+                issues,
             }
         }
         Ok(r) => {
@@ -271,6 +280,7 @@ async fn check_arr<C: HasHttp>(client: &C, url: &str, api_key: &str, now: u64) -
                 reachable: Some(false),
                 version: None,
                 last_checked: Some(now),
+                issues: None,
             }
         }
         Err(e) => {
@@ -280,9 +290,34 @@ async fn check_arr<C: HasHttp>(client: &C, url: &str, api_key: &str, now: u64) -
                 reachable: Some(false),
                 version: None,
                 last_checked: Some(now),
+                issues: None,
             }
         }
     }
+}
+
+/// How many warnings and errors the arr's own health checks report, or
+/// `None` when it doesn't say.
+async fn arr_issues<C: HasHttp>(client: &C, url: &str, api_key: &str) -> Option<usize> {
+    let checks: Vec<serde_json::Value> = client
+        .http_client()
+        .get(format!("{}/api/v3/health", url.trim_end_matches('/')))
+        .header("X-Api-Key", api_key)
+        .timeout(std::time::Duration::from_secs(5))
+        .send()
+        .await
+        .ok()?
+        .error_for_status()
+        .ok()?
+        .json()
+        .await
+        .ok()?;
+    Some(
+        checks
+            .iter()
+            .filter(|c| matches!(c["type"].as_str(), Some("warning" | "error")))
+            .count(),
+    )
 }
 
 /// Minimal trait so we can reuse `check_arr` for both SonarrClient and RadarrClient.

@@ -1325,6 +1325,80 @@ export interface ArrHistoryRecord {
 }
 
 /** A release Sonarr or Radarr won't grab again (`GET /api/{svc}/blocklist`). */
+/** One finding of Sonarr's or Radarr's health checks. */
+export interface ArrHealthCheck {
+    source: string;
+    type: "ok" | "notice" | "warning" | "error";
+    message: string;
+    wikiUrl?: string;
+}
+
+export interface ArrDisk {
+    path: string;
+    label?: string;
+    freeSpace: number;
+    totalSpace: number;
+}
+
+export interface ArrSystemStatus {
+    appName: string;
+    instanceName?: string;
+    version: string;
+    branch?: string;
+    startTime?: string;
+    osName?: string;
+    osVersion?: string;
+    isDocker?: boolean;
+    runtimeName?: string;
+    runtimeVersion?: string;
+    packageUpdateMechanism?: string;
+    updateMechanism?: string;
+    packageAuthor?: string;
+}
+
+export interface ArrTask {
+    id: number;
+    name: string;
+    taskName: string;
+    /** Minutes between runs. */
+    interval: number;
+    lastExecution?: string;
+    lastStartTime?: string;
+    /** "hh:mm:ss.fffffff" */
+    lastDuration?: string;
+    nextExecution?: string;
+}
+
+export interface ArrBackup {
+    id: number;
+    name: string;
+    path: string;
+    type: "scheduled" | "manual" | "update";
+    size: number;
+    time: string;
+}
+
+export interface ArrUpdate {
+    version: string;
+    branch: string;
+    releaseDate: string;
+    installed: boolean;
+    installedOn?: string;
+    installable: boolean;
+    latest: boolean;
+    changes?: { new?: string[]; fixed?: string[] } | null;
+}
+
+export interface ArrLogEntry {
+    id: number;
+    time: string;
+    level: string;
+    logger: string;
+    message: string;
+    exception?: string;
+    exceptionType?: string;
+}
+
 /** A folder in a root folder that no series or movie uses yet. */
 export interface UnmappedFolder {
     name: string;

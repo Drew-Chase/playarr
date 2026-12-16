@@ -3307,6 +3307,58 @@ async fn existing_folders_are_listed_and_imported_only_from_root_folders() {
 }
 
 #[actix_rt::test]
+async fn arr_system_pages_run_only_known_tasks_and_installable_updates() {
+    let sonarr = MockServer::start().await;
+    Mock::given(method("GET")).and(path("/api/v3/system/task"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([{ "id": 1, "name": "Refresh Monitored Downloads", "taskName": "RefreshMonitoredDownloads" }])))
+        .mount(&sonarr).await;
+    Mock::given(method("GET")).and(path("/api/v3/update"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([{ "version": "4.0.2", "latest": true, "installed": false, "installable": true }])))
+        .mount(&sonarr).await;
+    // Docker images still call updates installable; they're refused all the same
+    Mock::given(method("GET")).and(path("/api/v3/system/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "version": "4.0.1", "packageUpdateMechanism": "docker" })))
+        .mount(&sonarr).await;
+    Mock::given(method("GET")).and(path("/api/v3/health"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([{ "type": "warning", "message": "Indexers unavailable" }])))
+        .mount(&sonarr).await;
+    Mock::given(method("GET")).and(path("/api/v3/log"))
+        .and(query_param("level", "warn")).and(query_param("pageSize", "200")).and(query_param("sortDirection", "descending"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "totalRecords": 0, "records": [] })))
+        .expect(1).mount(&sonarr).await;
+    Mock::given(method("POST")).and(path("/api/v3/command"))
+        .and(wiremock::matchers::body_json(json!({ "name": "RefreshMonitoredDownloads" })))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({ "id": 9 })))
+        .expect(1).mount(&sonarr).await;
+    Mock::given(method("POST")).and(path("/api/v3/command"))
+        .and(wiremock::matchers::body_json(json!({ "name": "Backup" })))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({ "id": 10 })))
+        .expect(1).mount(&sonarr).await;
+
+    let app = test_app!(full_mock_config("http://plex.invalid:32400", &sonarr.uri(), "http://radarr.invalid"));
+    let health = test::TestRequest::get().cookie(admin_cookie()).uri("/api/sonarr/system/health").to_request();
+    let body: Value = test::call_and_read_body_json(&app, health).await;
+    assert_eq!(body[0]["message"], "Indexers unavailable");
+    let shared = test::TestRequest::get().cookie(shared_user_cookie()).uri("/api/sonarr/system/health").to_request();
+    assert_eq!(test::call_service(&app, shared).await.status(), 403);
+
+    let run = test::TestRequest::post().cookie(admin_cookie()).uri("/api/sonarr/system/tasks/RefreshMonitoredDownloads").to_request();
+    assert_eq!(test::call_service(&app, run).await.status(), 200);
+    // Anything outside the task list is refused, so no other command can be started
+    let other = test::TestRequest::post().cookie(admin_cookie()).uri("/api/sonarr/system/tasks/DeleteSeries").to_request();
+    assert_eq!(test::call_service(&app, other).await.status(), 404);
+    let backup = test::TestRequest::post().cookie(admin_cookie()).uri("/api/sonarr/system/backups").to_request();
+    assert_eq!(test::call_service(&app, backup).await.status(), 200);
+    let update = test::TestRequest::post().cookie(admin_cookie()).uri("/api/sonarr/system/updates").to_request();
+    assert_eq!(test::call_service(&app, update).await.status(), 400);
+
+    let logs = test::TestRequest::get().cookie(admin_cookie()).uri("/api/sonarr/system/logs?level=warn&pageSize=999").to_request();
+    assert_eq!(test::call_service(&app, logs).await.status(), 200);
+    let bad = test::TestRequest::get().cookie(admin_cookie()).uri("/api/sonarr/system/logs?level=loud").to_request();
+    assert_eq!(test::call_service(&app, bad).await.status(), 400);
+}
+
+#[actix_rt::test]
 async fn manual_import_sends_the_command() {
     let radarr = MockServer::start().await;
     Mock::given(method("POST"))

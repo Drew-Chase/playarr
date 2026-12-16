@@ -7,6 +7,7 @@
 
 pub mod library;
 pub mod settings;
+pub mod system;
 
 use actix_web::{HttpRequest, HttpResponse, guard, web};
 use log::info;
@@ -614,6 +615,7 @@ pub fn configure<C: Arr>(cfg: &mut web::ServiceConfig) {
             .to(quality_definitions::<C>),
     )
     .configure(library::configure::<C>)
+    .configure(system::configure::<C>)
     .configure(settings::configure::<C>);
 }
 

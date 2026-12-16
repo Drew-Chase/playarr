@@ -1,0 +1,15 @@
+info:
+  name: Back Sonarr up now
+  type: http
+  seq: 8
+
+http:
+  method: POST
+  url: "{{baseUrl}}/sonarr/system/backups"
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

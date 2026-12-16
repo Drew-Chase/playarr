@@ -1,0 +1,15 @@
+info:
+  name: Radarr log
+  type: http
+  seq: 11
+
+http:
+  method: GET
+  url: "{{baseUrl}}/radarr/system/logs?page=1&pageSize=50&level=info"
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
