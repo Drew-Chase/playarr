@@ -116,6 +116,8 @@ export type Field = {
     readOnly?: boolean;
     /** Give the control more room (long formats and paths). */
     wide?: boolean;
+    /** Something to press beside the value. */
+    action?: ReactNode;
 };
 
 const ACRONYMS: Record<string, string> = {
@@ -184,7 +186,7 @@ export function SettingControl({field, value, onChange}: { field: Field; value: 
             <Input aria-label={field.label} size="sm" isReadOnly={field.readOnly}
                    type={field.kind === "number" ? "number" : field.kind === "password" ? "password" : "text"}
                    value={value == null ? "" : String(value)}
-                   endContent={field.unit ? <span className="text-xs text-default-400 whitespace-nowrap">{field.unit}</span> : undefined}
+                   endContent={field.action ?? (field.unit ? <span className="text-xs text-default-400 whitespace-nowrap">{field.unit}</span> : undefined)}
                    autoComplete="off"
                    onValueChange={v => onChange(field.kind === "number" ? (v === "" ? null : Number(v)) : v)}/>
         );

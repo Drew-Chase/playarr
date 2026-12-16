@@ -1,7 +1,7 @@
 import {keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import type {BandwidthRange, WatchHistoryFilters} from "../lib/types.ts";
 import {toast} from "sonner";
-import {ARR_NAME, arrApi, type ArrService, type HistoryFilter, type ImportMode, type QueueRemoval, SEARCH_COMMANDS, type WantedList} from "../lib/arr.ts";
+import {ARR_NAME, arrApi, type ArrService, type FileEdit, type HistoryFilter, type ImportMode, type QueueRemoval, SEARCH_COMMANDS, type WantedList} from "../lib/arr.ts";
 import type {RadarrMovie, SonarrSeries} from "../lib/types.ts";
 import {type PlexActivity, plexApi} from "../lib/plex.ts";
 
@@ -187,6 +187,56 @@ export function useMarkFailed(svc: ArrService) {
         },
         onError: (err) => toast.error(`Could not mark it as failed: ${errorMessage(err)}`),
     });
+}
+
+/* Files ───────────────────────────────────────────────────────────────── */
+
+export function useArrFiles(svc: ArrService, mediaId: number) {
+    return useQuery({queryKey: [svc, "files", mediaId], queryFn: () => arrApi.files(svc, mediaId), retry: false});
+}
+
+export function useArrLanguages(svc: ArrService) {
+    return useQuery({queryKey: [svc, "languages"], queryFn: () => arrApi.languages(svc), staleTime: Infinity});
+}
+
+export function useRenamePreview(svc: ArrService, mediaId: number) {
+    // Never from the cache: names may have changed since.
+    return useQuery({queryKey: [svc, "rename", mediaId], queryFn: () => arrApi.renamePreview(svc, mediaId), retry: false, staleTime: 0, gcTime: 0});
+}
+
+/** Correct, delete or rename the files of a series or movie. */
+export function useArrFileActions(svc: ArrService) {
+    const qc = useQueryClient();
+    const refresh = () => {
+        for (const key of ["files", "episodes", "wanted", "series", "movies"]) void qc.invalidateQueries({queryKey: [svc, key]});
+    };
+    const files = (n: number) => `${n} ${n === 1 ? "file" : "files"}`;
+    const edit = useMutation({
+        mutationFn: (e: FileEdit) => arrApi.editFiles(svc, e),
+        onSuccess: (_, e) => {
+            refresh();
+            toast.success(`Changed ${files(e.ids.length)}`);
+        },
+        onError: (err) => toast.error(`Could not save: ${errorMessage(err)}`),
+    });
+    const remove = useMutation({
+        mutationFn: (ids: number[]) => arrApi.deleteFiles(svc, ids),
+        onSuccess: (_, ids) => {
+            refresh();
+            toast.success(`Deleted ${files(ids.length)}`);
+        },
+        onError: (err) => toast.error(`Could not delete: ${errorMessage(err)}`),
+    });
+    const rename = useMutation({
+        mutationFn: (r: { mediaId: number; files: number[] }) => arrApi.rename(svc, r.mediaId, r.files),
+        onSuccess: (_, r) => {
+            // The arr renames in the background
+            setTimeout(refresh, 5000);
+            toast.success(`${ARR_NAME[svc]} is renaming ${files(r.files.length)}`);
+        },
+        onError: (err) => toast.error(`Could not rename: ${errorMessage(err)}`),
+    });
+    return {edit, remove, rename};
 }
 
 /* Manual import ─────────────────────────────────────────────────────────── */

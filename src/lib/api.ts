@@ -63,8 +63,8 @@ export const api = {
             headers,
         }),
 
-    delete: <T>(path: string, headers?: Record<string, string>) =>
-        request<T>(path, { method: "DELETE", headers }),
+    delete: <T>(path: string, headers?: Record<string, string>, body?: unknown) =>
+        request<T>(path, { method: "DELETE", headers, body: body ? JSON.stringify(body) : undefined }),
 
     /** POST a file as the raw request body, with the file's own content type. */
     upload: <T>(path: string, file: Blob) =>

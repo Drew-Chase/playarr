@@ -22,6 +22,8 @@ import AdvancedSettingsModal from "../components/media/AdvancedSettingsModal.tsx
 import {DeleteArrModal, EditArrModal} from "../components/arr/ArrManageModals.tsx";
 import type {ArrService} from "../lib/arr.ts";
 import DeleteMediaModal from "../components/media/DeleteMediaModal.tsx";
+import FilesModal from "../components/arr/FilesModal.tsx";
+import RenameModal from "../components/arr/RenameModal.tsx";
 import {HistoryModal} from "../components/arr/ArrHistory.tsx";
 import {useItemMaintenance} from "../hooks/useArr.ts";
 import ManualSearchModal from "../components/discover/ManualSearchModal.tsx";
@@ -433,7 +435,7 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
     const location = useLocation();
     const {isGuest, can} = useAuth();
     const {addToQueue, clearQueue, requestPlay} = usePlayer();
-    const [dialog, setDialog] = useState<"playlist" | "collection" | "edit" | "match" | "advanced" | "arr-edit" | "arr-delete" | "arr-history" | "delete-files" | "subtitles" | null>(null);
+    const [dialog, setDialog] = useState<"playlist" | "collection" | "edit" | "match" | "advanced" | "arr-edit" | "arr-files" | "arr-rename" | "arr-delete" | "arr-history" | "delete-files" | "subtitles" | null>(null);
     const maintenance = useItemMaintenance(item.ratingKey, item.title);
     const isTitle = item.type === "movie" || item.type === "show";
     const canCollect = can("collections.manage") && isTitle;
@@ -579,6 +581,7 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
                             radius="sm"
                             size="lg"
                             isIconOnly
+                            aria-label="More actions"
                             className="border-2 border-white/90"
                         >
                             <Icon icon="mdi:dots-vertical" width="22"/>
@@ -598,6 +601,8 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
                         if (key === "fix-match") setDialog("match");
                         if (key === "advanced") setDialog("advanced");
                         if (key === "arr-edit") setDialog("arr-edit");
+                        if (key === "arr-files") setDialog("arr-files");
+                        if (key === "arr-rename") setDialog("arr-rename");
                         if (key === "arr-delete") setDialog("arr-delete");
                         if (key === "arr-history") setDialog("arr-history");
                         if (key === "refresh") maintenance.refresh.mutate(false);
@@ -628,6 +633,16 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
                                 {canSeeHistory ? (
                                     <DropdownItem key="arr-history" startContent={<Icon icon="mdi:history" width="18"/>}>
                                         History…
+                                    </DropdownItem>
+                                ) : null}
+                                {canManageArr ? (
+                                    <DropdownItem key="arr-files" startContent={<Icon icon="mdi:file-multiple-outline" width="18"/>}>
+                                        Manage files…
+                                    </DropdownItem>
+                                ) : null}
+                                {canManageArr ? (
+                                    <DropdownItem key="arr-rename" startContent={<Icon icon="mdi:rename-outline" width="18"/>}>
+                                        Rename files…
                                     </DropdownItem>
                                 ) : null}
                                 {canManageArr ? (
@@ -742,6 +757,8 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
             {dialog === "match" && <FixMatchModal item={item} onClose={() => setDialog(null)}/>}
             {dialog === "advanced" && <AdvancedSettingsModal item={item} onClose={() => setDialog(null)}/>}
             {dialog === "arr-edit" && arr && <EditArrModal svc={arr.svc} media={arr.media} onClose={() => setDialog(null)}/>}
+            {dialog === "arr-files" && arr && <FilesModal svc={arr.svc} media={arr.media} onClose={() => setDialog(null)} onRename={() => setDialog("arr-rename")}/>}
+            {dialog === "arr-rename" && arr && <RenameModal svc={arr.svc} media={arr.media} onClose={() => setDialog(null)}/>}
             {dialog === "arr-delete" && arr && <DeleteArrModal svc={arr.svc} media={arr.media} onClose={() => setDialog(null)}/>}
             {dialog === "arr-history" && arr && (
                 <HistoryModal svc={arr.svc} mediaId={arr.media.id} title={arr.media.title} canManage={can("arr.manage")} onClose={() => setDialog(null)}/>

@@ -2,9 +2,12 @@ import {api} from "./api.ts";
 import type {
     ArrHistoryRecord,
     ArrManualImportItem,
+    ArrMediaFile,
     ArrPage,
     ArrQualityDefinition,
+    ArrQuality,
     ArrQueueItem,
+    ArrRename,
     ArrTag,
     RadarrMovie,
     RadarrWantedMovie,
@@ -28,6 +31,13 @@ export interface QueueRemoval {
     removeFromClient: boolean;
     blocklist: boolean;
     skipRedownload: boolean;
+}
+
+export interface FileEdit {
+    ids: number[];
+    quality?: ArrQuality;
+    languages?: { id: number; name: string }[];
+    releaseGroup?: string;
 }
 
 /** Sonarr and Radarr calls through the Playarr proxy (`/api/sonarr`, `/api/radarr`). */
@@ -71,6 +81,21 @@ export const arrApi = {
 
     manualImport: (svc: ArrService, files: Record<string, unknown>[], importMode: ImportMode) =>
         api.post<unknown>(`/${svc}/manualimport`, {files, importMode}),
+
+    files: (svc: ArrService, mediaId: number) => api.get<ArrMediaFile[]>(`/${svc}/files`, {mediaId: String(mediaId)}),
+
+    editFiles: (svc: ArrService, edit: FileEdit) => api.put<unknown>(`/${svc}/files`, edit),
+
+    deleteFiles: (svc: ArrService, ids: number[]) => api.delete<unknown>(`/${svc}/files`, undefined, {ids}),
+
+    languages: (svc: ArrService) => api.get<{ id: number; name: string }[]>(`/${svc}/language`),
+
+    renamePreview: (svc: ArrService, mediaId: number) => api.get<ArrRename[]>(`/${svc}/rename`, {mediaId: String(mediaId)}),
+
+    rename: (svc: ArrService, mediaId: number, files: number[]) => api.post<unknown>(`/${svc}/rename`, {mediaId, files}),
+
+    /** Names the given naming settings would make, without saving them. */
+    namingExamples: (svc: ArrService, config: Record<string, unknown>) => api.post<Record<string, unknown>>(`/${svc}/naming/examples`, config),
 
     qualityDefinitions: (svc: ArrService) => api.get<ArrQualityDefinition[]>(`/${svc}/qualitydefinition`),
 };

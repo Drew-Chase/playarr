@@ -1,3 +1,4 @@
+import {NamingExamples, TokenButton} from "./NamingCard.tsx";
 import {
     Button,
     Checkbox,
@@ -132,7 +133,11 @@ function ConfigCard({svc, id, resource, title, description, skip}: {
                       actions={data && <SaveBar dirty={dirty} saving={save.isPending} onSave={() => draft && save.mutate(draft)} onReset={reset}/>}>
             {isLoading ? <Loading/> : !data ? <Problem text={errorText(error)}/> : (
                 <SettingsList>
-                    {fields.map(f => <SettingControl key={f.key} field={f} value={draft?.[f.key]} onChange={v => set(f.key, v)}/>)}
+                    {resource === "naming" && draft && <NamingExamples svc={svc} draft={draft}/>}
+                    {fields.map(f => resource === "naming" && WIDE.test(f.key) && f.kind !== "select" ? {
+                        ...f, kind: "text" as const,
+                        action: <TokenButton svc={svc} label={f.label} onPick={t => set(f.key, `${draft?.[f.key] ?? ""}${t}`)}/>,
+                    } : f).map(f => <SettingControl key={f.key} field={f} value={draft?.[f.key]} onChange={v => set(f.key, v)}/>)}
                 </SettingsList>
             )}
         </SettingsCard>

@@ -872,6 +872,8 @@ export interface SonarrEpisode {
     overview: string;
     monitored: boolean;
     hasFile: boolean;
+    /** 0 without a file. */
+    episodeFileId?: number;
     airDate: string | null;
     airDateUtc: string | null;
 }
@@ -1248,6 +1250,38 @@ export interface ArrHistoryRecord {
     series?: { id: number; title: string; images?: { coverType: string; url?: string; remoteUrl?: string }[] };
     episode?: { seasonNumber: number; episodeNumber: number; title: string };
     movie?: { id: number; title: string; year?: number; images?: { coverType: string; url?: string; remoteUrl?: string }[] };
+}
+
+/** A file Sonarr or Radarr has for a series or movie (`GET /api/{svc}/files`). */
+export interface ArrMediaFile {
+    id: number;
+    seasonNumber?: number;
+    relativePath?: string;
+    path?: string;
+    size: number;
+    dateAdded?: string;
+    releaseGroup?: string;
+    quality?: ArrQuality;
+    languages?: { id: number; name: string }[];
+    customFormats?: { id: number; name: string }[];
+    customFormatScore?: number;
+    qualityCutoffNotMet?: boolean;
+    mediaInfo?: {
+        audioChannels?: number;
+        audioCodec?: string;
+        resolution?: string;
+        videoCodec?: string;
+        videoDynamicRangeType?: string;
+    };
+}
+
+/** A file whose name differs from the naming settings; paths are within the title's folder. */
+export interface ArrRename {
+    seasonNumber?: number;
+    episodeFileId?: number;
+    movieFileId?: number;
+    existingPath: string;
+    newPath: string;
 }
 
 /** A file Sonarr or Radarr can import by hand (`GET /api/{svc}/manualimport`). */
