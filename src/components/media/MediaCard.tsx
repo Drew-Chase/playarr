@@ -3,7 +3,7 @@ import PosterImage from "./PosterImage.tsx";
 import {usePlayActions} from "../../hooks/usePlayActions.ts";
 import {useCardMenu} from "../../hooks/useCardMenu.ts";
 import {Progress, Button} from "@heroui/react";
-import {useNavigate, useLocation} from "react-router-dom";
+import {Link, useNavigate, useLocation} from "react-router-dom";
 import {Icon} from "@iconify-icon/react";
 import type {PlexMediaItem} from "../../lib/types.ts";
 import {plexImage} from "../../lib/utils.ts";
@@ -21,6 +21,17 @@ interface MediaCardProps
     lazy?: boolean;
     /** A card in Home's Continue Watching row. */
     inContinueWatching?: boolean;
+}
+
+/** A part of the card's caption that goes somewhere other than the card itself. */
+function CardLink({to, children, className = ""}: { to?: string; children: React.ReactNode; className?: string })
+{
+    if (!to) return <span className={className}>{children}</span>;
+    return (
+        <Link to={to} onClick={e => e.stopPropagation()} className={`hover:text-primary transition-colors ${className}`}>
+            {children}
+        </Link>
+    );
 }
 
 /** How far in you are, floating just inside the artwork's bottom edge. */
@@ -48,6 +59,10 @@ const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAir
     const {requestPlay} = usePlayer();
 
     const detailPath = `/detail/${item.ratingKey}`;
+    // An episode's caption links its show and season; the rest of the card is the episode.
+    const isEpisode = item.type === "episode";
+    const showPath = isEpisode && item.grandparentRatingKey ? `/detail/${item.grandparentRatingKey}` : undefined;
+    const seasonPath = isEpisode && item.parentRatingKey ? `/detail/${item.parentRatingKey}` : undefined;
 
     const handleClick = () =>
     {
@@ -137,14 +152,19 @@ const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAir
                         )}
                         {/* Hover play overlay */}
                         <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 transition-colors flex items-center justify-center">
-                            <button className="opacity-0 group-hover:opacity-100 transition-opacity" onClick={handlePlay}>
-                                <Icon icon="mdi:play-circle" width="48" className="text-white"/>
+                            <button className="group/play opacity-0 group-hover:opacity-100 transition hover:scale-110" onClick={handlePlay} aria-label={`Play ${item.title}`}>
+                                <Icon icon="mdi:play-circle" width="48" className="text-white group-hover/play:text-primary transition-colors drop-shadow-lg"/>
                             </button>
                         </div>
                         {/* Bottom gradient for title */}
                         <div className={`absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 to-transparent p-3 ${showProgress && progress > 0 ? "pb-6" : ""}`}>
-                            <p className="text-sm font-semibold text-white truncate">{title}</p>
-                            {subtitle && <p className="text-xs text-white/70 truncate">{subtitle}</p>}
+                            <p className="text-sm font-semibold text-white truncate"><CardLink to={showPath}>{title}</CardLink></p>
+                            {isEpisode ? (
+                                <p className="text-xs text-white/70 truncate">
+                                    <CardLink to={seasonPath}>S{item.parentIndex?.toString().padStart(2, "0")}</CardLink>
+                                    <CardLink to={detailPath}>E{item.index?.toString().padStart(2, "0")} {item.title}</CardLink>
+                                </p>
+                            ) : subtitle && <p className="text-xs text-white/70 truncate">{subtitle}</p>}
                         </div>
                         {showProgress && progress > 0 && <CardProgress value={progress}/>}
                     </div>
@@ -184,25 +204,28 @@ const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAir
                     {queueMenu}
                     {/* Hover play overlay */}
                     <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 transition-colors flex items-center justify-center">
-                        <button className="opacity-0 group-hover:opacity-100 transition-opacity" onClick={handlePlay}>
-                            <Icon icon="mdi:play-circle" width="48" className="text-white"/>
+                        <button className="group/play opacity-0 group-hover:opacity-100 transition hover:scale-110" onClick={handlePlay} aria-label={`Play ${item.title}`}>
+                            <Icon icon="mdi:play-circle" width="48" className="text-white group-hover/play:text-primary transition-colors drop-shadow-lg"/>
                         </button>
                     </div>
-                    {/* Hover ring glow */}
-                    <div className="absolute inset-0 rounded-xl ring-0 group-hover:ring-2 ring-primary/70 transition-all"/>
+                    {/* Hover ring glow; lets clicks through to the play button */}
+                    <div className="absolute inset-0 rounded-xl ring-0 group-hover:ring-2 ring-primary/70 transition-all pointer-events-none"/>
                     {showProgress && progress > 0 && <CardProgress value={progress}/>}
                 </div>
                 <div className="mt-2 px-1" style={{maxWidth: width ?? "unset"}}>
-                    <p className="text-sm font-semibold truncate">{title}</p>
-                    {item.type === "episode" ? (
+                    {isEpisode ? (
                         <>
-                            <p className="text-xs text-default-400 truncate">{item.title}</p>
+                            <p className="text-sm font-semibold truncate"><CardLink to={showPath}>{title}</CardLink></p>
+                            <p className="text-xs text-default-400 truncate"><CardLink to={detailPath}>{item.title}</CardLink></p>
                             <p className="text-xs text-default-500 truncate">
-                                S{item.parentIndex} · E{item.index}
+                                <CardLink to={seasonPath}>S{item.parentIndex}</CardLink> · <CardLink to={detailPath}>E{item.index}</CardLink>
                             </p>
                         </>
                     ) : (
-                        <p className="text-xs text-default-400 truncate">{subtitle}</p>
+                        <>
+                            <p className="text-sm font-semibold truncate">{title}</p>
+                            <p className="text-xs text-default-400 truncate">{subtitle}</p>
+                        </>
                     )}
                 </div>
             </div>
