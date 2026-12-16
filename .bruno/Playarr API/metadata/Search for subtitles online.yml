@@ -1,0 +1,28 @@
+info:
+  name: "Search for subtitles online"
+  type: http
+  seq: 2
+
+http:
+  method: GET
+  url: "{{baseUrl}}/metadata/:id/subtitles"
+  params:
+    - name: id
+      value: ""
+      type: path
+    - name: language
+      value: ""
+      type: query
+    - name: sdh
+      value: "false"
+      type: query
+    - name: forced
+      value: "false"
+      type: query
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
