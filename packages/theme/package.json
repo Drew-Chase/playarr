@@ -6,7 +6,8 @@
   "type": "module",
   "description": "Playarr's look as plain values: colors, radii, spacing, type and focus, for the web's Tailwind/HeroUI setup and the native apps",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./tailwind": "./src/tailwind.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"
