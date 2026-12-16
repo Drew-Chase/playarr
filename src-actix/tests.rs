@@ -81,7 +81,7 @@ macro_rules! test_app {
         let config_data = web::Data::new(sc);
         test::init_service(
             App::new()
-                .app_data(config_data)
+                .app_data(config_data.clone())
                 .app_data(users)
                 .app_data(web::Data::new(test_session_key()))
                 .app_data(plex_client)
@@ -91,6 +91,7 @@ macro_rules! test_app {
                 .app_data(usenet)
                 .app_data(indexers)
                 .app_data(rss)
+                .app_data(web::Data::new(crate::host::Host::new(config_data.get_ref().clone())))
                 .service(
                     web::scope("/api")
                         .wrap(actix_web::middleware::from_fn(crate::users::audit))
@@ -109,6 +110,7 @@ macro_rules! test_app {
                         .configure(crate::requests::configure)
                         .configure(crate::usenet::configure)
                         .configure(crate::indexers::configure)
+                        .configure(crate::host::configure)
                         .configure(crate::plex::sessions::configure)
                         .configure(crate::plex::statistics::configure)
                         .configure(crate::plex::server_settings::configure)
@@ -4612,4 +4614,20 @@ async fn rss_rules_are_checked_and_previewed() {
     let v: Value = test::call_and_read_body_json(&app, preview).await;
     assert_eq!((&v["checked"], &v["matches"][0]["title"]), (&json!(1), &json!("Bad.Monkey.S01E02-GRP")));
     assert!(!v.to_string().contains("SECRET"));
+}
+
+#[actix_rt::test]
+async fn host_thresholds_need_the_settings_permission() {
+    let config = full_mock_config("http://plex.invalid:32400", "", "");
+    let app = test_app!(config.clone());
+    let put = |cookie| test::TestRequest::put().uri("/api/host/thresholds").cookie(cookie)
+        .set_json(json!({ "disk_free_gb": 50, "memory_percent": 400, "minutes": 0 })).to_request();
+    assert_eq!(test::call_service(&app, put(shared_user_cookie())).await.status(), 403);
+    let saved: Value = test::call_and_read_body_json(&app, put(admin_cookie())).await;
+    assert_eq!((&saved["disk_free_gb"], &saved["memory_percent"], &saved["minutes"]), (&json!(50), &json!(100), &json!(1)));
+    let get = |cookie| test::TestRequest::get().uri("/api/host").cookie(cookie).to_request();
+    assert_eq!(test::call_service(&app, get(shared_user_cookie())).await.status(), 403);
+    let v: Value = test::call_and_read_body_json(&app, get(admin_cookie())).await;
+    assert_eq!(v["thresholds"], saved);
+    assert_eq!(config.read().unwrap().monitoring.disk_free_gb, 50);
 }

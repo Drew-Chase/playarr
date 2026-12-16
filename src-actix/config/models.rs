@@ -22,6 +22,35 @@ pub struct AppConfig {
     /// Rules that download new releases from the indexers' feeds.
     #[serde(default)]
     pub rss: RssConfig,
+    /// When the machine Playarr runs on is short of something.
+    #[serde(default)]
+    pub monitoring: MonitoringConfig,
+}
+
+/// Thresholds for alerts about the machine. Zero turns one off.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct MonitoringConfig {
+    /// A disk with less free space than either of these is low.
+    pub disk_free_gb: u32,
+    pub disk_free_percent: u32,
+    /// Average use over the last `minutes`.
+    pub cpu_percent: u32,
+    pub memory_percent: u32,
+    pub minutes: u32,
+}
+
+impl Default for MonitoringConfig {
+    fn default() -> Self {
+        Self {
+            disk_free_gb: 10,
+            disk_free_percent: 0,
+            // Transcoding is meant to use all of it.
+            cpu_percent: 0,
+            memory_percent: 95,
+            minutes: 5,
+        }
+    }
 }
 
 /// RSS sync: how often, and what to download.

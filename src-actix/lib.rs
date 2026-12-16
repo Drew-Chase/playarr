@@ -15,6 +15,7 @@ mod auth;
 pub mod config;
 mod discover;
 mod downloads;
+mod host;
 mod http_error;
 mod introdb;
 mod plex;
@@ -100,6 +101,8 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
     let indexers = web::Data::new(indexers::Indexers::new(shared_config.clone(), database.clone()));
     let rss = web::Data::new(indexers::rss::Rss::new(indexers.get_ref().clone(), usenet.get_ref().clone()));
     actix_web::rt::spawn(rss.get_ref().clone().run());
+    let host = web::Data::new(host::Host::new(shared_config.clone()));
+    actix_web::rt::spawn(host.get_ref().clone().run(sonarr_client.clone(), radarr_client.clone()));
     // Samples Plex every minute for the statistics Plex doesn't keep.
     actix_web::rt::spawn(plex::history::run_recorder(plex_client.clone(), database.clone()));
     actix_web::rt::spawn(requests::run(
@@ -185,6 +188,7 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
             .app_data(usenet.clone())
             .app_data(indexers.clone())
             .app_data(rss.clone())
+            .app_data(host.clone())
             .service(
                 web::scope("api")
                     // Every /api route needs a signed session except sign-in, setup and status.
@@ -234,7 +238,7 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
                     .configure(downloads::configure)
                     .configure(usenet::configure)
                     .configure(indexers::configure)
-
+                    .configure(host::configure)
                     .configure(watch_party::configure)
                     .configure(plex::users::configure)
                     .configure(plex::shares::configure)
