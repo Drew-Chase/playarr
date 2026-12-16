@@ -1,0 +1,19 @@
+info:
+  name: "Approve a request"
+  type: http
+  seq: 11
+
+http:
+  method: POST
+  url: "{{baseUrl}}/requests/:id/approve"
+  params:
+    - name: id
+      value: "0"
+      type: path
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

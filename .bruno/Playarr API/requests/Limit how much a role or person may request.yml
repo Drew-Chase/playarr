@@ -1,0 +1,27 @@
+info:
+  name: "Limit how much a role or person may request"
+  type: http
+  seq: 8
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/requests/limits/:subject"
+  params:
+    - name: subject
+      value: ""
+      type: path
+  body:
+    type: json
+    data: |-
+      {
+        "movies": 0,
+        "shows": 0,
+        "days": 0
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

@@ -1,0 +1,34 @@
+info:
+  name: "Request a movie or show"
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: "{{baseUrl}}/requests"
+  body:
+    type: json
+    data: |-
+      {
+        "mediaType": "movie",
+        "tmdbId": 0,
+        "tvdbId": 0,
+        "poster": "",
+        "options": {
+          "qualityProfileId": 0,
+          "rootFolderPath": "",
+          "monitor": "",
+          "minimumAvailability": "announced",
+          "seriesType": "standard",
+          "seasonFolder": false,
+          "search": false,
+          "searchCutoff": false
+        }
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

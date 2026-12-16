@@ -20,6 +20,7 @@ mod introdb;
 mod plex;
 mod arr;
 mod radarr;
+mod requests;
 mod settings;
 mod sonarr;
 mod users;
@@ -99,6 +100,13 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
     let indexers = web::Data::new(indexers::Indexers::new(shared_config.clone(), database.clone()));
     // Samples Plex every minute for the statistics Plex doesn't keep.
     actix_web::rt::spawn(plex::history::run_recorder(plex_client.clone(), database.clone()));
+    actix_web::rt::spawn(requests::run(
+        database.clone(),
+        shared_config.clone(),
+        plex_client.clone(),
+        radarr_client.clone(),
+        sonarr_client.clone(),
+    ));
     let users = web::Data::new(users::Users::new(database, shared_config.clone()));
     usenet.start().await?;
 
@@ -192,6 +200,7 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
                     .configure(plex::playlists::configure)
                     .configure(plex::collections::configure)
                     .configure(plex::metadata::configure)
+                    .configure(requests::configure)
                     .configure(|cfg: &mut web::ServiceConfig| {
                         cfg.service(
                             web::scope("/sonarr")

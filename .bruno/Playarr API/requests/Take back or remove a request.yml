@@ -1,0 +1,19 @@
+info:
+  name: "Take back or remove a request"
+  type: http
+  seq: 10
+
+http:
+  method: DELETE
+  url: "{{baseUrl}}/requests/:id"
+  params:
+    - name: id
+      value: "0"
+      type: path
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

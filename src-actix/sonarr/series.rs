@@ -72,7 +72,8 @@ async fn add_series(
     sonarr: web::Data<SonarrClient>,
     body: web::Json<serde_json::Value>,
 ) -> Result<impl Responder> {
-    crate::users::require(&req, crate::users::Permission::ArrRequest).await?;
+    // Others ask through `/requests`, where someone approves it
+    crate::users::require(&req, crate::users::Permission::RequestsAuto).await?;
     let resp = sonarr
         .post("/series")
         .json(&body.into_inner())

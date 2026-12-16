@@ -214,6 +214,52 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (user_id, part_id)
     ) WITHOUT ROWID;
     "#,
+    // 8: requests for movies and shows, and how many each role or user may make
+    r#"
+    CREATE TABLE requests (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id      INTEGER NOT NULL,
+        -- movie or tv
+        media_type   TEXT NOT NULL,
+        tmdb_id      INTEGER NOT NULL,
+        tvdb_id      INTEGER,
+        title        TEXT NOT NULL,
+        year         INTEGER,
+        -- TMDB poster path
+        poster       TEXT,
+        -- pending, adding, approved, available or denied
+        status       TEXT NOT NULL,
+        -- JSON: quality profile, root folder and the like
+        options      TEXT NOT NULL,
+        -- Why it was denied
+        reason       TEXT,
+        requested_at INTEGER NOT NULL,
+        decided_by   INTEGER,
+        decided_at   INTEGER,
+        available_at INTEGER,
+        -- The title's id in Radarr or Sonarr, once it was added
+        arr_id       INTEGER,
+        -- Something happened the user hasn't been told yet
+        notice       INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX requests_status ON requests (status);
+    CREATE INDEX requests_user ON requests (user_id, requested_at);
+    CREATE UNIQUE INDEX requests_open ON requests (media_type, tmdb_id) WHERE status IN ('pending', 'adding');
+
+    CREATE TABLE request_limits (
+        -- "role:<id>" or "user:<id>"
+        subject TEXT PRIMARY KEY,
+        -- Titles within the days; NULL is no limit
+        movies  INTEGER,
+        shows   INTEGER,
+        days    INTEGER NOT NULL
+    ) WITHOUT ROWID;
+
+    -- Custom roles that look after Sonarr and Radarr go on without approval
+    INSERT INTO role_permissions (role_id, permission)
+        SELECT role_id, p.value FROM role_permissions, (SELECT 'requests.auto' AS value UNION ALL SELECT 'requests.manage') p
+        WHERE permission = 'arr.manage';
+    "#,
 ];
 
 #[cfg(test)]

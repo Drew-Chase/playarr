@@ -12,6 +12,7 @@
     }
   ],
   "tags": [
+    { "name": "Requests", "description": "Movies and shows people ask for, and their approval" },
     { "name": "Watchlist", "description": "Each user's list of titles to watch, kept by Playarr" },
     { "name": "Auth", "description": "Plex authentication flow" },
     { "name": "Libraries", "description": "Plex library browsing" },
@@ -726,7 +727,7 @@
       "post": {
         "tags": ["Sonarr"],
         "operationId": "sonarrAddSeries",
-        "summary": "Add/request a TV show in Sonarr (needs the arr.request permission)",
+        "summary": "Add/request a TV show in Sonarr directly (needs the requests.auto permission)",
         "requestBody": {
           "required": true,
           "content": {
@@ -1045,7 +1046,7 @@
       "post": {
         "tags": ["Radarr"],
         "operationId": "radarrAddMovie",
-        "summary": "Add/request a movie in Radarr (needs the arr.request permission)",
+        "summary": "Add/request a movie in Radarr directly (needs the requests.auto permission)",
         "requestBody": {
           "required": true,
           "content": {
@@ -6299,6 +6300,1451 @@
           }
         }
       }
+    },
+    "/requests": {
+      "get": {
+        "tags": [
+          "Requests"
+        ],
+        "operationId": "listRequests",
+        "summary": "Everyone's requests",
+        "description": "Newest first, 50 a page.",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "pending, approved, available or denied; everything when left out",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "From 0",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer"
+                          },
+                          "mediaType": {
+                            "type": "string",
+                            "enum": [
+                              "movie",
+                              "tv"
+                            ]
+                          },
+                          "tmdbId": {
+                            "type": "integer"
+                          },
+                          "tvdbId": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "year": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "poster": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "pending",
+                              "adding",
+                              "approved",
+                              "available",
+                              "denied"
+                            ]
+                          },
+                          "options": {
+                            "type": "object",
+                            "properties": {
+                              "qualityProfileId": {
+                                "type": "integer"
+                              },
+                              "rootFolderPath": {
+                                "type": "string"
+                              },
+                              "monitor": {
+                                "type": "string"
+                              },
+                              "minimumAvailability": {
+                                "type": "string",
+                                "enum": [
+                                  "announced",
+                                  "inCinemas",
+                                  "released"
+                                ]
+                              },
+                              "seriesType": {
+                                "type": "string",
+                                "enum": [
+                                  "standard",
+                                  "daily",
+                                  "anime"
+                                ]
+                              },
+                              "seasonFolder": {
+                                "type": "boolean"
+                              },
+                              "search": {
+                                "type": "boolean"
+                              },
+                              "searchCutoff": {
+                                "type": "boolean"
+                              }
+                            }
+                          },
+                          "reason": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "requestedAt": {
+                            "type": "integer"
+                          },
+                          "decidedAt": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "availableAt": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "user": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "integer"
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "thumb": {
+                                "type": "string",
+                                "nullable": true
+                              }
+                            }
+                          },
+                          "decidedBy": {
+                            "type": "string",
+                            "nullable": true
+                          }
+                        }
+                      }
+                    },
+                    "total": {
+                      "type": "integer"
+                    },
+                    "pageSize": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Needs the requests.manage permission"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Requests"
+        ],
+        "operationId": "createRequest",
+        "summary": "Request a movie or show",
+        "description": "With the requests.auto permission the title is added to Radarr or Sonarr at once, with the given options. Otherwise it waits for approval, and only `monitor` and `seriesType` are kept.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "mediaType",
+                  "tmdbId"
+                ],
+                "properties": {
+                  "mediaType": {
+                    "type": "string",
+                    "enum": [
+                      "movie",
+                      "tv"
+                    ]
+                  },
+                  "tmdbId": {
+                    "type": "integer"
+                  },
+                  "tvdbId": {
+                    "type": "integer",
+                    "description": "Needed for shows"
+                  },
+                  "poster": {
+                    "type": "string",
+                    "description": "TMDB poster path"
+                  },
+                  "options": {
+                    "type": "object",
+                    "properties": {
+                      "qualityProfileId": {
+                        "type": "integer"
+                      },
+                      "rootFolderPath": {
+                        "type": "string"
+                      },
+                      "monitor": {
+                        "type": "string"
+                      },
+                      "minimumAvailability": {
+                        "type": "string",
+                        "enum": [
+                          "announced",
+                          "inCinemas",
+                          "released"
+                        ]
+                      },
+                      "seriesType": {
+                        "type": "string",
+                        "enum": [
+                          "standard",
+                          "daily",
+                          "anime"
+                        ]
+                      },
+                      "seasonFolder": {
+                        "type": "boolean"
+                      },
+                      "search": {
+                        "type": "boolean"
+                      },
+                      "searchCutoff": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "mediaType": {
+                      "type": "string",
+                      "enum": [
+                        "movie",
+                        "tv"
+                      ]
+                    },
+                    "tmdbId": {
+                      "type": "integer"
+                    },
+                    "tvdbId": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "year": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "poster": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "adding",
+                        "approved",
+                        "available",
+                        "denied"
+                      ]
+                    },
+                    "options": {
+                      "type": "object",
+                      "properties": {
+                        "qualityProfileId": {
+                          "type": "integer"
+                        },
+                        "rootFolderPath": {
+                          "type": "string"
+                        },
+                        "monitor": {
+                          "type": "string"
+                        },
+                        "minimumAvailability": {
+                          "type": "string",
+                          "enum": [
+                            "announced",
+                            "inCinemas",
+                            "released"
+                          ]
+                        },
+                        "seriesType": {
+                          "type": "string",
+                          "enum": [
+                            "standard",
+                            "daily",
+                            "anime"
+                          ]
+                        },
+                        "seasonFolder": {
+                          "type": "boolean"
+                        },
+                        "search": {
+                          "type": "boolean"
+                        },
+                        "searchCutoff": {
+                          "type": "boolean"
+                        }
+                      }
+                    },
+                    "reason": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "requestedAt": {
+                      "type": "integer"
+                    },
+                    "decidedAt": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "availableAt": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "user": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "thumb": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      }
+                    },
+                    "decidedBy": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Needs the arr.request permission"
+          },
+          "404": {
+            "description": "Radarr or Sonarr doesn't know the title"
+          },
+          "409": {
+            "description": "It was added or requested before, or the user's limit is reached"
+          },
+          "502": {
+            "description": "Radarr or Sonarr refused it"
+          }
+        }
+      }
+    },
+    "/requests/mine": {
+      "get": {
+        "tags": [
+          "Requests"
+        ],
+        "operationId": "myRequests",
+        "summary": "Your own requests",
+        "responses": {
+          "200": {
+            "description": "Newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "integer"
+                      },
+                      "mediaType": {
+                        "type": "string",
+                        "enum": [
+                          "movie",
+                          "tv"
+                        ]
+                      },
+                      "tmdbId": {
+                        "type": "integer"
+                      },
+                      "tvdbId": {
+                        "type": "integer",
+                        "nullable": true
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "year": {
+                        "type": "integer",
+                        "nullable": true
+                      },
+                      "poster": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "pending",
+                          "adding",
+                          "approved",
+                          "available",
+                          "denied"
+                        ]
+                      },
+                      "options": {
+                        "type": "object",
+                        "properties": {
+                          "qualityProfileId": {
+                            "type": "integer"
+                          },
+                          "rootFolderPath": {
+                            "type": "string"
+                          },
+                          "monitor": {
+                            "type": "string"
+                          },
+                          "minimumAvailability": {
+                            "type": "string",
+                            "enum": [
+                              "announced",
+                              "inCinemas",
+                              "released"
+                            ]
+                          },
+                          "seriesType": {
+                            "type": "string",
+                            "enum": [
+                              "standard",
+                              "daily",
+                              "anime"
+                            ]
+                          },
+                          "seasonFolder": {
+                            "type": "boolean"
+                          },
+                          "search": {
+                            "type": "boolean"
+                          },
+                          "searchCutoff": {
+                            "type": "boolean"
+                          }
+                        }
+                      },
+                      "reason": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "requestedAt": {
+                        "type": "integer"
+                      },
+                      "decidedAt": {
+                        "type": "integer",
+                        "nullable": true
+                      },
+                      "availableAt": {
+                        "type": "integer",
+                        "nullable": true
+                      },
+                      "user": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "thumb": {
+                            "type": "string",
+                            "nullable": true
+                          }
+                        }
+                      },
+                      "decidedBy": {
+                        "type": "string",
+                        "nullable": true
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/requests/summary": {
+      "get": {
+        "tags": [
+          "Requests"
+        ],
+        "operationId": "requestSummary",
+        "summary": "Requests that need your attention",
+        "description": "How many wait for your approval (0 without requests.manage), and your own requests that were approved, denied or arrived since you last looked.",
+        "responses": {
+          "200": {
+            "description": "The summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "pending": {
+                      "type": "integer"
+                    },
+                    "notices": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer"
+                          },
+                          "mediaType": {
+                            "type": "string",
+                            "enum": [
+                              "movie",
+                              "tv"
+                            ]
+                          },
+                          "tmdbId": {
+                            "type": "integer"
+                          },
+                          "tvdbId": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "year": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "poster": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "pending",
+                              "adding",
+                              "approved",
+                              "available",
+                              "denied"
+                            ]
+                          },
+                          "options": {
+                            "type": "object",
+                            "properties": {
+                              "qualityProfileId": {
+                                "type": "integer"
+                              },
+                              "rootFolderPath": {
+                                "type": "string"
+                              },
+                              "monitor": {
+                                "type": "string"
+                              },
+                              "minimumAvailability": {
+                                "type": "string",
+                                "enum": [
+                                  "announced",
+                                  "inCinemas",
+                                  "released"
+                                ]
+                              },
+                              "seriesType": {
+                                "type": "string",
+                                "enum": [
+                                  "standard",
+                                  "daily",
+                                  "anime"
+                                ]
+                              },
+                              "seasonFolder": {
+                                "type": "boolean"
+                              },
+                              "search": {
+                                "type": "boolean"
+                              },
+                              "searchCutoff": {
+                                "type": "boolean"
+                              }
+                            }
+                          },
+                          "reason": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "requestedAt": {
+                            "type": "integer"
+                          },
+                          "decidedAt": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "availableAt": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "user": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "integer"
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "thumb": {
+                                "type": "string",
+                                "nullable": true
+                              }
+                            }
+                          },
+                          "decidedBy": {
+                            "type": "string",
+                            "nullable": true
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/requests/notices/seen": {
+      "post": {
+        "tags": [
+          "Requests"
+        ],
+        "operationId": "requestNoticesSeen",
+        "summary": "Mark request notices as seen",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ids"
+                ],
+                "properties": {
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done"
+          }
+        }
+      }
+    },
+    "/requests/quota": {
+      "get": {
+        "tags": [
+          "Requests"
+        ],
+        "operationId": "requestQuota",
+        "summary": "What you may still request",
+        "description": "`movies` and `shows` are null without a limit.",
+        "responses": {
+          "200": {
+            "description": "The quota",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "automatic": {
+                      "type": "boolean"
+                    },
+                    "movies": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "used": {
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    "shows": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "used": {
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    "days": {
+                      "type": "integer",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Needs the arr.request permission"
+          }
+        }
+      }
+    },
+    "/requests/limits": {
+      "get": {
+        "tags": [
+          "Requests"
+        ],
+        "operationId": "requestLimits",
+        "summary": "Request limits of roles and people",
+        "responses": {
+          "200": {
+            "description": "Limits by subject (`role:user`, `user:12`), and who can have one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "limits": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "movies": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "shows": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "days": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    },
+                    "roles": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "people": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Needs the requests.manage permission"
+          }
+        }
+      }
+    },
+    "/requests/limits/{subject}": {
+      "put": {
+        "tags": [
+          "Requests"
+        ],
+        "operationId": "setRequestLimit",
+        "summary": "Limit how much a role or person may request",
+        "description": "A person's limit replaces their role's. Without numbers the limit is removed.",
+        "parameters": [
+          {
+            "name": "subject",
+            "in": "path",
+            "required": true,
+            "description": "`role:<id>` or `user:<id>`",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "days"
+                ],
+                "properties": {
+                  "movies": {
+                    "type": "integer",
+                    "nullable": true
+                  },
+                  "shows": {
+                    "type": "integer",
+                    "nullable": true
+                  },
+                  "days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 365
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done"
+          },
+          "403": {
+            "description": "Needs the requests.manage permission"
+          },
+          "404": {
+            "description": "No such role or user"
+          }
+        }
+      }
+    },
+    "/requests/{id}": {
+      "put": {
+        "tags": [
+          "Requests"
+        ],
+        "operationId": "editRequest",
+        "summary": "Change how a waiting request will be added",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Request id",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "qualityProfileId": {
+                    "type": "integer"
+                  },
+                  "rootFolderPath": {
+                    "type": "string"
+                  },
+                  "monitor": {
+                    "type": "string"
+                  },
+                  "minimumAvailability": {
+                    "type": "string",
+                    "enum": [
+                      "announced",
+                      "inCinemas",
+                      "released"
+                    ]
+                  },
+                  "seriesType": {
+                    "type": "string",
+                    "enum": [
+                      "standard",
+                      "daily",
+                      "anime"
+                    ]
+                  },
+                  "seasonFolder": {
+                    "type": "boolean"
+                  },
+                  "search": {
+                    "type": "boolean"
+                  },
+                  "searchCutoff": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "mediaType": {
+                      "type": "string",
+                      "enum": [
+                        "movie",
+                        "tv"
+                      ]
+                    },
+                    "tmdbId": {
+                      "type": "integer"
+                    },
+                    "tvdbId": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "year": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "poster": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "adding",
+                        "approved",
+                        "available",
+                        "denied"
+                      ]
+                    },
+                    "options": {
+                      "type": "object",
+                      "properties": {
+                        "qualityProfileId": {
+                          "type": "integer"
+                        },
+                        "rootFolderPath": {
+                          "type": "string"
+                        },
+                        "monitor": {
+                          "type": "string"
+                        },
+                        "minimumAvailability": {
+                          "type": "string",
+                          "enum": [
+                            "announced",
+                            "inCinemas",
+                            "released"
+                          ]
+                        },
+                        "seriesType": {
+                          "type": "string",
+                          "enum": [
+                            "standard",
+                            "daily",
+                            "anime"
+                          ]
+                        },
+                        "seasonFolder": {
+                          "type": "boolean"
+                        },
+                        "search": {
+                          "type": "boolean"
+                        },
+                        "searchCutoff": {
+                          "type": "boolean"
+                        }
+                      }
+                    },
+                    "reason": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "requestedAt": {
+                      "type": "integer"
+                    },
+                    "decidedAt": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "availableAt": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "user": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "thumb": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      }
+                    },
+                    "decidedBy": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Needs the requests.manage permission"
+          },
+          "409": {
+            "description": "Someone already decided on it"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Requests"
+        ],
+        "operationId": "removeRequest",
+        "summary": "Take back or remove a request",
+        "description": "Your own while it waits; any with the requests.manage permission. Nothing is removed from Radarr or Sonarr.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Request id",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done"
+          },
+          "403": {
+            "description": "Needs the requests.manage permission"
+          }
+        }
+      }
+    },
+    "/requests/{id}/approve": {
+      "post": {
+        "tags": [
+          "Requests"
+        ],
+        "operationId": "approveRequest",
+        "summary": "Approve a request",
+        "description": "Adds the title to Radarr or Sonarr. The request keeps waiting when that fails.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Request id",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "mediaType": {
+                      "type": "string",
+                      "enum": [
+                        "movie",
+                        "tv"
+                      ]
+                    },
+                    "tmdbId": {
+                      "type": "integer"
+                    },
+                    "tvdbId": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "year": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "poster": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "adding",
+                        "approved",
+                        "available",
+                        "denied"
+                      ]
+                    },
+                    "options": {
+                      "type": "object",
+                      "properties": {
+                        "qualityProfileId": {
+                          "type": "integer"
+                        },
+                        "rootFolderPath": {
+                          "type": "string"
+                        },
+                        "monitor": {
+                          "type": "string"
+                        },
+                        "minimumAvailability": {
+                          "type": "string",
+                          "enum": [
+                            "announced",
+                            "inCinemas",
+                            "released"
+                          ]
+                        },
+                        "seriesType": {
+                          "type": "string",
+                          "enum": [
+                            "standard",
+                            "daily",
+                            "anime"
+                          ]
+                        },
+                        "seasonFolder": {
+                          "type": "boolean"
+                        },
+                        "search": {
+                          "type": "boolean"
+                        },
+                        "searchCutoff": {
+                          "type": "boolean"
+                        }
+                      }
+                    },
+                    "reason": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "requestedAt": {
+                      "type": "integer"
+                    },
+                    "decidedAt": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "availableAt": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "user": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "thumb": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      }
+                    },
+                    "decidedBy": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Needs the requests.manage permission"
+          },
+          "409": {
+            "description": "Someone already decided on it"
+          },
+          "502": {
+            "description": "Radarr or Sonarr refused it"
+          }
+        }
+      }
+    },
+    "/requests/{id}/deny": {
+      "post": {
+        "tags": [
+          "Requests"
+        ],
+        "operationId": "denyRequest",
+        "summary": "Deny a request",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Request id",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    },
+                    "mediaType": {
+                      "type": "string",
+                      "enum": [
+                        "movie",
+                        "tv"
+                      ]
+                    },
+                    "tmdbId": {
+                      "type": "integer"
+                    },
+                    "tvdbId": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "year": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "poster": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "adding",
+                        "approved",
+                        "available",
+                        "denied"
+                      ]
+                    },
+                    "options": {
+                      "type": "object",
+                      "properties": {
+                        "qualityProfileId": {
+                          "type": "integer"
+                        },
+                        "rootFolderPath": {
+                          "type": "string"
+                        },
+                        "monitor": {
+                          "type": "string"
+                        },
+                        "minimumAvailability": {
+                          "type": "string",
+                          "enum": [
+                            "announced",
+                            "inCinemas",
+                            "released"
+                          ]
+                        },
+                        "seriesType": {
+                          "type": "string",
+                          "enum": [
+                            "standard",
+                            "daily",
+                            "anime"
+                          ]
+                        },
+                        "seasonFolder": {
+                          "type": "boolean"
+                        },
+                        "search": {
+                          "type": "boolean"
+                        },
+                        "searchCutoff": {
+                          "type": "boolean"
+                        }
+                      }
+                    },
+                    "reason": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "requestedAt": {
+                      "type": "integer"
+                    },
+                    "decidedAt": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "availableAt": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "user": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "thumb": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      }
+                    },
+                    "decidedBy": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Needs the requests.manage permission"
+          },
+          "409": {
+            "description": "Someone already decided on it"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -6865,7 +8311,7 @@
         },
         "required": ["success", "message"]
       },
-      "Permission": { "type": "string", "enum": ["metadata.edit", "collections.manage", "libraries.manage", "libraries.edit", "media.delete", "arr.request", "arr.manage", "downloads.manage", "activity.view", "dashboard.view", "streams.terminate", "settings.manage", "users.manage"] },
+      "Permission": { "type": "string", "enum": ["metadata.edit", "collections.manage", "libraries.manage", "libraries.edit", "media.delete", "subtitles.add", "arr.request", "requests.auto", "requests.manage", "arr.manage", "downloads.manage", "activity.view", "dashboard.view", "streams.terminate", "settings.manage", "users.manage"] },
     "BandwidthShare": { "type": "object", "properties": { "name": { "type": "string" }, "platform": { "type": ["string", "null"] }, "local": { "type": "integer" }, "remote": { "type": "integer" } } },
     "PlayarrUser": { "type": "object", "properties": { "id": { "type": "integer" }, "title": { "type": "string" }, "username": { "type": ["string", "null"] }, "email": { "type": ["string", "null"] }, "thumb": { "type": ["string", "null"] }, "kind": { "type": "string", "enum": ["owner", "home", "shared", "guest"] }, "assignedRoleId": { "type": ["string", "null"], "description": "null: the default role" }, "roleId": { "type": "string" }, "roleName": { "type": "string" }, "disabled": { "type": "boolean" }, "firstSeen": { "type": ["integer", "null"] }, "lastSeen": { "type": ["integer", "null"] }, "overrides": { "type": "object", "additionalProperties": { "type": "boolean" } }, "permissions": { "type": "array", "items": { "$ref": "#/components/schemas/Permission" } } } },
     "ErrorResponse": {

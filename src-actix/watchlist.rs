@@ -215,7 +215,7 @@ struct NewEntry {
 }
 
 /// TMDB poster paths look like `/abc123.jpg`.
-fn is_poster(path: &str) -> bool {
+pub(crate) fn is_poster(path: &str) -> bool {
     path.len() <= 100
         && path.strip_prefix('/').is_some_and(|name| {
             !name.is_empty()

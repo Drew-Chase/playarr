@@ -1,0 +1,21 @@
+info:
+  name: "Mark request notices as seen"
+  type: http
+  seq: 5
+
+http:
+  method: POST
+  url: "{{baseUrl}}/requests/notices/seen"
+  body:
+    type: json
+    data: |-
+      {
+        "ids": []
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

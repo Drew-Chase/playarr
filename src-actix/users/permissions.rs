@@ -20,6 +20,10 @@ pub enum Permission {
     MediaDelete,
     #[serde(rename = "arr.request")]
     ArrRequest,
+    #[serde(rename = "requests.auto")]
+    RequestsAuto,
+    #[serde(rename = "requests.manage")]
+    RequestsManage,
     #[serde(rename = "arr.manage")]
     ArrManage,
     #[serde(rename = "downloads.manage")]
@@ -49,6 +53,8 @@ pub const ALL: &[Permission] = &[
     LibrariesEdit,
     MediaDelete,
     ArrRequest,
+    RequestsAuto,
+    RequestsManage,
     ArrManage,
     DownloadsManage,
     IndexersSearch,
@@ -69,6 +75,8 @@ impl Permission {
             LibrariesEdit => "libraries.edit",
             MediaDelete => "media.delete",
             ArrRequest => "arr.request",
+            RequestsAuto => "requests.auto",
+            RequestsManage => "requests.manage",
             ArrManage => "arr.manage",
             DownloadsManage => "downloads.manage",
             IndexersSearch => "indexers.search",
@@ -93,7 +101,9 @@ impl Permission {
             LibrariesManage => "Scan and refresh libraries",
             LibrariesEdit => "Add, change and remove libraries",
             MediaDelete => "Delete media files",
-            ArrRequest => "Add titles to Sonarr and Radarr",
+            ArrRequest => "Request titles",
+            RequestsAuto => "Request without approval",
+            RequestsManage => "Approve requests",
             ArrManage => "Manage Sonarr and Radarr",
             DownloadsManage => "Manage downloads",
             IndexersSearch => "Search indexers",
@@ -117,7 +127,9 @@ impl Permission {
                 "Create libraries, change their folders, agent and options, and delete them."
             }
             MediaDelete => "Delete files from disk through Plex.",
-            ArrRequest => "Add new series and movies to Sonarr and Radarr.",
+            ArrRequest => "Ask for movies and shows that aren't in the library.",
+            RequestsAuto => "Their requests go to Sonarr and Radarr right away, with the quality and folder they choose.",
+            RequestsManage => "See everyone's requests, approve, change or deny them, and set how many people may make.",
             ArrManage => {
                 "Edit, monitor, search for, import and remove series and movies, and manage the queue."
             }
@@ -139,7 +151,8 @@ impl Permission {
             MetadataEdit | SubtitlesAdd | CollectionsManage | LibrariesManage | LibrariesEdit | MediaDelete => {
                 "Library"
             },
-            ArrRequest | ArrManage | DownloadsManage | IndexersSearch | ActivityView => "Downloads",
+            ArrRequest | RequestsAuto | RequestsManage => "Requests",
+            ArrManage | DownloadsManage | IndexersSearch | ActivityView => "Downloads",
             DashboardView | StreamsTerminate => "Server",
             SettingsManage | UsersManage => "Administration",
         }
@@ -181,6 +194,8 @@ pub const PRESETS: &[Preset] = &[
             CollectionsManage,
             LibrariesManage,
             ArrRequest,
+            RequestsAuto,
+            RequestsManage,
             ArrManage,
             DownloadsManage,
             IndexersSearch,
@@ -191,7 +206,7 @@ pub const PRESETS: &[Preset] = &[
     Preset {
         id: DEFAULT_ROLE,
         name: "User",
-        description: "Watches, keeps their own playlists, adds titles and follows downloads.",
+        description: "Watches, keeps their own playlists, requests titles and follows downloads.",
         permissions: &[ArrRequest, ActivityView],
     },
     Preset {

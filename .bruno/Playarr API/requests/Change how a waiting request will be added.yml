@@ -1,0 +1,32 @@
+info:
+  name: "Change how a waiting request will be added"
+  type: http
+  seq: 9
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/requests/:id"
+  params:
+    - name: id
+      value: "0"
+      type: path
+  body:
+    type: json
+    data: |-
+      {
+        "qualityProfileId": 0,
+        "rootFolderPath": "",
+        "monitor": "",
+        "minimumAvailability": "announced",
+        "seriesType": "standard",
+        "seasonFolder": false,
+        "search": false,
+        "searchCutoff": false
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

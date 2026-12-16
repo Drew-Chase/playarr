@@ -72,7 +72,8 @@ async fn add_movie(
     radarr: web::Data<RadarrClient>,
     body: web::Json<serde_json::Value>,
 ) -> Result<impl Responder> {
-    crate::users::require(&req, crate::users::Permission::ArrRequest).await?;
+    // Others ask through `/requests`, where someone approves it
+    crate::users::require(&req, crate::users::Permission::RequestsAuto).await?;
     let resp = radarr
         .post("/movie")
         .json(&body.into_inner())

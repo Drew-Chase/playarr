@@ -102,6 +102,7 @@ macro_rules! test_app {
                         .configure(crate::plex::playlists::configure)
                         .configure(crate::plex::collections::configure)
                         .configure(crate::plex::metadata::configure)
+                        .configure(crate::requests::configure)
                         .configure(crate::plex::sessions::configure)
                         .configure(crate::plex::statistics::configure)
                         .configure(crate::plex::server_settings::configure)
@@ -4220,4 +4221,115 @@ async fn subtitles_are_searched_downloaded_and_uploaded_with_the_permission() {
     // Nothing new ever appears here, so this doesn't wait for the answer.
     let upload = post("/api/metadata/50/subtitles/upload?name=a.SRT&language=fr").cookie(admin_cookie()).set_payload("1\n00:00:01,000 --> 00:00:02,000\nHi").to_request();
     let _ = tokio::time::timeout(std::time::Duration::from_millis(400), test::call_service(&app, upload)).await;
+}
+
+/// Radarr with one profile and folder, where movie 603 can be added once.
+async fn mock_radarr() -> MockServer {
+    let radarr = MockServer::start().await;
+    Mock::given(method("GET")).and(path("/api/v3/movie/lookup/tmdb")).and(query_param("tmdbId", "603"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "title": "The Matrix", "year": 1999, "tmdbId": 603 }))).mount(&radarr).await;
+    Mock::given(method("GET")).and(path("/api/v3/movie/lookup/tmdb")).and(query_param("tmdbId", "604"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "title": "Reloaded", "year": 2003, "tmdbId": 604 }))).mount(&radarr).await;
+    Mock::given(method("GET")).and(path("/api/v3/qualityprofile")).respond_with(ResponseTemplate::new(200).set_body_json(json!([{ "id": 4 }]))).mount(&radarr).await;
+    Mock::given(method("GET")).and(path("/api/v3/rootfolder")).respond_with(ResponseTemplate::new(200).set_body_json(json!([{ "path": "/movies" }]))).mount(&radarr).await;
+    radarr
+}
+
+#[actix_rt::test]
+async fn requests_wait_for_approval_and_say_when_they_arrive() {
+    let (plex, radarr) = (MockServer::start().await, mock_radarr().await);
+    let added = |profile: u64| wiremock::matchers::body_partial_json(json!({ "tmdbId": 603, "qualityProfileId": profile, "rootFolderPath": "/movies" }));
+    // Radarr refuses the first try.
+    Mock::given(method("POST")).and(path("/api/v3/movie")).and(added(4))
+        .respond_with(ResponseTemplate::new(400).set_body_json(json!([{ "errorMessage": "No space" }]))).expect(1).mount(&radarr).await;
+    Mock::given(method("POST")).and(path("/api/v3/movie")).and(added(7))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({ "id": 12 }))).expect(1).mount(&radarr).await;
+    let config = full_mock_config(&plex.uri(), "http://127.0.0.1:9", &radarr.uri());
+    let users = crate::users::Users::new(crate::db::Db::open_temporary().unwrap(), config.clone());
+    let app = test_app!(config.clone(), users);
+    let member = shared_user_cookie;
+    let ask = |tmdb: u64| test::TestRequest::post().uri("/api/requests").set_json(json!({ "mediaType": "movie", "tmdbId": tmdb, "options": { "qualityProfileId": 99, "monitor": "movieOnly" } }));
+    let post = |uri: &str| test::TestRequest::post().uri(uri);
+
+    // The User role can't go around approval.
+    let direct = post("/api/radarr/movie").cookie(member()).set_json(json!({ "tmdbId": 603 })).to_request();
+    assert_eq!(test::call_service(&app, direct).await.status(), 403);
+
+    let r: Value = test::call_and_read_body_json(&app, ask(603).cookie(member()).to_request()).await;
+    assert_eq!((r["status"].as_str(), r["title"].as_str()), (Some("pending"), Some("The Matrix")));
+    // The quality is for whoever approves it.
+    assert_eq!(r["options"], json!({ "monitor": "movieOnly" }));
+    let id = r["id"].as_i64().unwrap();
+    assert_eq!(test::call_service(&app, ask(603).cookie(member()).to_request()).await.status(), 409);
+
+    // Nobody approves their own.
+    let approve = || post(&format!("/api/requests/{id}/approve"));
+    assert_eq!(test::call_service(&app, approve().cookie(member()).to_request()).await.status(), 403);
+    assert_eq!(test::call_service(&app, test::TestRequest::get().uri("/api/requests").cookie(member()).to_request()).await.status(), 403);
+
+    let summary = |cookie| test::TestRequest::get().uri("/api/requests/summary").cookie(cookie).to_request();
+    let s: Value = test::call_and_read_body_json(&app, summary(admin_cookie())).await;
+    assert_eq!(s["pending"], 1);
+
+    // A failed approval leaves it waiting, with the reason in the answer.
+    let resp = test::call_service(&app, approve().cookie(admin_cookie()).to_request()).await;
+    assert_eq!(resp.status(), 502);
+    let body: Value = test::read_body_json(resp).await;
+    assert!(body["error"].as_str().unwrap().contains("No space"));
+    let edit = test::TestRequest::put().uri(&format!("/api/requests/{id}")).cookie(admin_cookie()).set_json(json!({ "qualityProfileId": 7 })).to_request();
+    assert_eq!(test::call_service(&app, edit).await.status(), 200);
+    let r: Value = test::call_and_read_body_json(&app, approve().cookie(admin_cookie()).to_request()).await;
+    assert_eq!(r["status"], "approved");
+    assert_eq!(test::call_service(&app, approve().cookie(admin_cookie()).to_request()).await.status(), 409);
+
+    let s: Value = test::call_and_read_body_json(&app, summary(member())).await;
+    assert_eq!(s["notices"][0]["status"], "approved");
+    let seen = post("/api/requests/notices/seen").cookie(member()).set_json(json!({ "ids": [id] })).to_request();
+    test::call_service(&app, seen).await;
+    let s: Value = test::call_and_read_body_json(&app, summary(member())).await;
+    assert_eq!(s["notices"], json!([]));
+
+    // It has a file, and Plex has found it.
+    Mock::given(method("GET")).and(path("/api/v3/movie")).respond_with(ResponseTemplate::new(200).set_body_json(json!([{ "id": 12, "hasFile": true }]))).mount(&radarr).await;
+    Mock::given(method("GET")).and(path("/hubs/search"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Hub": [{ "Metadata": [{ "type": "movie", "ratingKey": "9", "Guid": [{ "id": "tmdb://603" }] }] }] } }))).mount(&plex).await;
+    crate::requests::check_arrivals(&users.db, &PlexClient::new(config.clone()), &RadarrClient::new(config.clone()), &SonarrClient::new(config.clone())).await.unwrap();
+    let s: Value = test::call_and_read_body_json(&app, summary(member())).await;
+    assert_eq!(s["notices"][0]["status"], "available");
+}
+
+#[actix_rt::test]
+async fn requests_can_be_denied_taken_back_limited_and_automatic() {
+    let radarr = mock_radarr().await;
+    Mock::given(method("POST")).and(path("/api/v3/movie")).respond_with(ResponseTemplate::new(201).set_body_json(json!({ "id": 12 }))).expect(1).mount(&radarr).await;
+    let config = full_mock_config("http://127.0.0.1:9", "http://127.0.0.1:9", &radarr.uri());
+    let app = test_app!(config);
+    let ask = |tmdb: u64, cookie| test::TestRequest::post().uri("/api/requests").cookie(cookie).set_json(json!({ "mediaType": "movie", "tmdbId": tmdb })).to_request();
+    let limit = |movies: Option<u32>| test::TestRequest::put().uri("/api/requests/limits/role:user").cookie(admin_cookie()).set_json(json!({ "movies": movies, "shows": null, "days": 7 })).to_request();
+    let delete = |id: &Value, cookie| test::TestRequest::delete().uri(&format!("/api/requests/{id}")).cookie(cookie).to_request();
+
+    assert_eq!(test::call_service(&app, limit(Some(1))).await.status(), 200);
+    let first: Value = test::call_and_read_body_json(&app, ask(603, shared_user_cookie())).await;
+    let resp = test::call_service(&app, ask(604, shared_user_cookie())).await;
+    assert_eq!(resp.status(), 409);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["error"], "You can request 1 movie every 7 days, and have reached that");
+
+    // A denied request doesn't count, and keeps its reason.
+    let deny = test::TestRequest::post().uri(&format!("/api/requests/{}/deny", first["id"])).cookie(admin_cookie()).set_json(json!({ "reason": " Too long " })).to_request();
+    let denied: Value = test::call_and_read_body_json(&app, deny).await;
+    assert_eq!((denied["status"].as_str(), denied["reason"].as_str()), (Some("denied"), Some("Too long")));
+    let second: Value = test::call_and_read_body_json(&app, ask(604, shared_user_cookie())).await;
+    let quota: Value = test::call_and_read_body_json(&app, test::TestRequest::get().uri("/api/requests/quota").cookie(shared_user_cookie()).to_request()).await;
+    assert_eq!(quota, json!({ "automatic": false, "movies": { "limit": 1, "used": 1 }, "shows": null, "days": 7 }));
+
+    // Only a waiting request can be taken back.
+    assert_eq!(test::call_service(&app, delete(&first["id"], shared_user_cookie())).await.status(), 403);
+    assert_eq!(test::call_service(&app, delete(&second["id"], shared_user_cookie())).await.status(), 200);
+
+    // The owner's go straight to Radarr.
+    let own: Value = test::call_and_read_body_json(&app, ask(603, admin_cookie())).await;
+    assert_eq!(own["status"], "approved");
+    let bad = test::TestRequest::post().uri("/api/requests").cookie(admin_cookie()).set_json(json!({ "mediaType": "movie", "tmdbId": 603, "options": { "monitor": "x" } })).to_request();
+    assert_eq!(test::call_service(&app, bad).await.status(), 400);
 }

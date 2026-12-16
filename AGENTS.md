@@ -128,7 +128,9 @@ Module → routes, as registered in `lib.rs::run()`:
   (including TMDB-id lookups), timeline, users, image proxy; smart
   playlists and collections, the filter catalog and collection settings
   (`plex/smart.rs`, which builds Plex filter queries from checked rules);
-  library create, edit and delete with a Plex-side folder browser
+  versions, text subtitles and the track rules for streams (`plex/stream.rs`,
+  `plex/tracks.rs`), and adding subtitles (`plex/subtitles.rs`,
+  `subtitles.add`); library create, edit and delete with a Plex-side folder browser
   (`plex/library_admin.rs`, `/plex/libraries`, `libraries.edit`)
 - `sonarr/`, `radarr/`: series/movies, episodes, calendar, queue, quality
   profiles, commands, manual-search releases (proxied)
@@ -143,6 +145,10 @@ Module → routes, as registered in `lib.rs::run()`:
   that masks secret provider fields) and `downloads/settings.rs`
   (`/downloads/clients/{index}/settings`)
 - `users/`: users list, Plex user sync, roles, default role, audit log
+- `requests.rs`: requests for movies and shows (`/requests`). Every way of
+  adding a title goes through it: with `requests.auto` it is added at once,
+  otherwise it waits for someone with `requests.manage`. Limits per role or
+  user, and a background task that notices when titles arrive in Plex
 - `watchlist.rs`: each user's watchlist (`/watchlist`), kept in `playarr.db`,
   not on plex.tv; the shared guest account has none
 - `introdb/`, `status_endpoints.rs`: intro markers and service health
@@ -165,7 +171,7 @@ Routes: `/` (Home), `/library/:key`, `/detail/:id` (Plex),
 `/detail/tmdb/tv/:tmdbId/season/:season` (titles not in Plex),
 `/person/:personId` and `/person/lookup` (cast profiles), `/search`,
 `/calendar`, `/watchlist`, `/playlists`, `/playlist/:id`, `/collection/:id`, `/player/:id`, and the Server area at
-`/server/:section` (Status, Downloads, Users, Settings and This browser
+`/server/:section` (Status, Downloads, Requests, Users, Settings and This browser
 groups in a sidebar; `/activity?tab=` and `/users?tab=` redirect into it). The legacy
 `/discover/:mediaType/:tmdbId` redirects to the TMDB detail route.
 

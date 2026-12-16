@@ -351,6 +351,8 @@ export type Permission =
     | "libraries.edit"
     | "media.delete"
     | "arr.request"
+    | "requests.auto"
+    | "requests.manage"
     | "arr.manage"
     | "downloads.manage"
     | "indexers.search"
