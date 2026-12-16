@@ -306,7 +306,7 @@ export default function Navigation()
                                                           startContent={<Icon icon="mdi:account-group" width="18"/>}>
                                                 Join Watch Party
                                             </DropdownItem>
-                                        ]).filter((item): item is React.ReactElement => !!item)}
+                                        ]).filter((item): item is React.ReactElement<any> => !!item)}
                                     </DropdownSection>,
                                     canSwitch && (
                                         <DropdownItem key="profiles" onPress={onProfilesOpen}
@@ -344,7 +344,7 @@ export default function Navigation()
                                                   startContent={<Icon icon="mdi:logout" width="18"/>}>
                                         Sign Out
                                     </DropdownItem>
-                                ].filter((item): item is React.ReactElement => !!item)}
+                                ].filter((item): item is React.ReactElement<any> => !!item)}
                             </DropdownMenu>
                         </Dropdown>
                     )}

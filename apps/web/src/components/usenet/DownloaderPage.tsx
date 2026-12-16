@@ -211,7 +211,7 @@ function Queue({jobs, canManage, onDetail}: { jobs: QueueJob[]; canManage: boole
     const byId = useMemo(() => new Map(jobs.map(j => [j.id, j])), [jobs]);
     const [local, setLocal] = useState<string[] | null>(null);
     const localRef = useRef<string[] | null>(null);
-    const timer = useRef<ReturnType<typeof setTimeout>>();
+    const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
     const move = useUsenetAction(({id, index}: { id: string; index: number }) => usenetApi.moveJob(id, index));
     const set = (o: string[] | null) => {
         localRef.current = o;

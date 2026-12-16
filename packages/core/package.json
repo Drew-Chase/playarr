@@ -12,13 +12,13 @@
     "typecheck": "tsc --noEmit && node ./check-no-dom.mjs"
   },
   "peerDependencies": {
-    "@tanstack/react-query": "5.96.2",
-    "react": "18.3.1"
+    "@tanstack/react-query": "^5.0.0",
+    "react": "^19.0.0"
   },
   "devDependencies": {
-    "@tanstack/react-query": "5.96.2",
-    "react": "18.3.1",
-    "@types/react": "18.3.26",
-    "typescript": "5.7.3"
+    "@tanstack/react-query": "catalog:",
+    "react": "catalog:",
+    "@types/react": "catalog:",
+    "typescript": "catalog:"
   }
 }

@@ -13,19 +13,19 @@
     "@heroui/react": "2.8.10",
     "@iconify-icon/react": "^3.0.6",
     "@playarr/core": "workspace:*",
-    "@tanstack/react-query": "5.96.2",
+    "@tanstack/react-query": "catalog:",
     "date-fns": "4.1.0",
     "framer-motion": "11.18.2",
     "hls.js": "1.6.15",
-    "react": "18.3.1",
-    "react-dom": "18.3.1",
+    "react": "catalog:",
+    "react-dom": "catalog:",
     "react-router-dom": "7.18.7",
     "sonner": "^2.0.8"
   },
   "devDependencies": {
     "@playarr/theme": "workspace:*",
-    "@types/react": "18.3.26",
-    "@types/react-dom": "18.3.7",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
     "@typescript-eslint/eslint-plugin": "8.75.0",
     "@typescript-eslint/parser": "8.75.0",
     "@vitejs/plugin-react": "4.3.4",
@@ -37,7 +37,7 @@
     "sass": "1.83.4",
     "sass-loader": "16.0.4",
     "tailwindcss": "3.4.17",
-    "typescript": "5.7.3",
+    "typescript": "catalog:",
     "vite": "^8.4.2"
   }
 }

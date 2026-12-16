@@ -12,7 +12,7 @@ export default function Login() {
     const [isAuthenticating, setIsAuthenticating] = useState(false);
     const [guestAvailable, setGuestAvailable] = useState(false);
     const [guestLoading, setGuestLoading] = useState(false);
-    const intervalRef = useRef<ReturnType<typeof setInterval>>();
+    const intervalRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
 
     useEffect(() => {
         plexApi.checkGuestAvailable()

@@ -226,7 +226,7 @@ export function SavedViews({sectionId, query, onOpen}: { sectionId: string; quer
                                 Save this view…
                             </DropdownItem>,
                         ] : []),
-                    ].filter((x): x is React.ReactElement => !!x)}
+                    ].filter((x): x is React.ReactElement<any> => !!x)}
                 </DropdownMenu>
             </Dropdown>
             <Modal isOpen={naming} onClose={() => setNaming(false)} size="sm" backdrop="blur">

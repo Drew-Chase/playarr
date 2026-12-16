@@ -194,7 +194,7 @@ function ClientQueue({items, onMove, onGrab}: { items: DownloadItem[]; onMove: (
     const byId = useMemo(() => new Map(items.map(i => [i.id, i])), [items]);
     const [localOrder, setLocalOrder] = useState<string[] | null>(null);
     const localRef = useRef<string[] | null>(null);
-    const clearTimer = useRef<ReturnType<typeof setTimeout>>();
+    const clearTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
     const setOrder = (order: string[] | null) =>
     {

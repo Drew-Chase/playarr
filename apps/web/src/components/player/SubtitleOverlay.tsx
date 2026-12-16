@@ -26,7 +26,7 @@ export function SubtitleText({text, style, unit}: { text: string; style: Subtitl
 }
 
 interface SubtitleOverlayProps {
-    videoRef: RefObject<HTMLVideoElement>;
+    videoRef: RefObject<HTMLVideoElement | null>;
     /** Every cue loaded so far, filled as the stream plays. */
     cuesRef: RefObject<Map<string, SubtitleCue>>;
     /** Seconds to show them later. */

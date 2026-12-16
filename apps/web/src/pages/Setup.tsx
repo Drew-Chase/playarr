@@ -81,7 +81,7 @@ export default function Setup() {
     const [isAuthenticating, setIsAuthenticating] = useState(false);
     const [isFinishing, setIsFinishing] = useState(false);
     const [plexAuthenticated, setPlexAuthenticated] = useState(false);
-    const intervalRef = useRef<ReturnType<typeof setInterval>>();
+    const intervalRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
 
     // Sonarr state
     const [sonarrUrl, setSonarrUrl] = useState("");
