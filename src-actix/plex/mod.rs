@@ -10,6 +10,7 @@ pub mod matching;
 pub mod playlists;
 pub mod search;
 pub mod sessions;
+pub mod shares;
 pub mod smart;
 pub mod statistics;
 pub mod server_settings;

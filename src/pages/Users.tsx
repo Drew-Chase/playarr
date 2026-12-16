@@ -21,8 +21,9 @@ import {
 } from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useMemo, useState} from "react";
-import {useAuditLog, useDeleteRole, useRoles, useSaveRole, useSetDefaultRole, useSyncUsers, useUpdateUser, useUsers} from "../hooks/useUsers.ts";
-import type {Permission, PermissionInfo, PlayarrRole, PlayarrUser, RolesResponse} from "../lib/types.ts";
+import {useAuditLog, useDeleteRole, useRoles, useSaveRole, useSetDefaultRole, useShares, useSyncUsers, useUpdateUser, useUsers} from "../hooks/useUsers.ts";
+import type {Permission, PermissionInfo, PlayarrRole, PlayarrUser, PlexShare, RolesResponse, ShareLibrary} from "../lib/types.ts";
+import {InviteModal, PendingInvites, ShareModal} from "../components/settings/Sharing.tsx";
 import {useAuth} from "../providers/AuthProvider.tsx";
 
 const KIND: Record<PlayarrUser["kind"], { label: string; icon: string }> = {
@@ -115,9 +116,17 @@ function ExceptionsModal({user, roles, onClose}: { user: PlayarrUser; roles: Rol
     );
 }
 
-function UserRow({user, roles, isSelf}: { user: PlayarrUser; roles: RolesResponse; isSelf: boolean }) {
+function UserRow({user, roles, isSelf, share, libraries}: {
+    user: PlayarrUser;
+    roles: RolesResponse;
+    isSelf: boolean;
+    /** The Plex share behind this user, when the server is shared with them. */
+    share?: PlexShare;
+    libraries: ShareLibrary[];
+}) {
     const update = useUpdateUser();
     const [editing, setEditing] = useState(false);
+    const [sharing, setSharing] = useState(false);
     const locked = user.kind === "owner" || isSelf;
     const defaultRole = roles.roles.find(r => r.id === roles.defaultRoleId);
     const exceptions = Object.keys(user.overrides).length;
@@ -162,6 +171,12 @@ function UserRow({user, roles, isSelf}: { user: PlayarrUser; roles: RolesRespons
                 )}
             </div>
             <div className="flex items-center gap-2 shrink-0 ml-auto">
+                {share && !locked ? (
+                    <Button size="sm" className="w-32" variant="flat" onPress={() => setSharing(true)} aria-label={`Libraries ${user.title} can see`}
+                            startContent={<Icon icon="mdi:bookshelf" width="16"/>}>
+                        {share.allLibraries ? "All libraries" : `${share.libraryIds.length} of ${libraries.length}`}
+                    </Button>
+                ) : libraries.length > 0 && <span className="hidden md:block w-32"/>}
                 <Tooltip content={locked ? "Can't be changed" : exceptions ? `${exceptions} exception${exceptions === 1 ? "" : "s"} to the role` : "Exceptions to the role"}
                          delay={300} closeDelay={0}>
                     <span>
@@ -174,6 +189,7 @@ function UserRow({user, roles, isSelf}: { user: PlayarrUser; roles: RolesRespons
                 <Switch size="sm" aria-label={`${user.title} can use Playarr`} isSelected={!user.disabled} isDisabled={locked || update.isPending}
                         onValueChange={on => update.mutate({id: user.id, title: user.title, update: {disabled: !on}})}/>
             </div>
+            {sharing && share && <ShareModal share={share} name={user.title} libraries={libraries} onClose={() => setSharing(false)}/>}
             {editing && <ExceptionsModal user={user} roles={roles} onClose={() => setEditing(false)}/>}
         </li>
     );
@@ -185,6 +201,8 @@ function UsersTab({roles}: { roles: RolesResponse }) {
     const sync = useSyncUsers();
     const setDefault = useSetDefaultRole();
     const [search, setSearch] = useState("");
+    const {data: shares, isError: sharesFailed} = useShares();
+    const [inviting, setInviting] = useState(false);
     const shown = useMemo(() => {
         const q = search.trim().toLowerCase();
         return q ? users.filter(u => [u.title, u.username, u.email].some(v => v?.toLowerCase().includes(q))) : users;
@@ -210,7 +228,15 @@ function UsersTab({roles}: { roles: RolesResponse }) {
                         startContent={sync.isPending ? undefined : <Icon icon="mdi:account-sync" width="18"/>}>
                     Find Plex users
                 </Button>
+                <Button size="sm" color="primary" isDisabled={!shares} onPress={() => setInviting(true)}
+                        startContent={<Icon icon="mdi:account-plus" width="18"/>}>
+                    Invite
+                </Button>
             </div>
+            {sharesFailed && (
+                <p className="text-sm text-default-500">Couldn't read library sharing from plex.tv, so invites and libraries can't be changed right now.</p>
+            )}
+            <PendingInvites shares={shares}/>
             {isLoading ? (
                 <div className="flex justify-center py-16"><Spinner/></div>
             ) : shown.length === 0 ? (
@@ -220,9 +246,13 @@ function UsersTab({roles}: { roles: RolesResponse }) {
                 </div>
             ) : (
                 <ul className="rounded-large bg-content1/60 ring-1 ring-white/5 divide-y divide-white/5">
-                    {shown.map(u => <UserRow key={u.id} user={u} roles={roles} isSelf={u.id === me?.id}/>)}
+                    {shown.map(u => (
+                        <UserRow key={u.id} user={u} roles={roles} isSelf={u.id === me?.id} libraries={shares?.libraries ?? []}
+                                 share={shares?.shares.find(s => s.userId === u.id)}/>
+                    ))}
                 </ul>
             )}
+            {inviting && shares && <InviteModal libraries={shares.libraries} onClose={() => setInviting(false)}/>}
         </div>
     );
 }

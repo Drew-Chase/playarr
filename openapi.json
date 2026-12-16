@@ -5376,6 +5376,194 @@
           }
         }
       }
+    },
+    "/plex/shares": {
+      "get": {
+        "tags": [
+          "Users"
+        ],
+        "operationId": "listShares",
+        "summary": "List who the Plex server is shared with",
+        "description": "Needs `users.manage`. People with access and their libraries, invites not yet accepted, and the libraries there are to share (with plex.tv's ids).",
+        "responses": {
+          "200": {
+            "description": "`libraries`, `shares` and `invites`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No permission"
+          },
+          "502": {
+            "description": "plex.tv didn't answer"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Users"
+        ],
+        "operationId": "inviteUser",
+        "summary": "Invite someone to the Plex server",
+        "description": "Needs `users.manage`. Plex sends the invite.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "invitee",
+                  "libraryIds"
+                ],
+                "properties": {
+                  "invitee": {
+                    "type": "string",
+                    "description": "Email address or Plex username"
+                  },
+                  "libraryIds": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "integer"
+                    },
+                    "description": "plex.tv library ids; at least one"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done"
+          },
+          "400": {
+            "description": "No invitee, no library, or plex.tv refused"
+          },
+          "403": {
+            "description": "No permission"
+          }
+        }
+      }
+    },
+    "/plex/shares/{id}": {
+      "put": {
+        "tags": [
+          "Users"
+        ],
+        "operationId": "updateShare",
+        "summary": "Change the libraries someone can see",
+        "description": "Needs `users.manage`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Share id",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "libraryIds"
+                ],
+                "properties": {
+                  "libraryIds": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done"
+          },
+          "400": {
+            "description": "No library, or an unknown one"
+          },
+          "403": {
+            "description": "No permission"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Users"
+        ],
+        "operationId": "removeShare",
+        "summary": "Stop sharing the server with someone",
+        "description": "Needs `users.manage`. They stay a friend on Plex.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Share id",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done"
+          },
+          "403": {
+            "description": "No permission"
+          }
+        }
+      }
+    },
+    "/plex/shares/invites/{id}": {
+      "delete": {
+        "tags": [
+          "Users"
+        ],
+        "operationId": "cancelInvite",
+        "summary": "Take back an invite",
+        "description": "Needs `users.manage`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Invite id; an email address for people without a Plex account",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done"
+          },
+          "403": {
+            "description": "No permission"
+          },
+          "404": {
+            "description": "The invite is gone"
+          }
+        }
+      }
     }
   },
   "components": {

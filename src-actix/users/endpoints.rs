@@ -156,7 +156,7 @@ fn plex_user(v: &Value, kind: &'static str) -> Option<PlexUser> {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct SyncResult {
+pub(crate) struct SyncResult {
     found: usize,
     added: usize,
     warnings: Vec<String>,
@@ -164,7 +164,7 @@ pub(super) struct SyncResult {
 
 /// Attributes of one XML start tag (`<User id="1" title="x">`), with the
 /// common entities decoded.
-fn xml_attrs(tag: &str) -> BTreeMap<String, String> {
+pub(crate) fn xml_attrs(tag: &str) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     let mut rest = tag;
     while let Some(eq) = rest.find("=\"") {
@@ -231,7 +231,7 @@ fn shared_users(xml: &str, machine_id: Option<&str>) -> Vec<PlexUser> {
 
 /// Add everyone who can use the Plex server: the owner, Plex Home members
 /// (including the guest account) and everyone the server is shared with.
-pub(super) async fn run_sync(users: &Users, plex: &PlexClient) -> Result<SyncResult> {
+pub(crate) async fn run_sync(users: &Users, plex: &PlexClient) -> Result<SyncResult> {
     let token = plex.token();
     if token.is_empty() {
         return Err(Error::ServiceUnavailable("Plex is not set up".to_string()));

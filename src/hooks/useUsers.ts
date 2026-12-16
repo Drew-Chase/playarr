@@ -1,6 +1,6 @@
 import {keepPreviousData, useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
-import {usersApi} from "../lib/users.ts";
+import {sharesApi, usersApi} from "../lib/users.ts";
 import type {RoleInput, UserUpdate} from "../lib/users.ts";
 
 const errorText = (e: unknown) => e instanceof Error ? e.message : undefined;
@@ -79,5 +79,42 @@ export function useSetDefaultRole() {
         ({roleId}: { roleId: string; name: string }) => usersApi.setDefaultRole(roleId),
         ({name}) => `New users now get the ${name} role`,
         "Couldn't change the default role",
+    );
+}
+
+/** Who the Plex server is shared with, pending invites and the libraries there are. */
+export function useShares() {
+    return useQuery({queryKey: ["users", "shares"], queryFn: sharesApi.list, staleTime: 60_000});
+}
+
+export function useInviteUser() {
+    return useUsersMutation(
+        ({invitee, libraryIds}: { invitee: string; libraryIds: number[] }) => sharesApi.invite(invitee, libraryIds),
+        ({invitee}) => `Invited ${invitee}`,
+        "Couldn't send the invite",
+    );
+}
+
+export function useUpdateShare() {
+    return useUsersMutation(
+        ({id, libraryIds}: { id: number; name: string; libraryIds: number[] }) => sharesApi.update(id, libraryIds),
+        ({name}) => `Updated what ${name} can see`,
+        "Couldn't change the libraries",
+    );
+}
+
+export function useStopSharing() {
+    return useUsersMutation(
+        ({id}: { id: number; name: string }) => sharesApi.remove(id),
+        ({name}) => `Stopped sharing with ${name}`,
+        "Couldn't stop sharing",
+    );
+}
+
+export function useCancelInvite() {
+    return useUsersMutation(
+        ({id}: { id: string; name: string }) => sharesApi.cancelInvite(id),
+        ({name}) => `Cancelled the invite to ${name}`,
+        "Couldn't cancel the invite",
     );
 }

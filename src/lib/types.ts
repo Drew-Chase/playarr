@@ -134,6 +134,39 @@ export interface HomeProfile {
     current: boolean;
 }
 
+/** A library as plex.tv knows it; `id` differs from the server's own `key`. */
+export interface ShareLibrary {
+    id: number;
+    key: string;
+    title: string;
+    type: string;
+}
+
+export interface PlexShare {
+    id: number;
+    userId: number | null;
+    username: string | null;
+    email: string | null;
+    allLibraries: boolean;
+    libraryIds: number[];
+}
+
+export interface ServerInvite {
+    id: string;
+    username: string | null;
+    email: string | null;
+    thumb: string | null;
+    /** Seconds. */
+    createdAt: number | null;
+}
+
+/** `/api/plex/shares`: who the Plex server is shared with. */
+export interface SharesResponse {
+    libraries: ShareLibrary[];
+    shares: PlexShare[];
+    invites: ServerInvite[];
+}
+
 export interface PlexExtra {
     ratingKey: string;
     key: string;

@@ -224,6 +224,7 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
 
                     .configure(watch_party::configure)
                     .configure(plex::users::configure)
+                    .configure(plex::shares::configure)
                     .configure(plex::sessions::configure)
                     .configure(plex::statistics::configure)
                     .configure(plex::server_settings::configure)

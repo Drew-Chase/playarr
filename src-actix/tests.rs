@@ -109,6 +109,7 @@ macro_rules! test_app {
                         .configure(crate::plex::server_maintenance::configure)
                         .configure(crate::plex::history::configure)
                         .configure(crate::plex::users::configure)
+                        .configure(crate::plex::shares::configure)
                         .configure(|cfg: &mut web::ServiceConfig| {
                             cfg.service(
                                 web::scope("/sonarr")
@@ -3784,6 +3785,85 @@ async fn too_many_wrong_pins_are_stopped() {
     for _ in 0..7 {
         let resp = test::call_service(&app, switch_to(5151, shared_user_cookie(), json!({ "pin": "1111" })).to_request()).await;
         assert_eq!(resp.status(), 400);
+    }
+    plex_tv.verify().await;
+    crate::plex::client::PLEX_TV_URL.with(|u| *u.borrow_mut() = None);
+}
+
+#[actix_rt::test]
+async fn sharing_is_managed_through_plex_tv() {
+    let plex = MockServer::start().await;
+    mount_machine_id(&plex).await;
+    let plex_tv = MockServer::start().await;
+    crate::plex::client::PLEX_TV_URL.with(|u| *u.borrow_mut() = Some(plex_tv.uri()));
+    let xml = |m: &str, p: &str, body: &str| {
+        Mock::given(method(m))
+            .and(path(p))
+            .and(header("X-Plex-Token", "admin-token"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(body.to_string()))
+    };
+    xml("GET", "/api/servers/mid123", r#"<MediaContainer><Server name="s"><Section id="101" key="1" title="Movies" type="movie"/><Section id="102" key="2" title="TV" type="show"/></Server></MediaContainer>"#)
+        .mount(&plex_tv).await;
+    xml("GET", "/api/servers/mid123/shared_servers", r#"<MediaContainer><SharedServer id="7" userID="42" username="sam" accessToken="secret" allLibraries="0"><Section id="101" shared="1"/><Section id="102" shared="0"/></SharedServer></MediaContainer>"#)
+        .mount(&plex_tv).await;
+    xml("GET", "/api/invites/requested", r#"<MediaContainer><Invite id="new@example.com" email="new@example.com" friend="1" home="0" server="1"><Server machineIdentifier="mid123"/></Invite></MediaContainer>"#)
+        .mount(&plex_tv).await;
+    Mock::given(method("POST"))
+        .and(path("/api/servers/mid123/shared_servers"))
+        .and(wiremock::matchers::body_partial_json(json!({
+            "server_id": "mid123",
+            "shared_server": { "library_section_ids": [101], "invited_email": "pal@example.com" },
+        })))
+        .respond_with(ResponseTemplate::new(201))
+        .expect(1)
+        .mount(&plex_tv)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api/servers/mid123/shared_servers/7"))
+        .and(wiremock::matchers::body_partial_json(json!({ "shared_server": { "library_section_ids": [102] } })))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&plex_tv)
+        .await;
+    xml("DELETE", "/api/servers/mid123/shared_servers/7", "").expect(1).mount(&plex_tv).await;
+    Mock::given(method("DELETE"))
+        .and(path("/api/invites/requested/new%40example.com"))
+        .and(query_param("friend", "1"))
+        .and(query_param("home", "0"))
+        .and(query_param("server", "1"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&plex_tv)
+        .await;
+
+    let app = test_app!(mock_config(&plex.uri(), "admin-token"));
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/plex/shares").to_request();
+    let body: Value = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(body["libraries"][1]["title"], "TV");
+    assert_eq!(body["shares"][0]["libraryIds"], json!([101]));
+    assert_eq!(body["invites"][0]["id"], "new@example.com");
+    assert!(!body.to_string().contains("secret"));
+
+    let send = |m: actix_web::http::Method, uri: &str, cookie: Cookie<'static>, body: Value| {
+        test::TestRequest::default().method(m).cookie(cookie).uri(uri).set_json(body).to_request()
+    };
+    use actix_web::http::Method as M;
+    for (m, uri, body, status) in [
+        (M::POST, "/api/plex/shares", json!({ "invitee": "pal@example.com", "libraryIds": [101] }), 200),
+        // An empty list would mean every library to plex.tv
+        (M::POST, "/api/plex/shares", json!({ "invitee": "pal@example.com", "libraryIds": [] }), 400),
+        (M::POST, "/api/plex/shares", json!({ "invitee": "pal@example.com", "libraryIds": [999] }), 400),
+        (M::POST, "/api/plex/shares", json!({ "invitee": " ", "libraryIds": [101] }), 400),
+        (M::PUT, "/api/plex/shares/7", json!({ "libraryIds": [102] }), 200),
+        (M::PUT, "/api/plex/shares/7", json!({ "libraryIds": [] }), 400),
+        (M::DELETE, "/api/plex/shares/7", json!({}), 200),
+        (M::DELETE, "/api/plex/shares/invites/new@example.com", json!({}), 200),
+        (M::DELETE, "/api/plex/shares/invites/123", json!({}), 404),
+    ] {
+        let resp = test::call_service(&app, send(m.clone(), uri, admin_cookie(), body.clone())).await;
+        assert_eq!(resp.status(), status, "{m} {uri} {body}");
+        let resp = test::call_service(&app, send(m.clone(), uri, shared_user_cookie(), body)).await;
+        assert_eq!(resp.status(), 403, "{m} {uri} needs users.manage");
     }
     plex_tv.verify().await;
     crate::plex::client::PLEX_TV_URL.with(|u| *u.borrow_mut() = None);

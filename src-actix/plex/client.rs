@@ -555,6 +555,14 @@ impl PlexClient {
         ))
     }
 
+    /// Build any request to plex.tv. Callers set `Accept` themselves.
+    pub fn plex_tv_request(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
+        self.http
+            .request(method, format!("{}{}", plex_tv_base(), path))
+            .header("X-Plex-Product", PLEX_PRODUCT)
+            .header("X-Plex-Client-Identifier", self.client_id())
+    }
+
     /// Build a request to plex.tv (for auth).
     pub fn plex_tv_post(&self, path: &str) -> reqwest::RequestBuilder {
         let url = format!("{}{}", plex_tv_base(), path);

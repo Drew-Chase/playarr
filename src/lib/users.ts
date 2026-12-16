@@ -1,5 +1,5 @@
 import {api} from "./api.ts";
-import type {AuditEntry, Permission, PlayarrUser, RolesResponse} from "./types.ts";
+import type {AuditEntry, Permission, PlayarrUser, RolesResponse, SharesResponse} from "./types.ts";
 
 export interface UserUpdate {
     /** null puts the user back on the default role. */
@@ -14,6 +14,15 @@ export interface RoleInput {
     description: string;
     permissions: Permission[];
 }
+
+/** `/api/plex/shares`: who the Plex server is shared with (needs `users.manage`). */
+export const sharesApi = {
+    list: () => api.get<SharesResponse>("/plex/shares"),
+    invite: (invitee: string, libraryIds: number[]) => api.post<{ success: boolean }>("/plex/shares", {invitee, libraryIds}),
+    update: (id: number, libraryIds: number[]) => api.put<{ success: boolean }>(`/plex/shares/${id}`, {libraryIds}),
+    remove: (id: number) => api.delete<{ success: boolean }>(`/plex/shares/${id}`),
+    cancelInvite: (id: string) => api.delete<{ success: boolean }>(`/plex/shares/invites/${encodeURIComponent(id)}`),
+};
 
 /** `/api/users`: users, roles and the audit log (needs `users.manage`). */
 export const usersApi = {
