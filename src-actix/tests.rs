@@ -1386,12 +1386,16 @@ mod room_state {
     #[test]
     fn media_change_waits_for_everyone_then_starts_at_resume_point() {
         let (rooms, id) = room_with_two_users();
-        let t = rooms.change_media(&id, "42".into(), None, 0, 60_000).unwrap();
+        let t = rooms.change_media(&id, "42".into(), None, None, 0, 60_000).unwrap();
         assert_eq!(t.position_ms, 60_000);
         assert_eq!(status(&rooms, &id), RoomStatus::Loading);
 
         // Same media again is a no-op (no reset to 0).
-        assert!(rooms.change_media(&id, "42".into(), None, 0, 0).is_none());
+        assert!(rooms.change_media(&id, "42".into(), None, None, 0, 0).is_none());
+        // Another version of the same title is a change, and everyone is told which.
+        assert!(rooms.change_media(&id, "42".into(), Some(7), None, 0, 0).is_some());
+        assert_eq!(rooms.snapshot(&id).unwrap().media_version, Some(7));
+        rooms.change_media(&id, "42".into(), None, None, 0, 60_000).unwrap();
 
         assert!(rooms.mark_ready(&id, HOST, "42").is_none());
         assert!(rooms.mark_ready(&id, GUEST, "stale-media").is_none());
@@ -1403,7 +1407,7 @@ mod room_state {
     #[test]
     fn disconnect_of_last_unready_user_starts_playback() {
         let (rooms, id) = room_with_two_users();
-        rooms.change_media(&id, "42".into(), None, 0, 0);
+        rooms.change_media(&id, "42".into(), None, None, 0, 0);
         rooms.mark_ready(&id, HOST, "42");
 
         let (conn, _) = rooms.register_presence(&id, GUEST);
@@ -1464,7 +1468,7 @@ mod room_state {
     fn seq_increases_on_every_transition() {
         let (rooms, id) = room_with_two_users();
         let mut seqs = vec![
-            rooms.change_media(&id, "1".into(), None, 0, 0).unwrap().seq,
+            rooms.change_media(&id, "1".into(), None, None, 0, 0).unwrap().seq,
             rooms.user_play(&id, 0).unwrap().seq,
             rooms.user_seek(&id, 30_000).unwrap().seq,
             rooms.set_buffering(&id, GUEST, true).unwrap().seq,
@@ -4040,4 +4044,56 @@ async fn watchlist_titles_turn_up_once_plex_has_them_and_guests_have_none() {
          ON CONFLICT(id) DO UPDATE SET kind = 'guest'", [],
     )).await.unwrap();
     assert_eq!(test::call_service(&app, get()).await.status(), 403);
+}
+
+#[actix_rt::test]
+async fn streams_use_the_wanted_version_and_the_viewers_own_tracks() {
+    let server = MockServer::start().await;
+    let audio = |id: u64, selected: bool| json!({ "id": id, "streamType": 2, "selected": selected });
+    Mock::given(method("GET")).and(path("/library/metadata/50"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Metadata": [{ "ratingKey": "50", "Media": [
+            { "id": 1, "Part": [{ "id": 11, "key": "/library/parts/11/a.mp4", "Stream": [audio(1, true)] }] },
+            { "id": 2, "Part": [{ "id": 12, "key": "/library/parts/12/b.mp4", "Stream": [audio(2, true)] }] },
+            { "id": 3, "Part": [{ "id": 13, "key": "/library/parts/13/c.mp4", "Stream": [audio(3, false), audio(4, true)] }] }
+        ] }] } })))
+        .mount(&server).await;
+    // Plex picks tracks by account, so it must be the viewer's token.
+    for (name, body) in [("decision", "{}"), ("start.m3u8", "#EXTM3U\nsession/s1/base/index.m3u8")] {
+        Mock::given(method("GET")).and(path(format!("/video/:/transcode/universal/{name}")))
+            .and(query_param("X-Plex-Token", "user-token"))
+            .and(query_param("mediaIndex", "2"))
+            .and(query_param("directStream", "1"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(body))
+            .expect(1)
+            .mount(&server).await;
+    }
+    let app = test_app!(mock_config(&server.uri(), "admin-token"));
+    let get = |q: &str| test::TestRequest::get().cookie(shared_user_cookie()).uri(&format!("/api/media/50/stream?{q}")).to_request();
+
+    let first: Value = test::call_and_read_body_json(&app, get("")).await;
+    assert_eq!(first["url"], "/api/media/stream-proxy/library/parts/11/a.mp4");
+    let second: Value = test::call_and_read_body_json(&app, get("version=2")).await;
+    assert_eq!(second["url"], "/api/media/stream-proxy/library/parts/12/b.mp4");
+    assert_eq!(second["media"]["id"], 2);
+    // The browser can't switch to the second audio track of a file, so Plex does.
+    let third: Value = test::call_and_read_body_json(&app, get("version=3")).await;
+    assert_eq!(third["type"], "directstream");
+    assert_eq!(third["url"], "/api/media/transcode/session/s1/base/index.m3u8");
+}
+
+#[actix_rt::test]
+async fn editions_are_the_other_items_with_the_same_guid() {
+    let server = MockServer::start().await;
+    let item = |key: &str, edition: Option<&str>| json!({ "ratingKey": key, "type": "movie", "title": "Alien", "guid": "plex://movie/a", "editionTitle": edition });
+    Mock::given(method("GET")).and(path("/library/metadata/1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Metadata": [item("1", None)] } })))
+        .mount(&server).await;
+    Mock::given(method("GET")).and(path("/library/all")).and(query_param("guid", "plex://movie/a"))
+        .and(header("X-Plex-Token", "user-token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Metadata": [item("1", None), item("2", Some("Director's Cut"))] } })))
+        .mount(&server).await;
+    let app = test_app!(mock_config(&server.uri(), "admin-token"));
+    let req = test::TestRequest::get().cookie(shared_user_cookie()).uri("/api/media/1/editions").to_request();
+    let body: Value = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(body, json!([{ "ratingKey": "2", "title": "Alien", "editionTitle": "Director's Cut" }]));
 }

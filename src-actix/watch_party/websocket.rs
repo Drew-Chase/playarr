@@ -67,6 +67,9 @@ pub enum WsMessage {
     #[serde(rename = "media_change")]
     MediaChange {
         media_id: String,
+        /// Id of the version (Plex `Media`) to play; absent means the first one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        media_version: Option<u64>,
         #[serde(default)]
         title: Option<String>,
         #[serde(default)]
@@ -88,6 +91,9 @@ pub enum WsMessage {
         is_paused: bool,
         status: RoomStatus,
         media_id: String,
+        /// Id of the version (Plex `Media`) to play; absent means the first one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        media_version: Option<u64>,
         seq: u64,
         buffering_user_ids: Vec<i64>,
         timestamp: u64,
@@ -95,6 +101,9 @@ pub enum WsMessage {
     #[serde(rename = "room_state")]
     RoomStateSnapshot {
         media_id: String,
+        /// Id of the version (Plex `Media`) to play; absent means the first one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        media_version: Option<u64>,
         media_title: Option<String>,
         position_ms: u64,
         is_paused: bool,
@@ -181,6 +190,7 @@ impl WsMessage {
             is_paused: s.is_paused,
             status: s.status,
             media_id: s.media_id,
+            media_version: s.media_version,
             seq: s.seq,
             buffering_user_ids: s.buffering_user_ids,
             timestamp: now_ms(),
@@ -235,6 +245,7 @@ pub async fn broadcast_buffering_change(rooms: &RoomManager, room_id: &Uuid, cha
 /// The media a room switched to.
 struct NewMedia {
     media_id: String,
+    version: Option<u64>,
     title: Option<String>,
     duration_ms: u64,
 }
@@ -249,6 +260,7 @@ async fn broadcast_media_change(
 ) {
     rooms.broadcast(room_id, &WsMessage::MediaChange {
         media_id: media.media_id.clone(),
+        media_version: media.version,
         title: media.title,
         duration_ms: media.duration_ms,
         position_ms: t.position_ms,
@@ -257,7 +269,10 @@ async fn broadcast_media_change(
         seq: t.seq,
     }).await;
     rooms.broadcast(room_id, &WsMessage::Navigate {
-        route: format!("/player/{}", media.media_id),
+        route: match media.version {
+            Some(v) => format!("/player/{}?v={v}", media.media_id),
+            None => format!("/player/{}", media.media_id),
+        },
         media_id: media.media_id,
     }).await;
 }
@@ -335,6 +350,7 @@ pub async fn ws_handler(
         let s = room.snapshot(now_ms());
         let snapshot = WsMessage::RoomStateSnapshot {
             media_id: s.media_id,
+            media_version: s.media_version,
             media_title: room.media_title.clone(),
             position_ms: s.position_ms,
             is_paused: s.is_paused,
@@ -458,15 +474,15 @@ async fn handle_client_message(
                 broadcast_transition(rooms, room_id, TransitionKind::Seek, t, user_id, username, PlaybackCause::User).await;
             }
         }
-        WsMessage::MediaChange { media_id, title, duration_ms, position_ms, .. } if synced() => {
-            if let Some(t) = rooms.change_media(room_id, media_id.clone(), title.clone(), duration_ms, position_ms) {
-                let media = NewMedia { media_id, title, duration_ms };
+        WsMessage::MediaChange { media_id, media_version: version, title, duration_ms, position_ms, .. } if synced() => {
+            if let Some(t) = rooms.change_media(room_id, media_id.clone(), version, title.clone(), duration_ms, position_ms) {
+                let media = NewMedia { media_id, version, title, duration_ms };
                 broadcast_media_change(rooms, room_id, media, t, user_id, username).await;
             }
         }
         WsMessage::NextEpisode if rooms.is_host(room_id, user_id) => {
             if let Some((media_id, t)) = rooms.next_in_queue(room_id) {
-                let media = NewMedia { media_id, title: None, duration_ms: 0 };
+                let media = NewMedia { media_id, version: None, title: None, duration_ms: 0 };
                 broadcast_media_change(rooms, room_id, media, t, user_id, username).await;
             }
         }

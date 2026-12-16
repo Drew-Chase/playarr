@@ -85,7 +85,7 @@ impl PlexClient {
     }
 
     /// Get the base URL from config, trimming trailing slashes.
-    fn base_url(&self) -> http_error::Result<String> {
+    pub(super) fn base_url(&self) -> http_error::Result<String> {
         let cfg = self.config.read().map_err(|e| color_eyre::eyre::eyre!("Lock error: {}", e))?;
         let url = cfg.plex.url.trim_end_matches('/').to_string();
         if url.is_empty() {

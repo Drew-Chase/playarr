@@ -1,6 +1,5 @@
 use actix_web::{get, put, web, HttpRequest, HttpResponse, Responder};
 use serde::Deserialize;
-use uuid::Uuid;
 use crate::http_error::Result;
 use crate::plex::client::PlexClient;
 
@@ -113,260 +112,45 @@ async fn get_related(
     Ok(HttpResponse::Ok().json(&body["MediaContainer"]["Metadata"]))
 }
 
-#[derive(Deserialize)]
-struct StreamQuery {
-    quality: Option<String>,
-    direct_play: Option<bool>,
-    direct_stream: Option<bool>,
-}
-
-#[get("/{id}/stream")]
-async fn get_stream_url(
+/// The other editions of a movie. Plex keeps each edition as an item of its
+/// own; they share the movie's guid.
+#[get("/{id}/editions")]
+async fn get_editions(
     req: HttpRequest,
     plex: web::Data<PlexClient>,
-    path: web::Path<String>,
-    query: web::Query<StreamQuery>,
+    path: web::Path<u64>,
 ) -> Result<impl Responder> {
-    let id = path.into_inner();
-    let (base_url, token) = {
-        let cfg = plex.config.read().map_err(|e| color_eyre::eyre::eyre!("Lock error: {}", e))?;
-        (cfg.plex.url.trim_end_matches('/').to_string(), cfg.plex.token.clone())
+    let id = path.into_inner().to_string();
+    let token = PlexClient::user_token_from_request(&req).unwrap_or_default();
+    let body = plex.get_json_as_user(&format!("/library/metadata/{id}"), &token, &[]).await?;
+    let item = &body["MediaContainer"]["Metadata"][0];
+    // Only movies have editions, and only matched ones can be told to be the same
+    let (Some("movie"), Some(guid)) = (item["type"].as_str(), item["guid"].as_str().filter(|g| g.starts_with("plex://"))) else {
+        return Ok(HttpResponse::Ok().json(serde_json::json!([])));
     };
-    // Use per-session client identifier so each browser tab gets its own
-    // Plex transcode session, preventing multi-user conflicts.
-    let client_id = plex.playback_client_id(&req);
-    let session = Uuid::new_v4().to_string();
-
-    // Read as the viewer: Plex refuses titles they have no access to, so
-    // nobody streams from a library that isn't shared with them.
-    let user_token = PlexClient::user_token_from_request(&req).unwrap_or_default();
-    let body = plex
-        .get_json_as_user(&format!("/library/metadata/{id}"), &user_token, &[])
+    let found = plex
+        .get_json_as_user("/library/all", &token, &[("type", "1"), ("guid", guid)])
         .await?;
+    let others: Vec<_> = found["MediaContainer"]["Metadata"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|m| m["guid"].as_str() == Some(guid) && m["ratingKey"].as_str().is_some_and(|k| k != id))
+        .map(|m| {
+            serde_json::json!({
+                "ratingKey": m["ratingKey"],
+                "title": m["title"],
+                "editionTitle": m["editionTitle"],
+            })
+        })
+        .collect();
+    Ok(HttpResponse::Ok().json(others))
+}
 
-    let metadata = &body["MediaContainer"]["Metadata"][0];
-    let media = &metadata["Media"][0];
-    let part = &media["Part"][0];
-    let part_key = part["key"].as_str().unwrap_or("");
-
-    let direct_play = query.direct_play.unwrap_or(true);
-    let direct_stream = query.direct_stream.unwrap_or(false);
-
-    if direct_play && !direct_stream {
-        // Proxy through backend so local Plex IP is never exposed to clients
-        let stream_url = format!("/api/media/stream-proxy{}", part_key);
-        Ok(HttpResponse::Ok().json(serde_json::json!({
-            "url": stream_url,
-            "type": "direct",
-            "media": media,
-            "part": part
-        })))
-    } else if direct_stream {
-        // DirectStream: video passes through untouched, only audio is transcoded
-        let media_path = format!("/library/metadata/{}", id);
-        let ds_params: Vec<(&str, &str)> = vec![
-            ("path", &media_path),
-            ("mediaIndex", "0"),
-            ("partIndex", "0"),
-            ("protocol", "hls"),
-            ("directPlay", "0"),
-            ("directStream", "1"),
-            ("directStreamAudio", "0"),
-            ("videoBitrate", "200000"),
-            ("autoAdjustQuality", "0"),
-
-            ("subtitleSize", "100"),
-            ("audioBoost", "100"),
-            // "burn" forces Plex to burn subtitles into the video stream.
-            // This works for both bitmap (PGS/VOBSUB) and text (SRT/ASS) subs.
-            ("subtitles", "burn"),
-            ("location", "lan"),
-            ("session", &session),
-            ("X-Plex-Token", &token),
-            ("X-Plex-Client-Identifier", &client_id),
-            ("X-Plex-Product", "Playarr"),
-            ("X-Plex-Platform", "Chrome"),
-        ];
-
-        // Call the decision endpoint first to bust Plex's cached transcode decision.
-        // Without this, switching from a lower-quality transcode (e.g. 480p) to
-        // directstream causes Plex to reuse the old quality settings.
-        let decision_url = format!(
-            "{}/video/:/transcode/universal/decision",
-            base_url
-        );
-        let _ = plex.http
-            .get(&decision_url)
-            .query(&ds_params)
-            .header("Accept", "application/json")
-            .send()
-            .await;
-
-        let start_url = format!(
-            "{}/video/:/transcode/universal/start.m3u8",
-            base_url
-        );
-        let resp = plex.http
-            .get(&start_url)
-            .query(&ds_params)
-            .send()
-            .await
-            .map_err(|e| color_eyre::eyre::eyre!("DirectStream request failed: {}", e.without_url()))?;
-
-        if !resp.status().is_success() {
-            let status = resp.status();
-            let body = resp.text().await.unwrap_or_default();
-            return Err(color_eyre::eyre::eyre!(
-                "Plex directstream returned {}: {}",
-                status.as_u16(),
-                &body[..body.len().min(200)]
-            ).into());
-        }
-
-        let m3u8_body = resp.text().await
-            .map_err(|e| color_eyre::eyre::eyre!("Failed to read m3u8: {}", e.without_url()))?;
-
-        let session_path = m3u8_body.lines()
-            .find(|line| !line.starts_with('#') && !line.is_empty())
-            .ok_or_else(|| color_eyre::eyre::eyre!("No session URL in m3u8 response"))?;
-
-        // Proxy through backend so local Plex IP is never exposed to clients
-        let stream_url = if session_path.starts_with("http") {
-            session_path.replace(
-                &format!("{}/video/:/transcode/universal/", base_url),
-                "/api/media/transcode/",
-            )
-        } else {
-            format!("/api/media/transcode/{}", session_path)
-        };
-
-        Ok(HttpResponse::Ok().json(serde_json::json!({
-            "url": stream_url,
-            "type": "directstream",
-            "session": session,
-            "media": media,
-            "part": part
-        })))
-    } else {
-        // Quality presets: (bitrate in kbps, resolution WxH)
-        let (bitrate, resolution) = match query.quality.as_deref() {
-            Some("4k") => ("20000", "3840x2160"),
-            Some("1080p-high") => ("20000", "1920x1080"),
-            Some("1080p-medium") => ("12000", "1920x1080"),
-            Some("1080p") | Some("1080") => ("10000", "1920x1080"),
-            Some("1080p-low") => ("8000", "1920x1080"),
-            Some("720p-high") => ("4000", "1280x720"),
-            Some("720p-medium") => ("3000", "1280x720"),
-            Some("720p") | Some("720") => ("2000", "1280x720"),
-            Some("480p") | Some("480") => ("1500", "720x480"),
-            Some("360p") => ("700", "480x360"),
-            Some("original") => ("200000", "1920x1080"),
-            _ => ("10000", "1920x1080"),
-        };
-
-        let height = resolution.split('x').nth(1).unwrap_or("1080");
-        let profile_extra = format!(
-            "add-limitation(scope=videoCodec&scopeName=*&type=upperBound\
-            &name=video.bitrate&value={bitrate}&replace=true)\
-            +add-limitation(scope=videoCodec&scopeName=*&type=upperBound\
-            &name=video.height&value={height}&replace=true)\
-            +append-transcode-target-codec(type=videoProfile&context=streaming\
-            &videoCodec=h264&audioCodec=aac&protocol=hls)"
-        );
-
-        let media_path = format!("/library/metadata/{}", id);
-        let transcode_params: Vec<(&str, &str)> = vec![
-            ("hasMDE", "1"),
-            ("path", &media_path),
-            ("mediaIndex", "0"),
-            ("partIndex", "0"),
-            ("protocol", "hls"),
-            ("fastSeek", "1"),
-            ("directPlay", "0"),
-            ("directStream", "0"),
-            ("directStreamAudio", "0"),
-            ("videoResolution", resolution),
-            ("videoQuality", "100"),
-            ("maxVideoBitrate", bitrate),
-            ("autoAdjustQuality", "0"),
-
-            ("subtitleSize", "100"),
-            ("audioBoost", "100"),
-            // "burn" forces Plex to burn subtitles into the video stream.
-            // This works for both bitmap (PGS/VOBSUB) and text (SRT/ASS) subs.
-            ("subtitles", "burn"),
-            ("mediaBufferSize", "102400"),
-            ("location", "lan"),
-            ("session", &session),
-            ("X-Plex-Client-Profile-Extra", &profile_extra),
-            ("X-Plex-Token", &token),
-            ("X-Plex-Client-Identifier", &client_id),
-            ("X-Plex-Product", "Playarr"),
-            ("X-Plex-Platform", "Chrome"),
-        ];
-
-        // Step 1: Call the decision endpoint to update the transcode decision.
-        // Plex caches transcode decisions per client identifier; without this
-        // call, start.m3u8 reuses the old quality settings.
-        let decision_url = format!(
-            "{}/video/:/transcode/universal/decision",
-            base_url
-        );
-        let _ = plex.http
-            .get(&decision_url)
-            .query(&transcode_params)
-            .header("Accept", "application/json")
-            .send()
-            .await;
-
-        // Step 2: Request the HLS manifest — Plex now uses the updated decision
-        let start_url = format!(
-            "{}/video/:/transcode/universal/start.m3u8",
-            base_url
-        );
-        let resp = plex.http
-            .get(&start_url)
-            .query(&transcode_params)
-            .send()
-            .await
-            .map_err(|e| color_eyre::eyre::eyre!("Transcode request failed: {}", e.without_url()))?;
-
-        if !resp.status().is_success() {
-            let status = resp.status();
-            let body = resp.text().await.unwrap_or_default();
-            return Err(color_eyre::eyre::eyre!(
-                "Plex transcode returned {}: {}",
-                status.as_u16(),
-                &body[..body.len().min(200)]
-            ).into());
-        }
-
-        let m3u8_body = resp.text().await
-            .map_err(|e| color_eyre::eyre::eyre!("Failed to read m3u8: {}", e.without_url()))?;
-
-        // Extract session URL from master m3u8 (first non-comment, non-empty line)
-        let session_path = m3u8_body.lines()
-            .find(|line| !line.starts_with('#') && !line.is_empty())
-            .ok_or_else(|| color_eyre::eyre::eyre!("No session URL in m3u8 response"))?;
-
-        // Proxy through backend so local Plex IP is never exposed to clients
-        let stream_url = if session_path.starts_with("http") {
-            session_path.replace(
-                &format!("{}/video/:/transcode/universal/", base_url),
-                "/api/media/transcode/",
-            )
-        } else {
-            format!("/api/media/transcode/{}", session_path)
-        };
-
-        Ok(HttpResponse::Ok().json(serde_json::json!({
-            "url": stream_url,
-            "type": "hls",
-            "session": session,
-            "media": media,
-            "part": part
-        })))
-    }
+/// `version` is the id of the version (`Media`) being played.
+#[derive(Deserialize)]
+struct VersionQuery {
+    version: Option<u64>,
 }
 
 #[get("/{id}/bif")]
@@ -374,6 +158,7 @@ async fn get_bif(
     req: HttpRequest,
     plex: web::Data<PlexClient>,
     path: web::Path<String>,
+    query: web::Query<VersionQuery>,
 ) -> Result<impl Responder> {
     let id = path.into_inner();
 
@@ -382,7 +167,7 @@ async fn get_bif(
         .get_json_as_user(&format!("/library/metadata/{id}"), &user_token, &[])
         .await?;
 
-    let part_id = body["MediaContainer"]["Metadata"][0]["Media"][0]["Part"][0]["id"]
+    let part_id = super::stream::version(&body["MediaContainer"]["Metadata"][0], query.version).1["Part"][0]["id"]
         .as_i64()
         .ok_or_else(|| color_eyre::eyre::eyre!("No part ID found for media {}", id))?;
 
@@ -730,8 +515,9 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
             .service(stream_proxy)
             .service(transcode_ping)
             .service(transcode_proxy)
-            .service(get_stream_url)
+            .service(super::stream::get_stream_url)
             .service(get_bif)
+            .service(get_editions)
             .service(get_thumb)
             .service(get_art)
             .service(get_children)

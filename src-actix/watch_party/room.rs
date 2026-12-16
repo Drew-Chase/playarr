@@ -50,6 +50,8 @@ pub struct RoomState {
     pub host_user_id: i64,
     pub host_username: String,
     pub media_id: String,
+    /// Id of the version (Plex `Media`) everyone plays; None is the first one.
+    pub media_version: Option<u64>,
     pub media_title: Option<String>,
     pub position_ms: u64,
     pub duration_ms: u64,
@@ -94,6 +96,7 @@ impl RoomState {
     pub fn snapshot(&self, now_ms: u64) -> PlaybackSnapshot {
         PlaybackSnapshot {
             media_id: self.media_id.clone(),
+            media_version: self.media_version,
             position_ms: self.current_position_ms(now_ms),
             is_paused: self.status != RoomStatus::Watching,
             status: self.status.clone(),
@@ -107,6 +110,7 @@ impl RoomState {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlaybackSnapshot {
     pub media_id: String,
+    pub media_version: Option<u64>,
     pub position_ms: u64,
     pub is_paused: bool,
     pub status: RoomStatus,
@@ -213,6 +217,7 @@ impl RoomManager {
             host_user_id,
             host_username,
             media_id: String::new(),
+            media_version: None,
             media_title: None,
             position_ms: 0,
             duration_ms: 0,
@@ -478,20 +483,23 @@ impl RoomManager {
 
     /// Switch the room to new media. The room enters Loading at `start_ms`
     /// and starts once every connected client reports ready.
-    /// Returns None if the media is unchanged (prevents duplicate resets).
+    /// Returns None if the media and its version are unchanged (prevents
+    /// duplicate resets).
     pub fn change_media(
         &self,
         room_id: &Uuid,
         media_id: String,
+        version: Option<u64>,
         title: Option<String>,
         duration_ms: u64,
         start_ms: u64,
     ) -> Option<Transition> {
         let mut room = self.rooms.get_mut(room_id)?;
-        if room.media_id == media_id {
+        if room.media_id == media_id && room.media_version == version {
             return None;
         }
         room.media_id = media_id;
+        room.media_version = version;
         room.media_title = title;
         room.duration_ms = duration_ms;
         Some(Self::enter_loading(&mut room, start_ms))
@@ -514,6 +522,7 @@ impl RoomManager {
         }
         let next = room.episode_queue.remove(0);
         room.media_id = next.clone();
+        room.media_version = None;
         room.media_title = None;
         room.duration_ms = 0;
         let transition = Self::enter_loading(&mut room, 0);

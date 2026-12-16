@@ -14,6 +14,7 @@ pub mod sessions;
 pub mod shares;
 pub mod smart;
 pub mod statistics;
+pub mod stream;
 pub mod server_settings;
 pub mod history;
 pub mod server_maintenance;

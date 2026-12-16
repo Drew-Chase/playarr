@@ -416,7 +416,7 @@
         "tags": ["Media"],
         "operationId": "getStreamUrl",
         "summary": "Get stream URL for a media item",
-        "description": "Returns a direct play or HLS transcode URL depending on the direct_play parameter. Also returns media and part info.",
+        "description": "Returns a direct play or HLS transcode URL depending on the direct_play parameter, with the media and part info. The viewer's own choice of audio and subtitle track is used; a file is only played directly when a browser would play those tracks, otherwise Plex remuxes it (`directstream`).",
         "parameters": [
           {
             "name": "id",
@@ -433,6 +433,12 @@
               "type": "string",
               "enum": ["4k", "1080p", "1080", "720p", "720", "480p", "480", "original"]
             }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "description": "Id of the version (an entry of the item's `Media`) to play. The first one without it.",
+            "schema": { "type": "integer" }
           },
           {
             "name": "direct_play",
@@ -5978,6 +5984,57 @@
           }
         }
       }
+    },
+    "/media/{id}/editions": {
+      "get": {
+        "tags": [
+          "Media"
+        ],
+        "operationId": "mediaEditions",
+        "summary": "The other editions of a movie",
+        "description": "Plex keeps each edition, such as a Director's Cut, as an item of its own. Empty for anything but a matched movie.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Plex rating key",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The other editions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "ratingKey": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "editionTitle": {
+                        "type": "string",
+                        "nullable": true
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -6265,6 +6322,11 @@
             "type": "string",
             "description": "Plex rating key of the current media"
           },
+          "media_version": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Version (Plex Media id) everyone plays; null is the first one"
+          },
           "position_ms": {
             "type": "integer",
             "format": "uint64",
@@ -6388,6 +6450,7 @@
             "type": "object",
             "properties": {
               "type": { "type": "string", "const": "media_change" },
+              "media_version": { "type": "integer", "nullable": true, "description": "Version (Plex Media id) everyone plays; the first one when absent" },
               "media_id": { "type": "string" }
             },
             "required": ["type", "media_id"]
