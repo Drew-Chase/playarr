@@ -3998,7 +3998,7 @@ async fn sharing_is_managed_through_plex_tv() {
         .await;
     Mock::given(method("PUT"))
         .and(path("/api/friends/42"))
-        .and(query_param("filterMovies", "contentRating=G,PG,PG-13"))
+        .and(query_param("filterMovies", "contentRating=G%2CPG%2CPG-13"))
         .and(query_param("filterTelevision", "label!=Gore"))
         .respond_with(ResponseTemplate::new(200))
         .expect(1)

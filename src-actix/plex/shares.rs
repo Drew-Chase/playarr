@@ -185,7 +185,9 @@ fn filter_string(r: &Restriction) -> Result<String> {
             }
         }
         let joined: Vec<&str> = values.iter().map(|v| v.trim()).collect();
-        parts.push(format!("{key}={}", joined.join(",")));
+        // plex.tv cuts a filter at a plain comma and keeps only the first value,
+        // so the commas between values go in written out, as it stores them.
+        parts.push(format!("{key}={}", joined.join("%2C")));
     }
     Ok(parts.join("|"))
 }
@@ -512,7 +514,8 @@ mod tests {
         assert_eq!(r.allowed_ratings, ["G", "PG", "PG-13"]);
         assert_eq!(r.excluded_labels, ["Horror", "Gore"]);
         assert_eq!(r.allowed_labels, ["Kids"]);
-        assert_eq!(filter_string(&r).unwrap(), "contentRating=G,PG,PG-13|label=Kids|label!=Horror,Gore");
+        assert_eq!(filter_string(&r).unwrap(), "contentRating=G%2CPG%2CPG-13|label=Kids|label!=Horror%2CGore");
+        assert_eq!(parse_filter(&filter_string(&r).unwrap()), r);
         assert_eq!(parse_filter(""), Restriction::default());
         assert_eq!(filter_string(&Restriction::default()).unwrap(), "");
         for bad in ["a|b", "a,b", "x=y", " "] {
