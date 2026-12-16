@@ -1,0 +1,31 @@
+info:
+  name: "Read the last entries of a log"
+  type: http
+  seq: 2
+
+http:
+  method: GET
+  url: "{{baseUrl}}/logs/:source/entries"
+  params:
+    - name: source
+      value: ""
+      type: path
+    - name: file
+      value: ""
+      type: query
+    - name: level
+      value: ""
+      type: query
+    - name: q
+      value: ""
+      type: query
+    - name: limit
+      value: "0"
+      type: query
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

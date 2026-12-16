@@ -131,7 +131,10 @@ Module → routes, as registered in `lib.rs::run()`:
   versions, text subtitles and the track rules for streams (`plex/stream.rs`,
   `plex/tracks.rs`), and adding subtitles (`plex/subtitles.rs`,
   `subtitles.add`); library create, edit and delete with a Plex-side folder browser
-  (`plex/library_admin.rs`, `/plex/libraries`, `libraries.edit`); an artist's
+  (`plex/library_admin.rs`, `/plex/libraries`, `libraries.edit`); merging,
+  splitting and deleting versions, and the unmatched and duplicate lists
+  (`plex/versions.rs`); optimized versions (`plex/optimize.rs`,
+  `/plex/optimize`); an artist's
   popular tracks and HLS audio for files a browser can't play (`plex/music.rs`)
 - `sonarr/`, `radarr/`: series/movies, episodes, calendar, queue, quality
   profiles, commands, manual-search releases (proxied)
@@ -164,6 +167,12 @@ Module → routes, as registered in `lib.rs::run()`:
   user, and a background task that notices when titles arrive in Plex
 - `watchlist.rs`: each user's watchlist (`/watchlist`), kept in `playarr.db`,
   not on plex.tv; the shared guest account has none
+- `update.rs`: new versions of Playarr and Plex (`/updates`). Playarr installs
+  a GitHub release over itself and restarts, from the browser or the tray, and
+  says how to update where it can't (Docker, read-only installs). Plex installs
+  its own
+- `logs.rs`: Playarr's log, written to rotating files without tokens, and
+  Plex's logs (`/logs`)
 - `host.rs`: processor, memory, network and disks of Playarr's machine, with
   alerts (`/host`)
 - `notifications/`: messages to Discord, Slack, Telegram, ntfy, Gotify, email or
@@ -204,7 +213,8 @@ groups in a sidebar, with the library editor and the downloader's own pages;
 TV navigation: Show → Seasons grid → Episodes grid → Episode detail → Player.
 Music: Artist → Album, both at `/detail/:id` (`src/pages/Music.tsx`); a track
 opens its album and plays in the bar, not at `/player`. The watchlist is a tab
-of each movie and show library; `/watchlist` shows all of it.
+of each movie and show library; `/watchlist` shows all of it. People who may edit
+metadata also get a Clean up tab there, for unmatched items and duplicates.
 
 ## Conventions
 
@@ -284,8 +294,8 @@ When reasoning about a change or answering a question about impact, work through
 - **Development is on Linux and Windows:** watch path separators and line
   endings. Never create `nul` files, which break Windows checkouts.
 - **File system / permissions:** the app writes only to its config directory:
-  `config.toml` and the SQLite database `playarr.db` (with its `-wal` and
-  `-shm` files). Back the database up with `Db::backup` (`VACUUM INTO`),
+  `config.toml`, the SQLite database `playarr.db` (with its `-wal` and
+  `-shm` files) and `logs/`. Updating itself also replaces its executable. Back the database up with `Db::backup` (`VACUUM INTO`),
   never by copying the file while Playarr runs. Resolve paths per OS; do not hard-code
   separators.
 - **Failure modes:** upstream services (Plex, Sonarr, Radarr, TMDB, download

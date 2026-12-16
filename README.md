@@ -36,6 +36,7 @@ Download the latest build from the [releases page](https://github.com/Drew-Chase
   ```
 
   On a desktop this installs the tray build into `~/.local/bin` and starts it at sign-in. On a server (no display) it installs the headless build into `/usr/local/bin`; add `PLAYARR_SERVICE=1` (`... | PLAYARR_SERVICE=1 sh`) to run it as a systemd service. See the top of [`packaging/installer.sh`](packaging/installer.sh) for every option.
+- **Updates**: Playarr looks for new releases twice a day. Server › Updates shows what changed and, for the Windows, macOS and writable Linux installs, installs the release and restarts. A Linux service updates by running the installer again, Docker by pulling the new image.
 - **Docker**: `docker run -p 3698:3698 -v playarr-config:/config ghcr.io/drew-chase/playarr:latest`
 
   The image runs as UID/GID 568 and keeps `config.toml` in `/config`. With a host folder instead of a named volume, make it writable by that user (`chown 568:568 /path/to/config`), or pick another user with `--user`. Images before 2.1.0 ran as root and kept the config in `/root/.config/playarr`; to upgrade, copy `config.toml` from there into the new volume.
