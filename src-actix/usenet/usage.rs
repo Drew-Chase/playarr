@@ -11,6 +11,7 @@ use serde::Serialize;
 use super::Usenet;
 use super::pool::ServerPool;
 use crate::config::models::{NewsServerConfig, QuotaPeriod};
+use crate::http_error::Result;
 
 const GIB: u64 = 1024 * 1024 * 1024;
 
@@ -21,6 +22,35 @@ pub struct QuotaStatus {
     pub limit: u64,
     /// When it starts over; never for a block of data.
     pub resets_at: Option<i64>,
+}
+
+#[derive(Debug, Default, Clone, Serialize)]
+pub struct ServerTotals {
+    pub server_id: String,
+    pub total: i64,
+    pub today: i64,
+    pub week: i64,
+    pub month: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ServerDays {
+    /// `None` for a server that was removed from the settings.
+    pub name: Option<String>,
+    /// Bytes per day, in the order of `ServerHistory::days`.
+    pub daily: Vec<i64>,
+    /// Articles sent, not found, and failed connections in those days.
+    pub articles: i64,
+    pub missing: i64,
+    pub errors: i64,
+    #[serde(flatten)]
+    pub totals: ServerTotals,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ServerHistory {
+    pub days: Vec<String>,
+    pub servers: Vec<ServerDays>,
 }
 
 /// The first day of the period `today` is in, and of the next one.
@@ -147,6 +177,124 @@ impl Usenet {
             }
         }
         self.load_quotas().await;
+    }
+
+    /// Totals per server, for the downloader page and the SABnzbd API.
+    pub(crate) async fn server_totals(&self) -> Result<Vec<ServerTotals>> {
+        let today = Local::now().format("%Y-%m-%d").to_string();
+        let mut totals = self
+            .db
+            .read(move |c| {
+                let mut stmt = c.prepare(
+                    "SELECT server_id, SUM(bytes), SUM(CASE WHEN day = ?1 THEN bytes ELSE 0 END),
+                            SUM(CASE WHEN day >= date(?1, '-6 days') THEN bytes ELSE 0 END),
+                            SUM(CASE WHEN day >= date(?1, '-29 days') THEN bytes ELSE 0 END)
+                     FROM usenet_server_stats GROUP BY server_id",
+                )?;
+                stmt.query_map([today], |r| {
+                    Ok(ServerTotals {
+                        server_id: r.get(0)?,
+                        total: r.get(1)?,
+                        today: r.get(2)?,
+                        week: r.get(3)?,
+                        month: r.get(4)?,
+                    })
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()
+            })
+            .await?;
+        // What came in since the last save
+        for pool in self.servers().iter() {
+            let id = &pool.config.id;
+            let extra = pool.unsaved() as i64;
+            if !totals.iter().any(|t| t.server_id == *id) {
+                totals.push(ServerTotals {
+                    server_id: id.clone(),
+                    ..Default::default()
+                });
+            }
+            for t in totals.iter_mut().filter(|t| t.server_id == *id) {
+                t.total += extra;
+                t.today += extra;
+                t.week += extra;
+                t.month += extra;
+            }
+        }
+        Ok(totals)
+    }
+
+    /// What each server sent on each of the last `days` days.
+    pub(crate) async fn server_history(&self, days: u32) -> Result<ServerHistory> {
+        self.save_server_stats().await;
+        let totals = self.server_totals().await?;
+        let today = Local::now().date_naive();
+        let dates: Vec<String> = (0..u64::from(days))
+            .rev()
+            .map(|d| (today - Days::new(d)).format("%Y-%m-%d").to_string())
+            .collect();
+        let from = dates.first().cloned().unwrap_or_default();
+        let rows: Vec<(String, String, [i64; 4])> = self
+            .db
+            .read(move |c| {
+                let mut stmt = c.prepare(
+                    "SELECT server_id, day, bytes, articles, missing, errors
+                     FROM usenet_server_stats WHERE day >= ?1",
+                )?;
+                stmt.query_map([from], |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        [r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?],
+                    ))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()
+            })
+            .await?;
+        let configured = self.usenet_config().servers;
+        let mut servers: Vec<ServerDays> = totals
+            .into_iter()
+            .map(|totals| {
+                let known = configured.iter().find(|s| s.id == totals.server_id);
+                let mut out = ServerDays {
+                    name: known.map(|s| {
+                        if s.name.is_empty() {
+                            s.host.clone()
+                        } else {
+                            s.name.clone()
+                        }
+                    }),
+                    daily: vec![0; dates.len()],
+                    articles: 0,
+                    missing: 0,
+                    errors: 0,
+                    totals,
+                };
+                for (id, day, [bytes, articles, missing, errors]) in &rows {
+                    if *id != out.totals.server_id {
+                        continue;
+                    }
+                    if let Ok(i) = dates.binary_search(day) {
+                        out.daily[i] += bytes;
+                        out.articles += articles;
+                        out.missing += missing;
+                        out.errors += errors;
+                    }
+                }
+                out
+            })
+            .collect();
+        // In the order of the settings, so a server keeps its colour;
+        // removed ones last
+        servers.sort_by_key(|s| {
+            configured
+                .iter()
+                .position(|c| c.id == s.totals.server_id)
+                .unwrap_or(usize::MAX)
+        });
+        Ok(ServerHistory {
+            days: dates,
+            servers,
+        })
     }
 
     /// Read how much of each quota is used.

@@ -5,8 +5,8 @@
 //! each file's progress survive a restart. Finished jobs live only in the
 //! database.
 
-use std::collections::{HashSet, VecDeque};
-use std::path::PathBuf;
+use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::path::{Path, PathBuf};
 
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -297,6 +297,8 @@ pub struct Job {
     pub retry: VecDeque<Retry>,
     pub post_log: Vec<PostStep>,
     pub fail_message: Option<String>,
+    /// Bytes each server sent, by server id.
+    pub servers: BTreeMap<String, u64>,
     /// Archive sets already extracted while downloading (direct unpack).
     pub unpacked_sets: HashSet<String>,
     /// Archive sets a direct unpack was started for (not stored).
@@ -563,6 +565,7 @@ impl Queue {
             retry: VecDeque::new(),
             post_log: Vec::new(),
             fail_message: None,
+            servers: BTreeMap::new(),
             unpacked_sets: HashSet::new(),
             direct_tried: HashSet::new(),
             screened: HashSet::new(),
@@ -693,6 +696,7 @@ pub struct JobSnapshot {
     pub missing_articles: i64,
     pub fail_message: Option<String>,
     pub post_log: String,
+    servers: String,
     pub files: Option<Vec<FileSnapshot>>,
 }
 
@@ -714,6 +718,7 @@ impl Job {
             missing_articles: self.missing_articles() as i64,
             fail_message: self.fail_message.clone(),
             post_log: serde_json::to_string(&self.post_log).unwrap_or_else(|_| "[]".into()),
+            servers: serde_json::to_string(&self.servers).unwrap_or_else(|_| "{}".into()),
             files: with_files.then(|| {
                 self.files
                     .iter()
@@ -738,7 +743,7 @@ pub fn save_snapshots(c: &mut rusqlite::Connection, snaps: &[JobSnapshot]) -> ru
         tx.execute(
             "UPDATE usenet_jobs SET name = ?2, category = ?3, priority = ?4, status = ?5, position = ?6,
                 password = ?7, started_at = ?8, download_secs = ?9, total_bytes = ?10, downloaded_bytes = ?11,
-                missing_articles = ?12, fail_message = ?13, post_log = ?14
+                missing_articles = ?12, fail_message = ?13, post_log = ?14, servers = ?15
              WHERE id = ?1",
             params![
                 s.id,
@@ -755,6 +760,7 @@ pub fn save_snapshots(c: &mut rusqlite::Connection, snaps: &[JobSnapshot]) -> ru
                 s.missing_articles,
                 s.fail_message,
                 s.post_log,
+                s.servers,
             ],
         )?;
         if let Some(files) = &s.files {
@@ -795,12 +801,30 @@ pub fn finish_job(
 /// Load unfinished jobs at startup. Jobs that were downloading go back to
 /// the queue; jobs that were being post-processed run it again.
 pub fn load_active(c: &rusqlite::Connection) -> rusqlite::Result<Vec<Job>> {
-    let mut stmt = c.prepare(
-        "SELECT id, name, category, priority, status, position, password, nzb_hash, nzb, source, added_at,
-                started_at, download_secs, work_dir, post_log, fail_message
-         FROM usenet_jobs WHERE status NOT IN ('completed', 'failed') ORDER BY position",
+    load_jobs(c, "status NOT IN ('completed', 'failed') AND ?1 = ''", "")
+}
+
+/// A failed job with its NZB and progress, to work on it again.
+pub fn load_failed(c: &rusqlite::Connection, id: &str) -> rusqlite::Result<Option<Job>> {
+    let jobs = load_jobs(
+        c,
+        "status = 'failed' AND length(nzb) > 0 AND id = ?1",
+        id,
     )?;
-    let rows = stmt.query_map([], |r| {
+    Ok(jobs.into_iter().next())
+}
+
+fn load_jobs(
+    c: &rusqlite::Connection,
+    filter: &str,
+    param: &str,
+) -> rusqlite::Result<Vec<Job>> {
+    let mut stmt = c.prepare(&format!(
+        "SELECT id, name, category, priority, status, position, password, nzb_hash, nzb, source, added_at,
+                started_at, download_secs, work_dir, post_log, fail_message, servers
+         FROM usenet_jobs WHERE {filter} ORDER BY position",
+    ))?;
+    let rows = stmt.query_map([param], |r| {
         Ok((
             r.get::<_, String>(0)?,
             r.get::<_, String>(1)?,
@@ -818,6 +842,7 @@ pub fn load_active(c: &rusqlite::Connection) -> rusqlite::Result<Vec<Job>> {
             r.get::<_, String>(13)?,
             r.get::<_, String>(14)?,
             r.get::<_, Option<String>>(15)?,
+            r.get::<_, String>(16)?,
         ))
     })?;
     let mut jobs = Vec::new();
@@ -839,6 +864,7 @@ pub fn load_active(c: &rusqlite::Connection) -> rusqlite::Result<Vec<Job>> {
             work_dir,
             post_log,
             fail,
+            servers,
         ) = row?;
         let Ok(parsed) = nzb::parse(&raw) else {
             log::warn!("Dropping queued job {name}: its stored NZB no longer parses");
@@ -896,6 +922,7 @@ pub fn load_active(c: &rusqlite::Connection) -> rusqlite::Result<Vec<Job>> {
             retry: VecDeque::new(),
             post_log: serde_json::from_str(&post_log).unwrap_or_default(),
             fail_message: fail,
+            servers: serde_json::from_str(&servers).unwrap_or_default(),
             unpacked_sets: HashSet::new(),
             direct_tried: HashSet::new(),
             screened: HashSet::new(),
@@ -926,7 +953,60 @@ pub struct HistoryItem {
     pub post_log: Vec<PostStep>,
     pub source: String,
     pub work_dir: String,
+    /// Bytes each server sent, by server id.
+    pub servers: BTreeMap<String, u64>,
     pub can_retry: bool,
+    /// The files are still there, so only what went wrong is done again.
+    pub can_reprocess: bool,
+    /// Finished files are there for the script to run on again.
+    pub can_run_script: bool,
+}
+
+const HISTORY_COLUMNS: &str = "id, name, category, status, total_bytes, downloaded_bytes, added_at, completed_at,
+    download_secs, fail_message, storage, missing_articles, post_log, source, work_dir, length(nzb) > 0, servers";
+
+fn history_item(r: &rusqlite::Row<'_>) -> rusqlite::Result<HistoryItem> {
+    let status = JobStatus::parse(&r.get::<_, String>(3)?);
+    let can_retry = status == JobStatus::Failed && r.get::<_, bool>(15)?;
+    let storage: Option<String> = r.get(10)?;
+    let work_dir: String = r.get(14)?;
+    let finished = storage.as_ref().is_some_and(|s| Path::new(s).is_dir());
+    Ok(HistoryItem {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        category: r.get(2)?,
+        status,
+        size: r.get(4)?,
+        downloaded: r.get(5)?,
+        added_at: r.get(6)?,
+        completed_at: r.get(7)?,
+        download_secs: r.get(8)?,
+        fail_message: r.get(9)?,
+        storage,
+        missing_articles: r.get(11)?,
+        post_log: serde_json::from_str(&r.get::<_, String>(12)?).unwrap_or_default(),
+        source: r.get(13)?,
+        servers: serde_json::from_str(&r.get::<_, String>(16)?).unwrap_or_default(),
+        can_retry,
+        can_reprocess: can_retry && !finished && Path::new(&work_dir).is_dir(),
+        can_run_script: finished,
+        work_dir,
+    })
+}
+
+pub fn load_history_item(
+    c: &rusqlite::Connection,
+    id: &str,
+) -> rusqlite::Result<Option<HistoryItem>> {
+    c.query_row(
+        &format!(
+            "SELECT {HISTORY_COLUMNS} FROM usenet_jobs
+             WHERE id = ?1 AND status IN ('completed', 'failed')"
+        ),
+        [id],
+        history_item,
+    )
+    .optional()
 }
 
 pub fn load_history(
@@ -947,33 +1027,11 @@ pub fn load_history(
         |r| r.get(0),
     )?;
     let mut stmt = c.prepare(&format!(
-        "SELECT id, name, category, status, total_bytes, downloaded_bytes, added_at, completed_at, download_secs,
-                fail_message, storage, missing_articles, post_log, source, work_dir, length(nzb) > 0
-         FROM usenet_jobs WHERE {filter}
+        "SELECT {HISTORY_COLUMNS} FROM usenet_jobs WHERE {filter}
          ORDER BY completed_at DESC LIMIT ?4 OFFSET ?5"
     ))?;
     let items = stmt
-        .query_map(params![category, search, failed_only, limit, start], |r| {
-            let status = JobStatus::parse(&r.get::<_, String>(3)?);
-            Ok(HistoryItem {
-                id: r.get(0)?,
-                name: r.get(1)?,
-                category: r.get(2)?,
-                status,
-                size: r.get(4)?,
-                downloaded: r.get(5)?,
-                added_at: r.get(6)?,
-                completed_at: r.get(7)?,
-                download_secs: r.get(8)?,
-                fail_message: r.get(9)?,
-                storage: r.get(10)?,
-                missing_articles: r.get(11)?,
-                post_log: serde_json::from_str(&r.get::<_, String>(12)?).unwrap_or_default(),
-                source: r.get(13)?,
-                work_dir: r.get(14)?,
-                can_retry: status == JobStatus::Failed && r.get::<_, bool>(15)?,
-            })
-        })?
+        .query_map(params![category, search, failed_only, limit, start], history_item)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok((items, total))
 }

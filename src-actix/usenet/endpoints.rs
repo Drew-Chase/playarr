@@ -359,30 +359,7 @@ async fn retry_job(
 #[get("/stats")]
 async fn get_stats(req: HttpRequest, usenet: web::Data<Usenet>) -> Result<impl Responder> {
     users::require(&req, Permission::ActivityView).await?;
-    let totals = usenet
-        .db
-        .read(|c| {
-            let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
-            let mut stmt = c.prepare(
-                "SELECT server_id, SUM(bytes), SUM(CASE WHEN day = ?1 THEN bytes ELSE 0 END),
-                        SUM(CASE WHEN day >= date(?1, '-6 days') THEN bytes ELSE 0 END),
-                        SUM(CASE WHEN day >= date(?1, '-29 days') THEN bytes ELSE 0 END)
-                 FROM usenet_server_stats GROUP BY server_id",
-            )?;
-            let rows = stmt
-                .query_map([today], |r| {
-                    Ok(serde_json::json!({
-                        "server_id": r.get::<_, String>(0)?,
-                        "total": r.get::<_, i64>(1)?,
-                        "today": r.get::<_, i64>(2)?,
-                        "week": r.get::<_, i64>(3)?,
-                        "month": r.get::<_, i64>(4)?,
-                    }))
-                })?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-            Ok(rows)
-        })
-        .await?;
+    let totals = usenet.server_totals().await?;
     let servers: Vec<_> = usenet.servers().iter().map(|p| p.status()).collect();
     Ok(HttpResponse::Ok().json(serde_json::json!({
         "speed": usenet.current_speed(),
@@ -391,6 +368,48 @@ async fn get_stats(req: HttpRequest, usenet: web::Data<Usenet>) -> Result<impl R
         "servers": servers,
         "totals": totals,
     })))
+}
+
+#[derive(Deserialize)]
+struct StatsQuery {
+    #[serde(default)]
+    days: Option<u32>,
+}
+
+/// What each server sent per day, and how often it had what was asked.
+#[get("/stats/servers")]
+async fn get_server_stats(
+    req: HttpRequest,
+    usenet: web::Data<Usenet>,
+    query: web::Query<StatsQuery>,
+) -> Result<impl Responder> {
+    users::require(&req, Permission::ActivityView).await?;
+    let days = query.days.unwrap_or(30).clamp(1, 366);
+    Ok(HttpResponse::Ok().json(usenet.server_history(days).await?))
+}
+
+/// One finished job, with its log.
+#[get("/history/{id}")]
+async fn get_history_item(
+    req: HttpRequest,
+    usenet: web::Data<Usenet>,
+    path: web::Path<String>,
+) -> Result<impl Responder> {
+    users::require(&req, Permission::ActivityView).await?;
+    Ok(HttpResponse::Ok().json(usenet.history_item(&path).await?))
+}
+
+/// Post-process again: go on with a failed job's files, or run a finished
+/// job's script again.
+#[post("/history/{id}/reprocess")]
+async fn reprocess_job(
+    req: HttpRequest,
+    usenet: web::Data<Usenet>,
+    path: web::Path<String>,
+) -> Result<impl Responder> {
+    users::require(&req, Permission::DownloadsManage).await?;
+    usenet.reprocess(&path).await?;
+    Ok(HttpResponse::Ok().json(serde_json::json!({ "success": true })))
 }
 
 /// Categories, for the add dialog and the SABnzbd API.
@@ -411,8 +430,11 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
         .service(update_job)
         .service(delete_job)
         .service(get_history)
+        .service(get_history_item)
         .service(delete_history)
+        .service(reprocess_job)
         .service(retry_job)
         .service(get_categories)
+        .service(get_server_stats)
         .service(get_stats);
 }

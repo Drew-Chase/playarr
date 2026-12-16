@@ -373,6 +373,66 @@ impl Usenet {
         Ok(())
     }
 
+    pub async fn history_item(&self, id: &str) -> Result<HistoryItem> {
+        let id = id.to_string();
+        self.db
+            .read(move |c| queue::load_history_item(c, &id))
+            .await?
+            .ok_or_else(|| Error::NotFound("No such job in the history".into()))
+    }
+
+    /// Work on a finished job again without downloading it anew: a failed
+    /// one goes back to the queue with the files it has, a finished one gets
+    /// its script run again.
+    pub async fn reprocess(&self, id: &str) -> Result<()> {
+        let item = self.history_item(id).await?;
+        if item.can_run_script {
+            return self.rerun_script(item).await;
+        }
+        if !item.can_reprocess {
+            return Err(Error::BadRequest(
+                "Its files are gone; retry it to download it again".into(),
+            ));
+        }
+        let job_id = id.to_string();
+        let Some(mut job) = self
+            .db
+            .read(move |c| queue::load_failed(c, &job_id))
+            .await?
+        else {
+            return Err(Error::NotFound("No such failed job".into()));
+        };
+        job.status = if job.download_complete() {
+            JobStatus::Verifying
+        } else {
+            JobStatus::Queued
+        };
+        job.fail_message = None;
+        job.log("retry", "Going on with the files that are there", true);
+        {
+            let mut q = self.lock_queue()?;
+            if let Some(dup) = q.duplicate_of(&job.nzb_hash, &job.name) {
+                return Err(Error::Conflict(format!("\"{dup}\" is already queued")));
+            }
+            job.position = q.take_position();
+            q.jobs.push(job.clone());
+            q.sort();
+        }
+        let snap = job.snapshot(false);
+        self.db
+            .write(move |c| {
+                queue::save_snapshots(c, std::slice::from_ref(&snap))?;
+                c.execute(
+                    "UPDATE usenet_jobs SET completed_at = NULL, storage = NULL WHERE id = ?1",
+                    [&snap.id],
+                )
+                .map(|_| ())
+            })
+            .await?;
+        self.wake();
+        Ok(())
+    }
+
     /// Queue a failed job again from its stored NZB. Returns the new job id.
     pub async fn retry_job(&self, id: &str) -> Result<String> {
         let job_id = id.to_string();

@@ -698,3 +698,62 @@ fn settings_survive_the_config_file() {
     assert_eq!(back.usenet.schedule, cfg.usenet.schedule);
     assert_eq!(back.usenet.servers, cfg.usenet.servers);
 }
+
+#[actix_web::test]
+async fn failed_jobs_go_on_from_the_files_they_have() {
+    // Not an archive at all, so unpacking fails
+    let files = [("Film.7z", vec![1; 120_000]), ("Film.txt", vec![2; 100])];
+    let (h, done) = run_job("Film", &files, |c| c.post.keep_failed_files = true).await;
+    assert_eq!(done.status, JobStatus::Failed);
+    assert!(done.can_reprocess);
+    h.usenet.config.write().unwrap().usenet.post.unpack = false;
+    h.usenet.reprocess(&done.id).await.unwrap();
+    // It is either still queued or done: one entry, under the same id
+    let done = wait_finished(&h.usenet, &done.id, 20).await;
+    assert_eq!(done.status, JobStatus::Completed, "{:?}", done.post_log);
+    assert!(done.can_run_script && !done.can_reprocess);
+    let (id, bytes) = done.servers.first_key_value().unwrap();
+    assert!(id.starts_with("srv-") && *bytes > 120_000, "{:?}", done.servers);
+    assert!(
+        done.post_log.iter().any(|s| s.message.starts_with("Downloaded ")),
+        "{:?}",
+        done.post_log
+    );
+    let history = h.usenet.server_history(7).await.unwrap();
+    assert_eq!(history.days.len(), 7);
+    let server = &history.servers[0];
+    assert_eq!(server.daily[6] as u64, *bytes);
+    assert_eq!((server.articles, server.totals.today), (4, server.daily[6]));
+
+    let none = h.usenet.reprocess(&done.id).await;
+    assert!(none.unwrap_err().to_string().contains("No script"));
+}
+
+#[cfg(unix)]
+#[actix_web::test]
+async fn a_script_can_be_run_again_on_a_finished_job() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("playarr-rerun-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let script = dir.join("after.sh");
+    std::fs::write(&script, "#!/bin/sh\nexit 1\n").unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let (h, done) = run_job("Film", &[("Film.mkv", vec![1; 500])], |c| {
+        c.post.script = script.to_string_lossy().into();
+        c.post.script_can_fail = true;
+    })
+    .await;
+    assert_eq!(done.status, JobStatus::Failed);
+    std::fs::write(&script, "#!/bin/sh\necho fine now\n").unwrap();
+    h.usenet.reprocess(&done.id).await.unwrap();
+    for _ in 0..50 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        if h.usenet.history_item(&done.id).await.unwrap().status == JobStatus::Completed {
+            break;
+        }
+    }
+    let item = h.usenet.history_item(&done.id).await.unwrap();
+    assert_eq!((item.status, &item.fail_message), (JobStatus::Completed, &None));
+    assert!(item.post_log.last().unwrap().message.contains("fine now"));
+    std::fs::remove_dir_all(dir).unwrap();
+}

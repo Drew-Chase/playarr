@@ -22,6 +22,7 @@ use super::endpoints::read_multipart;
 use super::jobs::QueueJob;
 use super::limits::LimitStatus;
 use super::queue::{JobStatus, NewJob};
+use super::usage::ServerTotals;
 use crate::config::models::{LimitUnit, SpeedLimit, UsenetPriority};
 
 /// The SABnzbd version reported; Sonarr and Radarr need 0.7 or newer and
@@ -476,18 +477,26 @@ impl Usenet {
                 }
             }
             "server_stats" => {
-                let servers: serde_json::Map<String, Value> = self
-                    .servers()
-                    .iter()
-                    .map(|s| {
-                        let st = s.status();
-                        (st.name.clone(), json!({ "total": st.bytes, "month": st.bytes, "week": st.bytes, "day": st.bytes }))
+                let totals = self.server_totals().await.unwrap_or_default();
+                let shape = |t: &[&ServerTotals]| {
+                    json!({
+                        "total": t.iter().map(|t| t.total).sum::<i64>(),
+                        "month": t.iter().map(|t| t.month).sum::<i64>(),
+                        "week": t.iter().map(|t| t.week).sum::<i64>(),
+                        "day": t.iter().map(|t| t.today).sum::<i64>(),
                     })
-                    .collect();
-                let total: u64 = self.servers().iter().map(|s| s.status().bytes).sum();
-                ok(
-                    json!({ "total": total, "month": total, "week": total, "day": total, "servers": servers }),
-                )
+                };
+                let mut out = shape(&totals.iter().collect::<Vec<_>>());
+                out["servers"] = cfg
+                    .servers
+                    .iter()
+                    .filter_map(|s| {
+                        let t = totals.iter().find(|t| t.server_id == s.id)?;
+                        Some((s.name.clone(), shape(&[t])))
+                    })
+                    .collect::<serde_json::Map<String, Value>>()
+                    .into();
+                ok(out)
             }
             "addfile" => self.sab_add(&p, files, None).await,
             "addurl" => {

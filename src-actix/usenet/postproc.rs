@@ -750,7 +750,8 @@ impl Usenet {
             if let Some(r) = &reason {
                 job.log("failed", r.clone(), false);
             }
-            job.snapshot(false)
+            // A failed job's progress is kept, to go on from it
+            job.snapshot(status == JobStatus::Failed)
         };
         let storage_str = storage.as_ref().map(|p| p.to_string_lossy().into_owned());
         let snap2 = snap.clone();

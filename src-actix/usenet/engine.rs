@@ -19,8 +19,9 @@ use log::{debug, error, warn};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
 
 use super::Usenet;
+use super::failure::human;
 use super::pool::ServerPool;
-use super::queue::{JobStatus, Retry};
+use super::queue::{Job, JobStatus, Retry};
 use super::yenc;
 use crate::config::models::{UnwantedAction, UsenetPriority};
 
@@ -87,6 +88,33 @@ impl Engine {
 
 fn pool_key(pool: &Arc<ServerPool>) -> usize {
     Arc::as_ptr(pool) as usize
+}
+
+/// Note in a job's log how its download went. Fetching recovery volumes
+/// later doesn't add another line.
+fn log_download(job: &mut Job, names: &HashMap<String, String>) {
+    if job.post_log.iter().any(|s| s.stage == "download" && s.ok) {
+        return;
+    }
+    let received: u64 = job.servers.values().sum();
+    let secs = job.download_secs.max(1) as u64;
+    let from: Vec<&str> = job
+        .servers
+        .keys()
+        .filter_map(|id| names.get(id).map(String::as_str))
+        .filter(|n| !n.is_empty())
+        .collect();
+    let mut message = format!(
+        "Downloaded {} in {}:{:02} at {}/s",
+        human(received),
+        secs / 60,
+        secs % 60,
+        human(received / secs)
+    );
+    if !from.is_empty() {
+        message = format!("{message} from {}", from.join(", "));
+    }
+    job.log("download", message, true);
 }
 
 impl Usenet {
@@ -160,6 +188,11 @@ impl Usenet {
         let mut slices = Vec::new();
         let mut failed = Vec::new();
         let post = self.usenet_config().post;
+        let names: HashMap<String, String> = self
+            .servers()
+            .iter()
+            .map(|s| (s.config.id.clone(), s.config.name.clone()))
+            .collect();
         if let Ok(mut q) = self.queue.lock() {
             let paused = q.paused;
             for job in q.jobs.iter_mut() {
@@ -249,6 +282,7 @@ impl Usenet {
                 let inflight = job.files.iter().any(|f| f.inflight.count() > 0);
                 match job.status {
                     JobStatus::Downloading if !inflight && job.download_complete() => {
+                        log_download(job, &names);
                         job.status = JobStatus::Verifying;
                         job.dirty = true;
                         ready.push(job.id.clone());
@@ -602,10 +636,11 @@ impl Usenet {
             return;
         };
         let path = {
-            let Ok(q) = self.queue.lock() else { return };
-            let Some(job) = q.get(&work.job_id) else {
+            let Ok(mut q) = self.queue.lock() else { return };
+            let Some(job) = q.get_mut(&work.job_id) else {
                 return;
             };
+            *job.servers.entry(pool.config.id.clone()).or_default() += len;
             let Some(f) = job.files.get(work.file) else {
                 return;
             };
