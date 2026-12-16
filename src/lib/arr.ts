@@ -40,6 +40,27 @@ export interface FileEdit {
     releaseGroup?: string;
 }
 
+/** Changes for many titles; what is left out stays as each title has it. */
+export interface BulkEdit {
+    ids: number[];
+    monitored?: boolean;
+    qualityProfileId?: number;
+    rootFolderPath?: string;
+    moveFiles?: boolean;
+    tags?: number[];
+    applyTags?: "add" | "remove" | "replace";
+    seriesType?: string;
+    seasonFolder?: boolean;
+    monitorNewItems?: string;
+    minimumAvailability?: string;
+}
+
+export interface SeasonPassChange {
+    series: { id: number; monitored?: boolean; seasons?: { seasonNumber: number; monitored: boolean }[] }[];
+    /** One of Sonarr's ways to pick episodes, instead of switching seasons. */
+    monitor?: string;
+}
+
 /** Sonarr and Radarr calls through the Playarr proxy (`/api/sonarr`, `/api/radarr`). */
 export const arrApi = {
     queue: (svc: ArrService, page = 1, pageSize = 100) =>
@@ -81,6 +102,13 @@ export const arrApi = {
 
     manualImport: (svc: ArrService, files: Record<string, unknown>[], importMode: ImportMode) =>
         api.post<unknown>(`/${svc}/manualimport`, {files, importMode}),
+
+    editMany: (svc: ArrService, edit: BulkEdit) => api.put<unknown>(`/${svc}/editor`, edit),
+
+    deleteMany: (svc: ArrService, body: { ids: number[]; deleteFiles: boolean; addExclusion: boolean }) =>
+        api.delete<unknown>(`/${svc}/editor`, undefined, body),
+
+    seasonPass: (change: SeasonPassChange) => api.post<unknown>("/sonarr/seasonpass", change),
 
     files: (svc: ArrService, mediaId: number) => api.get<ArrMediaFile[]>(`/${svc}/files`, {mediaId: String(mediaId)}),
 

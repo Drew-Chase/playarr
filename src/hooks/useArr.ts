@@ -1,7 +1,7 @@
 import {keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import type {BandwidthRange, WatchHistoryFilters} from "../lib/types.ts";
 import {toast} from "sonner";
-import {ARR_NAME, arrApi, type ArrService, type FileEdit, type HistoryFilter, type ImportMode, type QueueRemoval, SEARCH_COMMANDS, type WantedList} from "../lib/arr.ts";
+import {ARR_NAME, arrApi, type ArrService, type BulkEdit, type FileEdit, type HistoryFilter, type ImportMode, type QueueRemoval, type SeasonPassChange, SEARCH_COMMANDS, type WantedList} from "../lib/arr.ts";
 import type {RadarrMovie, SonarrSeries} from "../lib/types.ts";
 import {type PlexActivity, plexApi} from "../lib/plex.ts";
 
@@ -186,6 +186,50 @@ export function useMarkFailed(svc: ArrService) {
             toast.success(`Marked ${title} as failed`, {description: `${ARR_NAME[svc]} blocklisted the release and is searching for another.`});
         },
         onError: (err) => toast.error(`Could not mark it as failed: ${errorMessage(err)}`),
+    });
+}
+
+/* Many titles at once ────────────────────────────────────────────────── */
+
+/** Change or delete many series or movies together. */
+export function useArrBulk(svc: ArrService) {
+    const qc = useQueryClient();
+    const refresh = () => {
+        for (const key of ["series", "movies", "wanted", "queue"]) void qc.invalidateQueries({queryKey: [svc, key]});
+    };
+    const titles = (n: number) => `${n} ${n === 1 ? "title" : "titles"}`;
+    const edit = useMutation({
+        mutationFn: (e: BulkEdit) => arrApi.editMany(svc, e),
+        onSuccess: (_, e) => {
+            refresh();
+            toast.success(`Changed ${titles(e.ids.length)}`, {description: e.rootFolderPath && e.moveFiles ? `${ARR_NAME[svc]} is moving the files.` : undefined});
+        },
+        onError: (err) => toast.error(`Could not save: ${errorMessage(err)}`),
+    });
+    const remove = useMutation({
+        mutationFn: (d: { ids: number[]; deleteFiles: boolean; addExclusion: boolean }) => arrApi.deleteMany(svc, d),
+        onSuccess: (_, d) => {
+            refresh();
+            toast.success(`Deleted ${titles(d.ids.length)} from ${ARR_NAME[svc]}`, {description: d.deleteFiles ? "Their files were deleted too." : "Their files were left on disk."});
+        },
+        onError: (err) => toast.error(`Could not delete: ${errorMessage(err)}`),
+    });
+    return {edit, remove};
+}
+
+/** Switch monitoring of series and seasons. */
+export function useSeasonPass() {
+    const qc = useQueryClient();
+    return useMutation({
+        mutationFn: (change: SeasonPassChange) => arrApi.seasonPass(change),
+        // Waits for the new list, so a season doesn't flip back for a moment
+        onSuccess: async (_, change) => {
+            if (change.monitor) toast.success(`Changed ${change.series.length} series`);
+            void qc.invalidateQueries({queryKey: ["sonarr", "episodes"]});
+            void qc.invalidateQueries({queryKey: ["sonarr", "wanted"]});
+            await qc.invalidateQueries({queryKey: ["sonarr", "series"]});
+        },
+        onError: (err) => toast.error(`Could not change it: ${errorMessage(err)}`),
     });
 }
 

@@ -20,6 +20,7 @@ import DownloaderPage from "../components/usenet/DownloaderPage.tsx";
 import DownloaderSettingsPage from "../components/usenet/DownloaderSettingsPage.tsx";
 import IndexersSettingsPage from "../components/usenet/IndexersSettingsPage.tsx";
 import IndexerSearch from "../components/usenet/IndexerSearch.tsx";
+import LibraryEditor from "../components/arr/LibraryEditor.tsx";
 import WatchHistory from "../components/activity/WatchHistory.tsx";
 import PlexTasks from "../components/activity/PlexTasks.tsx";
 import CustomizePage from "../components/settings/CustomizePage.tsx";
@@ -64,6 +65,8 @@ const GROUPS: Group[] = [
                 description: "Monitored episodes and movies that aren't downloaded yet"},
             {key: "cutoff", label: "Cutoff unmet", icon: "mdi:arrow-up-bold-circle-outline", permission: "activity.view",
                 description: "Downloads below the quality their profile wants"},
+            {key: "library-editor", label: "Library editor", icon: "mdi:playlist-edit", permission: "arr.manage",
+                description: "Change or delete many series and movies at once, and choose which seasons are monitored"},
             {key: "downloader", label: "Downloader", icon: "mdi:newspaper-variant-outline", permission: "activity.view",
                 description: "Playarr's own Usenet downloader: its queue, speed, servers and history"},
             {key: "indexer-search", label: "Indexer search", icon: "mdi:database-search-outline", permission: "indexers.search",
@@ -171,6 +174,7 @@ function SectionContent({section}: { section: string }) {
     if (section === "my-requests") return <MyRequests/>;
     if (section === "languages") return <LanguageSettings/>;
     if (section === "statistics") return <WatchStats/>;
+    if (section === "library-editor") return <LibraryEditor/>;
     if (section === "downloader") return <DownloaderPage/>;
     if (section === "indexer-search") return <IndexerSearch/>;
     if (section === "downloader-settings") return <DownloaderSettingsPage/>;

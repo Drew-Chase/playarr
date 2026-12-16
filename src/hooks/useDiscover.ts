@@ -90,19 +90,21 @@ export function useServiceUrls() {
     });
 }
 
-export function useSonarrSeries() {
+export function useSonarrSeries(enabled = true) {
     return useQuery({
         queryKey: ["sonarr", "series"],
         queryFn: () => api.get<SonarrSeries[]>("/sonarr/series"),
         staleTime: 60_000,
+        enabled,
     });
 }
 
-export function useRadarrMovies() {
+export function useRadarrMovies(enabled = true) {
     return useQuery({
         queryKey: ["radarr", "movies"],
         queryFn: () => api.get<RadarrMovie[]>("/radarr/movie"),
         staleTime: 60_000,
+        enabled,
     });
 }
 
@@ -114,35 +116,39 @@ export function useSonarrEpisodes(seriesId: number | undefined) {
     });
 }
 
-export function useSonarrProfiles() {
+export function useSonarrProfiles(enabled = true) {
     return useQuery({
         queryKey: ["sonarr", "qualityprofiles"],
         queryFn: () => api.get<QualityProfile[]>("/sonarr/qualityprofile"),
         staleTime: 300_000,
+        enabled,
     });
 }
 
-export function useSonarrRootFolders() {
+export function useSonarrRootFolders(enabled = true) {
     return useQuery({
         queryKey: ["sonarr", "rootfolders"],
         queryFn: () => api.get<RootFolder[]>("/sonarr/rootfolder"),
         staleTime: 300_000,
+        enabled,
     });
 }
 
-export function useRadarrProfiles() {
+export function useRadarrProfiles(enabled = true) {
     return useQuery({
         queryKey: ["radarr", "qualityprofiles"],
         queryFn: () => api.get<QualityProfile[]>("/radarr/qualityprofile"),
         staleTime: 300_000,
+        enabled,
     });
 }
 
-export function useRadarrRootFolders() {
+export function useRadarrRootFolders(enabled = true) {
     return useQuery({
         queryKey: ["radarr", "rootfolders"],
         queryFn: () => api.get<RootFolder[]>("/radarr/rootfolder"),
         staleTime: 300_000,
+        enabled,
     });
 }
 
