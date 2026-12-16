@@ -427,7 +427,8 @@ export default function Search()
                     <div className="flex flex-wrap gap-2">
                         {groups.genres.map(g => {
                             const to = g.librarySectionID && g.id != null
-                                ? `/library/${g.librarySectionID}?${new URLSearchParams({f: `genre=${g.id}`}).toString()}`
+                                // TV libraries filter shows by `show.genre`, as their filter list names it.
+                                ? `/library/${g.librarySectionID}?${new URLSearchParams({f: `${g.librarySectionType === 2 ? "show.genre" : "genre"}=${g.id}`}).toString()}`
                                 : undefined;
                             const body = (
                                 <>

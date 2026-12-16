@@ -354,6 +354,8 @@ export interface SearchTag {
     thumb?: string;
     librarySectionID?: number;
     librarySectionTitle?: string;
+    /** Plex's number for the library's kind: 1 movies, 2 TV. */
+    librarySectionType?: number;
     /** How many titles in that library carry it. */
     count?: number;
 }
