@@ -29,12 +29,22 @@ export interface SavedView {
     pinned: boolean;
 }
 
+/** The languages videos start in; "" leaves the choice to Plex. */
+export interface LanguagePrefs {
+    audio: string;
+    subtitles: string;
+    /** When to show subtitles. */
+    mode: "plex" | "manual" | "forced" | "foreign" | "always";
+    sdh: boolean;
+}
+
 interface Preferences {
     navigation?: Partial<NavigationPrefs>;
     home?: Partial<HomePrefs>;
     views?: { items?: SavedView[] };
     /** `autoRequest`: ask Radarr or Sonarr for titles saved to the watchlist that Plex doesn't have. */
     watchlist?: { autoRequest?: boolean };
+    languages?: { audio: string | null; subtitles: string | null; mode: string | null; sdh: boolean };
 }
 
 const KEY = ["preferences"];
@@ -58,6 +68,13 @@ export function usePreferences() {
         views: (Array.isArray(data?.views?.items) ? data.views.items : [])
             .filter(v => v && typeof v.id === "string" && typeof v.name === "string" && typeof v.sectionId === "string" && typeof v.query === "string"),
         watchlist: {autoRequest: data?.watchlist?.autoRequest === true},
+        languages: {
+            audio: data?.languages?.audio ?? "",
+            subtitles: data?.languages?.subtitles ?? "",
+            mode: data?.languages?.mode ?? "plex",
+            sdh: data?.languages?.sdh === true,
+        } as LanguagePrefs,
+        hasLanguages: !!data?.languages,
         hasNavigation: !!data?.navigation,
         hasHome: !!data?.home,
     };

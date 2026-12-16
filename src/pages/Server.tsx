@@ -11,6 +11,7 @@ import Users from "./Users.tsx";
 import PlexServerSettings from "../components/settings/PlexServerSettings.tsx";
 import ArrSettingsPage from "../components/settings/ArrSettingsPage.tsx";
 import DownloadClientsPage from "../components/settings/DownloadClientsPage.tsx";
+import LanguageSettings from "../components/settings/LanguageSettings.tsx";
 import PlaybackSettings from "../components/settings/PlaybackSettings.tsx";
 import LibrariesPage from "../components/settings/LibrariesPage.tsx";
 import DownloaderPage from "../components/usenet/DownloaderPage.tsx";
@@ -102,6 +103,8 @@ const GROUPS: Group[] = [
         sections: [
             {key: "customize", label: "Home & navigation", icon: "mdi:view-dashboard-edit-outline",
                 description: "Arrange your libraries and Home rows. Saved to your account, so it follows you to every browser"},
+            {key: "languages", label: "Languages", icon: "mdi:translate",
+                description: "The audio and subtitles videos start with. Saved to your account, so it follows you to every browser"},
         ],
     },
     {
@@ -153,6 +156,7 @@ function SectionContent({section}: { section: string }) {
     if (section === "watch-history") return <WatchHistory/>;
     if (section === "tasks") return <PlexTasks/>;
     if (section === "customize") return <CustomizePage/>;
+    if (section === "languages") return <LanguageSettings/>;
     if (section === "statistics") return <WatchStats/>;
     if (section === "downloader") return <DownloaderPage/>;
     if (section === "indexer-search") return <IndexerSearch/>;
