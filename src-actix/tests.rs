@@ -3868,3 +3868,43 @@ async fn sharing_is_managed_through_plex_tv() {
     plex_tv.verify().await;
     crate::plex::client::PLEX_TV_URL.with(|u| *u.borrow_mut() = None);
 }
+
+#[actix_rt::test]
+async fn libraries_are_browsed_in_filtered_pages() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/library/sections/1/all"))
+        .and(header("X-Plex-Token", "user-token"))
+        .and(query_param("type", "1"))
+        .and(query_param("genre", "4"))
+        .and(query_param("unwatched", "1"))
+        .and(query_param("X-Plex-Container-Start", "200"))
+        .and(query_param("X-Plex-Container-Size", "100"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "MediaContainer": { "size": 1, "totalSize": 201, "Metadata": [{"ratingKey": "9"}] }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/library/sections/1/firstCharacter"))
+        .and(header("X-Plex-Token", "user-token"))
+        .and(query_param("genre", "4"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "MediaContainer": { "Directory": [{"key": "%23", "title": "#", "size": 3}, {"key": "A", "title": "A", "size": 198}] }
+        })))
+        .mount(&server)
+        .await;
+    let app = test_app!(mock_config(&server.uri(), "admin-token"));
+    let post = |uri: &str, section: &str| {
+        test::TestRequest::post().cookie(shared_user_cookie()).uri(uri).set_json(json!({
+            "filter": { "sectionId": section, "itemType": "movie", "rules": [{"field": "genre", "op": "=", "value": "4"}] },
+            "watch": "unwatched", "start": 200, "size": 100,
+        })).to_request()
+    };
+    let body: Value = test::call_and_read_body_json(&app, post("/api/libraries/1/browse", "1")).await;
+    assert_eq!(body["total"], 201);
+    assert_eq!(body["items"][0]["ratingKey"], "9");
+    let body: Value = test::call_and_read_body_json(&app, post("/api/libraries/1/letters", "1")).await;
+    assert_eq!(body, json!([{"letter": "#", "size": 3}, {"letter": "A", "size": 198}]));
+    assert_eq!(test::call_service(&app, post("/api/libraries/1/browse", "2")).await.status(), 400);
+}

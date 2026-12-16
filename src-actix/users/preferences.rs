@@ -1,6 +1,6 @@
 //! Per-user preferences stored on the server, so they follow the user across
 //! browsers: the order, pins and visibility of libraries in the navigation,
-//! and the order and visibility of Home rows.
+//! the order and visibility of Home rows, and saved library views.
 //!
 //! Any signed-in user may read and change their own; nobody can touch anyone
 //! else's. Each preference is a small JSON object under a known key.
@@ -14,7 +14,7 @@ use super::{Users, current};
 use crate::http_error::{Error, Result};
 
 /// The preferences there are. Anything else is refused.
-const KEYS: &[&str] = &["navigation", "home"];
+const KEYS: &[&str] = &["navigation", "home", "views"];
 /// Largest value one preference may hold, as JSON.
 const MAX_BYTES: usize = 16 * 1024;
 

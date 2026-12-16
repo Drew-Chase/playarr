@@ -32,7 +32,7 @@
     { "name": "Usenet", "description": "The built-in Usenet downloader: news servers, queue, history and statistics" },
     { "name": "SABnzbd API", "description": "SABnzbd-compatible API for Sonarr, Radarr and Prowlarr, at /sabnzbd/api (API key, no session)" },
     { "name": "Indexers", "description": "Newznab indexers: settings, unified search and grabbing results. API keys never reach the browser; NZBs are fetched by Playarr." },
-    { "name": "Preferences", "description": "The signed-in user's own preferences (library order, pins and hidden libraries in the navigation; Home row order and hidden rows), stored on the server so they follow the user. Any signed-in user; nobody can read or change someone else's." }
+    { "name": "Preferences", "description": "The signed-in user's own preferences (library order, pins and hidden libraries in the navigation; Home row order and hidden rows; saved library views), stored on the server so they follow the user. Any signed-in user; nobody can read or change someone else's." }
   ],
   "paths": {
     "/health": {
@@ -5561,6 +5561,157 @@
           },
           "404": {
             "description": "The invite is gone"
+          }
+        }
+      }
+    },
+    "/libraries/{key}/browse": {
+      "post": {
+        "tags": [
+          "Libraries"
+        ],
+        "operationId": "browseLibrary",
+        "summary": "One page of a library's items, filtered and sorted",
+        "description": "Read with the signed-in user's token. `random` sort is shuffled on every request, so read it in one page.",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "description": "Library section key",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "filter"
+                ],
+                "properties": {
+                  "filter": {
+                    "type": "object",
+                    "required": [
+                      "sectionId",
+                      "itemType"
+                    ],
+                    "description": "The same filter object as `/libraries/{key}/filter-preview`: `sectionId`, `itemType`, `rules` (`field`, `op`, `value`), `matchAny`, `sort`."
+                  },
+                  "watch": {
+                    "type": "string",
+                    "enum": [
+                      "unwatched",
+                      "inProgress"
+                    ],
+                    "description": "Applies on top of the filter, also when it matches any rule"
+                  },
+                  "start": {
+                    "type": "integer",
+                    "default": 0
+                  },
+                  "size": {
+                    "type": "integer",
+                    "default": 100
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`items`, `total` matches and `start`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A part of the filter isn't valid"
+          },
+          "401": {
+            "description": "Not signed in"
+          }
+        }
+      }
+    },
+    "/libraries/{key}/letters": {
+      "post": {
+        "tags": [
+          "Libraries"
+        ],
+        "operationId": "libraryLetters",
+        "summary": "How many matching items start with each letter",
+        "description": "In title order, so adding the sizes up gives the position each letter starts at.",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "description": "Library section key",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "filter"
+                ],
+                "properties": {
+                  "filter": {
+                    "type": "object",
+                    "required": [
+                      "sectionId",
+                      "itemType"
+                    ],
+                    "description": "The same filter object as `/libraries/{key}/filter-preview`: `sectionId`, `itemType`, `rules` (`field`, `op`, `value`), `matchAny`, `sort`."
+                  },
+                  "watch": {
+                    "type": "string",
+                    "enum": [
+                      "unwatched",
+                      "inProgress"
+                    ],
+                    "description": "Applies on top of the filter, also when it matches any rule"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`letter` and `size` per first character",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A part of the filter isn't valid"
+          },
+          "401": {
+            "description": "Not signed in"
           }
         }
       }

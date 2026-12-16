@@ -1,3 +1,4 @@
+pub mod browse;
 pub mod client;
 pub mod collections;
 pub mod hub;
