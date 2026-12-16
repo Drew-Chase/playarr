@@ -64,7 +64,11 @@ async fn run_task<C: Arr>(
 
 async fn command<C: Arr>(arr: &C, name: &str) -> Result<HttpResponse> {
     info!("{}: running {name}", C::NAME);
-    forward::<C>(arr.request(Method::POST, "/command").json(&json!({ "name": name }))).await
+    forward::<C>(
+        arr.request(Method::POST, "/command")
+            .json(&json!({ "name": name })),
+    )
+    .await
 }
 
 /// The arr's backups of its database and settings.
@@ -159,28 +163,44 @@ async fn logs<C: Arr>(
 }
 
 pub fn configure<C: Arr>(cfg: &mut web::ServiceConfig) {
-    cfg.service(web::resource("/system/status").guard(guard::Get()).to(status::<C>))
-        .service(
-            web::resource("/system/health")
-                .route(web::get().to(health::<C>))
-                .route(web::post().to(check_health::<C>)),
-        )
-        .service(web::resource("/system/disks").guard(guard::Get()).to(disks::<C>))
-        .service(web::resource("/system/tasks").guard(guard::Get()).to(tasks::<C>))
-        .service(
-            web::resource("/system/tasks/{name}")
-                .guard(guard::Post())
-                .to(run_task::<C>),
-        )
-        .service(
-            web::resource("/system/backups")
-                .route(web::get().to(backups::<C>))
-                .route(web::post().to(back_up::<C>)),
-        )
-        .service(
-            web::resource("/system/updates")
-                .route(web::get().to(updates::<C>))
-                .route(web::post().to(install_update::<C>)),
-        )
-        .service(web::resource("/system/logs").guard(guard::Get()).to(logs::<C>));
+    cfg.service(
+        web::resource("/system/status")
+            .guard(guard::Get())
+            .to(status::<C>),
+    )
+    .service(
+        web::resource("/system/health")
+            .route(web::get().to(health::<C>))
+            .route(web::post().to(check_health::<C>)),
+    )
+    .service(
+        web::resource("/system/disks")
+            .guard(guard::Get())
+            .to(disks::<C>),
+    )
+    .service(
+        web::resource("/system/tasks")
+            .guard(guard::Get())
+            .to(tasks::<C>),
+    )
+    .service(
+        web::resource("/system/tasks/{name}")
+            .guard(guard::Post())
+            .to(run_task::<C>),
+    )
+    .service(
+        web::resource("/system/backups")
+            .route(web::get().to(backups::<C>))
+            .route(web::post().to(back_up::<C>)),
+    )
+    .service(
+        web::resource("/system/updates")
+            .route(web::get().to(updates::<C>))
+            .route(web::post().to(install_update::<C>)),
+    )
+    .service(
+        web::resource("/system/logs")
+            .guard(guard::Get())
+            .to(logs::<C>),
+    );
 }

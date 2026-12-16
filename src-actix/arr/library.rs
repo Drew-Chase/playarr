@@ -418,7 +418,9 @@ async fn import_folders<C: Arr>(
             )));
         }
         if !item.get("qualityProfileId").is_some_and(Value::is_u64) {
-            return Err(Error::BadRequest(format!("{path:?} needs a quality profile")));
+            return Err(Error::BadRequest(format!(
+                "{path:?} needs a quality profile"
+            )));
         }
     }
     info!("{}: importing {} existing folder(s)", C::NAME, items.len());
