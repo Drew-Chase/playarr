@@ -1,0 +1,67 @@
+import {ActivityIndicator, Text, View} from "react-native";
+import {colors, radius} from "@playarr/theme";
+import {Focusable} from "./focus.tsx";
+import {Icon} from "./Icon.tsx";
+
+type Color = "primary" | "default" | "danger";
+type Variant = "solid" | "flat" | "light";
+type Size = "sm" | "md" | "lg";
+
+// The web's HeroUI buttons: solid fills, flat tints, light is text only.
+const FILL: Record<Variant, Record<Color, string>> = {
+    solid: {primary: "bg-primary", default: "bg-default-200", danger: "bg-danger"},
+    flat: {primary: "bg-primary/20", default: "bg-default-100", danger: "bg-danger/20"},
+    light: {primary: "bg-transparent", default: "bg-transparent", danger: "bg-transparent"},
+};
+const INK: Record<Variant, Record<Color, string>> = {
+    solid: {primary: colors.primary.foreground, default: colors.foreground, danger: colors.danger.foreground},
+    flat: {primary: colors.primary.DEFAULT, default: colors.foreground, danger: colors.danger.DEFAULT},
+    light: {primary: colors.primary.DEFAULT, default: colors.foreground, danger: colors.danger.DEFAULT},
+};
+const SIZE: Record<Size, { box: string; text: string; icon: number }> = {
+    sm: {box: "h-8 px-3 gap-1.5", text: "text-xs", icon: 16},
+    md: {box: "h-10 px-4 gap-2", text: "text-sm", icon: 18},
+    lg: {box: "h-12 px-6 gap-2", text: "text-base", icon: 20},
+};
+
+export interface ButtonProps {
+    children?: string;
+    onPress?: () => void;
+    color?: Color;
+    variant?: Variant;
+    size?: Size;
+    /** An mdi: icon before the label. */
+    icon?: string;
+    isLoading?: boolean;
+    isDisabled?: boolean;
+    /** Round, for icon-only buttons and pills. */
+    pill?: boolean;
+    accessibilityLabel?: string;
+    hasTVPreferredFocus?: boolean;
+}
+
+export function Button({
+    children, onPress, color = "default", variant = "solid", size = "md", icon, isLoading, isDisabled, pill,
+    accessibilityLabel, hasTVPreferredFocus,
+}: ButtonProps) {
+    const s = SIZE[size];
+    const ink = INK[variant][color];
+    const rounded = pill ? radius.full : radius.medium;
+    return (
+        <Focusable onPress={onPress} disabled={isDisabled || isLoading} rounded={rounded}
+                   accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? children}
+                   accessibilityState={{disabled: isDisabled, busy: isLoading}}
+                   hasTVPreferredFocus={hasTVPreferredFocus}
+                   style={{opacity: isDisabled ? 0.3 : 1}}>
+            {({pressed}) => (
+                <View className={`flex-row items-center justify-center ${pill ? "rounded-full" : "rounded-medium"} ${s.box} ${FILL[variant][color]}`}
+                      style={{opacity: pressed ? 0.8 : 1}}>
+                    {isLoading
+                        ? <ActivityIndicator size="small" color={ink}/>
+                        : icon ? <Icon icon={icon} size={s.icon} color={ink}/> : null}
+                    {children ? <Text className={`${s.text} font-semibold`} style={{color: ink}}>{children}</Text> : null}
+                </View>
+            )}
+        </Focusable>
+    );
+}

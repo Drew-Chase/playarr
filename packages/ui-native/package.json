@@ -1,0 +1,32 @@
+{
+  "name": "@playarr/ui-native",
+  "private": true,
+  "version": "2.3.0",
+  "license": "GPL-3.0-or-later",
+  "description": "Playarr's components for React Native: the web UI's look, with TV focus built in",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@playarr/theme": "workspace:*"
+  },
+  "peerDependencies": {
+    "@expo/vector-icons": "*",
+    "nativewind": "^4.2.0",
+    "react": "^19.0.0",
+    "react-native": "*",
+    "react-native-css-interop": "^0.2.7"
+  },
+  "devDependencies": {
+    "@types/react": "catalog:",
+    "nativewind": "4.2.7",
+    "react": "catalog:",
+    "react-native": "0.88.2",
+    "react-native-css-interop": "0.2.7",
+    "typescript": "catalog:"
+  }
+}
