@@ -14,6 +14,7 @@ export default function PlaylistsGrid({playlists, isLoading, emptyHint}: {
     const navigate = useNavigate();
     const {isGuest} = useAuth();
     const list = playlists;
+    const square = !!list.length && list.every(p => p.playlistType === "audio");
     return (
         <>
             {isLoading ? (
@@ -38,7 +39,7 @@ export default function PlaylistsGrid({playlists, isLoading, emptyHint}: {
             ) : (
                 <div className="grid-posters">
                     {list.map(p => {
-                        const img = plexImage(p.composite || p.thumb, 300, 450);
+                        const img = plexImage(p.composite || p.thumb, 300, square ? 300 : 450);
                         return (
                             <button
                                 key={p.ratingKey}
@@ -46,7 +47,7 @@ export default function PlaylistsGrid({playlists, isLoading, emptyHint}: {
                                 onClick={() => navigate(`/playlist/${p.ratingKey}`)}
                                 className="group text-left transition-transform duration-200 hover:scale-105 focus-visible:outline-none"
                             >
-                                <span className="relative block aspect-[2/3] rounded-xl overflow-hidden bg-content2 shadow-card ring-1 ring-white/5 group-focus-visible:ring-2 group-focus-visible:ring-primary">
+                                <span className={`relative block rounded-xl overflow-hidden bg-content2 shadow-card ring-1 ring-white/5 group-focus-visible:ring-2 group-focus-visible:ring-primary ${square ? "aspect-square" : "aspect-[2/3]"}`}>
                                     {img ? (
                                         <img src={img} alt="" loading="lazy" className="w-full h-full object-cover"/>
                                     ) : (

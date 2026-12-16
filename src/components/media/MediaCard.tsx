@@ -10,6 +10,8 @@ import {plexImage} from "../../lib/utils.ts";
 import {usePlayer} from "../../providers/PlayerProvider.tsx";
 import ResumePlaybackModal from "./ResumePlaybackModal.tsx";
 import ItemMenu from "./ItemMenu.tsx";
+import MusicCard from "../music/MusicCard.tsx";
+import {isMusic} from "../../lib/music.ts";
 
 interface MediaCardProps
 {
@@ -218,7 +220,12 @@ const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAir
     );
 });
 
-export default function MediaCard({lazy, ...props}: MediaCardProps)
+export default function MediaCard(props: MediaCardProps)
+{
+    return isMusic(props.item) ? <MusicCard item={props.item} width={props.width}/> : <VideoCard {...props}/>;
+}
+
+function VideoCard({lazy, ...props}: MediaCardProps)
 {
     const containerRef = useRef<HTMLDivElement>(null);
     const [isVisible, setIsVisible] = useState(!lazy);

@@ -10,6 +10,7 @@ import {useItemArr} from "../../hooks/useItemArr.ts";
 import {useMetadata} from "../../hooks/usePlex.ts";
 import {plexTitle, useOnWatchlist} from "../../hooks/useWatchlist.ts";
 import {ARR_NAME} from "../../lib/arr.ts";
+import {isMusic, musicPath} from "../../lib/music.ts";
 import {plexApi} from "../../lib/plex.ts";
 import {plexWebUrl} from "../../lib/serviceLinks.ts";
 import type {PlexMediaItem} from "../../lib/types.ts";
@@ -32,7 +33,7 @@ export interface PlayActions {
     play: () => void;
     playNext: () => void;
     addToQueue: () => void;
-    /** Shows and seasons only. */
+    /** Shows, seasons, artists and albums only. */
     shuffle?: () => void;
 }
 
@@ -63,12 +64,14 @@ function ItemMenuList({item, playback, isWatched, onWatchedChange, onDialog, ...
     const navigate = useNavigate();
     const qc = useQueryClient();
     const {isGuest, can} = useAuth();
+    const musical = isMusic(item);
     const maintenance = useItemMaintenance(item.ratingKey, item.title);
     const watchlist = useOnWatchlist(plexTitle(item));
-    const {arr, search, autoSearch, url, isLoading} = useItemArr(item);
+    const {arr, search, autoSearch, url, isLoading} = useItemArr(musical ? undefined : item);
     const {data: urls} = useServiceUrls();
     const plexUrl = plexWebUrl(urls, item.ratingKey);
 
+    const artistKey = item.type === "track" ? item.grandparentRatingKey : item.parentRatingKey;
     const isTitle = item.type === "movie" || item.type === "show";
     const isCollectionType = item.type === "show" || item.type === "season";
     const manages = can("arr.manage");
@@ -96,7 +99,11 @@ function ItemMenuList({item, playback, isWatched, onWatchedChange, onDialog, ...
             action("add-to-queue", "Add to Queue", "mdi:playlist-plus", playback.addToQueue),
             playback.shuffle && action("shuffle", "Shuffle & Play", "mdi:shuffle-variant", playback.shuffle),
         ]],
-        ["Indexers", [can("indexers.search") && action("indexer-search", "Search indexers", "mdi:database-search-outline", () => navigate(plexIndexerSearchPath(item)))]],
+        ["Go to", musical && [
+            item.type === "track" && item.parentRatingKey && action("album", "Go to Album", "mdi:album", () => navigate(musicPath(item))),
+            item.type !== "artist" && artistKey && action("artist", "Go to Artist", "mdi:account-music", () => navigate(`/detail/${artistKey}`)),
+        ]],
+        ["Indexers", [!musical && can("indexers.search") && action("indexer-search", "Search indexers", "mdi:database-search-outline", () => navigate(plexIndexerSearchPath(item)))]],
         // While it's looked up the options hold their place, greyed out, so the
         // menu doesn't move under the pointer.
         [service, (arr || isLoading) && [
@@ -114,15 +121,15 @@ function ItemMenuList({item, playback, isWatched, onWatchedChange, onDialog, ...
                 watchlist.listed ? "mdi:bookmark" : "mdi:bookmark-outline", watchlist.toggle),
             dialog("playlist", "Add to Playlist…", "mdi:playlist-plus"),
             can("collections.manage") && isTitle && dialog("collection", "Collections…", "mdi:folder-multiple-image"),
-            can("subtitles.add") && !isCollectionType && dialog("subtitles", "Add Subtitles…", "mdi:subtitles-outline"),
+            can("subtitles.add") && !isCollectionType && !musical && dialog("subtitles", "Add Subtitles…", "mdi:subtitles-outline"),
             maintains && dialog("edit", "Edit Details & Artwork…", "mdi:pencil"),
-            // Plex matches and advanced settings belong to movies and shows, not seasons or episodes.
-            maintains && isTitle && dialog("match", "Fix Match…", "mdi:link-variant"),
+            // Plex matches and advanced settings belong to whole titles, not to seasons, episodes or tracks.
+            maintains && (isTitle || item.type === "artist" || item.type === "album") && dialog("match", "Fix Match…", "mdi:link-variant"),
             maintains && isTitle && dialog("advanced", "Advanced Settings…", "mdi:tune-variant"),
         ]],
         ["Plex", !isGuest && [
-            (isCollectionType || !isWatched) && action("mark-watched", "Mark Watched", "mdi:eye", () => void mark(true)),
-            (isCollectionType || isWatched) && action("mark-unwatched", "Mark Unwatched", "mdi:eye-off", () => void mark(false)),
+            !musical && (isCollectionType || !isWatched) && action("mark-watched", "Mark Watched", "mdi:eye", () => void mark(true)),
+            !musical && (isCollectionType || isWatched) && action("mark-unwatched", "Mark Unwatched", "mdi:eye-off", () => void mark(false)),
             plexUrl && action("open-plex", "Open in Plex", "mdi:open-in-new", open(plexUrl)),
         ]],
         ["Manage", [
@@ -161,7 +168,7 @@ function ItemDialog({item: listed, dialog, onChange, onDeleted}: {
     // List items are partial; the dialogs get everything once it's there.
     const {data} = useMetadata(listed.ratingKey);
     const item = data ?? listed;
-    const {arr, search} = useItemArr(listed);
+    const {arr, search} = useItemArr(isMusic(listed) ? undefined : listed);
     const onClose = () => onChange(null);
     switch (dialog) {
         case "playlist":
@@ -197,7 +204,7 @@ function ItemDialog({item: listed, dialog, onChange, onDeleted}: {
 }
 
 /**
- * Everything that can be done with a movie, show, season or episode: the
+ * Everything that can be done with an item, video or music: the
  * details page's ⋮ menu, and the ⋮ and right-click menu of every card.
  */
 export default function ItemMenu({children, dropdownProps, onDeleted, ...menu}: MenuProps & {

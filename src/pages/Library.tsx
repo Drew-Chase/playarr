@@ -66,17 +66,16 @@ export default function Library() {
 
     const video = library?.type === "movie" || library?.type === "show";
     const tabs: [View, string][] = [["library", "Library"]];
-    if (video) {
-        tabs.unshift(["recommended", "Recommended"]);
-        tabs.push(["collections", "Collections"]);
-    }
-    if (video || library?.type === "artist") tabs.push(["playlists", "Playlists"]);
+    const musical = library?.type === "artist";
+    if (video || musical) tabs.unshift(["recommended", "Recommended"]);
+    if (video) tabs.push(["collections", "Collections"]);
+    if (video || musical) tabs.push(["playlists", "Playlists"]);
     if (video && !isGuest) tabs.push(["watchlist", "Watchlist"]);
-    if (video) tabs.push(["categories", "Categories"], ["folders", "Folders"]);
+    if (video || musical) tabs.push(["categories", "Categories"], ["folders", "Folders"]);
     const view = tabs.find(([k]) => k === params.get("tab"))?.[0] ?? "library";
-    const playlists = useLibraryPlaylists(view === "playlists" ? key : "", library?.type === "artist" ? "audio" : "video");
+    const playlists = useLibraryPlaylists(view === "playlists" ? key : "", musical ? "audio" : "video");
 
-    const libIcon = library?.type === "movie" ? "mdi:movie-open" : library?.type === "show" ? "mdi:television-classic" : "mdi:folder-play";
+    const libIcon = library?.type === "movie" ? "mdi:movie-open" : library?.type === "show" ? "mdi:television-classic" : musical ? "mdi:music" : "mdi:folder-play";
 
     return (
         <div className="relative px-4 md:px-12 lg:px-16 pt-6 pb-12">

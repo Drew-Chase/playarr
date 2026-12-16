@@ -5,6 +5,7 @@ import {AnimatePresence, motion} from "framer-motion";
 import {useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
 import {plexApi} from "../../lib/plex.ts";
+import {isMusic} from "../../lib/music.ts";
 import type {PlexMediaItem} from "../../lib/types.ts";
 import type {ListSource} from "../../hooks/useLibraryBrowse.ts";
 import {useAuth} from "../../providers/AuthProvider.tsx";
@@ -92,9 +93,9 @@ export function SelectOverlay({selection, index, item}: { selection: Selection; 
     return (
         <button type="button" role="checkbox" aria-checked={on} aria-label={`Select ${item.title}`}
                 onClick={(e) => selection.toggle(index, e.shiftKey)}
-                className={`absolute inset-x-0 top-0 aspect-[2/3] z-10 rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                className={`absolute inset-x-0 top-0 z-10 rounded-xl ${item.type === "track" ? "bottom-0" : isMusic(item) ? "aspect-square" : "aspect-[2/3]"} transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                     on ? "ring-2 ring-primary bg-primary/15" : "hover:bg-white/5"}`}>
-            <span className={`absolute top-2 left-2 w-6 h-6 rounded-md flex items-center justify-center ring-1 transition-colors ${
+            <span className={`absolute top-2 ${item.type === "track" ? "right-2" : "left-2"} w-6 h-6 rounded-md flex items-center justify-center ring-1 transition-colors ${
                 on ? "bg-primary ring-primary text-black" : "bg-black/60 ring-white/40 text-transparent"}`}>
                 <Icon icon="mdi:check-bold" width="16"/>
             </span>
@@ -154,7 +155,7 @@ export default function SelectionBar({selection, total}: { selection: Selection;
                 {selection.active && (
                     <motion.div initial={{y: 40, opacity: 0}} animate={{y: 0, opacity: 1}} exit={{y: 40, opacity: 0}} transition={{duration: 0.18}}
                                 role="toolbar" aria-label="Selected items"
-                                className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1 rounded-full glass ring-1 ring-white/10 shadow-2xl px-2 py-1.5 max-w-[calc(100vw-2rem)]">
+                                className="fixed bottom-[calc(1.5rem+var(--music-bar))] left-1/2 -translate-x-1/2 z-40 flex items-center gap-1 rounded-full glass ring-1 ring-white/10 shadow-2xl px-2 py-1.5 max-w-[calc(100vw-2rem)]">
                         <Tooltip content="Stop selecting (Esc)" delay={500} closeDelay={0}>
                             <Button isIconOnly size="sm" radius="full" variant="light" aria-label="Stop selecting" onPress={selection.exit}>
                                 <Icon icon="mdi:close" width="18"/>
@@ -192,7 +193,7 @@ export default function SelectionBar({selection, total}: { selection: Selection;
                                 </Button>
                             </DropdownTrigger>
                             <DropdownMenu aria-label="Bulk actions" onAction={k => void onAction(String(k))}
-                                          disabledKeys={can("metadata.edit") ? [] : ["refresh", "analyze"]}>
+                                          disabledKeys={[...(can("metadata.edit") ? [] : ["refresh", "analyze"]), ...(items.some(isMusic) ? ["watched", "unwatched"] : [])]}>
                                 <DropdownSection title="Your watch status" showDivider>
                                     <DropdownItem key="watched" startContent={<Icon icon="mdi:eye-check-outline" width="18"/>}>Mark as watched</DropdownItem>
                                     <DropdownItem key="unwatched" startContent={<Icon icon="mdi:eye-off-outline" width="18"/>}>Mark as unwatched</DropdownItem>

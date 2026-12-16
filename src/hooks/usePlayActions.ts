@@ -1,6 +1,7 @@
 import {useLocation, useNavigate} from "react-router-dom";
 import {toast} from "sonner";
 import type {PlayActions} from "../components/media/ItemMenu.tsx";
+import {isMusic, music} from "../lib/music.ts";
 import {plexApi} from "../lib/plex.ts";
 import type {PlexMediaItem} from "../lib/types.ts";
 import {shuffleArray} from "../lib/utils.ts";
@@ -30,6 +31,34 @@ async function resolveQueueItems(item: PlexMediaItem): Promise<PlexMediaItem[]> 
     return [item];
 }
 
+/** The tracks behind an artist, album or track. */
+async function resolveTracks(item: PlexMediaItem): Promise<PlexMediaItem[]> {
+    if (item.type === "track") return [item];
+    try {
+        const tracks = await (item.type === "artist" ? plexApi.getAllEpisodes(item.ratingKey) : plexApi.getChildren(item.ratingKey)) ?? [];
+        if (!tracks.length) toast.error(`"${item.title}" has no tracks`);
+        return tracks;
+    } catch {
+        toast.error("Failed to fetch the tracks");
+        return [];
+    }
+}
+
+function musicActions(item: PlexMediaItem, play?: () => void): PlayActions {
+    const queue = async (add: (tracks: PlexMediaItem[]) => void, message: (what: string) => string) => {
+        const tracks = await resolveTracks(item);
+        if (!tracks.length) return;
+        add(tracks);
+        toast.success(message(tracks.length > 1 ? `${tracks.length} tracks` : item.title));
+    };
+    return {
+        play: play ?? (async () => music.play(await resolveTracks(item))),
+        playNext: () => void queue(music.playNext, what => `Playing ${what} next`),
+        addToQueue: () => void queue(music.enqueue, what => `Added ${what} to queue`),
+        shuffle: item.type === "track" ? undefined : async () => music.play(await resolveTracks(item), 0, true),
+    };
+}
+
 /** Playing and queueing an item from its card. `play` is for cards that ask where to resume. */
 export function usePlayActions(item: PlexMediaItem, play?: () => void): PlayActions {
     const navigate = useNavigate();
@@ -37,6 +66,8 @@ export function usePlayActions(item: PlexMediaItem, play?: () => void): PlayActi
     const {addToQueue, playNext, clearQueue, requestPlay} = usePlayer();
 
     const openPlayer = (ratingKey: string) => navigate(`/player/${ratingKey}?from=${encodeURIComponent(location.pathname)}`);
+    if (isMusic(item)) return musicActions(item, play);
+
     /** Run `add` with what the item stands for, then open the player unless it's open. */
     const queue = async (add: (items: PlexMediaItem[]) => void, message: (what: string) => string) => {
         const items = await resolveQueueItems(item);

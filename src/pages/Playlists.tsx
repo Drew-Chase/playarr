@@ -1,16 +1,21 @@
 import {useState} from "react";
-import {Button} from "@heroui/react";
+import {Button, Tab, Tabs} from "@heroui/react";
+import {useSearchParams} from "react-router-dom";
 import SmartListModal from "../components/media/SmartListModal.tsx";
 import {Icon} from "@iconify-icon/react";
-import {usePlaylists} from "../hooks/usePlex.ts";
+import {useLibraries, usePlaylists} from "../hooks/usePlex.ts";
 import PlaylistsGrid from "../components/media/PlaylistsGrid.tsx";
 import {useAuth} from "../providers/AuthProvider.tsx";
 
-/** All of the signed-in user's video playlists. */
+/** All of the signed-in user's playlists. Plex keeps video and music apart. */
 export default function Playlists() {
     const {isGuest} = useAuth();
-    const {data: playlists, isLoading} = usePlaylists();
-    const list = (playlists ?? []).filter(p => !p.playlistType || p.playlistType === "video");
+    const [params, setParams] = useSearchParams();
+    const {data: libraries} = useLibraries();
+    const musical = !!libraries?.some(l => l.type === "artist");
+    const kind = musical && params.get("show") === "music" ? "audio" : "video";
+    const {data: playlists, isLoading} = usePlaylists(kind);
+    const list = (playlists ?? []).filter(p => !p.playlistType || p.playlistType === kind);
     const [newSmart, setNewSmart] = useState(false);
 
     return (
@@ -32,6 +37,14 @@ export default function Playlists() {
             </div>
             {newSmart && <SmartListModal kind="playlist" onClose={() => setNewSmart(false)}/>}
 
+            {musical && (
+                <Tabs aria-label="Kind" radius="full" size="sm" color="primary" className="mb-6" selectedKey={kind}
+                      onSelectionChange={k => k !== kind && setParams(k === "audio" ? {show: "music"} : {}, {replace: true})}
+                      classNames={{tabList: "bg-content2/80 ring-1 ring-white/5 p-1", tab: "px-4 h-8", tabContent: "font-semibold text-default-600"}}>
+                    <Tab key="video" title="Video"/>
+                    <Tab key="audio" title="Music"/>
+                </Tabs>
+            )}
             <PlaylistsGrid playlists={list} isLoading={isLoading}/>
         </div>
     );

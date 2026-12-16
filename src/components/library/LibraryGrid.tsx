@@ -2,11 +2,14 @@ import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {useSearchParams} from "react-router-dom";
 import {Button, Dropdown, DropdownItem, DropdownMenu, DropdownTrigger, Tab, Tabs, Tooltip} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
+import {toast} from "sonner";
 import {useLibraryBrowse} from "../../hooks/useLibraryBrowse.ts";
 import {DEFAULT_SORT, readView, viewQuery, type LibraryView, type Watch} from "../../lib/browse.ts";
-import {itemTypesFor} from "../../lib/smart.ts";
+import {music} from "../../lib/music.ts";
+import {itemTypesFor, type SmartItemType} from "../../lib/smart.ts";
 import type {PlexLibrary} from "../../lib/types.ts";
 import {useAuth} from "../../providers/AuthProvider.tsx";
+import {TRACK_ROW, TrackRow} from "../music/TrackRow.tsx";
 import MediaCard from "../media/MediaCard.tsx";
 import SelectionBar, {SelectOverlay, useSelection} from "../media/SelectionBar.tsx";
 import {ActiveFilters, FiltersModal, SavedViews, TOOL_BUTTON, useFilterCatalog} from "./LibraryFilters.tsx";
@@ -27,12 +30,15 @@ const SORTS: { key: string; title: string; defaultDirection?: string }[] = [
     {key: "random", title: "Randomly"},
 ];
 
+const MAX_QUEUED = 300;
+
 const ALPHABET = ["#", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
 
-function SkeletonCard() {
+function SkeletonCard({type}: { type?: string }) {
+    if (type === "track") return <div className="h-12 my-1 rounded-lg bg-content2/60 animate-pulse"/>;
     return (
         <div>
-            <div className="aspect-[2/3] rounded-xl bg-content2 animate-pulse"/>
+            <div className={`${type === "artist" ? "aspect-square rounded-full" : type === "album" ? "aspect-square rounded-xl" : "aspect-[2/3] rounded-xl"} bg-content2 animate-pulse`}/>
             <div className="mt-2 h-3 w-3/4 rounded-full bg-content2 animate-pulse"/>
         </div>
     );
@@ -44,6 +50,7 @@ export default function LibraryGrid({library, onCount}: { library: PlexLibrary; 
     const sectionId = library.key;
     const filterable = ["movie", "show", "artist"].includes(library.type);
     const watchable = library.type === "movie" || library.type === "show";
+    const musical = library.type === "artist";
     const types = itemTypesFor(library.type);
     const defaultType = types[0].key;
     const [params, setParams] = useSearchParams();
@@ -76,7 +83,7 @@ export default function LibraryGrid({library, onCount}: { library: PlexLibrary; 
 
     const total = source.total;
     const narrowed = view.rules.length > 0 || !!view.watch;
-    const noun = view.itemType === defaultType ? "title" : view.itemType;
+    const noun = view.itemType === defaultType && !musical ? "title" : view.itemType;
     const count = isLoading ? "Loading…" : error ? "" : `${total.toLocaleString()} ${total === 1 ? noun : `${noun}s`}${narrowed ? " match" + (total === 1 ? "es" : "") : ""}`;
     useEffect(() => onCount(count), [count, onCount]);
 
@@ -90,6 +97,15 @@ export default function LibraryGrid({library, onCount}: { library: PlexLibrary; 
         if (!letterIndex.has(key)) letterIndex.set(key, l.index);
     }
     const active = activeLetter && (/^[A-Z]$/.test(activeLetter) ? activeLetter : "#");
+    const tracks = view.itemType === "track";
+    /** Play the list from one track on; the first few hundred are plenty to go on with. */
+    const playFrom = async (index: number) => {
+        try {
+            music.play(await source.load(index, Math.min(total - 1, index + MAX_QUEUED - 1)));
+        } catch {
+            toast.error("The tracks didn't load");
+        }
+    };
     const episodes = view.itemType === "episode";
 
     return (
@@ -112,6 +128,14 @@ export default function LibraryGrid({library, onCount}: { library: PlexLibrary; 
                             <Tab key="all" title="All"/>
                             <Tab key="unwatched" title="Unwatched"/>
                             <Tab key="inProgress" title="In Progress"/>
+                        </Tabs>
+                    )}
+                    {musical && (
+                        <Tabs aria-label="What to show" radius="full" size="sm" color="primary" selectedKey={view.itemType}
+                              // Filters and sorts belong to one kind of item
+                              onSelectionChange={k => k !== view.itemType && change({itemType: k as SmartItemType, rules: [], matchAny: false, sort: DEFAULT_SORT})}
+                              classNames={{tabList: "bg-content2/80 ring-1 ring-white/5 p-1", cursor: "shadow-glow", tab: "px-4 h-8", tabContent: "font-semibold text-default-600"}}>
+                            {types.map(t => <Tab key={t.key} title={t.label}/>)}
                         </Tabs>
                     )}
                     {filterable && (
@@ -166,7 +190,7 @@ export default function LibraryGrid({library, onCount}: { library: PlexLibrary; 
             </div>
 
             {isLoading ? (
-                <div><div className="grid-posters">{Array.from({length: 18}, (_, i) => <SkeletonCard key={i}/>)}</div></div>
+                <div><div className={tracks ? "" : "grid-posters"}>{Array.from({length: 18}, (_, i) => <SkeletonCard key={i} type={view.itemType}/>)}</div></div>
             ) : error ? (
                 <div className="flex flex-col items-center text-center py-20 gap-3">
                     <p className="font-semibold">Couldn't load this library</p>
@@ -174,23 +198,23 @@ export default function LibraryGrid({library, onCount}: { library: PlexLibrary; 
                     <Button size="sm" radius="full" variant="flat" onPress={() => void refetch()}>Try again</Button>
                 </div>
             ) : total > 0 ? (
-                <PagedGrid ref={grid} total={total} textHeight={episodes ? 92 : 76} onRange={onRange} renderItem={index => {
+                <PagedGrid ref={grid} total={total} textHeight={episodes ? 92 : musical ? 48 : 76} aspect={musical ? 1 : 1.5} listRow={tracks ? TRACK_ROW : undefined} onRange={onRange} renderItem={index => {
                     const item = source.itemAt(index);
                     return (
                         <div key={item?.ratingKey ?? `at-${index}`} className="relative">
                             {item ? (
                                 <>
-                                    <MediaCard item={item} variant="portrait" showProgress/>
+                                    {tracks ? <TrackRow track={item} cover album onPlay={() => void playFrom(index)}/> : <MediaCard item={item} variant="portrait" showProgress/>}
                                     <SelectOverlay selection={selection} index={index} item={item}/>
                                 </>
-                            ) : <SkeletonCard/>}
+                            ) : <SkeletonCard type={view.itemType}/>}
                         </div>
                     );
                 }}/>
             ) : (
                 <div className="flex flex-col items-center text-center py-20 gap-3">
                     <div className="w-16 h-16 rounded-2xl bg-content2 flex items-center justify-center">
-                        <Icon icon="mdi:movie-open-outline" width="32" className="text-default-400"/>
+                        <Icon icon={musical ? "mdi:music" : "mdi:movie-open-outline"} width="32" className="text-default-400"/>
                     </div>
                     <p className="font-semibold">{narrowed ? "No matches" : "Nothing here yet"}</p>
                     <p className="text-sm text-default-500">{narrowed ? "Nothing in this library fits these filters." : "This library is empty."}</p>

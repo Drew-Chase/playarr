@@ -13,7 +13,7 @@ import type {PlexMediaItem, RadarrMovie, SonarrSeries} from "../../lib/types.ts"
 
 type ArrChoice = "keep" | "unmonitor" | "remove";
 
-const NOUN: Record<string, string> = {movie: "movie", show: "show", season: "season", episode: "episode"};
+const NOUN: Record<string, string> = {movie: "movie", show: "show", season: "season", episode: "episode", artist: "artist", album: "album", track: "track"};
 
 function errorText(err: unknown) {
     return err instanceof Error ? err.message : String(err);
@@ -99,7 +99,7 @@ export default function DeleteMediaModal({item, arr, onClose, onDeleted}: {
                 <ModalHeader className="flex flex-col gap-0.5 pr-12">
                     Delete {noun} from disk?
                     <span className="text-sm font-normal text-default-500 truncate">
-                        {item.type === "episode" || item.type === "season" ? `${item.grandparentTitle ?? item.parentTitle} · ` : ""}{item.title}
+                        {["episode", "season", "album", "track"].includes(item.type) ? `${item.grandparentTitle ?? item.parentTitle} · ` : ""}{item.title}
                     </span>
                 </ModalHeader>
                 <ModalBody className="gap-3">
