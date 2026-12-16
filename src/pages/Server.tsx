@@ -35,6 +35,7 @@ import CustomizePage from "../components/settings/CustomizePage.tsx";
 import OptimizedVersions from "../components/activity/OptimizedVersions.tsx";
 import LogsPage from "../components/settings/LogsPage.tsx";
 import BackupsPage from "../components/settings/BackupsPage.tsx";
+import DevicesPage from "../components/settings/DevicesPage.tsx";
 import UpdatesPage from "../components/settings/UpdatesPage.tsx";
 import {useUpdateCount} from "../hooks/useUpdates.ts";
 import WatchStats from "../components/activity/WatchStats.tsx";
@@ -156,6 +157,8 @@ const GROUPS: Group[] = [
                 description: "Arrange your libraries and Home rows. Saved to your account, so it follows you to every browser"},
             {key: "languages", label: "Languages", icon: "mdi:translate",
                 description: "The audio and subtitles videos start with. Saved to your account, so it follows you to every browser"},
+            {key: "devices", label: "Devices", icon: "mdi:devices",
+                description: "Apps and TVs signed in to your account. Pair a TV, or sign one out"},
         ],
     },
     {
@@ -224,6 +227,7 @@ function SectionContent({section}: { section: string }) {
     if (section === "optimized") return <OptimizedVersions/>;
     if (section === "logs") return <LogsPage/>;
     if (section === "backups") return <BackupsPage/>;
+    if (section === "devices") return <DevicesPage/>;
     if (section === "updates") return <UpdatesPage/>;
     if (section === "rss") return <RssPage/>;
     if (section === "indexers") return <IndexersSettingsPage/>;

@@ -20,6 +20,7 @@ import Calendar from "./pages/Calendar.tsx";
 import Person, {PersonLookup} from "./pages/Person.tsx";
 import Playlist from "./pages/Playlist.tsx";
 import Collection from "./pages/Collection.tsx";
+import Pair from "./pages/Pair.tsx";
 import Watchlist from "./pages/Watchlist.tsx";
 import Playlists from "./pages/Playlists.tsx";
 import Login from "./pages/Login.tsx";
@@ -75,6 +76,7 @@ export function AppRoutes({playerElement}: { playerElement?: React.ReactNode }) 
                 <Route path="/playlists" element={<Playlists/>}/>
                 <Route path="/playlist/:id" element={<Playlist/>}/>
                 <Route path="/collection/:id" element={<Collection/>}/>
+                <Route path="/pair" element={<Pair/>}/>
             </Route>
         </Routes>
     );
