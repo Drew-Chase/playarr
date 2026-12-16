@@ -1,7 +1,27 @@
 import {Children, isValidElement, ReactNode, useEffect, useRef, useState} from "react";
 import {flushSync} from "react-dom";
 import {Icon} from "@iconify-icon/react";
+import {AnimatePresence, motion, type TargetAndTransition} from "framer-motion";
 import {useNearViewport} from "../../hooks/useNearViewport.ts";
+
+/** gap-4 between cards: the leaving card takes its gap with it. */
+// The fade and shrink run as long as the collapse (done by 40%, then held): if
+// they ended first, the browser shows the card at full opacity for a frame
+// before framer writes the final value.
+const CARD_EXIT: TargetAndTransition = {
+    opacity: [1, 0, 0],
+    scale: [1, 0.85, 0.85],
+    width: 0,
+    marginRight: -16,
+    // The card inside keeps its width; clip it to the collapsing gap.
+    overflow: "hidden",
+    transition: {
+        opacity: {duration: 0.42, times: [0, 0.4, 1]},
+        scale: {duration: 0.42, times: [0, 0.4, 1], ease: "easeIn"},
+        width: {duration: 0.3, delay: 0.12, ease: [0.4, 0, 0.2, 1]},
+        marginRight: {duration: 0.3, delay: 0.12, ease: [0.4, 0, 0.2, 1]},
+    },
+};
 
 interface ContentRowProps {
     title: string;
@@ -90,11 +110,19 @@ export default function ContentRow({title, children, onSeeAll, headerAction, ite
                     className="flex gap-4 overflow-x-auto scrollbar-hide pb-2 scroll-snap-x py-8 pl-4 overflow-y-hidden"
                     style={{scrollbarWidth: "none"}}
                 >
-                    {items.slice(0, shown).map((child, i) => (
-                        <div key={isValidElement(child) ? child.key : i} className="shrink-0 animate-card-in">
-                            {child}
-                        </div>
-                    ))}
+                    {/* A card that leaves (say, taken off Continue Watching) fades, then
+                        closes its gap so the ones after it slide over. */}
+                    <AnimatePresence initial={false}>
+                        {items.slice(0, shown).map((child, i) => (
+                            <motion.div
+                                key={isValidElement(child) ? child.key : i}
+                                className="shrink-0 animate-card-in"
+                                exit={CARD_EXIT}
+                            >
+                                {child}
+                            </motion.div>
+                        ))}
+                    </AnimatePresence>
                     {near && shown < items.length && <div ref={sentinelRef} className="shrink-0 w-px" aria-hidden/>}
                 </div>
 
