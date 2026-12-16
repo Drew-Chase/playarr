@@ -11,6 +11,7 @@ pub mod endpoints;
 pub mod newznab;
 pub mod proxy;
 pub mod rss;
+pub mod stats;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -288,16 +289,28 @@ impl Indexers {
             })
     }
 
-    async fn record(&self, id: &str, query: bool, grab: bool, error: Option<String>) {
+    /// Count a query or grab of an indexer, and how long an answered query
+    /// took, and keep track of its health.
+    async fn record(
+        &self,
+        id: &str,
+        query: bool,
+        grab: bool,
+        error: Option<String>,
+        elapsed_ms: Option<u64>,
+    ) {
         let (id, day, t) = (id.to_string(), today(), now());
+        let (ms, answered) = (elapsed_ms.unwrap_or(0) as i64, elapsed_ms.is_some() as i64);
         let result = self
             .db
             .write(move |c| {
                 let tx = c.transaction()?;
                 tx.execute(
-                    "INSERT INTO indexer_usage (indexer_id, day, queries, grabs, failures) VALUES (?1, ?2, ?3, ?4, ?5)
-                     ON CONFLICT (indexer_id, day) DO UPDATE SET queries = queries + ?3, grabs = grabs + ?4, failures = failures + ?5",
-                    params![id, day, query as i64, grab as i64, error.is_some() as i64],
+                    "INSERT INTO indexer_usage (indexer_id, day, queries, grabs, failures, response_ms, answered)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                     ON CONFLICT (indexer_id, day) DO UPDATE SET queries = queries + ?3, grabs = grabs + ?4,
+                         failures = failures + ?5, response_ms = response_ms + ?6, answered = answered + ?7",
+                    params![id, day, query as i64, grab as i64, error.is_some() as i64, ms, answered],
                 )?;
                 match error {
                     None => {
@@ -384,7 +397,8 @@ impl Indexers {
         let caps = match self.caps(&cfg).await {
             Ok(c) => c,
             Err(e) => {
-                self.record(&cfg.id, true, false, Some(e.to_string())).await;
+                self.record(&cfg.id, true, false, Some(e.to_string()), None)
+                    .await;
                 return (outcome("error", Some(e.to_string()), 0), Vec::new());
             }
         };
@@ -397,16 +411,25 @@ impl Indexers {
         match self.call(&cfg, params).await {
             Ok(body) => match newznab::parse_results(&body) {
                 Ok(releases) => {
-                    self.record(&cfg.id, true, false, None).await;
+                    self.record(
+                        &cfg.id,
+                        true,
+                        false,
+                        None,
+                        Some(started.elapsed().as_millis() as u64),
+                    )
+                    .await;
                     (outcome("ok", None, releases.len()), releases)
                 }
                 Err(e) => {
-                    self.record(&cfg.id, true, false, Some(e.to_string())).await;
+                    self.record(&cfg.id, true, false, Some(e.to_string()), None)
+                        .await;
                     (outcome("error", Some(e.to_string()), 0), Vec::new())
                 }
             },
             Err(e) => {
-                self.record(&cfg.id, true, false, Some(e.clone())).await;
+                self.record(&cfg.id, true, false, Some(e.clone()), None)
+                    .await;
                 (outcome("error", Some(e), 0), Vec::new())
             }
         }
@@ -511,6 +534,8 @@ impl Indexers {
     ) -> (Vec<SearchResult>, Vec<IndexerOutcome>) {
         let mut indexers = self.taking_part(purpose);
         indexers.retain(|i| only.as_ref().is_none_or(|ids| ids.contains(&i.id)));
+        let started = Instant::now();
+        let logged = query.clone();
         let runs = indexers
             .iter()
             .cloned()
@@ -545,6 +570,10 @@ impl Indexers {
             outcomes.push(outcome);
         }
         merged.sort_by_key(|m| std::cmp::Reverse(m.release.published));
+        if !outcomes.is_empty() {
+            self.log_search(&logged, purpose, &outcomes, merged.len(), started.elapsed())
+                .await;
+        }
         (merged, outcomes)
     }
 
@@ -578,7 +607,11 @@ impl Indexers {
     pub async fn fetch_nzb(&self, result_id: &str) -> Result<(Cached, Vec<u8>)> {
         let cached = self.cached(result_id)?;
         let data = self
-            .fetch_link(&cached.indexer_id, &cached.release.title, &cached.release.link)
+            .fetch_link(
+                &cached.indexer_id,
+                &cached.release.title,
+                &cached.release.link,
+            )
             .await?;
         Ok((cached, data))
     }
@@ -592,12 +625,12 @@ impl Indexers {
         let fetched = crate::usenet::jobs::fetch_nzb(&self.http, link).await;
         match fetched {
             Ok((data, _)) => {
-                self.record(&cfg.id, false, true, None).await;
+                self.record(&cfg.id, false, true, None, None).await;
                 info!("Fetched NZB \"{title}\" from {}", cfg.name);
                 Ok(data)
             }
             Err(e) => {
-                self.record(&cfg.id, false, false, Some(e.to_string()))
+                self.record(&cfg.id, false, false, Some(e.to_string()), None)
                     .await;
                 Err(e)
             }
@@ -611,7 +644,7 @@ impl Indexers {
         if let Some(why) = Self::unavailable(&cfg, &status, true) {
             return Err(Error::BadRequest(format!("{}: {why}", cfg.name)));
         }
-        self.record(&cfg.id, false, true, None).await;
+        self.record(&cfg.id, false, true, None, None).await;
         Ok(())
     }
 }
@@ -755,6 +788,23 @@ mod tests {
             status.iter().find(|s| s.id == "a").unwrap().queries_today,
             3
         );
+
+        // Each search is kept with how every indexer did, and answered
+        // queries count toward the response time.
+        let (searches, answered, failures): (i64, i64, i64) = ix
+            .db
+            .read(|c| {
+                c.query_row(
+                    "SELECT (SELECT COUNT(*) FROM indexer_searches WHERE query = 'Show S01E01' AND results = 2),
+                            (SELECT answered FROM indexer_usage WHERE indexer_id = 'a'),
+                            (SELECT failures FROM indexer_usage WHERE indexer_id = 'c')",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+            })
+            .await
+            .unwrap();
+        assert_eq!((searches, answered, failures), (3, 3, 2));
     }
 
     #[actix_web::test]
@@ -772,7 +822,10 @@ mod tests {
             kind: Some(newznab::SearchKind::Tv),
             ..Default::default()
         };
-        assert_eq!(ix.search(q.clone(), None, Purpose::Interactive).await.1[0].status, "ok");
+        assert_eq!(
+            ix.search(q.clone(), None, Purpose::Interactive).await.1[0].status,
+            "ok"
+        );
         let (_, o) = ix.search(q, None, Purpose::Interactive).await;
         assert_eq!(o[0].status, "skipped");
         assert!(o[0].message.as_ref().unwrap().contains("daily API limit"));

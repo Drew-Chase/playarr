@@ -384,6 +384,50 @@ export interface IndexerOutcome {
 
 export interface SearchResponse { results: SearchResult[]; indexers: IndexerOutcome[] }
 
+export interface IndexerCounts {
+    queries: number;
+    grabs: number;
+    failures: number;
+    /** Queries that got an answer, which the average is of. */
+    answered: number;
+    /** Average response time of answered queries; null when none were. */
+    avg_ms: number | null;
+}
+
+/** One indexer's use over a period, per day (UTC), with today against its limits. */
+export interface IndexerStats {
+    id: string;
+    name: string;
+    enabled: boolean;
+    api_limit: number | null;
+    grab_limit: number | null;
+    queries_today: number;
+    grabs_today: number;
+    failures_in_row: number;
+    disabled_until: number | null;
+    last_error: string | null;
+    totals: IndexerCounts;
+    days: (IndexerCounts & { day: string })[];
+}
+
+export interface IndexerStatsResponse { from: string; to: string; indexers: IndexerStats[] }
+
+export type SearchPurpose = "interactive" | "automatic" | "rss";
+
+/** A search sent to the indexers. */
+export interface IndexerSearchRecord {
+    id: number;
+    /** Unix seconds. */
+    at: number;
+    purpose: SearchPurpose;
+    kind: "search" | "tv" | "movie";
+    query: string;
+    categories: number[];
+    results: number;
+    elapsed_ms: number;
+    indexers: IndexerOutcome[] | null;
+}
+
 export type GrabTarget = "playarr" | "sonarr" | "radarr";
 
 /** The Newznab top-level categories, for filters and labels. */
@@ -521,6 +565,12 @@ export const indexerApi = {
     refreshCaps: (id: string) => api.post<IndexerCaps>(`/indexers/${encodeURIComponent(id)}/caps`),
     resetFailures: (id: string) => fetch(`/api/indexers/${encodeURIComponent(id)}/failures`, {method: "DELETE", credentials: "same-origin"}),
     status: () => api.get<IndexerSummary[]>("/indexers/status"),
+    stats: (days: number) => api.get<IndexerStatsResponse>("/indexers/stats", {days: String(days)}),
+    searches: (page: number, pageSize: number, purpose?: SearchPurpose) =>
+        api.get<{ total: number; records: IndexerSearchRecord[] }>("/indexers/searches", {
+            page: String(page), pageSize: String(pageSize), ...(purpose ? {purpose} : {}),
+        }),
+    clearSearches: () => api.delete<{ success: boolean }>("/indexers/searches"),
     search: (q: SearchQuery) => {
         const params: Record<string, string> = {};
         for (const [k, v] of Object.entries(q)) {

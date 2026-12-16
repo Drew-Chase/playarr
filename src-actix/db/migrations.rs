@@ -307,6 +307,29 @@ const MIGRATIONS: &[&str] = &[
         criteria TEXT NOT NULL
     ) WITHOUT ROWID;
     "#,
+    // 12: indexer response times, and the searches sent to the indexers
+    r#"
+    -- Total milliseconds of the answered queries, and how many there were
+    ALTER TABLE indexer_usage ADD COLUMN response_ms INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE indexer_usage ADD COLUMN answered INTEGER NOT NULL DEFAULT 0;
+
+    CREATE TABLE indexer_searches (
+        id         INTEGER PRIMARY KEY,
+        at         INTEGER NOT NULL,
+        -- interactive (Playarr), automatic (Sonarr and Radarr) or rss
+        purpose    TEXT NOT NULL,
+        -- search, tv or movie
+        kind       TEXT NOT NULL,
+        -- What was looked for, readable: "The Bear S02E03", "tmdb:603"
+        query      TEXT NOT NULL,
+        categories TEXT NOT NULL,
+        results    INTEGER NOT NULL,
+        elapsed_ms INTEGER NOT NULL,
+        -- JSON list of how each indexer did: id, name, status, message, count, elapsed_ms
+        indexers   TEXT NOT NULL
+    );
+    CREATE INDEX indexer_searches_at ON indexer_searches (at);
+    "#,
 ];
 
 #[cfg(test)]

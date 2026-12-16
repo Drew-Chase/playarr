@@ -1,6 +1,33 @@
 import {keepPreviousData, useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
-import {indexerApi, rssApi, type SearchQuery, usenetApi} from "../lib/usenet.ts";
+import {indexerApi, rssApi, type SearchPurpose, type SearchQuery, usenetApi} from "../lib/usenet.ts";
+
+/** Each indexer's use per day over the last `days` days. */
+export function useIndexerStats(days: number) {
+    return useQuery({queryKey: ["indexers", "stats", days], queryFn: () => indexerApi.stats(days), refetchInterval: 60_000, placeholderData: keepPreviousData});
+}
+
+/** The searches sent to the indexers, newest first. */
+export function useIndexerSearches(page: number, pageSize: number, purpose?: SearchPurpose) {
+    return useQuery({
+        queryKey: ["indexers", "searches", page, pageSize, purpose],
+        queryFn: () => indexerApi.searches(page, pageSize, purpose),
+        refetchInterval: 30_000,
+        placeholderData: keepPreviousData,
+    });
+}
+
+export function useClearIndexerSearches() {
+    const qc = useQueryClient();
+    return useMutation({
+        mutationFn: indexerApi.clearSearches,
+        onSuccess: () => {
+            toast.success("Search history cleared");
+            void qc.invalidateQueries({queryKey: ["indexers", "searches"]});
+        },
+        onError: (e: Error) => toast.error(e.message),
+    });
+}
 
 /** The downloader's queue, refreshed every second while shown. */
 export function useUsenetQueue(enabled = true) {

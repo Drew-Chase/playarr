@@ -454,6 +454,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
     cfg.service(
         web::scope("/indexers")
             .service(indexer_status)
+            .configure(super::stats::configure)
             .service(search)
             .service(grab)
             .service(test)

@@ -5247,3 +5247,23 @@ async fn radarr_collections_join_the_library_monitor_and_search_missing_files() 
     let search = test::TestRequest::post().cookie(admin_cookie()).uri("/api/radarr/collections/4/search").to_request();
     assert_eq!(test::call_service(&app, search).await.status(), 200);
 }
+
+#[actix_rt::test]
+async fn indexer_stats_and_search_history_need_permissions() {
+    let app = test_app!(full_mock_config("http://plex.invalid:32400", "http://sonarr.invalid", "http://radarr.invalid"));
+    let stats = test::TestRequest::get().cookie(admin_cookie()).uri("/api/indexers/stats?days=7").to_request();
+    let body: Value = test::call_and_read_body_json(&app, stats).await;
+    assert_eq!(body["indexers"], json!([]));
+    assert!(body["from"].as_str().unwrap() < body["to"].as_str().unwrap());
+    let searches = test::TestRequest::get().cookie(admin_cookie()).uri("/api/indexers/searches?purpose=rss").to_request();
+    let body: Value = test::call_and_read_body_json(&app, searches).await;
+    assert_eq!(body["total"], 0);
+    let bad = test::TestRequest::get().cookie(admin_cookie()).uri("/api/indexers/searches?purpose=everything").to_request();
+    assert_eq!(test::call_service(&app, bad).await.status(), 400);
+    let shared = test::TestRequest::get().cookie(shared_user_cookie()).uri("/api/indexers/stats").to_request();
+    assert_eq!(test::call_service(&app, shared).await.status(), 403);
+    let clear = test::TestRequest::delete().cookie(shared_user_cookie()).uri("/api/indexers/searches").to_request();
+    assert_eq!(test::call_service(&app, clear).await.status(), 403);
+    let clear = test::TestRequest::delete().cookie(admin_cookie()).uri("/api/indexers/searches").to_request();
+    assert_eq!(test::call_service(&app, clear).await.status(), 200);
+}

@@ -1,0 +1,15 @@
+info:
+  name: Clear the indexer search history
+  type: http
+  seq: 26
+
+http:
+  method: DELETE
+  url: "{{baseUrl}}/indexers/searches"
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

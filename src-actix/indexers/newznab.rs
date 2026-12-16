@@ -516,10 +516,7 @@ pub fn build_params(
             p.push(("q".into(), q));
         }
         // Without the ids it would answer with whatever is newest.
-        None if !has_id
-            && !query.latest
-            && (kind == SearchKind::Search || query.has_id()) =>
-        {
+        None if !has_id && !query.latest && (kind == SearchKind::Search || query.has_id()) => {
             return None;
         }
         _ => {}
