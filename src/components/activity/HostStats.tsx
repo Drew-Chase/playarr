@@ -73,7 +73,7 @@ function AlertsModal({initial, onClose}: { initial: HostThresholds; onClose: () 
             <ModalContent>
                 <ModalHeader>Alerts</ModalHeader>
                 <ModalBody>
-                    <p className="text-sm text-default-500">Shown on this page when the machine runs short. Set 0 to turn one off.</p>
+                    <p className="text-sm text-default-500">Shown on this page when the machine runs short, and sent to the notification targets that want them. Set 0 to turn one off.</p>
                     {FIELDS.map(f => (
                         <Input key={f.key} type="number" min={0} max={f.max} size="sm" label={f.label} value={draft[f.key]}
                                onValueChange={v => setDraft(d => ({...d, [f.key]: v}))} endContent={<span className="text-xs text-default-400">{f.unit}</span>}/>

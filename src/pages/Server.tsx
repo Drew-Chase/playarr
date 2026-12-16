@@ -24,6 +24,7 @@ import IndexerSearch from "../components/usenet/IndexerSearch.tsx";
 import LibraryEditor from "../components/arr/LibraryEditor.tsx";
 import WatchHistory from "../components/activity/WatchHistory.tsx";
 import PlexTasks from "../components/activity/PlexTasks.tsx";
+import NotificationsPage from "../components/settings/NotificationsPage.tsx";
 import CustomizePage from "../components/settings/CustomizePage.tsx";
 import WatchStats from "../components/activity/WatchStats.tsx";
 
@@ -109,6 +110,8 @@ const GROUPS: Group[] = [
                 description: "SABnzbd, NZBGet, qBittorrent and Transmission, and each client's own settings"},
             {key: "downloader-settings", label: "Downloader", icon: "mdi:newspaper-variant-outline", permission: "settings.manage",
                 description: "News servers, categories, folders and post-processing for Playarr's own downloader"},
+            {key: "notifications", label: "Notifications", icon: "mdi:bell-outline", permission: "settings.manage",
+                description: "Tell people and other programs what happens, through Discord, Slack, Telegram, ntfy, Gotify, email or a webhook"},
             {key: "indexers", label: "Indexers", icon: "mdi:database-cog-outline", permission: "settings.manage",
                 description: "The Newznab indexers searched from Playarr, and through it by Sonarr and Radarr"},
             {key: "rss", label: "RSS rules", icon: "mdi:rss", permission: "settings.manage",
@@ -181,6 +184,7 @@ function SectionContent({section}: { section: string }) {
     if (section === "downloader") return <DownloaderPage/>;
     if (section === "indexer-search") return <IndexerSearch/>;
     if (section === "downloader-settings") return <DownloaderSettingsPage/>;
+    if (section === "notifications") return <NotificationsPage/>;
     if (section === "rss") return <RssPage/>;
     if (section === "indexers") return <IndexersSettingsPage/>;
     return <ServiceSettings key={section} service={section}/>;
