@@ -5291,6 +5291,91 @@
           }
         }
       }
+    },
+    "/auth/profiles": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "operationId": "listProfiles",
+        "summary": "List the Plex Home profiles the session can switch to",
+        "description": "Members of the server owner's Plex Home, the signed-in user included. Empty for anyone outside that Home and for its guest account, which can't switch.",
+        "responses": {
+          "200": {
+            "description": "Profiles: id, title, thumb, protected (needs a PIN), restricted, owner, current",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "502": {
+            "description": "plex.tv didn't answer"
+          }
+        }
+      }
+    },
+    "/auth/profiles/{id}/switch": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "operationId": "switchProfile",
+        "summary": "Sign in as another Plex Home profile",
+        "description": "Replaces the session cookie. plex.tv checks the PIN; after five wrong PINs a profile waits five minutes.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Plex account id of the profile",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "pin": {
+                    "type": "string",
+                    "description": "Digits; needed when the profile is protected"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Switched; the new session cookie is set"
+          },
+          "400": {
+            "description": "The PIN is missing or wrong, or there were too many tries"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "The owner turned this profile's access off"
+          },
+          "404": {
+            "description": "Not a profile the session can switch to"
+          }
+        }
+      }
     }
   },
   "components": {

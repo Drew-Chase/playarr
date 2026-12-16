@@ -8,7 +8,7 @@ use crate::plex::client::PlexClient;
 use crate::auth::session::{removal_cookie, session_cookie, SessionKey};
 
 /// Extract an XML attribute value like `name="value"` from a string.
-fn extract_xml_attr(xml: &str, attr: &str) -> Option<String> {
+pub(super) fn extract_xml_attr(xml: &str, attr: &str) -> Option<String> {
     let pattern = format!("{}=\"", attr);
     let start = xml.find(&pattern)? + pattern.len();
     let end = start + xml[start..].find('"')?;
@@ -77,28 +77,12 @@ async fn poll_pin(
 
         let user_id = user["id"].as_i64().unwrap_or(0);
 
-        // For non-admin users, resolve a server-specific access token.
-        // A friend's plex.tv token doesn't work directly against the local PMS;
-        // they need the accessToken from the plex.tv resources API.
         let is_admin = {
             let cfg = plex.config.read().map_err(|e| color_eyre::eyre::eyre!("Lock error: {}", e))?;
             user_id == cfg.plex.admin_user_id
         };
 
-        let server_token = if is_admin {
-            auth_token.to_string()
-        } else {
-            match plex.resolve_server_access_token(auth_token).await {
-                Some(token) => {
-                    debug!("Resolved server access token for user {}", user_id);
-                    token
-                }
-                None => {
-                    warn!("Could not resolve server access token for user {}; falling back to plex.tv token", user_id);
-                    auth_token.to_string()
-                }
-            }
-        };
+        let server_token = super::profiles::server_token(&plex, user_id, auth_token).await?;
 
         crate::users::signed_in(
             &req,
@@ -205,53 +189,10 @@ async fn guest_login(
         ));
     }
 
-    // Switch to guest user
-    let switch_resp = plex
-        .plex_tv_post(&format!("/api/home/users/{}/switch", guest_user_id))
-        .header("X-Plex-Token", &admin_token)
-        .send()
-        .await
-        .map_err(|e| color_eyre::eyre::eyre!("Failed to switch to guest user: {}", e))?;
-
-    if !switch_resp.status().is_success() {
-        let status = switch_resp.status();
-        return Err(color_eyre::eyre::eyre!(
-            "Plex returned HTTP {} when switching to guest user",
-            status.as_u16()
-        ).into());
-    }
-
-    // The v1 switch endpoint returns XML, so read as text and extract the token
-    let switch_text = switch_resp.text().await
-        .map_err(|e| color_eyre::eyre::eyre!("Failed to read switch response: {}", e))?;
-
-    debug!("Guest switch response: {}", &switch_text[..switch_text.len().min(500)]);
-
-    // Try JSON first, fall back to XML attribute extraction
-    let guest_token = if let Ok(json) = serde_json::from_str::<serde_json::Value>(&switch_text) {
-        json["authToken"].as_str()
-            .or(json["authenticationToken"].as_str())
-            .map(|s| s.to_string())
-    } else {
-        // Extract authenticationToken="..." from XML
-        extract_xml_attr(&switch_text, "authenticationToken")
-            .or_else(|| extract_xml_attr(&switch_text, "authToken"))
-    }
-    .ok_or_else(|| color_eyre::eyre::eyre!("No auth token in switch response"))?;
-
-    // Resolve server access token for guest user
-    let server_token = match plex.resolve_server_access_token(&guest_token).await {
-        Some(token) => {
-            debug!("Resolved server access token for guest user {}", guest_user_id);
-            token
-        }
-        None => {
-            // Never hand the guest the admin token: it would give the guest
-            // full admin access to the server.
-            warn!("Could not resolve server access token for guest user; using the guest plex.tv token");
-            guest_token.clone()
-        }
-    };
+    let guest_token = super::profiles::switch_home_user(&plex, guest_user_id, None)
+        .await?
+        .ok_or_else(|| color_eyre::eyre::eyre!("plex.tv refused to switch to the guest user"))?;
+    let server_token = super::profiles::server_token(&plex, guest_user_id, &guest_token).await?;
 
     crate::users::signed_in(
         &req,
@@ -378,7 +319,9 @@ async fn get_user(
             .await
             .map_err(|e| warn!("Could not read plex.tv user {user_id}: {e}"))
             .ok()
-            .filter(serde_json::Value::is_object),
+            // For a managed user's token plex.tv may describe the Home's
+            // owner; the profile Playarr stored is the right one then.
+            .filter(|u| u["id"].as_i64() == Some(user_id)),
         Ok(resp) => {
             warn!("plex.tv answered HTTP {} for user {user_id}; using the stored profile", resp.status());
             None
@@ -576,7 +519,9 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
             .service(get_user)
             .service(logout)
             .service(check_guest_available)
-            .service(guest_login),
+            .service(guest_login)
+            .service(super::profiles::list_profiles)
+            .service(super::profiles::switch_profile),
     );
 }
 

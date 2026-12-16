@@ -3666,3 +3666,125 @@ async fn online_extras_play_through_the_proxy() {
         assert_eq!(test::call_service(&app, get(uri)).await.status(), 400, "{uri}");
     }
 }
+
+/// plex.tv with a Plex Home: the owner (0, PIN), Sam (42), a kid (50, PIN 1234)
+/// and the guest account (60).
+async fn plex_home() -> MockServer {
+    let plex_tv = MockServer::start().await;
+    crate::plex::client::PLEX_TV_URL.with(|u| *u.borrow_mut() = Some(plex_tv.uri()));
+    Mock::given(method("GET"))
+        .and(path("/api/v2/home/users"))
+        .and(header("X-Plex-Token", "admin-token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "users": [
+            { "id": 0, "title": "Owner", "admin": true, "protected": true },
+            { "id": 42, "title": "Sam", "protected": false },
+            { "id": 50, "title": "Kid", "protected": true, "restricted": true },
+            { "id": 60, "title": "Guest", "guest": true },
+        ]})))
+        .mount(&plex_tv)
+        .await;
+    plex_tv
+}
+
+fn switch_to(id: i64, cookie: Cookie<'static>, body: Value) -> test::TestRequest {
+    test::TestRequest::post()
+        .cookie(cookie)
+        .uri(&format!("/api/auth/profiles/{id}/switch"))
+        .set_json(body)
+}
+
+#[actix_rt::test]
+async fn home_members_switch_profiles_with_the_pin() {
+    let plex_tv = plex_home().await;
+    Mock::given(method("POST"))
+        .and(path("/api/home/users/50/switch"))
+        .and(query_param("pin", "1234"))
+        .respond_with(ResponseTemplate::new(201).set_body_string(r#"<user id="50" authenticationToken="kid-token"/>"#))
+        .mount(&plex_tv)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/home/users/50/switch"))
+        .respond_with(ResponseTemplate::new(403))
+        .with_priority(10)
+        .mount(&plex_tv)
+        .await;
+    let config = mock_config("http://plex.invalid:32400", "admin-token");
+    let users = crate::users::Users::new(crate::db::Db::open_temporary().unwrap(), config.clone());
+    let app = test_app!(config, users);
+
+    let req = test::TestRequest::get().cookie(shared_user_cookie()).uri("/api/auth/profiles").to_request();
+    let body: Value = test::call_and_read_body_json(&app, req).await;
+    let ids: Vec<i64> = body.as_array().unwrap().iter().map(|u| u["id"].as_i64().unwrap()).collect();
+    assert_eq!(ids, vec![0, 42, 50], "the guest account is not offered");
+    assert_eq!(body[1]["current"], true);
+    assert_eq!(body[2]["protected"], true);
+
+    // No PIN, and a wrong one, issue no cookie
+    for pin in [json!({}), json!({ "pin": "0000" }), json!({ "pin": "12&x" })] {
+        let resp = test::call_service(&app, switch_to(50, shared_user_cookie(), pin).to_request()).await;
+        assert_eq!(resp.status(), 400);
+        assert!(resp.response().headers().get("set-cookie").is_none());
+    }
+    let resp = test::call_service(&app, switch_to(50, shared_user_cookie(), json!({ "pin": "1234" })).to_request()).await;
+    assert_eq!(resp.status(), 200);
+    let cookie = resp.response().cookies().find(|c| c.name() == "plex_user_token").unwrap().into_owned();
+    let req = test::TestRequest::get().cookie(cookie).uri("/api/auth/profiles").to_request();
+    let body: Value = test::call_and_read_body_json(&app, req).await;
+    assert_eq!(body[2]["current"], true);
+    assert_eq!(users.access(50).await.unwrap().role_id, crate::users::permissions::DEFAULT_ROLE);
+
+    // Nobody outside the Home
+    assert_eq!(test::call_service(&app, switch_to(99, shared_user_cookie(), json!({})).to_request()).await.status(), 404);
+    crate::plex::client::PLEX_TV_URL.with(|u| *u.borrow_mut() = None);
+}
+
+#[actix_rt::test]
+async fn guests_and_outsiders_cannot_switch_profiles() {
+    let plex_tv = plex_home().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(201).set_body_string(r#"<user authenticationToken="t"/>"#))
+        .expect(0)
+        .mount(&plex_tv)
+        .await;
+    let app = test_app!(mock_config("http://plex.invalid:32400", "admin-token"));
+    for id in [60, 777] {
+        let req = test::TestRequest::get().cookie(user_cookie(id)).uri("/api/auth/profiles").to_request();
+        let body: Value = test::call_and_read_body_json(&app, req).await;
+        assert_eq!(body, json!([]));
+        let resp = test::call_service(&app, switch_to(42, user_cookie(id), json!({})).to_request()).await;
+        assert_eq!(resp.status(), 404);
+    }
+    let req = test::TestRequest::get().uri("/api/auth/profiles").to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 401);
+    let req = test::TestRequest::post().uri("/api/auth/profiles/42/switch").set_json(json!({})).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 401);
+    plex_tv.verify().await;
+    crate::plex::client::PLEX_TV_URL.with(|u| *u.borrow_mut() = None);
+}
+
+#[actix_rt::test]
+async fn too_many_wrong_pins_are_stopped() {
+    let plex_tv = MockServer::start().await;
+    crate::plex::client::PLEX_TV_URL.with(|u| *u.borrow_mut() = Some(plex_tv.uri()));
+    // An id of its own: the count is kept for the whole process
+    Mock::given(method("GET"))
+        .and(path("/api/v2/home/users"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            { "id": 42, "title": "Sam" }, { "id": 5151, "title": "Locked", "protected": true },
+        ])))
+        .mount(&plex_tv)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/home/users/5151/switch"))
+        .respond_with(ResponseTemplate::new(401))
+        .expect(5)
+        .mount(&plex_tv)
+        .await;
+    let app = test_app!(mock_config("http://plex.invalid:32400", "admin-token"));
+    for _ in 0..7 {
+        let resp = test::call_service(&app, switch_to(5151, shared_user_cookie(), json!({ "pin": "1111" })).to_request()).await;
+        assert_eq!(resp.status(), 400);
+    }
+    plex_tv.verify().await;
+    crate::plex::client::PLEX_TV_URL.with(|u| *u.borrow_mut() = None);
+}

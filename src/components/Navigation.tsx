@@ -11,6 +11,7 @@ import {navigationLibraries, usePreferences} from "../lib/preferences.ts";
 import {useServerHome} from "../pages/Server.tsx";
 import DownloadsModal from "./downloads/DownloadsModal.tsx";
 import Logo from "./Logo.tsx";
+import ProfileSwitcher, {useProfiles} from "./ProfileSwitcher.tsx";
 
 /** True once the page has scrolled past a few pixels; drives the navbar's transparent → frosted switch. */
 function useScrolled(threshold = 8)
@@ -75,6 +76,8 @@ export default function Navigation()
     const settingsPath = can("settings.manage") ? "/server/plex" : "/server/playback";
     const {isOpen: isDownloadsOpen, onOpen: onDownloadsOpen, onClose: onDownloadsClose} = useDisclosure();
     const {isOpen: isSignOutOpen, onOpen: onSignOutOpen, onClose: onSignOutClose} = useDisclosure();
+    const {canSwitch} = useProfiles();
+    const {isOpen: isProfilesOpen, onOpen: onProfilesOpen, onClose: onProfilesClose} = useDisclosure();
     // Background poll (every 5s) so the navbar chip can show how many downloads are active
     const {data: downloadStatus} = useDownloads(isAuthenticated && canSeeDownloads, 5000);
     const activeDownloads = countActiveDownloads(downloadStatus);
@@ -289,6 +292,12 @@ export default function Navigation()
                                             </DropdownItem>
                                         ]).filter((item): item is React.ReactElement => !!item)}
                                     </DropdownSection>,
+                                    canSwitch && (
+                                        <DropdownItem key="profiles" onPress={onProfilesOpen}
+                                                      startContent={<Icon icon="mdi:account-switch" width="18"/>}>
+                                            Switch profile
+                                        </DropdownItem>
+                                    ),
                                     can("users.manage") && (
                                         <DropdownItem key="users" onPress={() => navigate("/server/users")}
                                                       startContent={<Icon icon="mdi:account-key" width="18"/>}>
@@ -460,6 +469,20 @@ export default function Navigation()
                             </NavbarMenuItem>
                         </>
                     )}
+                    {canSwitch && (
+                        <NavbarMenuItem>
+                            <button
+                                className="flex items-center gap-3 w-full px-3 py-2.5 rounded-xl hover:bg-white/5 font-medium text-foreground"
+                                onClick={() => {
+                                    setIsMenuOpen(false);
+                                    onProfilesOpen();
+                                }}
+                            >
+                                <Icon icon="mdi:account-switch" width="18"/>
+                                Switch profile
+                            </button>
+                        </NavbarMenuItem>
+                    )}
                     {can("users.manage") && (
                         <NavbarMenuItem>
                             <Link
@@ -497,6 +520,7 @@ export default function Navigation()
                     </NavbarMenuItem>
                 </NavbarMenu>
             </Navbar>
+            <ProfileSwitcher isOpen={isProfilesOpen} onClose={onProfilesClose}/>
             <DownloadsModal isOpen={isDownloadsOpen} onClose={onDownloadsClose}/>
             <Modal isOpen={isSignOutOpen} onClose={onSignOutClose} size="sm">
                 <ModalContent>

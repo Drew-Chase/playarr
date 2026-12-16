@@ -1,6 +1,7 @@
 import { api } from "./api.ts";
 import type {BandwidthRange, BandwidthSummary, ResourcePoint, WatchPartyRoomSummary, PlexDeletionPreview, PlexNowPlaying, WatchHistoryFilters, WatchHistoryPage, WatchStats} from "./types.ts";
 import type {
+    HomeProfile,
     PlexPin,
     PinPollResult,
     PlexUser,
@@ -82,6 +83,10 @@ export const plexApi = {
     checkGuestAvailable: () => api.get<{ available: boolean }>("/auth/guest"),
 
     guestLogin: () => api.post<{ success: boolean }>("/auth/guest-login"),
+
+    getProfiles: () => api.get<HomeProfile[]>("/auth/profiles"),
+
+    switchProfile: (id: number, pin?: string) => api.post<{ success: boolean }>(`/auth/profiles/${id}/switch`, {pin}),
 
     // Libraries
     getLibraries: () => api.get<PlexLibrary[]>("/libraries"),

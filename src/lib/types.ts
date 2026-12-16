@@ -122,6 +122,18 @@ export interface IntroDbData {
     credits: IntroDbSegment[];
 }
 
+/** A member of the Plex Home the session can switch to. */
+export interface HomeProfile {
+    id: number;
+    title: string;
+    thumb: string;
+    /** Needs a PIN. */
+    protected: boolean;
+    restricted: boolean;
+    owner: boolean;
+    current: boolean;
+}
+
 export interface PlexExtra {
     ratingKey: string;
     key: string;
