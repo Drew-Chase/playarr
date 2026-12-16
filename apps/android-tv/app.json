@@ -1,0 +1,27 @@
+{
+  "expo": {
+    "name": "Playarr",
+    "slug": "playarr-tv",
+    "scheme": "playarr",
+    "version": "2.3.0",
+    "orientation": "landscape",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#09090b",
+    "android": {
+      "package": "com.drewchase.playarr.tv"
+    },
+    "web": {
+      "bundler": "metro"
+    },
+    "plugins": [
+      "expo-status-bar",
+      [
+        "@react-native-tvos/config-tv",
+        {
+          "isTV": true,
+          "androidTVBanner": "./assets/tv-banner.png"
+        }
+      ]
+    ]
+  }
+}

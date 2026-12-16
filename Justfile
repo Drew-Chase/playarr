@@ -67,6 +67,10 @@ apps-check:
 mobile *args:
     pnpm --filter @playarr/mobile exec expo start {{ args }}
 
+# Start the Android TV app (apps/android-tv): just tv, or just tv android to build and install it
+tv *args="start":
+    pnpm --filter @playarr/android-tv run {{ args }}
+
 # Run the backend tests (upstream services are mocked with wiremock)
 test *args:
     cargo test {{ args }}

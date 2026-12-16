@@ -31,8 +31,11 @@ so no `-p` flag is needed.
 The JavaScript side is a **pnpm workspace** (`pnpm-workspace.yaml`): the web
 UI is `apps/web` (package `@playarr/web`, with its own `vite.config.ts`,
 `tailwind.config.js` and `tsconfig.json` extending the root
-`tsconfig.base.json`), and `apps/*` and `packages/*` will hold the native apps
-and the code they share. `packages/core` (`@playarr/core`) holds the wire
+`tsconfig.base.json`), and `apps/*` and `packages/*` hold the native apps
+and the code they share: `apps/mobile` (Expo, `just mobile`) and `apps/android-tv`
+(Expo with `react-native-tvos`, `just tv`; see its README for Windows builds),
+both on React 19.3 from the pnpm catalog, NativeWind and `packages/ui-native`
+(`@playarr/ui-native`, the components with TV focus built in). `packages/core` (`@playarr/core`) holds the wire
 types, the API client and the TanStack Query hooks; the web UI imports them
 from `"@playarr/core"`. It must not touch the DOM, `window` or browser storage
 (`check-no-dom.mjs` runs with `pnpm run typecheck`): the host app calls

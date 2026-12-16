@@ -1,0 +1,16 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    // react-native is react-native-tvos here. The shared packages must see
+    // the same copy, as Metro gives them at runtime, or NativeWind's
+    // className types land on a different react-native.
+    "paths": {
+      "react-native": ["./node_modules/react-native/types_generated/index.d.ts"],
+      "react-native/*": ["./node_modules/react-native/*"]
+    }
+  },
+  "include": ["**/*.ts", "**/*.tsx", "nativewind-env.d.ts"]
+}
