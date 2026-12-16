@@ -73,6 +73,7 @@ function ItemMenuList({item, playback, isWatched, onWatchedChange, onDialog, ...
 
     const isTitle = item.type === "movie" || item.type === "show";
     const isCollectionType = isCollection(item);
+    const inProgress = (item.viewOffset ?? 0) > 0;
     const manages = can("arr.manage");
     const maintains = can("metadata.edit");
     const service = ARR_NAME[arr?.svc ?? (item.type === "movie" ? "radarr" : "sonarr")];
@@ -125,7 +126,10 @@ function ItemMenuList({item, playback, isWatched, onWatchedChange, onDialog, ...
             maintains && isTitle && dialog("advanced", "Advanced Settings…", "mdi:tune-variant"),
         ]],
         ["Plex", !isGuest && [
-            (isCollectionType || !isWatched) && action("mark-watched", "Mark Watched", "mdi:eye", () => void mark(true)),
+            // Partly watched counts too, even after an earlier full watch:
+            // marking it watched clears the resume point.
+            (isCollectionType || !isWatched || inProgress) && action("mark-watched", "Mark Watched", "mdi:eye", () => void mark(true),
+                inProgress ? {description: "Clear where you stopped"} : {}),
             (isCollectionType || isWatched) && action("mark-unwatched", "Mark Unwatched", "mdi:eye-off", () => void mark(false)),
             plexUrl && action("open-plex", "Open in Plex", "mdi:open-in-new", open(plexUrl)),
         ]],
