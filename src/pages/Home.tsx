@@ -365,6 +365,7 @@ export default function Home()
                                 key={item.ratingKey}
                                 item={item}
                                 showProgress
+                                inContinueWatching
                                 variant={cwView}
                                 width={cwView === "landscape" ? 480 : 250}
                             />

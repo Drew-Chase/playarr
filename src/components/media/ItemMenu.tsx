@@ -44,6 +44,8 @@ interface MenuProps {
     playback?: PlayActions;
     isWatched: boolean;
     onWatchedChange?: (watched: boolean) => void;
+    /** Shown on a Continue Watching card: offers to take it off that row. */
+    inContinueWatching?: boolean;
 }
 
 type Dialog = "manual-search" | "playlist" | "collection" | "subtitles" | "edit" | "match" | "advanced" | "versions" | "optimize" | "delete-files"
@@ -61,7 +63,7 @@ export function useHasItemMenu(): boolean {
  * The options themselves. Mounted only while the menu is open, so a grid of
  * cards doesn't look every title up in Sonarr and Radarr.
  */
-function ItemMenuList({item, playback, isWatched, onWatchedChange, onDialog, ...rest}: MenuProps & { onDialog: (d: Dialog) => void }) {
+function ItemMenuList({item, playback, isWatched, onWatchedChange, inContinueWatching, onDialog, ...rest}: MenuProps & { onDialog: (d: Dialog) => void }) {
     const navigate = useNavigate();
     const qc = useQueryClient();
     const {isGuest, can} = useAuth();
@@ -86,6 +88,19 @@ function ItemMenuList({item, playback, isWatched, onWatchedChange, onDialog, ...
         } catch {
             onWatchedChange?.(!watched);
             toast.error("Failed to update watch state");
+        }
+    };
+    // Home's row merges Plex's Continue Watching and On Deck, so drop it from both
+    // at once and put it back if Plex says no.
+    const removeFromContinueWatching = async () => {
+        const keys = [["plex", "continueWatching"], ["plex", "onDeck"]];
+        const before = keys.map(key => qc.getQueryData<PlexMediaItem[]>(key));
+        keys.forEach(key => qc.setQueryData<PlexMediaItem[]>(key, list => list?.filter(i => i.ratingKey !== item.ratingKey)));
+        try {
+            await plexApi.removeFromContinueWatching(item.ratingKey);
+        } catch {
+            keys.forEach((key, i) => qc.setQueryData(key, before[i]));
+            toast.error("Couldn't remove it from Continue Watching");
         }
     };
     const action = (key: string, label: string, icon: string, run: () => void, more: Partial<Action> = {}): Action => ({key, label, icon, run, ...more});
@@ -131,6 +146,8 @@ function ItemMenuList({item, playback, isWatched, onWatchedChange, onDialog, ...
             (isCollectionType || !isWatched || inProgress) && action("mark-watched", "Mark Watched", "mdi:eye", () => void mark(true),
                 inProgress ? {description: "Clear where you stopped"} : {}),
             (isCollectionType || isWatched) && action("mark-unwatched", "Mark Unwatched", "mdi:eye-off", () => void mark(false)),
+            inContinueWatching && action("remove-continue-watching", "Remove from Continue Watching", "mdi:close-circle-outline",
+                () => void removeFromContinueWatching(), {description: "Keeps where you stopped"}),
             plexUrl && action("open-plex", "Open in Plex", "mdi:open-in-new", open(plexUrl)),
         ]],
         ["Manage", [

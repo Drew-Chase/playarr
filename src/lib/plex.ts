@@ -189,6 +189,8 @@ export const plexApi = {
     // Hubs
     getContinueWatching: () => api.get<PlexMediaItem[]>("/hubs/continue-watching"),
 
+    removeFromContinueWatching: (id: string) => api.delete<{ success: boolean }>(`/hubs/continue-watching/${id}`),
+
     getOnDeck: () => api.get<PlexMediaItem[]>("/hubs/on-deck"),
 
     getRecentlyAdded: () => api.get<PlexMediaItem[]>("/hubs/recently-added"),

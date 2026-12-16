@@ -19,9 +19,11 @@ interface MediaCardProps
     variant?: "portrait" | "landscape";
     width?: number;
     lazy?: boolean;
+    /** A card in Home's Continue Watching row. */
+    inContinueWatching?: boolean;
 }
 
-const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAirDate, width, variant = "portrait"}: Omit<MediaCardProps, "lazy">)
+const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAirDate, width, inContinueWatching, variant = "portrait"}: Omit<MediaCardProps, "lazy">)
 {
     const navigate = useNavigate();
     const location = useLocation();
@@ -83,7 +85,7 @@ const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAir
 
     const queueMenu = (
         <div className={`absolute top-1 right-1 transition-opacity z-10 ${cardMenu.visibility}`} onClick={(e) => e.stopPropagation()}>
-            <ItemMenu item={item} isWatched={!!item.viewCount} playback={playback} dropdownProps={cardMenu.dropdownProps}>
+            <ItemMenu item={item} isWatched={!!item.viewCount} playback={playback} inContinueWatching={inContinueWatching} dropdownProps={cardMenu.dropdownProps}>
                 <Button isIconOnly size="sm" variant="flat" radius="full" aria-label={`Actions for ${item.title}`} className="bg-black/50 backdrop-blur-md min-w-7 w-7 h-7">
                     <Icon icon="mdi:dots-vertical" width="14" className="text-white"/>
                 </Button>
