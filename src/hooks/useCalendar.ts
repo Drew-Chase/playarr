@@ -1,4 +1,5 @@
-import {useQuery} from "@tanstack/react-query";
+import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
+import {toast} from "sonner";
 import {useMemo} from "react";
 import {api} from "../lib/api.ts";
 import type {
@@ -102,5 +103,33 @@ export function useCalendarEvents(start: string, end: string) {
         events,
         isLoading: sonarr.isLoading || radarr.isLoading,
         isError: sonarr.isError || radarr.isError,
+    };
+}
+
+/** The signed-in user's calendar feed link; null when they have none. */
+export interface CalendarFeed {
+    /** Path on this server; prefix the origin for a full link. */
+    path: string;
+    created_at: number;
+    last_used_at: number | null;
+}
+
+const FEED_KEY = ["calendar", "feed"];
+
+export function useCalendarFeed(enabled: boolean) {
+    return useQuery({queryKey: FEED_KEY, queryFn: () => api.get<CalendarFeed | null>("/calendar/feed"), enabled, retry: false});
+}
+
+export function useCalendarFeedActions() {
+    const qc = useQueryClient();
+    const done = (data: CalendarFeed | null) => qc.setQueryData(FEED_KEY, data);
+    const fail = (e: Error) => toast.error(e.message);
+    return {
+        create: useMutation({mutationFn: () => api.post<CalendarFeed>("/calendar/feed"), onSuccess: done, onError: fail}),
+        remove: useMutation({
+            mutationFn: () => api.delete<{ success: boolean }>("/calendar/feed"),
+            onSuccess: () => { done(null); toast.success("Calendar link turned off"); },
+            onError: fail,
+        }),
     };
 }

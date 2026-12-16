@@ -14,6 +14,8 @@ interface CalendarToolbarProps
     onForward: () => void;
     onToday: () => void;
     eventCount: number;
+    /** Opens the calendar feed link; left out for the guest account. */
+    onSubscribe?: () => void;
 }
 
 function rangeLabel(a: Date, b: Date): string
@@ -59,7 +61,7 @@ function showsToday(view: CalendarView, d: Date): boolean
     }
 }
 
-export default function CalendarToolbar({view, onViewChange, currentDate, onBack, onForward, onToday, eventCount}: CalendarToolbarProps)
+export default function CalendarToolbar({view, onViewChange, currentDate, onBack, onForward, onToday, eventCount, onSubscribe}: CalendarToolbarProps)
 {
     const {title, subtitle} = getTitle(view, currentDate);
     const atToday = showsToday(view, currentDate);
@@ -117,6 +119,12 @@ export default function CalendarToolbar({view, onViewChange, currentDate, onBack
                     <Tab key="forecast" title="Upcoming"/>
                     <Tab key="day" title="Day"/>
                 </Tabs>
+                {onSubscribe && (
+                    <Button radius="full" size="sm" variant="flat" className="h-10 bg-content2/80 ring-1 ring-white/5 font-semibold"
+                            onPress={onSubscribe} startContent={<Icon icon="mdi:calendar-sync-outline" width="18"/>}>
+                        Subscribe
+                    </Button>
+                )}
             </div>
         </div>
     );

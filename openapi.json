@@ -42,6 +42,7 @@
       "name": "Notifications",
       "description": "Where Playarr sends messages about what happens"
     },
+    { "name": "Calendar", "description": "Each user's private calendar feed link for calendar apps (iCal)." },
     { "name": "Indexers", "description": "Newznab indexers: settings, unified search and grabbing results. API keys never reach the browser; NZBs are fetched by Playarr." },
     { "name": "Preferences", "description": "The signed-in user's own preferences (library order, pins and hidden libraries in the navigation; Home row order and hidden rows; saved library views), stored on the server so they follow the user. Any signed-in user; nobody can read or change someone else's." }
   ],
@@ -5429,6 +5430,51 @@
           "403": {
             "description": "Missing permission"
           }
+        }
+      }
+    },
+    "/calendar/feed": {
+      "get": {
+        "tags": ["Calendar"],
+        "operationId": "calendarFeed",
+        "summary": "The signed-in user's calendar feed link ({ path, created_at, last_used_at }), or null when they have none. The guest account gets 403",
+        "responses": {
+          "200": { "description": "The feed, or null", "content": { "application/json": { "schema": { "type": "object", "nullable": true } } } },
+          "403": { "description": "The guest account" }
+        }
+      },
+      "post": {
+        "tags": ["Calendar"],
+        "operationId": "newCalendarFeed",
+        "summary": "Make a calendar feed link; an earlier one stops working",
+        "responses": {
+          "200": { "description": "The new feed", "content": { "application/json": { "schema": { "type": "object" } } } },
+          "403": { "description": "The guest account" }
+        }
+      },
+      "delete": {
+        "tags": ["Calendar"],
+        "operationId": "deleteCalendarFeed",
+        "summary": "Turn the calendar feed off; its link stops working",
+        "responses": {
+          "200": { "description": "Turned off" },
+          "403": { "description": "The guest account" }
+        }
+      }
+    },
+    "/ical/{token}.ics": {
+      "servers": [{ "url": "http://localhost:8080", "description": "Outside /api; authenticated by the token in the link" }],
+      "get": {
+        "tags": ["Calendar"],
+        "operationId": "calendarIcs",
+        "summary": "Sonarr's episodes and Radarr's releases from 2 weeks ago to 3 months ahead, as iCalendar, for calendar apps to subscribe to",
+        "security": [],
+        "parameters": [{ "name": "token", "in": "path", "required": true, "schema": { "type": "string" }, "description": "The secret from the user's feed link" }],
+        "responses": {
+          "200": { "description": "The calendar", "content": { "text/calendar": { "schema": { "type": "string" } } } },
+          "403": { "description": "The link's owner no longer has access to Playarr" },
+          "404": { "description": "No such link (wrong, replaced or turned off)" },
+          "503": { "description": "Neither Sonarr nor Radarr answered" }
         }
       }
     },

@@ -16,6 +16,8 @@ import {
 } from "date-fns";
 import {useCalendarEvents} from "../hooks/useCalendar.ts";
 import CalendarToolbar, {type CalendarView} from "../components/calendar/CalendarToolbar.tsx";
+import SubscribeModal from "../components/calendar/SubscribeModal.tsx";
+import {useAuth} from "../providers/AuthProvider.tsx";
 import MonthView from "../components/calendar/MonthView.tsx";
 import WeekView from "../components/calendar/WeekView.tsx";
 import ForecastView, {forecastDays} from "../components/calendar/ForecastView.tsx";
@@ -74,6 +76,8 @@ function computeDateRange(view: CalendarView, currentDate: Date): { start: strin
 
 export default function Calendar()
 {
+    const {isGuest} = useAuth();
+    const [subscribing, setSubscribing] = useState(false);
     const [view, setView] = useState<CalendarView>(() =>
     {
         const v = readStored<string>(VIEW_KEY, "month");
@@ -161,7 +165,9 @@ export default function Calendar()
                 onForward={() => step(1)}
                 onToday={() => setCurrentDate(new Date())}
                 eventCount={events.filter(e => !hidden.has(e.status)).length}
+                onSubscribe={isGuest ? undefined : () => setSubscribing(true)}
             />
+            {subscribing && <SubscribeModal onClose={() => setSubscribing(false)}/>}
 
             {/* Status legend doubles as a filter */}
             <div className="flex flex-wrap items-center gap-2 mb-4">

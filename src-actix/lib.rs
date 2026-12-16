@@ -16,6 +16,7 @@ pub mod config;
 mod discover;
 mod downloads;
 mod host;
+mod ical;
 mod http_error;
 mod introdb;
 mod notifications;
@@ -274,12 +275,15 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
                     .configure(plex::history::configure)
                     .configure(users::endpoints::configure)
                     .configure(users::preferences::configure)
-                    .configure(watchlist::configure),
+                    .configure(watchlist::configure)
+                    .configure(ical::configure),
             )
             // Sonarr and Radarr reach the built-in downloader here, by API key, not session.
             .configure(usenet::sabapi::configure)
             // And all of the indexers as one Newznab indexer.
             .configure(indexers::proxy::configure)
+            // Calendar apps subscribe here, by the token in the link.
+            .configure(ical::configure_public)
             .configure_frontend_routes()
     })
     .workers(4)

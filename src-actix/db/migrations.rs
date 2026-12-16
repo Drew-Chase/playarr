@@ -330,6 +330,16 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX indexer_searches_at ON indexer_searches (at);
     "#,
+    // 13: each user's calendar feed link (ical.rs)
+    r#"
+    CREATE TABLE calendar_feeds (
+        user_id      INTEGER PRIMARY KEY,
+        -- The secret in the link; calendar apps can't sign in
+        token        TEXT NOT NULL UNIQUE,
+        created_at   INTEGER NOT NULL,
+        last_used_at INTEGER
+    );
+    "#,
 ];
 
 #[cfg(test)]

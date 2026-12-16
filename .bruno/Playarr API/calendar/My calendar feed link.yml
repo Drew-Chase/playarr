@@ -1,0 +1,15 @@
+info:
+  name: My calendar feed link
+  type: http
+  seq: 1
+
+http:
+  method: GET
+  url: "{{baseUrl}}/calendar/feed"
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

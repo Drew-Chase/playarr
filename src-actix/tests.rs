@@ -152,9 +152,11 @@ macro_rules! test_app {
                         .configure(crate::watch_party::configure)
                         .configure(crate::users::endpoints::configure)
                         .configure(crate::users::preferences::configure)
-                        .configure(crate::watchlist::configure),
+                        .configure(crate::watchlist::configure)
+                        .configure(crate::ical::configure),
                 )
-                .configure(crate::indexers::proxy::configure),
+                .configure(crate::indexers::proxy::configure)
+                .configure(crate::ical::configure_public),
         )
         .await
     }};
@@ -5266,4 +5268,51 @@ async fn indexer_stats_and_search_history_need_permissions() {
     assert_eq!(test::call_service(&app, clear).await.status(), 403);
     let clear = test::TestRequest::delete().cookie(admin_cookie()).uri("/api/indexers/searches").to_request();
     assert_eq!(test::call_service(&app, clear).await.status(), 200);
+}
+
+#[actix_rt::test]
+async fn calendar_feed_links_serve_ics_until_replaced_or_turned_off() {
+    let sonarr = MockServer::start().await;
+    Mock::given(method("GET")).and(path("/api/v3/calendar")).and(query_param("includeSeries", "true"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([{ "id": 5, "seasonNumber": 1, "episodeNumber": 2,
+            "title": "Pilot, Part 2", "airDateUtc": "2026-12-20T02:00:00Z", "series": { "title": "Severance" } }])))
+        .mount(&sonarr).await;
+    // Radarr is down; the feed still has the episodes.
+    let config = full_mock_config("http://plex.invalid:32400", &sonarr.uri(), "http://127.0.0.1:9");
+    let users = crate::users::Users::new(crate::db::Db::open_temporary().unwrap(), config.clone());
+    let app = test_app!(config, users);
+
+    let none = test::TestRequest::get().cookie(user_cookie(42)).uri("/api/calendar/feed").to_request();
+    let body: Value = test::call_and_read_body_json(&app, none).await;
+    assert_eq!(body, Value::Null);
+    let make = test::TestRequest::post().cookie(user_cookie(42)).uri("/api/calendar/feed").to_request();
+    let feed: Value = test::call_and_read_body_json(&app, make).await;
+    let first = feed["path"].as_str().unwrap().to_string();
+    assert!(first.starts_with("/ical/") && first.ends_with(".ics"));
+
+    // No session needed, only the link
+    let resp = test::call_service(&app, test::TestRequest::get().uri(&first).to_request()).await;
+    assert_eq!(resp.status(), 200);
+    assert!(resp.headers().get("content-type").unwrap().to_str().unwrap().starts_with("text/calendar"));
+    let ics = String::from_utf8(test::read_body(resp).await.to_vec()).unwrap();
+    assert!(ics.contains("SUMMARY:Severance - S01E02 - Pilot\\, Part 2"), "{ics}");
+
+    // A new link revokes the old one
+    let again = test::TestRequest::post().cookie(user_cookie(42)).uri("/api/calendar/feed").to_request();
+    let feed: Value = test::call_and_read_body_json(&app, again).await;
+    let second = feed["path"].as_str().unwrap().to_string();
+    assert_ne!(first, second);
+    assert_eq!(test::call_service(&app, test::TestRequest::get().uri(&first).to_request()).await.status(), 404);
+    assert_eq!(test::call_service(&app, test::TestRequest::get().uri("/ical/nonsense.ics").to_request()).await.status(), 404);
+
+    // Turning a user's access off stops their link
+    users.db.write(|c| c.execute("INSERT OR REPLACE INTO users (id, title, disabled) VALUES (42, 'Sam', 1)", [])).await.unwrap();
+    users.invalidate(42);
+    assert_eq!(test::call_service(&app, test::TestRequest::get().uri(&second).to_request()).await.status(), 403);
+    users.db.write(|c| c.execute("UPDATE users SET disabled = 0 WHERE id = 42", [])).await.unwrap();
+    users.invalidate(42);
+
+    let off = test::TestRequest::delete().cookie(user_cookie(42)).uri("/api/calendar/feed").to_request();
+    assert_eq!(test::call_service(&app, off).await.status(), 200);
+    assert_eq!(test::call_service(&app, test::TestRequest::get().uri(&second).to_request()).await.status(), 404);
 }
