@@ -198,6 +198,13 @@ routes.
   done with a Plex item, on the details page and on every card (⋮ and
   right-click). New item actions go there
 - `hls.js` for transcoded video and audio
+- Per-browser player options kept in `localStorage`, never sent to a watch
+  party: `src/lib/audioEnhance.ts` (boost voices, leveling and an audio
+  delay, as Web Audio nodes between the `<video>` and the volume gain) and
+  `src/lib/letterbox.ts` (Fit / Crop black bars / Fill: samples frames on a
+  canvas to find burned-in bars, then scales the `<video>` with CSS).
+  `src/hooks/useThemeMusic.ts` plays a title's theme on its detail page
+  through `/api/media/{id}/theme`
 
 Routes: `/` (Home), `/library/:key`, `/detail/:id` (Plex),
 `/detail/tmdb/:mediaType/:tmdbId` and
