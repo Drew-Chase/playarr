@@ -14,7 +14,12 @@ http:
     type: json
     data: |-
       {
-        "libraryIds": []
+        "libraryIds": [],
+        "restrictions": {
+          "movies": { "allowedRatings": ["G", "PG", "PG-13"], "excludedLabels": ["Horror"] },
+          "television": { "allowedRatings": ["TV-Y", "TV-Y7", "TV-G", "TV-PG"] }
+        },
+        "allowDownloads": false
       }
   auth: inherit
 

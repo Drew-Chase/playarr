@@ -3945,6 +3945,24 @@ async fn sharing_is_managed_through_plex_tv() {
         .mount(&plex_tv)
         .await;
     xml("DELETE", "/api/servers/mid123/shared_servers/7", "").expect(1).mount(&plex_tv).await;
+    xml("GET", "/api/users", r#"<MediaContainer><User id="42" filterMovies="contentRating=G%2CPG|label!=Horror" filterTelevision="" allowSync="1"/></MediaContainer>"#)
+        .mount(&plex_tv).await;
+    // Restrictions: downloads on the share, labels and ratings on the friend
+    Mock::given(method("PUT"))
+        .and(path("/api/servers/mid123/shared_servers/7"))
+        .and(wiremock::matchers::body_partial_json(json!({ "shared_server": { "library_section_ids": [101] }, "sharing_settings": { "allowSync": "0" } })))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&plex_tv)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api/friends/42"))
+        .and(query_param("filterMovies", "contentRating=G,PG,PG-13"))
+        .and(query_param("filterTelevision", "label!=Gore"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&plex_tv)
+        .await;
     Mock::given(method("DELETE"))
         .and(path("/api/invites/requested/new%40example.com"))
         .and(query_param("friend", "1"))
@@ -3961,6 +3979,9 @@ async fn sharing_is_managed_through_plex_tv() {
     assert_eq!(body["libraries"][1]["title"], "TV");
     assert_eq!(body["shares"][0]["libraryIds"], json!([101]));
     assert_eq!(body["invites"][0]["id"], "new@example.com");
+    assert_eq!(body["shares"][0]["restrictions"]["movies"]["allowedRatings"], json!(["G", "PG"]));
+    assert_eq!(body["shares"][0]["restrictions"]["movies"]["excludedLabels"], json!(["Horror"]));
+    assert_eq!(body["shares"][0]["allowDownloads"], true);
     assert!(!body.to_string().contains("secret"));
 
     let send = |m: actix_web::http::Method, uri: &str, cookie: Cookie<'static>, body: Value| {
@@ -3975,6 +3996,9 @@ async fn sharing_is_managed_through_plex_tv() {
         (M::POST, "/api/plex/shares", json!({ "invitee": " ", "libraryIds": [101] }), 400),
         (M::PUT, "/api/plex/shares/7", json!({ "libraryIds": [102] }), 200),
         (M::PUT, "/api/plex/shares/7", json!({ "libraryIds": [] }), 400),
+        (M::PUT, "/api/plex/shares/7", json!({ "libraryIds": [101], "allowDownloads": false, "restrictions": {
+            "movies": { "allowedRatings": ["G", "PG", "PG-13"] }, "television": { "excludedLabels": ["Gore"] } } }), 200),
+        (M::PUT, "/api/plex/shares/7", json!({ "libraryIds": [101], "restrictions": { "movies": { "allowedLabels": ["a|b"] } } }), 400),
         (M::DELETE, "/api/plex/shares/7", json!({}), 200),
         (M::DELETE, "/api/plex/shares/invites/new@example.com", json!({}), 200),
         (M::DELETE, "/api/plex/shares/invites/123", json!({}), 404),

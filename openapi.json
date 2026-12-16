@@ -5524,7 +5524,7 @@
         "description": "Needs `users.manage`. People with access and their libraries, invites not yet accepted, and the libraries there are to share (with plex.tv's ids).",
         "responses": {
           "200": {
-            "description": "`libraries`, `shares` and `invites`",
+            "description": "`libraries`, `shares` and `invites`. Each share has `restrictions` (ShareRestrictions) and `allowDownloads` when plex.tv sends them.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5595,8 +5595,8 @@
           "Users"
         ],
         "operationId": "updateShare",
-        "summary": "Change the libraries someone can see",
-        "description": "Needs `users.manage`.",
+        "summary": "Change the libraries someone can see, and their restrictions",
+        "description": "Needs `users.manage`. `restrictions` (labels and content ratings, saved on the plex.tv friend) and `allowDownloads` (Plex's sync) are left as they are when missing.",
         "parameters": [
           {
             "name": "id",
@@ -5624,7 +5624,9 @@
                     "items": {
                       "type": "integer"
                     }
-                  }
+                  },
+                  "restrictions": { "$ref": "#/components/schemas/ShareRestrictions" },
+                  "allowDownloads": { "type": "boolean" }
                 }
               }
             }
@@ -12557,6 +12559,8 @@
       }
     },
     "schemas": {
+      "ShareRestriction": {"type":"object","description":"Empty lists mean no limit. Values can't contain | , = or %.","properties":{"allowedLabels":{"type":"array","maxItems":50,"items":{"type":"string","maxLength":100}},"excludedLabels":{"type":"array","maxItems":50,"items":{"type":"string","maxLength":100}},"allowedRatings":{"type":"array","maxItems":50,"items":{"type":"string","maxLength":100}},"excludedRatings":{"type":"array","maxItems":50,"items":{"type":"string","maxLength":100}}}},
+      "ShareRestrictions": {"type":"object","properties":{"movies":{"$ref":"#/components/schemas/ShareRestriction"},"television":{"$ref":"#/components/schemas/ShareRestriction"}}},
       "SmartFilter": {"type":"object","required":["sectionId","itemType"],"properties":{"sectionId":{"type":"string"},"itemType":{"type":"string","enum":["movie","show","season","episode"]},"rules":{"type":"array","maxItems":30,"items":{"type":"object","properties":{"field":{"type":"string"},"op":{"type":"string","enum":["=","!=","==","!==","<=",">=",">>=","<<="]},"value":{"type":"string","maxLength":200}}}},"matchAny":{"type":"boolean"},"sort":{"type":"string","description":"Sort key with direction, like year:desc, or random"},"limit":{"type":"integer","minimum":1,"maximum":10000}}},
       "FilterCatalog": {"type":"object","properties":{"fields":{"type":"array","items":{"type":"object"}},"sorts":{"type":"array","items":{"type":"object"}},"operators":{"type":"object","additionalProperties":{"type":"array","items":{"type":"object"}}}}},
       "CollectionSettings": {"type":"object","properties":{"collectionMode":{"type":"integer","enum":[-1,0,1,2],"description":"-1 library default, 0 hide the collection, 1 hide its items, 2 show both"},"collectionSort":{"type":"integer","enum":[0,1,2],"description":"0 release date, 1 alphabetical, 2 custom"},"promotedToRecommended":{"type":"boolean"},"promotedToOwnHome":{"type":"boolean"},"promotedToSharedHome":{"type":"boolean"}}},

@@ -116,6 +116,100 @@ async fn libraries(plex: &PlexClient, machine: &str) -> Result<Vec<Value>> {
         .collect())
 }
 
+/* Restrictions ─────────────────────────────────────────────────────────── */
+
+/// What one kind of library (movies or TV) shows someone, as plex.tv keeps it
+/// in a friend's `filterMovies` / `filterTelevision`. Empty lists mean no limit.
+#[derive(Deserialize, serde::Serialize, Default, Debug, PartialEq, Clone)]
+#[serde(rename_all = "camelCase", default)]
+struct Restriction {
+    /// Only titles with one of these labels.
+    allowed_labels: Vec<String>,
+    /// Never titles with one of these labels.
+    excluded_labels: Vec<String>,
+    /// Only titles with one of these content ratings.
+    allowed_ratings: Vec<String>,
+    /// Never titles with one of these content ratings.
+    excluded_ratings: Vec<String>,
+}
+
+#[derive(Deserialize, serde::Serialize, Default, Debug, PartialEq, Clone)]
+#[serde(default)]
+struct Restrictions {
+    movies: Restriction,
+    television: Restriction,
+}
+
+/// plex.tv's `contentRating=G%2CPG|label!=Horror` into lists.
+fn parse_filter(filter: &str) -> Restriction {
+    let mut r = Restriction::default();
+    for part in filter.split('|') {
+        let Some((key, values)) = part.split_once('=') else { continue };
+        let values: Vec<String> = values
+            .replace("%2C", ",")
+            .replace("%2c", ",")
+            .split(',')
+            .map(|v| v.replace("%20", " ").trim().to_string())
+            .filter(|v| !v.is_empty())
+            .collect();
+        match key {
+            "label" => r.allowed_labels.extend(values),
+            "label!" => r.excluded_labels.extend(values),
+            "contentRating" => r.allowed_ratings.extend(values),
+            "contentRating!" => r.excluded_ratings.extend(values),
+            _ => {}
+        }
+    }
+    r
+}
+
+/// Lists back into plex.tv's filter string, refusing values that would break it.
+fn filter_string(r: &Restriction) -> Result<String> {
+    let mut parts = Vec::new();
+    for (key, values) in [
+        ("contentRating", &r.allowed_ratings),
+        ("contentRating!", &r.excluded_ratings),
+        ("label", &r.allowed_labels),
+        ("label!", &r.excluded_labels),
+    ] {
+        if values.is_empty() {
+            continue;
+        }
+        if values.len() > 50 {
+            return Err(Error::BadRequest("At most 50 labels or ratings each".into()));
+        }
+        for v in values {
+            let v = v.trim();
+            if v.is_empty() || v.chars().count() > 100 || v.chars().any(|c| c.is_control() || "|,=%".contains(c)) {
+                return Err(Error::BadRequest(format!("{v:?} can't be a label or rating")));
+            }
+        }
+        let joined: Vec<&str> = values.iter().map(|v| v.trim()).collect();
+        parts.push(format!("{key}={}", joined.join(",")));
+    }
+    Ok(parts.join("|"))
+}
+
+/// Each friend's restrictions and whether they may download, by user id.
+fn friend_settings(xml: &str) -> BTreeMap<i64, (Restrictions, bool)> {
+    elements(xml, "User")
+        .iter()
+        .filter_map(|(u, _)| {
+            let get = |k: &str| u.get(k).map(String::as_str).unwrap_or_default();
+            Some((
+                number(u, "id")?,
+                (
+                    Restrictions {
+                        movies: parse_filter(get("filterMovies")),
+                        television: parse_filter(get("filterTelevision")),
+                    },
+                    yes(u, "allowSync"),
+                ),
+            ))
+        })
+        .collect()
+}
+
 fn shares(xml: &str) -> Vec<Value> {
     elements(xml, "SharedServer")
         .iter()
@@ -170,15 +264,28 @@ async fn list(req: HttpRequest, plex: web::Data<PlexClient>) -> Result<HttpRespo
     require(&req, Permission::UsersManage).await?;
     let machine = machine_id(&plex).await?;
     let shared_path = format!("/api/servers/{machine}/shared_servers");
-    let (libs, shared, pending) = futures_util::future::join3(
+    let (libs, shared, pending, friends) = futures_util::future::join4(
         libraries(&plex, &machine),
         plex_tv(&plex, Method::GET, &shared_path, &[], None),
         plex_tv(&plex, Method::GET, "/api/invites/requested", &[], None),
+        plex_tv(&plex, Method::GET, "/api/users", &[], None),
     )
     .await;
+    // Restrictions only add to the list; without them it still works.
+    let friends = friends.map(|x| friend_settings(&x)).unwrap_or_else(|e| {
+        warn!("Couldn't read sharing restrictions from plex.tv: {e}");
+        BTreeMap::new()
+    });
+    let mut list = shares(&shared?);
+    for share in &mut list {
+        if let Some((restrictions, downloads)) = share["userId"].as_i64().and_then(|id| friends.get(&id)) {
+            share["restrictions"] = json!(restrictions);
+            share["allowDownloads"] = json!(downloads);
+        }
+    }
     Ok(HttpResponse::Ok().json(json!({
         "libraries": libs?,
-        "shares": shares(&shared?),
+        "shares": list,
         "invites": invites(&pending?, &machine),
     })))
 }
@@ -250,9 +357,13 @@ async fn invite(
 #[serde(rename_all = "camelCase")]
 struct LibrariesBody {
     library_ids: Vec<i64>,
+    /// Labels and content ratings they may see; left as is when missing.
+    restrictions: Option<Restrictions>,
+    /// Whether they may download (Plex's sync); left as is when missing.
+    allow_downloads: Option<bool>,
 }
 
-/// Change which libraries someone can see.
+/// Change which libraries someone can see, and what in them.
 #[put("/{id}")]
 async fn update(
     req: HttpRequest,
@@ -263,14 +374,41 @@ async fn update(
     require(&req, Permission::UsersManage).await?;
     let machine = machine_id(&plex).await?;
     let ids = checked_libraries(&plex, &machine, &body.library_ids).await?;
+    // Checked before anything changes, so a bad label doesn't leave half a save.
+    let filters = body
+        .restrictions
+        .as_ref()
+        .map(|r| Ok::<_, Error>((filter_string(&r.movies)?, filter_string(&r.television)?)))
+        .transpose()?;
+    let mut shared_server = json!({ "server_id": machine, "shared_server": { "library_section_ids": ids } });
+    if let Some(allow) = body.allow_downloads {
+        shared_server["sharing_settings"] = json!({ "allowSync": if allow { "1" } else { "0" } });
+    }
     plex_tv(
         &plex,
         Method::PUT,
         &format!("/api/servers/{machine}/shared_servers/{path}"),
         &[],
-        Some(json!({ "server_id": machine, "shared_server": { "library_section_ids": ids } })),
+        Some(shared_server),
     )
     .await?;
+    if let Some((movies, television)) = filters {
+        // Restrictions belong to the friend, not the share: find who it is.
+        let xml = plex_tv(&plex, Method::GET, &format!("/api/servers/{machine}/shared_servers"), &[], None).await?;
+        let user = shares(&xml)
+            .iter()
+            .find(|s| s["id"].as_i64() == Some(*path))
+            .and_then(|s| s["userId"].as_i64())
+            .ok_or_else(|| Error::NotFound("That share is gone".into()))?;
+        plex_tv(
+            &plex,
+            Method::PUT,
+            &format!("/api/friends/{user}"),
+            &[("filterMovies", movies.as_str()), ("filterTelevision", television.as_str())],
+            None,
+        )
+        .await?;
+    }
     Ok(HttpResponse::Ok().json(json!({ "success": true })))
 }
 
@@ -366,6 +504,30 @@ mod tests {
         assert_eq!(out[0]["userId"], 42);
         assert_eq!(out[1]["allLibraries"], true);
         assert!(!serde_json::to_string(&out).unwrap().contains("secret"));
+    }
+
+    #[test]
+    fn restrictions_read_and_write_plex_filters() {
+        let r = parse_filter("contentRating=G%2CPG%2CPG-13|label!=Horror,Gore|label=Kids");
+        assert_eq!(r.allowed_ratings, ["G", "PG", "PG-13"]);
+        assert_eq!(r.excluded_labels, ["Horror", "Gore"]);
+        assert_eq!(r.allowed_labels, ["Kids"]);
+        assert_eq!(filter_string(&r).unwrap(), "contentRating=G,PG,PG-13|label=Kids|label!=Horror,Gore");
+        assert_eq!(parse_filter(""), Restriction::default());
+        assert_eq!(filter_string(&Restriction::default()).unwrap(), "");
+        for bad in ["a|b", "a,b", "x=y", " "] {
+            let r = Restriction { excluded_labels: vec![bad.into()], ..Default::default() };
+            assert!(filter_string(&r).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn friend_settings_come_from_plex_users() {
+        let xml = r#"<MediaContainer><User id="42" filterMovies="contentRating=G" filterTelevision="" allowSync="1"/><User id="43"/></MediaContainer>"#;
+        let f = friend_settings(xml);
+        assert_eq!(f[&42].0.movies.allowed_ratings, ["G"]);
+        assert!(f[&42].1);
+        assert!(!f[&43].1);
     }
 
     #[test]
