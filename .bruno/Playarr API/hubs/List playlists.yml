@@ -5,13 +5,10 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/hubs/playlists?section=1&kind=video"
+  url: "{{baseUrl}}/hubs/playlists?section=1"
   params:
     - name: section
       value: "1"
-      type: query
-    - name: kind
-      value: "video"
       type: query
   auth: inherit
 

@@ -163,7 +163,8 @@
       "get": {
         "tags": ["Libraries"],
         "operationId": "listLibraries",
-        "summary": "List all Plex library sections",
+        "summary": "List the movie and TV show libraries",
+        "description": "Music, photo and home video (Other Videos) libraries are left out: Playarr is for movies and TV shows.",
         "responses": {
           "200": {
             "description": "Array of Plex library sections",
@@ -490,7 +491,7 @@
         "tags": ["Hubs"],
         "operationId": "continueWatching",
         "summary": "Get continue watching list",
-        "description": "Returns up to 20 items the user is currently in the middle of watching.",
+        "description": "Returns up to 20 movies and episodes the user is in the middle of watching, from movie and TV show libraries only.",
         "responses": {
           "200": {
             "description": "Array of metadata items, or empty array",
@@ -513,7 +514,7 @@
         "tags": ["Hubs"],
         "operationId": "onDeck",
         "summary": "Get on deck items",
-        "description": "Returns up to 20 items that are next up to watch (e.g. next episode of a show).",
+        "description": "Returns up to 20 items that are next up to watch (e.g. next episode of a show), from movie and TV show libraries only.",
         "responses": {
           "200": {
             "description": "Array of on-deck metadata items",
@@ -535,7 +536,7 @@
       "get": {
         "tags": ["Hubs"],
         "operationId": "recentlyAdded",
-        "summary": "Get recently added items across all libraries",
+        "summary": "Get recently added items across the movie and TV show libraries",
         "responses": {
           "200": {
             "description": "Array of recently added metadata items",
@@ -558,6 +559,7 @@
         "tags": ["Search"],
         "operationId": "search",
         "summary": "Search Plex library",
+        "description": "Only the movie, show and episode hubs, without results from music, photo or home video libraries.",
         "parameters": [
           {
             "name": "q",
@@ -2695,7 +2697,7 @@
             "name": "itemType",
             "in": "query",
             "required": true,
-            "description": "movie, show, season, episode, artist, album or track",
+            "description": "movie, show, season or episode",
             "schema": {
               "type": "string"
             }
@@ -3142,7 +3144,7 @@
             "name": "type",
             "in": "query",
             "required": true,
-            "description": "movie, show, artist or photo",
+            "description": "movie or show",
             "schema": {
               "type": "string"
             }
@@ -3406,19 +3408,6 @@
             "schema": {
               "type": "string",
               "pattern": "^[0-9]+$"
-            }
-          },
-          {
-            "name": "kind",
-            "in": "query",
-            "required": false,
-            "description": "video (default) or audio",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "video",
-                "audio"
-              ]
             }
           }
         ],
@@ -11571,7 +11560,7 @@
         ],
         "operationId": "mergeItems",
         "summary": "Merge other items into this one (needs the metadata.edit permission)",
-        "description": "They become versions of it. All must be movies, shows, artists or albums of the same library.",
+        "description": "They become versions of it. All must be movies or shows of the same library.",
         "parameters": [
           {
             "name": "id",
@@ -12499,10 +12488,10 @@
       }
     },
     "schemas": {
-      "SmartFilter": {"type":"object","required":["sectionId","itemType"],"properties":{"sectionId":{"type":"string"},"itemType":{"type":"string","enum":["movie","show","season","episode","artist","album","track"]},"rules":{"type":"array","maxItems":30,"items":{"type":"object","properties":{"field":{"type":"string"},"op":{"type":"string","enum":["=","!=","==","!==","<=",">=",">>=","<<="]},"value":{"type":"string","maxLength":200}}}},"matchAny":{"type":"boolean"},"sort":{"type":"string","description":"Sort key with direction, like year:desc, or random"},"limit":{"type":"integer","minimum":1,"maximum":10000}}},
+      "SmartFilter": {"type":"object","required":["sectionId","itemType"],"properties":{"sectionId":{"type":"string"},"itemType":{"type":"string","enum":["movie","show","season","episode"]},"rules":{"type":"array","maxItems":30,"items":{"type":"object","properties":{"field":{"type":"string"},"op":{"type":"string","enum":["=","!=","==","!==","<=",">=",">>=","<<="]},"value":{"type":"string","maxLength":200}}}},"matchAny":{"type":"boolean"},"sort":{"type":"string","description":"Sort key with direction, like year:desc, or random"},"limit":{"type":"integer","minimum":1,"maximum":10000}}},
       "FilterCatalog": {"type":"object","properties":{"fields":{"type":"array","items":{"type":"object"}},"sorts":{"type":"array","items":{"type":"object"}},"operators":{"type":"object","additionalProperties":{"type":"array","items":{"type":"object"}}}}},
       "CollectionSettings": {"type":"object","properties":{"collectionMode":{"type":"integer","enum":[-1,0,1,2],"description":"-1 library default, 0 hide the collection, 1 hide its items, 2 show both"},"collectionSort":{"type":"integer","enum":[0,1,2],"description":"0 release date, 1 alphabetical, 2 custom"},"promotedToRecommended":{"type":"boolean"},"promotedToOwnHome":{"type":"boolean"},"promotedToSharedHome":{"type":"boolean"}}},
-      "LibraryBody": {"type":"object","required":["name","locations"],"properties":{"name":{"type":"string"},"type":{"type":"string","enum":["movie","show","artist","photo"],"description":"Needed when adding"},"agent":{"type":"string"},"scanner":{"type":"string"},"language":{"type":"string"},"locations":{"type":"array","minItems":1,"maxItems":50,"items":{"type":"string"}},"settings":{"type":"object","additionalProperties":{}}}},
+      "LibraryBody": {"type":"object","required":["name","locations"],"properties":{"name":{"type":"string"},"type":{"type":"string","enum":["movie","show"],"description":"Needed when adding"},"agent":{"type":"string"},"scanner":{"type":"string"},"language":{"type":"string"},"locations":{"type":"array","minItems":1,"maxItems":50,"items":{"type":"string"}},"settings":{"type":"object","additionalProperties":{}}}},
       "RatingKeys": {
         "type": "object",
         "properties": {

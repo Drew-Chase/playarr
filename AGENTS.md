@@ -30,6 +30,10 @@ flag is needed.
 
 Key facts:
 
+- **Scope:** movies and TV shows only. Playarr does not do music, photos or
+  home videos: `plex/libraries.rs` (`is_video_library`, `only_video_items`)
+  leaves those libraries out of the library list, Home lists and search, and
+  new libraries, smart lists and merges are movie and show only.
 - **Language:** Rust edition **2024** (single Cargo package) for the backend;
   TypeScript 5 + React 18 for the frontend. Each language stays in its own tree.
 - **Key dependencies:** actix-web, actix-ws, actix-files, tokio, reqwest
