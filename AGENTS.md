@@ -134,8 +134,7 @@ Module → routes, as registered in `lib.rs::run()`:
   (`plex/library_admin.rs`, `/plex/libraries`, `libraries.edit`); merging,
   splitting and deleting versions, and the unmatched and duplicate lists
   (`plex/versions.rs`); optimized versions (`plex/optimize.rs`,
-  `/plex/optimize`); an artist's
-  popular tracks and HLS audio for files a browser can't play (`plex/music.rs`)
+  `/plex/optimize`)
 - `sonarr/`, `radarr/`: series/movies, episodes, calendar, queue, quality
   profiles, commands, manual-search releases (proxied)
 - `discover/`: TMDB search, trending, upcoming, recent, by-genre, logos,
@@ -194,10 +193,6 @@ routes.
 - `src/components/media/ItemMenu.tsx`: the one menu of everything that can be
   done with a Plex item, on the details page and on every card (⋮ and
   right-click). New item actions go there
-- `src/lib/music.ts`: the music player. It is a store outside React with two
-  audio elements, so it keeps playing across pages; `useMusic` reads its state
-  and `useMusicClock` the running time, which changes several times a second.
-  Its bar and full view are in `src/components/music/`
 - `hls.js` for transcoded video and audio
 
 Routes: `/` (Home), `/library/:key`, `/detail/:id` (Plex),
@@ -211,8 +206,7 @@ groups in a sidebar, with the library editor and the downloader's own pages;
 `/discover/:mediaType/:tmdbId` redirects to the TMDB detail route.
 
 TV navigation: Show → Seasons grid → Episodes grid → Episode detail → Player.
-Music: Artist → Album, both at `/detail/:id` (`src/pages/Music.tsx`); a track
-opens its album and plays in the bar, not at `/player`. The watchlist is a tab
+The watchlist is a tab
 of each movie and show library; `/watchlist` shows all of it. People who may edit
 metadata also get a Clean up tab there, for unmatched items and duplicates.
 

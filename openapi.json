@@ -1778,7 +1778,7 @@
       "post": {
         "tags": ["Playlists"],
         "operationId": "createPlaylist",
-        "summary": "Create a playlist seeded with items",
+        "summary": "Create a video playlist seeded with items",
         "description": "Runs with the signed-in user's Plex token: the playlist belongs to that user. Plex needs at least one item to create a non-smart playlist; a show or season adds its episodes.",
         "requestBody": {
           "required": true,
@@ -1788,14 +1788,6 @@
                 "type": "object",
                 "properties": {
                   "title": { "type": "string", "minLength": 1, "maxLength": 200 },
-                  "kind": {
-                    "type": "string",
-                    "enum": [
-                      "video",
-                      "audio"
-                    ],
-                    "default": "video"
-                  },
                   "ratingKeys": { "type": "array", "items": { "type": "string" }, "minItems": 1 }
                 },
                 "required": ["title", "ratingKeys"]
@@ -10835,126 +10827,6 @@
           },
           "403": {
             "description": "Missing permission"
-          }
-        }
-      }
-    },
-    "/media/{id}/popular": {
-      "get": {
-        "tags": [
-          "Media"
-        ],
-        "operationId": "getPopularTracks",
-        "summary": "Get an artist's most popular tracks",
-        "description": "Best known first. Empty for artists Plex couldn't match.",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "description": "The artist's rating key",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "description": "1 to 100, 10 by default",
-            "schema": {
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Done",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "type": "object"
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Not an artist"
-          }
-        }
-      }
-    },
-    "/media/{id}/audio": {
-      "get": {
-        "tags": [
-          "Media"
-        ],
-        "operationId": "getTrackStream",
-        "summary": "Get a track as an HLS stream",
-        "description": "For files the browser can't play; others play from /media/stream-proxy. Read with the listener's own access.",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "description": "The track's rating key",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Done",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "url": {
-                      "type": "string"
-                    },
-                    "session": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Not a track"
-          }
-        }
-      }
-    },
-    "/media/music-transcode/{path}": {
-      "get": {
-        "tags": [
-          "Media"
-        ],
-        "operationId": "proxyMusicTranscode",
-        "summary": "Get a file of a music stream",
-        "parameters": [
-          {
-            "name": "path",
-            "in": "path",
-            "required": true,
-            "description": "Under session/",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "A playlist or a segment"
-          },
-          "400": {
-            "description": "Not valid"
           }
         }
       }
