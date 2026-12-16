@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "Playarr",
+    "slug": "playarr",
+    "scheme": "playarr",
+    "version": "2.3.0",
+    "orientation": "default",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#09090b",
+    "android": {
+      "package": "com.drewchase.playarr"
+    },
+    "ios": {
+      "bundleIdentifier": "com.drewchase.playarr"
+    },
+    "web": {
+      "bundler": "metro"
+    },
+    "plugins": [
+      "expo-status-bar"
+    ]
+  }
+}

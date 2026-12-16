@@ -63,6 +63,10 @@ lint:
 apps-check:
     pnpm run typecheck
 
+# Start the Expo app (apps/mobile) for a phone, an emulator or the browser
+mobile *args:
+    pnpm --filter @playarr/mobile exec expo start {{ args }}
+
 # Run the backend tests (upstream services are mocked with wiremock)
 test *args:
     cargo test {{ args }}
