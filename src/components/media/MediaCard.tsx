@@ -23,6 +23,23 @@ interface MediaCardProps
     inContinueWatching?: boolean;
 }
 
+/** How far in you are, floating just inside the artwork's bottom edge. */
+function CardProgress({value}: { value: number })
+{
+    return (
+        <Progress
+            size="sm"
+            value={value}
+            aria-label="Watched so far"
+            className="absolute bottom-2 left-2 right-2 w-auto pointer-events-none"
+            classNames={{
+                track: "bg-black/60 backdrop-blur-sm rounded-full shadow-md",
+                indicator: "bg-primary rounded-full",
+            }}
+        />
+    );
+}
+
 const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAirDate, width, inContinueWatching, variant = "portrait"}: Omit<MediaCardProps, "lazy">)
 {
     const navigate = useNavigate();
@@ -125,24 +142,11 @@ const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAir
                             </button>
                         </div>
                         {/* Bottom gradient for title */}
-                        <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 to-transparent p-3">
+                        <div className={`absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 to-transparent p-3 ${showProgress && progress > 0 ? "pb-6" : ""}`}>
                             <p className="text-sm font-semibold text-white truncate">{title}</p>
                             {subtitle && <p className="text-xs text-white/70 truncate">{subtitle}</p>}
                         </div>
-                        {/* Progress bar */}
-                        {showProgress && progress > 0 && (
-                            <div className="absolute bottom-0 left-0 right-0">
-                                <Progress
-                                    size="sm"
-                                    value={progress}
-                                    className="rounded-none"
-                                    classNames={{
-                                        indicator: "bg-primary",
-                                        track: "bg-black/50 rounded-none"
-                                    }}
-                                />
-                            </div>
-                        )}
+                        {showProgress && progress > 0 && <CardProgress value={progress}/>}
                     </div>
                 </div>
                 {resumeModal}
@@ -186,20 +190,7 @@ const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAir
                     </div>
                     {/* Hover ring glow */}
                     <div className="absolute inset-0 rounded-xl ring-0 group-hover:ring-2 ring-primary/70 transition-all"/>
-                    {/* Progress bar */}
-                    {showProgress && progress > 0 && (
-                        <div className="absolute bottom-0 left-0 right-0">
-                            <Progress
-                                size="sm"
-                                value={progress}
-                                className="rounded-none"
-                                classNames={{
-                                    indicator: "bg-primary",
-                                    track: "bg-black/50 rounded-none"
-                                }}
-                            />
-                        </div>
-                    )}
+                    {showProgress && progress > 0 && <CardProgress value={progress}/>}
                 </div>
                 <div className="mt-2 px-1" style={{maxWidth: width ?? "unset"}}>
                     <p className="text-sm font-semibold truncate">{title}</p>
