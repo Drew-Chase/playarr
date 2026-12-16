@@ -582,7 +582,7 @@
         "tags": ["Search"],
         "operationId": "search",
         "summary": "Search Plex library",
-        "description": "Only the movie, show and episode hubs, without results from music, photo or home video libraries.",
+        "description": "Hubs of movies, shows, episodes, collections, video playlists, actors, directors and genres, without results from music, photo or home video libraries. People and genres come as Directory entries (tag, id, thumb, librarySectionID).",
         "parameters": [
           {
             "name": "q",
@@ -590,6 +590,13 @@
             "required": true,
             "description": "Search query string",
             "schema": { "type": "string" }
+          },
+          {
+            "name": "section",
+            "in": "query",
+            "required": false,
+            "description": "Only search this library",
+            "schema": { "type": "string", "pattern": "^[0-9]+$" }
           }
         ],
         "responses": {

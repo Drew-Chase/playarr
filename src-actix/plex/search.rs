@@ -1,6 +1,7 @@
 use actix_web::{get, web, HttpRequest, HttpResponse, Responder};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Value};
+use std::collections::HashSet;
 use crate::http_error::Result;
 use crate::plex::client::PlexClient;
 
@@ -11,6 +12,48 @@ fn user_token(req: &HttpRequest) -> String {
 #[derive(Deserialize)]
 struct SearchQuery {
     q: String,
+    /// Only this library.
+    section: Option<String>,
+}
+
+/// The hubs search shows: titles, people, genres, collections and playlists.
+const HUBS: &[&str] = &["movie", "show", "episode", "collection", "playlist", "actor", "director", "genre"];
+
+fn in_sections(v: &Value, sections: &HashSet<String>) -> bool {
+    match &v["librarySectionID"] {
+        Value::String(k) => sections.contains(k),
+        Value::Number(n) => sections.contains(&n.to_string()),
+        _ => true,
+    }
+}
+
+/// One search hub, keeping only what comes from movie and show libraries.
+fn video_hub(hub: &Value, sections: &HashSet<String>) -> Option<Value> {
+    let kind = hub["type"].as_str()?;
+    if !HUBS.contains(&kind) {
+        return None;
+    }
+    let mut hub = hub.clone();
+    let keep = |list: &Value, f: &dyn Fn(&Value) -> bool| -> Value {
+        list.as_array().into_iter().flatten().filter(|v| f(v)).cloned().collect::<Vec<_>>().into()
+    };
+    match kind {
+        "movie" | "show" | "episode" => {
+            hub["Metadata"] = super::libraries::only_video_items(&hub["Metadata"], sections).into();
+        }
+        "collection" => {
+            hub["Metadata"] = keep(&hub["Metadata"], &|m| m["type"] == "collection" && in_sections(m, sections));
+        }
+        "playlist" => {
+            hub["Metadata"] = keep(&hub["Metadata"], &|m| m["playlistType"] == "video");
+        }
+        // People and genres are tags, listed as directories of their library.
+        _ => {
+            hub["Directory"] = keep(&hub["Directory"], &|d| in_sections(d, sections));
+        }
+    }
+    let empty = |k: &str| hub[k].as_array().is_none_or(|a| a.is_empty());
+    (!(empty("Metadata") && empty("Directory"))).then_some(hub)
 }
 
 #[get("")]
@@ -20,28 +63,26 @@ async fn search(
     query: web::Query<SearchQuery>,
 ) -> Result<impl Responder> {
     let token = user_token(&req);
-    let params = [
+    let mut params = vec![
         ("query", query.q.as_str()),
         ("limit", "20"),
         ("includeCollections", "1"),
         // Lets the client match results to TMDB titles
         ("includeGuids", "1"),
     ];
+    if let Some(section) = query.section.as_deref() {
+        params.push(("sectionId", super::plex_id(section)?));
+    }
     let (body, sections) = futures_util::try_join!(
         plex.get_json_as_user("/hubs/search", &token, &params),
         super::libraries::video_section_keys(&plex, &token),
     )?;
-    // Only movies, shows and episodes, and none from music, photo or home video libraries.
-    let hubs: Vec<serde_json::Value> = body["MediaContainer"]["Hub"]
+    // Nothing from music, photo or home video libraries.
+    let hubs: Vec<Value> = body["MediaContainer"]["Hub"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|h| matches!(h["type"].as_str(), Some("movie" | "show" | "episode")))
-        .map(|h| {
-            let mut h = h.clone();
-            h["Metadata"] = super::libraries::only_video_items(&h["Metadata"], &sections).into();
-            h
-        })
+        .filter_map(|h| video_hub(h, &sections))
         .collect();
     Ok(HttpResponse::Ok().json(hubs))
 }

@@ -11,6 +11,11 @@ http:
       value: ""
       type: query
       description: Search query string
+    - name: section
+      value: ""
+      type: query
+      description: Only search this library
+      disabled: true
   auth: inherit
 
 settings:
