@@ -1277,7 +1277,7 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
     return (
         <div
             ref={containerRef}
-            className="relative w-screen h-screen bg-black overflow-none"
+            className="relative w-screen h-screen bg-black overflow-clip"
             style={{cursor: (showControls || creditsActive) ? "default" : "none"}}
         >
             <video
