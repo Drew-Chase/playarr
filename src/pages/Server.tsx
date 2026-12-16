@@ -46,7 +46,7 @@ const GROUPS: Group[] = [
             {key: "now-playing", label: "Now playing", icon: "mdi:play-circle-outline", permission: "dashboard.view",
                 description: "Streams on your Plex server and Playarr's watch parties"},
             {key: "resources", label: "Resources", icon: "mdi:chart-line", permission: "dashboard.view",
-                description: "CPU, memory and bandwidth of the Plex server"},
+                description: "CPU, memory, network and disk space of the machines Playarr and Plex run on"},
             {key: "tasks", label: "Background tasks", icon: "mdi:cog-sync-outline", permission: "libraries.manage",
                 description: "What Plex is doing in the background, and its scheduled maintenance"},
             {key: "watch-history", label: "Watch history", icon: "mdi:play-box-multiple-outline", permission: "dashboard.view",

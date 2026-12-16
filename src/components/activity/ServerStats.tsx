@@ -5,6 +5,7 @@ import type {PointerEvent as ReactPointerEvent, ReactNode} from "react";
 import {useBandwidth, useServerResources} from "../../hooks/useArr.ts";
 import type {BandwidthRange, BandwidthShare} from "../../lib/types.ts";
 import {formatFileSize} from "../../lib/utils.ts";
+import HostStats from "./HostStats.tsx";
 
 /* Two categorical series, validated for colour-blind separation in both
  * themes (dataviz reference palette slots 1 and 2). */
@@ -50,7 +51,7 @@ export function Tooltip({x, width, children}: { x: number; width: number; childr
 }
 
 const percent = (v: number) => `${v.toFixed(1)}%`;
-const mbps = (v: number) => `${v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2)} Mbps`;
+export const mbps = (v: number) => `${v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2)} Mbps`;
 
 /** A line chart with a crosshair readout. Percent by default; give `max`
  *  and `format` for other units (the axis then scales to the data), and
@@ -141,7 +142,7 @@ export function Card({title, children, aside}: { title: string; children: ReactN
 }
 
 /** Current value of each series, set large, keyed like the chart's lines. */
-function Readout({series, format = (v: number) => `${v.toFixed(0)}%`}: { series: Series[]; format?: (v: number) => string }) {
+export function Readout({series, format = (v: number) => `${v.toFixed(0)}%`}: { series: Series[]; format?: (v: number) => string }) {
     return (
         <div className="flex flex-wrap gap-x-6 gap-y-1 mb-2">
             {series.map(s => {
@@ -363,12 +364,16 @@ function Bandwidth() {
     );
 }
 
-/** The Server tab of the Activity page: Plex host load and bandwidth. */
+/** The Resources section: the machines Playarr and Plex run on. */
 export default function ServerStats() {
     return (
-        <div className={`flex flex-col gap-3 ${SERIES}`}>
-            <Resources/>
-            <Bandwidth/>
+        <div className={`flex flex-col gap-8 ${SERIES}`}>
+            <HostStats/>
+            <section className="flex flex-col gap-3">
+                <h2 className="text-lg font-semibold">Plex server</h2>
+                <Resources/>
+                <Bandwidth/>
+            </section>
         </div>
     );
 }
