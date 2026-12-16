@@ -94,6 +94,7 @@ macro_rules! test_app {
                 .app_data(web::Data::new(crate::notifications::Notifications::new(config_data.get_ref().clone())))
                 .app_data(web::Data::new(crate::host::Host::new(config_data.get_ref().clone())))
                 .app_data(web::Data::new(crate::update::Updates::from("http://127.0.0.1:9")))
+                .app_data(web::Data::new(crate::logs::Logs::at(std::env::temp_dir().join("playarr-no-logs"))))
                 .service(
                     web::scope("/api")
                         .wrap(actix_web::middleware::from_fn(crate::users::audit))
@@ -115,6 +116,7 @@ macro_rules! test_app {
                         .configure(crate::host::configure)
                         .configure(crate::notifications::endpoints::configure)
                         .configure(crate::update::configure)
+                        .configure(crate::logs::configure)
                         .configure(crate::plex::sessions::configure)
                         .configure(crate::plex::statistics::configure)
                         .configure(crate::plex::server_settings::configure)
@@ -4920,5 +4922,40 @@ async fn optimized_versions_are_made_and_managed() {
     ] {
         let name = format!("{m} {uri} {body}");
         assert_eq!(test::call_service(&app, call(m, uri, body).cookie(admin_cookie()).to_request()).await.status(), status, "{name}");
+    }
+}
+
+#[actix_rt::test]
+async fn plex_logs_are_read_without_tokens() {
+    use std::io::Write;
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+    for (name, text) in [
+        ("PMS Plugin Logs/a.log", "x"),
+        ("Plex Media Server.log", "Dec 15, 2026 23:06:03.456 [12] INFO - one\nDec 15, 2026 23:06:04.456 [12] ERROR - GET /?X-Plex-Token=SECRET&a=1\n"),
+        ("notes.txt", "no log"),
+    ] {
+        zip.start_file(name, options).unwrap();
+        zip.write_all(text.as_bytes()).unwrap();
+    }
+    let zip = zip.finish().unwrap().into_inner();
+    let plex = MockServer::start().await;
+    // Once: the zip is kept for the requests after it
+    Mock::given(method("GET")).and(path("/diagnostics/logs")).and(header("X-Plex-Token", "admin-token"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(zip)).expect(1).mount(&plex).await;
+    let app = test_app!(mock_config(&plex.uri(), "admin-token"));
+    let get = |uri: &str, cookie| test::TestRequest::get().uri(&format!("/api/logs/{uri}")).cookie(cookie).to_request();
+    let file = "file=Plex%20Media%20Server.log";
+    for uri in ["plex", "playarr", &format!("plex/entries?{file}"), &format!("plex/download?{file}")] {
+        assert_eq!(test::call_service(&app, get(uri, shared_user_cookie())).await.status(), 403, "{uri}");
+    }
+    let v: Value = test::call_and_read_body_json(&app, get("plex", admin_cookie())).await;
+    assert_eq!((v.as_array().unwrap().len(), &v[0]["name"]), (2, &json!("Plex Media Server.log")));
+    let v: Value = test::call_and_read_body_json(&app, get(&format!("plex/entries?{file}&level=warn"), admin_cookie())).await;
+    assert_eq!((&v["total"], &v["lines"][0]["text"]), (&json!(1), &json!("GET /?X-Plex-Token=REDACTED&a=1")));
+    let body = test::call_and_read_body(&app, get(&format!("plex/download?{file}"), admin_cookie())).await;
+    assert!(!String::from_utf8_lossy(&body).contains("SECRET"));
+    for uri in ["plex/entries?file=../x", "playarr/entries?file=../config.toml", "playarr/download?file=playarr.log"] {
+        assert_eq!(test::call_service(&app, get(uri, admin_cookie())).await.status(), 404, "{uri}");
     }
 }

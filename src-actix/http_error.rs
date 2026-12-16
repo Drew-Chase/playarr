@@ -58,7 +58,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// and on log lines that include upstream errors, as a safety net for call
 /// sites that format a `reqwest::Error` (whose Display includes the URL).
 pub fn scrub_secrets(text: &str) -> String {
-    const KEYS: &[&str] = &["x-plex-token=", "apikey=", "api_key=", "token="];
+    const KEYS: &[&str] = &["x-plex-token=", "apikey=", "api_key=", "token=", "password="];
     let mut out = text.to_string();
 
     for key in KEYS {

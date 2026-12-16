@@ -24,6 +24,7 @@ mod arr;
 mod radarr;
 mod requests;
 mod update;
+mod logs;
 mod settings;
 mod sonarr;
 mod users;
@@ -48,14 +49,11 @@ pub fn main() -> Result<()> {
     #[cfg(all(windows, feature = "tray"))]
     tray::attach_parent_console();
     color_eyre::install()?;
-    pretty_env_logger::env_logger::builder()
-        .filter_level(if DEBUG {
-            LevelFilter::Debug
-        } else {
-            LevelFilter::Info
-        })
-        .format_timestamp(None)
-        .init();
+    logs::init(if DEBUG {
+        LevelFilter::Debug
+    } else {
+        LevelFilter::Info
+    });
 
     #[cfg(feature = "tray")]
     if !tray::headless() {
@@ -111,6 +109,7 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
     let notifications = web::Data::new(notifications::Notifications::new(shared_config.clone()));
     actix_web::rt::spawn(notifications.get_ref().clone().run());
     notifications::watch::start(&notifications, shared_config.clone(), plex_client.clone());
+    let logs = web::Data::new(logs::Logs::new());
     let updates = web::Data::new(update::Updates::shared());
     actix_web::rt::spawn(updates.get_ref().clone().run(
         shared_config.clone(),
@@ -208,6 +207,7 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
             .app_data(host.clone())
             .app_data(notifications.clone())
             .app_data(updates.clone())
+            .app_data(logs.clone())
             .service(
                 web::scope("api")
                     // Every /api route needs a signed session except sign-in, setup and status.
@@ -260,6 +260,7 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
                     .configure(host::configure)
                     .configure(notifications::endpoints::configure)
                     .configure(update::configure)
+                    .configure(logs::configure)
                     .configure(watch_party::configure)
                     .configure(plex::users::configure)
                     .configure(plex::shares::configure)
