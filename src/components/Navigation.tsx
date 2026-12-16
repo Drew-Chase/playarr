@@ -224,11 +224,6 @@ export default function Navigation()
                             Calendar
                         </Link>
                     </NavbarItem>
-                    {isAuthenticated && !user?.isGuest && (
-                        <NavbarItem>
-                            <Link to="/watchlist" className={pillClass(isActive("/watchlist"))}>Watchlist</Link>
-                        </NavbarItem>
-                    )}
                 </NavbarContent>
 
                 <NavbarContent justify="end">
@@ -406,20 +401,6 @@ export default function Navigation()
                             Calendar
                         </Link>
                     </NavbarMenuItem>
-                    {isAuthenticated && !user?.isGuest && (
-                        <NavbarMenuItem>
-                            <Link
-                                to="/watchlist"
-                                className={`flex items-center gap-3 w-full px-3 py-2.5 rounded-xl hover:bg-white/5 font-medium ${
-                                    isActive("/watchlist") ? "text-primary" : "text-foreground"
-                                }`}
-                                onClick={() => setIsMenuOpen(false)}
-                            >
-                                <Icon icon="mdi:bookmark-multiple-outline" width="18"/>
-                                Watchlist
-                            </Link>
-                        </NavbarMenuItem>
-                    )}
                     {canSeeActivity && (
                         <NavbarMenuItem>
                             <Link
