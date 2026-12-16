@@ -39,7 +39,8 @@ function RestrictionFields({title, icon, scale, value, onChange}: {
     const [excludeText, setExcludeText] = useState(value.excludedLabels.join(", "));
     const options = [
         {key: "", label: "No limit"},
-        ...scale.map(r => ({key: r, label: `Up to ${r}`})),
+        // Read as the highest rating allowed: "PG-13 and below" includes PG-13
+        ...scale.map((r, i) => ({key: r, label: i === 0 ? `${r} only` : `${r} and below`})),
         ...(limit === null ? [{key: "custom", label: `Only ${value.allowedRatings.join(", ")}`}] : []),
     ];
     return (
@@ -47,13 +48,13 @@ function RestrictionFields({title, icon, scale, value, onChange}: {
             <h4 className="flex items-center gap-2 text-sm font-semibold">
                 <Icon icon={icon} width="16" className="text-default-500"/>{title}
             </h4>
-            <Select size="sm" label="Content ratings" labelPlacement="outside" selectedKeys={[limit ?? "custom"]} disallowEmptySelection
+            <Select size="sm" label="Highest rating allowed" labelPlacement="outside" selectedKeys={[limit ?? "custom"]} disallowEmptySelection
                     onSelectionChange={keys => {
                         const key = String([...keys][0] ?? "");
                         if (key === "custom") return;
                         onChange({...value, allowedRatings: key ? scale.slice(0, scale.indexOf(key) + 1) : []});
                     }}
-                    description={value.excludedRatings.length ? `Never ${value.excludedRatings.join(", ")}, as set in Plex` : "Titles without a rating are hidden once there is a limit"}>
+                    description={value.excludedRatings.length ? `Never ${value.excludedRatings.join(", ")}, as set in Plex` : limit ? `Allows ${scale.slice(0, scale.indexOf(limit) + 1).join(", ")}. Titles without a rating are hidden.` : "Titles without a rating are hidden once there is a limit"}>
                 {options.map(o => <SelectItem key={o.key}>{o.label}</SelectItem>)}
             </Select>
             <Input size="sm" label="Only titles labeled" labelPlacement="outside" placeholder="Any label" value={allowText}
