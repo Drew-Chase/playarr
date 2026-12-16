@@ -120,6 +120,7 @@ macro_rules! test_app {
                         .configure(crate::plex::server_settings::configure)
                         .configure(crate::plex::library_admin::configure)
                         .configure(crate::plex::server_maintenance::configure)
+                        .configure(crate::plex::optimize::configure)
                         .configure(crate::plex::history::configure)
                         .configure(crate::plex::users::configure)
                         .configure(crate::plex::shares::configure)
@@ -4869,4 +4870,55 @@ async fn unmatched_and_duplicate_items_are_listed() {
     }
     assert_eq!(test::call_service(&app, get("/api/libraries/3/cleanup?kind=unmatched", admin_cookie())).await.status(), 400);
     assert_eq!(test::call_service(&app, get("/api/libraries/8/cleanup?kind=unmatched", admin_cookie())).await.status(), 404);
+}
+
+#[actix_rt::test]
+async fn optimized_versions_are_made_and_managed() {
+    let plex = MockServer::start().await;
+    let get = |at: &str, body: Value| Mock::given(method("GET")).and(path(at)).respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": body })));
+    get("/playlists", json!({ "Metadata": [{ "key": "/playlists/90/items" }] })).mount(&plex).await;
+    get("/library/tags", json!({ "Directory": [{ "id": 101, "tag": "Optimized for Mobile" }] })).mount(&plex).await;
+    get("/playlists/90/items", json!({ "Item": [{ "id": 3, "title": "Heat", "targetTagID": 101, "Status": { "itemsCount": 1, "itemsCompleteCount": "1", "state": "complete" } }] })).mount(&plex).await;
+    get("/playlists/90/items/3/items", json!({ "Metadata": [{ "title": "Heat", "Media": [{ "proxyType": 42, "Part": [{ "file": "/m/h.mp4", "size": 5 }] }] }] })).mount(&plex).await;
+    get("/:/prefs", json!({ "Setting": [{ "id": "BackgroundQueueIdlePaused", "value": true }] })).mount(&plex).await;
+    get("/library/sections", json!({ "Directory": [{ "key": "1", "type": "movie", "title": "Movies", "uuid": "u-1", "Location": [{ "id": 4, "path": "/movies" }] }] })).mount(&plex).await;
+    get("/library/metadata/5", json!({ "Metadata": [{ "ratingKey": "5", "type": "movie", "title": "Heat", "librarySectionID": 1 }] })).mount(&plex).await;
+    let put = |at: &str| Mock::given(method("PUT")).and(path(at)).and(header("X-Plex-Token", "admin-token"));
+    let ok = || ResponseTemplate::new(200);
+    put("/playlists/90/items").and(query_param("Item[targetTagID]", "101")).and(query_param("Item[locationID]", "4"))
+        .and(query_param("Item[Location][uri]", "library://u-1/item/%2Flibrary%2Fmetadata%2F5")).respond_with(ok()).expect(1).mount(&plex).await;
+    put("/playlists/90/items").and(query_param("Item[Device][profile]", "Android")).and(query_param("Item[MediaSettings][videoResolution]", "1280x720"))
+        .and(query_param("Item[Policy][scope]", "count")).and(query_param("Item[Policy][value]", "5"))
+        .and(query_param("Item[Location][uri]", "library://u-1/directory/%2Flibrary%2Fsections%2F1%2Fall%3Ftype%3D1")).respond_with(ok()).expect(1).mount(&plex).await;
+    put("/playlists/9/items/2/70/disable").respond_with(ok()).expect(1).mount(&plex).await;
+    put("/playQueues/1/items/4/move").and(query_param("after", "-1")).respond_with(ok()).expect(1).mount(&plex).await;
+    put("/:/prefs").and(query_param("BackgroundQueueIdlePaused", "0")).respond_with(ok()).expect(1).mount(&plex).await;
+    Mock::given(method("DELETE")).and(path("/playlists/90/items/3")).respond_with(ok()).expect(1).mount(&plex).await;
+
+    let app = test_app!(mock_config(&plex.uri(), "admin-token"));
+    let call = |m: Method, uri: &str, body: Value| test::TestRequest::default().method(m).uri(&format!("/api/plex/optimize{uri}")).set_json(body);
+    use actix_web::http::Method;
+    for (m, uri) in [(Method::GET, ""), (Method::POST, ""), (Method::DELETE, "/3"), (Method::PUT, "/paused"), (Method::PUT, "/queue/4/first"), (Method::DELETE, "/queue/9/2/70")] {
+        let body = json!({ "rating_key": "5", "preset": "tv", "paused": true });
+        assert_eq!(test::call_service(&app, call(m, uri, body).cookie(shared_user_cookie()).to_request()).await.status(), 403, "{uri}");
+    }
+    // Nothing is queued: Plex has no queue then
+    let v: Value = test::call_and_read_body_json(&app, call(Method::GET, "", json!(null)).cookie(admin_cookie()).to_request()).await;
+    assert_eq!((&v["paused"], &v["queue"], &v["items"][0]["target"], &v["items"][0]["done"]), (&json!(true), &json!([]), &json!("Optimized for Mobile"), &json!(1)));
+    let v: Value = test::call_and_read_body_json(&app, call(Method::GET, "/3", json!(null)).cookie(admin_cookie()).to_request()).await;
+    assert_eq!(v["size"], 5);
+    for (m, uri, body, status) in [
+        (Method::POST, "", json!({ "rating_key": "5", "preset": "mobile", "folder": 4 }), 200),
+        (Method::POST, "", json!({ "library": "1", "preset": "custom", "device": "Android", "bitrate": 3000, "limit": 5 }), 200),
+        (Method::POST, "", json!({ "rating_key": "5", "preset": "mobile", "folder": 8 }), 400),
+        (Method::POST, "", json!({ "rating_key": "5", "preset": "custom", "device": "Toaster" }), 400),
+        (Method::POST, "", json!({ "preset": "tv" }), 400),
+        (Method::DELETE, "/queue/9/2/70", json!(null), 200),
+        (Method::PUT, "/queue/4/first", json!(null), 200),
+        (Method::PUT, "/paused", json!({ "paused": false }), 200),
+        (Method::DELETE, "/3", json!(null), 200),
+    ] {
+        let name = format!("{m} {uri} {body}");
+        assert_eq!(test::call_service(&app, call(m, uri, body).cookie(admin_cookie()).to_request()).await.status(), status, "{name}");
+    }
 }
