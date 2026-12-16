@@ -199,6 +199,8 @@ export interface PlexMediaItem {
     originallyAvailableAt?: string;
     viewOffset?: number;
     viewCount?: number;
+    /** The signed-in user's own rating, 0–10 (two per star). */
+    userRating?: number;
     parentTitle?: string;
     grandparentTitle?: string;
     parentIndex?: number;

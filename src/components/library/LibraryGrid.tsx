@@ -18,6 +18,7 @@ const SORTS: { key: string; title: string; defaultDirection?: string }[] = [
     {key: "originallyAvailableAt", title: "Release Date", defaultDirection: "desc"},
     {key: "rating", title: "Critic Rating", defaultDirection: "desc"},
     {key: "audienceRating", title: "Audience Rating", defaultDirection: "desc"},
+    {key: "userRating", title: "Your Rating", defaultDirection: "desc"},
     {key: "contentRating", title: "Content Rating"},
     {key: "duration", title: "Duration", defaultDirection: "desc"},
     {key: "addedAt", title: "Date Added", defaultDirection: "desc"},

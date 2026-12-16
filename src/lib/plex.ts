@@ -232,6 +232,9 @@ export const plexApi = {
 
     unscrobble: (id: string) => api.put(`/player/unscrobble/${id}`, undefined, sessionHeaders),
 
+    /** 0.5 to 5 stars, or null to clear the signed-in user's rating. */
+    rate: (id: string, stars: number | null) => api.put(`/player/rate/${id}`, {stars}),
+
     // Send stop signal via sendBeacon (reliable during page unload/SPA navigation)
     sendStopBeacon: (ratingKey: string, key: string, timeMs: number, durationMs: number) => {
         const body = JSON.stringify({

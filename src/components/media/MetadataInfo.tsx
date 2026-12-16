@@ -5,6 +5,8 @@ import type {PlexMediaItem} from "../../lib/types.ts";
 import {formatDuration} from "../../lib/utils.ts";
 import {usePlexLogo} from "../../hooks/usePlexLogo.ts";
 import {DetailTitle} from "./DetailLayout.tsx";
+import StarRating from "./StarRating.tsx";
+import {useAuth} from "../../providers/AuthProvider.tsx";
 
 interface MetadataInfoProps {
     item: PlexMediaItem;
@@ -12,6 +14,8 @@ interface MetadataInfoProps {
 
 export default function MetadataInfo({item}: MetadataInfoProps) {
     const [expanded, setExpanded] = useState(false);
+    // The shared guest account is many people, so it has no rating of its own.
+    const {isGuest} = useAuth();
     // Only movies and shows swap their title for a logo; seasons and episodes keep their own titles
     const hasLogoTitle = item.type === "movie" || item.type === "show";
     const {logoUrl} = usePlexLogo(hasLogoTitle ? item : undefined);
@@ -35,6 +39,12 @@ export default function MetadataInfo({item}: MetadataInfoProps) {
                         <span className="text-default-300">|</span>
                         <Icon icon="mdi:star" width="14" className="text-yellow-500"/>
                         {item.rating.toFixed(1)}/10
+                    </span>
+                )}
+                {!isGuest && (
+                    <span className="flex items-center gap-2 ml-1">
+                        <span className="text-default-300">|</span>
+                        <StarRating item={item}/>
                     </span>
                 )}
                 {item.viewCount && item.viewCount > 0 && (
