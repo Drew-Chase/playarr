@@ -1,0 +1,19 @@
+info:
+  name: "Get the use of Playarr's machine"
+  type: http
+  seq: 1
+
+http:
+  method: GET
+  url: "{{baseUrl}}/host"
+  params:
+    - name: minutes
+      value: "0"
+      type: query
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

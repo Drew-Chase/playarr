@@ -1,0 +1,19 @@
+info:
+  name: "Download a matched release"
+  type: http
+  seq: 19
+
+http:
+  method: POST
+  url: "{{baseUrl}}/indexers/rss/history/:id/grab"
+  params:
+    - name: id
+      value: ""
+      type: path
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

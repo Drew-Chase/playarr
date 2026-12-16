@@ -1,0 +1,15 @@
+info:
+  name: "Check the indexers' feeds now"
+  type: http
+  seq: 16
+
+http:
+  method: POST
+  url: "{{baseUrl}}/indexers/rss/run"
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

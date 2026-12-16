@@ -1,0 +1,32 @@
+info:
+  name: "Send a test message to a target"
+  type: http
+  seq: 3
+
+http:
+  method: POST
+  url: "{{baseUrl}}/notifications/test"
+  body:
+    type: json
+    data: |-
+      {
+        "id": "",
+        "name": "",
+        "enabled": false,
+        "service": "discord",
+        "events": [],
+        "url": "",
+        "secret": "",
+        "recipient": "",
+        "username": "",
+        "sender": "",
+        "port": 0,
+        "security": "tls"
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

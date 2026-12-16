@@ -1,0 +1,23 @@
+info:
+  name: "Save the RSS rules"
+  type: http
+  seq: 15
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/indexers/rss"
+  body:
+    type: json
+    data: |-
+      {
+        "enabled": false,
+        "interval_minutes": 0,
+        "rules": []
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

@@ -1,0 +1,33 @@
+info:
+  name: "Preview what a rule matches"
+  type: http
+  seq: 17
+
+http:
+  method: POST
+  url: "{{baseUrl}}/indexers/rss/preview"
+  body:
+    type: json
+    data: |-
+      {
+        "id": "",
+        "name": "",
+        "enabled": false,
+        "indexers": [],
+        "categories": [],
+        "must_match": "",
+        "must_not_match": "",
+        "min_size_mb": 0,
+        "max_size_mb": 0,
+        "once": false,
+        "category": "",
+        "priority": "",
+        "paused": false
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

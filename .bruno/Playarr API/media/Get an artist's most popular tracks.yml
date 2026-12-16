@@ -1,0 +1,22 @@
+info:
+  name: "Get an artist's most popular tracks"
+  type: http
+  seq: 7
+
+http:
+  method: GET
+  url: "{{baseUrl}}/media/:id/popular"
+  params:
+    - name: id
+      value: ""
+      type: path
+    - name: limit
+      value: "0"
+      type: query
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

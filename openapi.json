@@ -34,6 +34,14 @@
     { "name": "Usenet", "description": "The built-in Usenet downloader: news servers, queue, history and statistics" },
     { "name": "SABnzbd API", "description": "SABnzbd-compatible API for Sonarr, Radarr and Prowlarr, at /sabnzbd/api (API key, no session)" },
     { "name": "Newznab API", "description": "All indexers as one Newznab indexer at /newznab/api, outside /api and authenticated by its own API key" },
+    {
+      "name": "Host",
+      "description": "The machine Playarr runs on: its use, disks and alerts"
+    },
+    {
+      "name": "Notifications",
+      "description": "Where Playarr sends messages about what happens"
+    },
     { "name": "Indexers", "description": "Newznab indexers: settings, unified search and grabbing results. API keys never reach the browser; NZBs are fetched by Playarr." },
     { "name": "Preferences", "description": "The signed-in user's own preferences (library order, pins and hidden libraries in the navigation; Home row order and hidden rows; saved library views), stored on the server so they follow the user. Any signed-in user; nobody can read or change someone else's." }
   ],
@@ -1770,7 +1778,7 @@
       "post": {
         "tags": ["Playlists"],
         "operationId": "createPlaylist",
-        "summary": "Create a video playlist seeded with items",
+        "summary": "Create a playlist seeded with items",
         "description": "Runs with the signed-in user's Plex token: the playlist belongs to that user. Plex needs at least one item to create a non-smart playlist; a show or season adds its episodes.",
         "requestBody": {
           "required": true,
@@ -1780,6 +1788,14 @@
                 "type": "object",
                 "properties": {
                   "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "video",
+                      "audio"
+                    ],
+                    "default": "video"
+                  },
                   "ratingKeys": { "type": "array", "items": { "type": "string" }, "minItems": 1 }
                 },
                 "required": ["title", "ratingKeys"]
@@ -9590,6 +9606,1355 @@
           },
           "429": {
             "description": "t=get: the indexer's grab limit is reached"
+          }
+        }
+      }
+    },
+    "/indexers/rss": {
+      "get": {
+        "tags": [
+          "Indexers"
+        ],
+        "operationId": "getRss",
+        "summary": "Get the RSS rules and the last sync (needs the settings.manage permission)",
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "interval_minutes": {
+                      "type": "integer",
+                      "description": "10 to 1440"
+                    },
+                    "rules": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "indexers": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "categories": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer"
+                            }
+                          },
+                          "must_match": {
+                            "type": "string",
+                            "description": "Regular expression on the release's name, ignoring case"
+                          },
+                          "must_not_match": {
+                            "type": "string"
+                          },
+                          "min_size_mb": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "max_size_mb": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "once": {
+                            "type": "boolean",
+                            "description": "Only the first release of each episode or movie"
+                          },
+                          "category": {
+                            "type": "string",
+                            "description": "The downloader's category"
+                          },
+                          "priority": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "paused": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "last_run": {
+                      "type": "object",
+                      "properties": {
+                        "at": {
+                          "type": "integer",
+                          "nullable": true
+                        },
+                        "next_at": {
+                          "type": "integer",
+                          "nullable": true
+                        },
+                        "running": {
+                          "type": "boolean"
+                        },
+                        "checked": {
+                          "type": "integer"
+                        },
+                        "grabbed": {
+                          "type": "integer"
+                        },
+                        "indexers": {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Indexers"
+        ],
+        "operationId": "updateRss",
+        "summary": "Save the RSS rules (needs the settings.manage permission)",
+        "description": "Rules are tried in order; the first that matches a release decides.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "interval_minutes": {
+                    "type": "integer",
+                    "description": "10 to 1440"
+                  },
+                  "rules": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "indexers": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "categories": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer"
+                          }
+                        },
+                        "must_match": {
+                          "type": "string",
+                          "description": "Regular expression on the release's name, ignoring case"
+                        },
+                        "must_not_match": {
+                          "type": "string"
+                        },
+                        "min_size_mb": {
+                          "type": "integer",
+                          "nullable": true
+                        },
+                        "max_size_mb": {
+                          "type": "integer",
+                          "nullable": true
+                        },
+                        "once": {
+                          "type": "boolean",
+                          "description": "Only the first release of each episode or movie"
+                        },
+                        "category": {
+                          "type": "string",
+                          "description": "The downloader's category"
+                        },
+                        "priority": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "paused": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "interval_minutes": {
+                      "type": "integer",
+                      "description": "10 to 1440"
+                    },
+                    "rules": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "indexers": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "categories": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer"
+                            }
+                          },
+                          "must_match": {
+                            "type": "string",
+                            "description": "Regular expression on the release's name, ignoring case"
+                          },
+                          "must_not_match": {
+                            "type": "string"
+                          },
+                          "min_size_mb": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "max_size_mb": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "once": {
+                            "type": "boolean",
+                            "description": "Only the first release of each episode or movie"
+                          },
+                          "category": {
+                            "type": "string",
+                            "description": "The downloader's category"
+                          },
+                          "priority": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "paused": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "last_run": {
+                      "type": "object",
+                      "properties": {
+                        "at": {
+                          "type": "integer",
+                          "nullable": true
+                        },
+                        "next_at": {
+                          "type": "integer",
+                          "nullable": true
+                        },
+                        "running": {
+                          "type": "boolean"
+                        },
+                        "checked": {
+                          "type": "integer"
+                        },
+                        "grabbed": {
+                          "type": "integer"
+                        },
+                        "indexers": {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not valid"
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/indexers/rss/run": {
+      "post": {
+        "tags": [
+          "Indexers"
+        ],
+        "operationId": "runRss",
+        "summary": "Check the indexers' feeds now (needs the settings.manage permission)",
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "interval_minutes": {
+                      "type": "integer",
+                      "description": "10 to 1440"
+                    },
+                    "rules": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "indexers": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "categories": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer"
+                            }
+                          },
+                          "must_match": {
+                            "type": "string",
+                            "description": "Regular expression on the release's name, ignoring case"
+                          },
+                          "must_not_match": {
+                            "type": "string"
+                          },
+                          "min_size_mb": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "max_size_mb": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "once": {
+                            "type": "boolean",
+                            "description": "Only the first release of each episode or movie"
+                          },
+                          "category": {
+                            "type": "string",
+                            "description": "The downloader's category"
+                          },
+                          "priority": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "paused": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "last_run": {
+                      "type": "object",
+                      "properties": {
+                        "at": {
+                          "type": "integer",
+                          "nullable": true
+                        },
+                        "next_at": {
+                          "type": "integer",
+                          "nullable": true
+                        },
+                        "running": {
+                          "type": "boolean"
+                        },
+                        "checked": {
+                          "type": "integer"
+                        },
+                        "grabbed": {
+                          "type": "integer"
+                        },
+                        "indexers": {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/indexers/rss/preview": {
+      "post": {
+        "tags": [
+          "Indexers"
+        ],
+        "operationId": "previewRssRule",
+        "summary": "Preview what a rule matches (needs the settings.manage permission)",
+        "description": "In the feeds as they are now. Downloads nothing.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "indexers": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "categories": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  },
+                  "must_match": {
+                    "type": "string",
+                    "description": "Regular expression on the release's name, ignoring case"
+                  },
+                  "must_not_match": {
+                    "type": "string"
+                  },
+                  "min_size_mb": {
+                    "type": "integer",
+                    "nullable": true
+                  },
+                  "max_size_mb": {
+                    "type": "integer",
+                    "nullable": true
+                  },
+                  "once": {
+                    "type": "boolean",
+                    "description": "Only the first release of each episode or movie"
+                  },
+                  "category": {
+                    "type": "string",
+                    "description": "The downloader's category"
+                  },
+                  "priority": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "paused": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "checked": {
+                      "type": "integer"
+                    },
+                    "matches": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "indexers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not valid"
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/indexers/rss/history": {
+      "get": {
+        "tags": [
+          "Indexers"
+        ],
+        "operationId": "getRssHistory",
+        "summary": "List what the RSS rules matched (needs the settings.manage permission)",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "1 to 500, 100 by default",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/indexers/rss/history/{id}/grab": {
+      "post": {
+        "tags": [
+          "Indexers"
+        ],
+        "operationId": "grabRssRelease",
+        "summary": "Download a matched release (needs the settings.manage permission)",
+        "description": "Also needs downloads.manage.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Release id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/host": {
+      "get": {
+        "tags": [
+          "Host"
+        ],
+        "operationId": "getHost",
+        "summary": "Get the use of Playarr's machine (needs the dashboard.view permission)",
+        "parameters": [
+          {
+            "name": "minutes",
+            "in": "query",
+            "required": false,
+            "description": "How far back the samples go, 1 to 60",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "machine": {
+                      "type": "object"
+                    },
+                    "uptime": {
+                      "type": "integer"
+                    },
+                    "samples": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "integer"
+                          },
+                          "cpu": {
+                            "type": "number"
+                          },
+                          "process_cpu": {
+                            "type": "number"
+                          },
+                          "memory": {
+                            "type": "number"
+                          },
+                          "process_memory": {
+                            "type": "number"
+                          },
+                          "received": {
+                            "type": "number"
+                          },
+                          "sent": {
+                            "type": "number"
+                          }
+                        }
+                      }
+                    },
+                    "volumes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "free": {
+                            "type": "integer"
+                          },
+                          "total": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "folders": {
+                            "type": "array",
+                            "items": {
+                              "type": "object"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "alerts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "thresholds": {
+                      "type": "object",
+                      "properties": {
+                        "disk_free_gb": {
+                          "type": "integer"
+                        },
+                        "disk_free_percent": {
+                          "type": "integer"
+                        },
+                        "cpu_percent": {
+                          "type": "integer"
+                        },
+                        "memory_percent": {
+                          "type": "integer"
+                        },
+                        "minutes": {
+                          "type": "integer",
+                          "description": "How long the processor and memory must stay high"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/host/thresholds": {
+      "put": {
+        "tags": [
+          "Host"
+        ],
+        "operationId": "setHostThresholds",
+        "summary": "Set when the machine raises an alert (needs the settings.manage permission)",
+        "description": "0 turns one off.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "disk_free_gb": {
+                    "type": "integer"
+                  },
+                  "disk_free_percent": {
+                    "type": "integer"
+                  },
+                  "cpu_percent": {
+                    "type": "integer"
+                  },
+                  "memory_percent": {
+                    "type": "integer"
+                  },
+                  "minutes": {
+                    "type": "integer",
+                    "description": "How long the processor and memory must stay high"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "disk_free_gb": {
+                      "type": "integer"
+                    },
+                    "disk_free_percent": {
+                      "type": "integer"
+                    },
+                    "cpu_percent": {
+                      "type": "integer"
+                    },
+                    "memory_percent": {
+                      "type": "integer"
+                    },
+                    "minutes": {
+                      "type": "integer",
+                      "description": "How long the processor and memory must stay high"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not valid"
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/notifications": {
+      "get": {
+        "tags": [
+          "Notifications"
+        ],
+        "operationId": "getNotifications",
+        "summary": "List the notification targets and events (needs the settings.manage permission)",
+        "description": "Secrets are never returned; has_url and has_secret tell whether there is one.",
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "targets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "service": {
+                            "type": "string",
+                            "enum": [
+                              "discord",
+                              "slack",
+                              "telegram",
+                              "ntfy",
+                              "gotify",
+                              "email",
+                              "webhook"
+                            ]
+                          },
+                          "events": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "url": {
+                            "type": "string",
+                            "description": "The webhook's address, the server's, or the mail server's name"
+                          },
+                          "secret": {
+                            "type": "string",
+                            "description": "Token, SMTP password or Authorization header"
+                          },
+                          "recipient": {
+                            "type": "string",
+                            "description": "Telegram chat id, ntfy topic, or email addresses"
+                          },
+                          "username": {
+                            "type": "string"
+                          },
+                          "sender": {
+                            "type": "string"
+                          },
+                          "port": {
+                            "type": "integer"
+                          },
+                          "security": {
+                            "type": "string",
+                            "enum": [
+                              "tls",
+                              "starttls",
+                              "none"
+                            ]
+                          },
+                          "has_url": {
+                            "type": "boolean"
+                          },
+                          "has_secret": {
+                            "type": "boolean"
+                          },
+                          "last": {
+                            "type": "object",
+                            "nullable": true
+                          }
+                        }
+                      }
+                    },
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string"
+                          },
+                          "group": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Notifications"
+        ],
+        "operationId": "updateNotifications",
+        "summary": "Replace the notification targets (needs the settings.manage permission)",
+        "description": "Secrets left empty keep their saved value.",
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "targets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "service": {
+                            "type": "string",
+                            "enum": [
+                              "discord",
+                              "slack",
+                              "telegram",
+                              "ntfy",
+                              "gotify",
+                              "email",
+                              "webhook"
+                            ]
+                          },
+                          "events": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "url": {
+                            "type": "string",
+                            "description": "The webhook's address, the server's, or the mail server's name"
+                          },
+                          "secret": {
+                            "type": "string",
+                            "description": "Token, SMTP password or Authorization header"
+                          },
+                          "recipient": {
+                            "type": "string",
+                            "description": "Telegram chat id, ntfy topic, or email addresses"
+                          },
+                          "username": {
+                            "type": "string"
+                          },
+                          "sender": {
+                            "type": "string"
+                          },
+                          "port": {
+                            "type": "integer"
+                          },
+                          "security": {
+                            "type": "string",
+                            "enum": [
+                              "tls",
+                              "starttls",
+                              "none"
+                            ]
+                          },
+                          "has_url": {
+                            "type": "boolean"
+                          },
+                          "has_secret": {
+                            "type": "boolean"
+                          },
+                          "last": {
+                            "type": "object",
+                            "nullable": true
+                          }
+                        }
+                      }
+                    },
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string"
+                          },
+                          "group": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not valid"
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "service": {
+                      "type": "string",
+                      "enum": [
+                        "discord",
+                        "slack",
+                        "telegram",
+                        "ntfy",
+                        "gotify",
+                        "email",
+                        "webhook"
+                      ]
+                    },
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "url": {
+                      "type": "string",
+                      "description": "The webhook's address, the server's, or the mail server's name"
+                    },
+                    "secret": {
+                      "type": "string",
+                      "description": "Token, SMTP password or Authorization header"
+                    },
+                    "recipient": {
+                      "type": "string",
+                      "description": "Telegram chat id, ntfy topic, or email addresses"
+                    },
+                    "username": {
+                      "type": "string"
+                    },
+                    "sender": {
+                      "type": "string"
+                    },
+                    "port": {
+                      "type": "integer"
+                    },
+                    "security": {
+                      "type": "string",
+                      "enum": [
+                        "tls",
+                        "starttls",
+                        "none"
+                      ]
+                    }
+                  }
+                }
+              },
+              "example": []
+            }
+          }
+        }
+      }
+    },
+    "/notifications/test": {
+      "post": {
+        "tags": [
+          "Notifications"
+        ],
+        "operationId": "testNotification",
+        "summary": "Send a test message to a target (needs the settings.manage permission)",
+        "description": "With the settings given, saved or not.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "service": {
+                    "type": "string",
+                    "enum": [
+                      "discord",
+                      "slack",
+                      "telegram",
+                      "ntfy",
+                      "gotify",
+                      "email",
+                      "webhook"
+                    ]
+                  },
+                  "events": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "url": {
+                    "type": "string",
+                    "description": "The webhook's address, the server's, or the mail server's name"
+                  },
+                  "secret": {
+                    "type": "string",
+                    "description": "Token, SMTP password or Authorization header"
+                  },
+                  "recipient": {
+                    "type": "string",
+                    "description": "Telegram chat id, ntfy topic, or email addresses"
+                  },
+                  "username": {
+                    "type": "string"
+                  },
+                  "sender": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "security": {
+                    "type": "string",
+                    "enum": [
+                      "tls",
+                      "starttls",
+                      "none"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not valid"
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/media/{id}/popular": {
+      "get": {
+        "tags": [
+          "Media"
+        ],
+        "operationId": "getPopularTracks",
+        "summary": "Get an artist's most popular tracks",
+        "description": "Best known first. Empty for artists Plex couldn't match.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The artist's rating key",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "1 to 100, 10 by default",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not an artist"
+          }
+        }
+      }
+    },
+    "/media/{id}/audio": {
+      "get": {
+        "tags": [
+          "Media"
+        ],
+        "operationId": "getTrackStream",
+        "summary": "Get a track as an HLS stream",
+        "description": "For files the browser can't play; others play from /media/stream-proxy. Read with the listener's own access.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The track's rating key",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "url": {
+                      "type": "string"
+                    },
+                    "session": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a track"
+          }
+        }
+      }
+    },
+    "/media/music-transcode/{path}": {
+      "get": {
+        "tags": [
+          "Media"
+        ],
+        "operationId": "proxyMusicTranscode",
+        "summary": "Get a file of a music stream",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "path",
+            "required": true,
+            "description": "Under session/",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A playlist or a segment"
+          },
+          "400": {
+            "description": "Not valid"
           }
         }
       }
