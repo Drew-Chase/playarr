@@ -33,6 +33,7 @@ pub struct Work {
     pub message_id: String,
     /// Servers that already said they don't have it.
     pub tried: u64,
+    pub bytes: u64,
 }
 
 enum WriterMsg {
@@ -110,7 +111,6 @@ impl Usenet {
 
     async fn supervise(&self) {
         let mut tick = tokio::time::interval(Duration::from_secs(1));
-        let mut flushed: HashMap<String, (u64, u64)> = HashMap::new();
         let mut since_stats = 0u32;
         let mut ticks = 0u32;
         loop {
@@ -119,8 +119,9 @@ impl Usenet {
                 self.check_disk().await;
             }
             ticks = ticks.wrapping_add(1);
-            let enabled = self.usenet_config().enabled;
-            if enabled {
+            let cfg = self.usenet_config();
+            self.follow_schedule(&cfg);
+            if cfg.enabled {
                 for pool in self.servers().iter() {
                     let want = pool.config.connections.clamp(1, 100);
                     let key = pool_key(pool);
@@ -144,7 +145,7 @@ impl Usenet {
             since_stats += 1;
             if since_stats >= 60 {
                 since_stats = 0;
-                self.save_server_stats(&mut flushed).await;
+                self.save_server_stats().await;
             }
         }
     }
@@ -327,7 +328,12 @@ impl Usenet {
             let batch = self.pick(
                 &servers,
                 index,
-                pool.config.pipelining.clamp(1, 16) as usize,
+                // One at a time under a limit, which keeps the speed even
+                if self.limits.limiter.rate() > 0 {
+                    1
+                } else {
+                    pool.config.pipelining.clamp(1, 16) as usize
+                },
             );
             if batch.is_empty() {
                 tokio::select! {
@@ -336,6 +342,8 @@ impl Usenet {
                 }
                 continue;
             }
+            let bytes = batch.iter().map(|w| w.bytes).sum();
+            self.limits.limiter.take(bytes).await;
             let mut conn = match pool.get().await {
                 Ok(c) => c,
                 Err(_) => {
@@ -388,7 +396,7 @@ impl Usenet {
         let me = &servers[s];
         let available: Vec<bool> = servers
             .iter()
-            .map(|p| !(p.backing_off() && p.config.optional))
+            .map(|p| !(p.backing_off() && p.config.optional || p.over_quota()))
             .collect();
         let primary = servers
             .iter()
@@ -416,7 +424,7 @@ impl Usenet {
 
         let mut out = Vec::new();
         // Even force priority waits for disk space
-        if self.disk.low().is_some() {
+        if self.disk.low().is_some() || me.over_quota() || all_bits == 0 {
             return out;
         }
         let reserve = self.disk.reserve();
@@ -457,6 +465,7 @@ impl Usenet {
                         segment: r.segment,
                         message_id: f.nzb.segments[r.segment].message_id.clone(),
                         tried: r.tried,
+                        bytes: f.nzb.segments[r.segment].bytes,
                     });
                 } else {
                     k += 1;
@@ -491,6 +500,7 @@ impl Usenet {
                             segment: si,
                             message_id: f.nzb.segments[si].message_id.clone(),
                             tried: 0,
+                            bytes: f.nzb.segments[si].bytes,
                         });
                     }
                     if out.len() >= max {
@@ -741,47 +751,6 @@ impl Usenet {
             .unwrap_or(false);
         if sent {
             let _ = tokio::time::timeout(Duration::from_secs(30), rx).await;
-        }
-    }
-
-    /// Add each server's transfer since the last save to today's totals.
-    async fn save_server_stats(&self, flushed: &mut HashMap<String, (u64, u64)>) {
-        let day = chrono::Utc::now().format("%Y-%m-%d").to_string();
-        let mut rows = Vec::new();
-        for pool in self.servers().iter() {
-            let bytes = pool.counters.bytes.load(Ordering::Relaxed);
-            let articles = pool.counters.articles.load(Ordering::Relaxed);
-            let (pb, pa) = flushed.get(&pool.config.id).copied().unwrap_or((0, 0));
-            // Counters restart with a new pool after a settings change.
-            let (db, da) = if bytes < pb {
-                (bytes, articles)
-            } else {
-                (bytes - pb, articles.saturating_sub(pa))
-            };
-            flushed.insert(pool.config.id.clone(), (bytes, articles));
-            if db > 0 {
-                rows.push((pool.config.id.clone(), db as i64, da as i64));
-            }
-        }
-        if rows.is_empty() {
-            return;
-        }
-        let result = self
-            .db
-            .write(move |c| {
-                let tx = c.transaction()?;
-                for (id, bytes, articles) in rows {
-                    tx.execute(
-                        "INSERT INTO usenet_server_stats (server_id, day, bytes, articles) VALUES (?1, ?2, ?3, ?4)
-                         ON CONFLICT (server_id, day) DO UPDATE SET bytes = bytes + ?3, articles = articles + ?4",
-                        rusqlite::params![id, day, bytes, articles],
-                    )?;
-                }
-                tx.commit()
-            })
-            .await;
-        if let Err(e) = result {
-            warn!("Saving news server statistics failed: {e}");
         }
     }
 }

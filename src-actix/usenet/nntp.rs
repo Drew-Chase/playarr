@@ -311,6 +311,9 @@ pub mod test_server {
             optional: false,
             enabled: true,
             pipelining: 2,
+            quota_gb: 0,
+            quota_period: Default::default(),
+            quota_reset_day: 1,
         }
     }
 

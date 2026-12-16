@@ -20,8 +20,9 @@ use serde_json::{Value, json};
 use super::Usenet;
 use super::endpoints::read_multipart;
 use super::jobs::QueueJob;
+use super::limits::LimitStatus;
 use super::queue::{JobStatus, NewJob};
-use crate::config::models::UsenetPriority;
+use crate::config::models::{LimitUnit, SpeedLimit, UsenetPriority};
 
 /// The SABnzbd version reported; Sonarr and Radarr need 0.7 or newer and
 /// enable features by version.
@@ -97,6 +98,41 @@ fn history_status(s: JobStatus) -> &'static str {
         JobStatus::Running => "Running",
         _ => "Queued",
     }
+}
+
+/// The limit as a percentage of the line, as SABnzbd reports it.
+fn limit_percent(limit: &LimitStatus) -> String {
+    if limit.bytes == 0 || limit.line_speed <= 0.0 {
+        return "100".into();
+    }
+    let percent = limit.bytes as f64 / (limit.line_speed * 1024.0 * 1024.0) * 100.0;
+    format!("{}", percent.round().clamp(1.0, 100.0))
+}
+
+/// SABnzbd's limit: a percentage, or bytes per second with a K or M.
+/// Nothing or 0 means no limit.
+fn parse_limit(value: &str) -> Option<SpeedLimit> {
+    let value = value.trim().to_uppercase();
+    let (number, mbs) = match value.strip_suffix(['K', 'M']) {
+        Some(n) if value.ends_with('K') => (n, Some(1.0 / 1024.0)),
+        Some(n) => (n, Some(1.0)),
+        None => (value.trim_end_matches('%'), None),
+    };
+    let number: f64 = if number.is_empty() {
+        0.0
+    } else {
+        number.trim().parse().ok()?
+    };
+    Some(match mbs {
+        Some(scale) => SpeedLimit {
+            value: number * scale,
+            unit: LimitUnit::Mbs,
+        },
+        None => SpeedLimit {
+            value: if number == 0.0 { 100.0 } else { number },
+            unit: LimitUnit::Percent,
+        },
+    })
 }
 
 fn queue_slot(j: &QueueJob, index: usize) -> Value {
@@ -225,6 +261,7 @@ impl Usenet {
             .take(limit)
             .map(|(i, j)| queue_slot(j, i))
             .collect();
+        let speed_limit = self.limit_status();
         let downloading = visible.iter().any(|j| j.status == JobStatus::Downloading);
         json!({
             "queue": {
@@ -232,8 +269,8 @@ impl Usenet {
                 "paused": paused,
                 "speed": format!("{} ", size_text(speed).replace(" B", "").replace(".0", "")),
                 "kbpersec": format!("{:.2}", speed as f64 / 1024.0),
-                "speedlimit": "100",
-                "speedlimit_abs": "",
+                "speedlimit": limit_percent(&speed_limit),
+                "speedlimit_abs": if speed_limit.bytes > 0 { speed_limit.bytes.to_string() } else { String::new() },
                 "mb": mb(total),
                 "mbleft": mb(left),
                 "size": size_text(total),
@@ -431,6 +468,13 @@ impl Usenet {
                 }}))
             }
             "warnings" => ok(json!({ "warnings": [] })),
+            "config" if name == "speedlimit" => {
+                match parse_limit(&value).map(|l| self.set_limit(l)) {
+                    Some(Ok(())) => ok(json!({ "status": true })),
+                    Some(Err(e)) => error(&e.to_string()),
+                    None => error("Not a speed limit"),
+                }
+            }
             "server_stats" => {
                 let servers: serde_json::Map<String, Value> = self
                     .servers()
@@ -643,6 +687,19 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 mod tests {
     use super::*;
     use actix_web::{App, test as http};
+
+    #[test]
+    fn speed_limits_in_sabnzbds_forms() {
+        let is = |text: &str, value: f64, unit: LimitUnit| {
+            assert_eq!(parse_limit(text), Some(SpeedLimit { value, unit }), "{text}");
+        };
+        is("50", 50.0, LimitUnit::Percent);
+        is("0", 100.0, LimitUnit::Percent);
+        is("", 100.0, LimitUnit::Percent);
+        is("4M", 4.0, LimitUnit::Mbs);
+        is("512k", 0.5, LimitUnit::Mbs);
+        assert_eq!(parse_limit("fast"), None);
+    }
 
     #[test]
     fn formats() {

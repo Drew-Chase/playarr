@@ -114,7 +114,13 @@ impl Usenet {
             return;
         };
 
-        let servers = self.servers();
+        // A server whose quota is used up can't send what it has
+        let servers: Vec<_> = self
+            .servers()
+            .iter()
+            .filter(|s| !s.over_quota())
+            .cloned()
+            .collect();
         let mut missing = 0usize;
         let mut checked = 0usize;
         let mut unreachable = false;

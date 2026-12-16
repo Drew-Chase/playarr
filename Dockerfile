@@ -26,7 +26,8 @@ ENV PLAYARR_PORT=3698
 ENV PLAYARR_CONFIG_DIR=/config
 # The built-in Usenet downloader repairs with par2 (par2cmdline) and extracts with 7-Zip,
 # which also reads RAR (UnRAR itself is not GPL-compatible, so it is never linked in).
-RUN apk add --no-cache par2cmdline 7zip
+# tzdata lets TZ set the time zone the downloader's schedule goes by.
+RUN apk add --no-cache par2cmdline 7zip tzdata
 RUN mkdir -p /app /config && chown 568:568 /config
 COPY --from=builder /build/target/release/playarr /app/playarr
 RUN chmod +x /app/playarr

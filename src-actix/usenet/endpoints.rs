@@ -88,7 +88,8 @@ async fn get_queue(req: HttpRequest, usenet: web::Data<Usenet>) -> Result<impl R
     Ok(HttpResponse::Ok().json(serde_json::json!({
         "enabled": enabled,
         "paused": paused,
-        "hold": usenet.disk.low(),
+        "hold": usenet.disk.low().or_else(|| usenet.quotas_used_up()),
+        "limit": usenet.limit_status(),
         "speed": usenet.current_speed(),
         "jobs": jobs,
     })))

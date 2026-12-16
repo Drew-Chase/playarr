@@ -26,6 +26,10 @@ pub struct ServerCounters {
     pub articles: AtomicU64,
     pub missing: AtomicU64,
     pub errors: AtomicU64,
+    /// The four above as last written to the statistics.
+    pub saved: [AtomicU64; 4],
+    /// Bytes of the current quota period in the statistics.
+    pub period: AtomicU64,
 }
 
 #[derive(Default)]
@@ -41,7 +45,7 @@ pub struct ServerPool {
     permits: Arc<Semaphore>,
     idle: Mutex<Vec<(NntpConnection, Instant)>>,
     backoff: Mutex<Backoff>,
-    pub counters: ServerCounters,
+    pub counters: Arc<ServerCounters>,
 }
 
 /// What the UI shows about a server.
@@ -62,6 +66,7 @@ pub struct ServerStatus {
     pub last_error: Option<String>,
     /// Seconds until the next connection attempt while backing off.
     pub retry_in: Option<u64>,
+    pub quota: Option<super::usage::QuotaStatus>,
 }
 
 /// A connection checked out of a pool. Dropping it returns it to the pool
@@ -94,14 +99,15 @@ impl Drop for PooledConnection {
 }
 
 impl ServerPool {
-    pub fn new(config: NewsServerConfig) -> Arc<Self> {
+    /// `counters` are those of an earlier pool for the same server, if any.
+    pub fn new(config: NewsServerConfig, counters: Arc<ServerCounters>) -> Arc<Self> {
         let connections = config.connections.clamp(1, 100) as usize;
         Arc::new(Self {
             config,
             permits: Arc::new(Semaphore::new(connections)),
             idle: Mutex::new(Vec::new()),
             backoff: Mutex::new(Backoff::default()),
-            counters: ServerCounters::default(),
+            counters,
         })
     }
 
@@ -220,6 +226,7 @@ impl ServerPool {
             available: retry_in.is_none(),
             last_error,
             retry_in,
+            quota: self.quota(),
         }
     }
 }
@@ -242,7 +249,7 @@ mod tests {
     #[tokio::test]
     async fn reuses_connections_and_backs_off_after_a_failure() {
         let srv = test_server::start(HashMap::new(), None).await;
-        let pool = ServerPool::new(test_server::config(srv.port));
+        let pool = ServerPool::new(test_server::config(srv.port), Arc::default());
         {
             let mut c = pool.get().await.unwrap();
             c.get().date().await.unwrap();
@@ -254,7 +261,7 @@ mod tests {
         assert_eq!(pool.status().idle, 0, "discarded connections are dropped");
 
         // Nothing listens on port 1.
-        let dead = ServerPool::new(test_server::config(1));
+        let dead = ServerPool::new(test_server::config(1), Arc::default());
         assert!(dead.get().await.is_err());
         assert!(dead.backing_off());
         assert!(!dead.status().available);

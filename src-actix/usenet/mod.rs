@@ -9,6 +9,8 @@
 //! - `script`: runs scripts after a job, as SABnzbd does
 //! - `folders`: free space, permissions, leftovers, and whether Sonarr and
 //!   Radarr can read the finished folder
+//! - `limits`: the speed limit and its schedule
+//! - `usage`: bytes per server and day, and quotas
 //! - `settings`: servers, categories, folders and post-processing (in
 //!   `config.toml`, secrets redacted)
 //! - `endpoints`: `/api/usenet/...` for the UI
@@ -20,6 +22,7 @@ pub mod engine;
 pub mod failure;
 pub mod folders;
 pub mod jobs;
+pub mod limits;
 pub mod nntp;
 pub mod nzb;
 pub mod par2;
@@ -32,6 +35,7 @@ pub mod settings;
 #[cfg(test)]
 mod tests;
 pub mod unpack;
+pub mod usage;
 pub mod yenc;
 
 use std::collections::VecDeque;
@@ -125,6 +129,9 @@ pub struct Usenet {
     /// par2 progress of jobs being verified or repaired.
     pub(crate) par2: Arc<Mutex<std::collections::HashMap<String, par2::Par2Status>>>,
     pub(crate) disk: Arc<folders::Disk>,
+    pub(crate) limits: Arc<limits::Limits>,
+    /// One save of the server statistics at a time.
+    pub(crate) stats_lock: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Usenet {
@@ -136,6 +143,8 @@ impl Usenet {
         let usenet = Self {
             engine: Arc::new(engine::Engine::new(cache_mb)),
             disk: Arc::default(),
+            limits: Arc::default(),
+            stats_lock: Arc::default(),
             par2: Arc::new(Mutex::new(std::collections::HashMap::new())),
             config,
             db,
@@ -179,6 +188,8 @@ impl Usenet {
         });
         let this = self.clone();
         actix_web::rt::spawn(jobs::watch_folder(this));
+        self.reset_limits();
+        self.load_quotas().await;
         self.start_engine();
         Ok(())
     }
@@ -267,7 +278,14 @@ impl Usenet {
                     .iter()
                     .find(|p| p.config == s)
                     .cloned()
-                    .unwrap_or_else(|| ServerPool::new(s))
+                    .unwrap_or_else(|| {
+                        let counters = current
+                            .iter()
+                            .find(|p| p.config.id == s.id)
+                            .map(|p| p.counters.clone())
+                            .unwrap_or_default();
+                        ServerPool::new(s, counters)
+                    })
             })
             .collect();
         next.sort_by_key(|p| p.config.priority);
@@ -290,6 +308,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
         web::scope("/usenet")
             .configure(settings::configure)
             .configure(endpoints::configure)
-            .configure(folders::configure),
+            .configure(folders::configure)
+            .configure(limits::configure),
     );
 }

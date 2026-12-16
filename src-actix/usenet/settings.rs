@@ -7,7 +7,10 @@ use serde::{Deserialize, Serialize};
 
 use super::Usenet;
 use super::pool;
-use crate::config::models::{NewsServerConfig, PostProcessingConfig, UsenetCategory, UsenetConfig};
+use crate::config::models::{
+    NewsServerConfig, PostProcessingConfig, QuotaPeriod, ScheduleEntry, SpeedLimit, UsenetCategory,
+    UsenetConfig,
+};
 use crate::config::save_config;
 use crate::http_error::{Error, Result};
 use crate::users::{self, Permission};
@@ -27,6 +30,9 @@ pub struct RedactedNewsServer {
     pub optional: bool,
     pub enabled: bool,
     pub pipelining: u32,
+    pub quota_gb: u32,
+    pub quota_period: QuotaPeriod,
+    pub quota_reset_day: u32,
 }
 
 #[derive(Debug, Serialize)]
@@ -41,6 +47,11 @@ pub struct RedactedUsenetSettings {
     pub article_cache_mb: u64,
     pub min_free_gb: u32,
     pub permissions: String,
+    pub line_speed: f64,
+    pub speed_limit: SpeedLimit,
+    pub schedule: Vec<ScheduleEntry>,
+    /// The server's clock, which the schedule goes by.
+    pub server_time: String,
     pub post: PostProcessingConfig,
 }
 
@@ -64,6 +75,9 @@ pub fn redact(cfg: &UsenetConfig) -> RedactedUsenetSettings {
                 optional: s.optional,
                 enabled: s.enabled,
                 pipelining: s.pipelining,
+                quota_gb: s.quota_gb,
+                quota_period: s.quota_period,
+                quota_reset_day: s.quota_reset_day,
             })
             .collect(),
         categories: cfg.categories.clone(),
@@ -74,6 +88,10 @@ pub fn redact(cfg: &UsenetConfig) -> RedactedUsenetSettings {
         article_cache_mb: cfg.article_cache_mb,
         min_free_gb: cfg.min_free_gb,
         permissions: cfg.permissions.clone(),
+        line_speed: cfg.line_speed,
+        speed_limit: cfg.speed_limit,
+        schedule: cfg.schedule.clone(),
+        server_time: chrono::Local::now().to_rfc3339(),
         post: cfg.post.clone(),
     }
 }
@@ -99,6 +117,12 @@ pub struct UsenetSettingsUpdate {
     pub min_free_gb: Option<u32>,
     #[serde(default)]
     pub permissions: Option<String>,
+    #[serde(default)]
+    pub line_speed: Option<f64>,
+    #[serde(default)]
+    pub speed_limit: Option<SpeedLimit>,
+    #[serde(default)]
+    pub schedule: Option<Vec<ScheduleEntry>>,
     #[serde(default)]
     pub post: Option<PostProcessingConfig>,
 }
@@ -160,6 +184,14 @@ fn validate(update: &UsenetSettingsUpdate) -> Result<()> {
             "Permissions are three or four octal digits, such as 775".into(),
         ));
     }
+    if update.speed_limit.is_some_and(|l| !l.valid())
+        || update.line_speed.is_some_and(|s| !(0.0..=100_000.0).contains(&s))
+    {
+        return Err(Error::BadRequest("Speeds can't be negative".into()));
+    }
+    if let Some(schedule) = &update.schedule {
+        super::limits::check_schedule(schedule)?;
+    }
     if update.enabled && update.complete_dir.trim().is_empty() {
         return Err(Error::BadRequest(
             "Choose a folder for completed downloads".into(),
@@ -191,7 +223,7 @@ async fn update_settings(
     users::require(&req, Permission::SettingsManage).await?;
     let update = body.into_inner();
     validate(&update)?;
-    let redacted = {
+    let (redacted, limits_changed) = {
         let mut cfg = usenet
             .config
             .write()
@@ -211,16 +243,27 @@ async fn update_settings(
                 .clamp(16, 4096),
             min_free_gb: update.min_free_gb.unwrap_or(saved.min_free_gb),
             permissions: update.permissions.map_or(saved.permissions, |p| p.trim().to_string()),
+            line_speed: update.line_speed.unwrap_or(saved.line_speed),
+            speed_limit: update.speed_limit.unwrap_or(saved.speed_limit),
+            schedule: update.schedule.unwrap_or(saved.schedule),
             post: update.post.unwrap_or(saved.post),
         };
         if next.enabled && next.api_key.is_empty() {
             next.api_key = new_api_key();
         }
+        let changed = next.line_speed != cfg.usenet.line_speed
+            || next.speed_limit != cfg.usenet.speed_limit
+            || next.schedule != cfg.usenet.schedule;
         cfg.usenet = next;
         save_config(&cfg)?;
-        redact(&cfg.usenet)
+        (redact(&cfg.usenet), changed)
     };
+    usenet.save_server_stats().await;
     usenet.reload_servers();
+    usenet.load_quotas().await;
+    if limits_changed {
+        usenet.reset_limits();
+    }
     Ok(HttpResponse::Ok().json(redacted))
 }
 

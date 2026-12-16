@@ -122,6 +122,14 @@ pub struct UsenetConfig {
     /// without the execute bits. Empty: leave them as they are. Not on Windows.
     #[serde(default)]
     pub permissions: String,
+    /// The line's speed in MB/s, for limits in percent. 0: not known.
+    #[serde(default)]
+    pub line_speed: f64,
+    /// The speed limit until the schedule changes it.
+    #[serde(default)]
+    pub speed_limit: SpeedLimit,
+    #[serde(default)]
+    pub schedule: Vec<ScheduleEntry>,
     #[serde(default)]
     pub post: PostProcessingConfig,
 }
@@ -139,6 +147,9 @@ impl Default for UsenetConfig {
             article_cache_mb: default_article_cache_mb(),
             min_free_gb: default_min_free_gb(),
             permissions: String::new(),
+            line_speed: 0.0,
+            speed_limit: SpeedLimit::default(),
+            schedule: Vec::new(),
             post: PostProcessingConfig::default(),
         }
     }
@@ -186,6 +197,70 @@ pub struct NewsServerConfig {
     /// Commands sent before reading the first reply (1 turns pipelining off).
     #[serde(default = "default_pipeline")]
     pub pipelining: u32,
+    /// Stop using the server after this many GB per period; 0: no quota.
+    #[serde(default)]
+    pub quota_gb: u32,
+    #[serde(default)]
+    pub quota_period: QuotaPeriod,
+    /// Day a week (1 is Monday) or month starts over.
+    #[serde(default = "default_reset_day")]
+    pub quota_reset_day: u32,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum QuotaPeriod {
+    Day,
+    Week,
+    #[default]
+    Month,
+    /// A block of data that never starts over.
+    Total,
+}
+
+fn default_reset_day() -> u32 {
+    1
+}
+
+/// A download speed limit; 0 means none.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Default)]
+pub struct SpeedLimit {
+    pub value: f64,
+    #[serde(default)]
+    pub unit: LimitUnit,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum LimitUnit {
+    /// MB per second.
+    #[default]
+    Mbs,
+    /// Of the line's speed.
+    Percent,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ScheduleAction {
+    Pause,
+    Resume,
+    Limit,
+}
+
+/// Something the downloader does at a set time.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ScheduleEntry {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// 1 (Monday) to 7; empty means every day.
+    #[serde(default)]
+    pub days: Vec<u8>,
+    /// "HH:MM", in the server's time zone.
+    pub time: String,
+    pub action: ScheduleAction,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<SpeedLimit>,
 }
 
 fn default_nntp_port() -> u16 {

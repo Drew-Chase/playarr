@@ -586,3 +586,115 @@ async fn scripts_get_sabnzbds_arguments_and_variables() {
     assert!(PathBuf::from(done.storage.unwrap()).join("Film.mkv").exists());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[actix_web::test]
+async fn servers_stop_at_their_quota_and_the_rest_go_on() {
+    let data = vec![9u8; 3000];
+    let parts = articles("a.bin", &data, 1000, "qu");
+    let used = test_server::start(parts.iter().cloned().collect(), None).await;
+    let spare = test_server::start(parts.iter().cloned().collect(), None).await;
+    let mut first = test_server::config(used.port);
+    first.quota_gb = 1;
+    let mut second = test_server::config(spare.port);
+    second.priority = 1;
+    second.enabled = false;
+    let h = harness(vec![first.clone(), second.clone()], |_| {}).await;
+    // It already sent its GB today
+    let id = first.id.clone();
+    h.usenet
+        .db
+        .write(move |c| {
+            c.execute(
+                "INSERT INTO usenet_server_stats (server_id, day, bytes, articles) VALUES (?1, ?2, ?3, 1)",
+                rusqlite::params![id, chrono::Local::now().format("%Y-%m-%d").to_string(), 1i64 << 30],
+            )
+        })
+        .await
+        .unwrap();
+    h.usenet.load_quotas().await;
+    assert!(h.usenet.quotas_used_up().is_some());
+    let segs: Vec<(&str, u64)> = parts
+        .iter()
+        .map(|(id, b)| (id.as_str(), b.len() as u64))
+        .collect();
+    let id = h
+        .usenet
+        .add_job(NewJob {
+            data: nzb::build(&[("a.bin", segs)], None),
+            filename: Some("Q.nzb".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(h.usenet.job_detail(&id).unwrap().job.missing_articles, 0);
+    assert_eq!(used.bodies_served.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+    second.enabled = true;
+    h.usenet.config.write().unwrap().usenet.servers = vec![first, second];
+    h.usenet.reload_servers();
+    assert!(h.usenet.servers()[0].over_quota(), "counters outlive a settings change");
+    let done = wait_finished(&h.usenet, &id, 20).await;
+    assert_eq!(done.status, JobStatus::Completed, "{:?}", done.fail_message);
+    assert_eq!(used.bodies_served.load(std::sync::atomic::Ordering::SeqCst), 0);
+    h.usenet.save_server_stats().await;
+    h.usenet.save_server_stats().await;
+    let id = format!("srv-{}", spare.port);
+    let bytes: i64 = h
+        .usenet
+        .db
+        .read(move |c| {
+            c.query_row("SELECT bytes FROM usenet_server_stats WHERE server_id = ?1", [id], |r| r.get(0))
+        })
+        .await
+        .unwrap();
+    assert!(bytes > 3000 && bytes < 6000, "counted once: {bytes}");
+}
+
+#[actix_web::test]
+async fn downloads_keep_to_the_speed_limit() {
+    use crate::config::models::{LimitUnit, SpeedLimit};
+    let data = vec![5u8; 400_000];
+    let parts = articles("a.bin", &data, 50_000, "sl");
+    let srv = test_server::start(parts.iter().cloned().collect(), None).await;
+    let h = harness(vec![test_server::config(srv.port)], |c| {
+        c.speed_limit = SpeedLimit { value: 0.2, unit: LimitUnit::Mbs };
+    })
+    .await;
+    let segs: Vec<(&str, u64)> = parts
+        .iter()
+        .map(|(id, b)| (id.as_str(), b.len() as u64))
+        .collect();
+    let started = std::time::Instant::now();
+    let id = h
+        .usenet
+        .add_job(NewJob {
+            data: nzb::build(&[("a.bin", segs)], None),
+            filename: Some("L.nzb".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let done = wait_finished(&h.usenet, &id, 20).await;
+    assert_eq!(done.status, JobStatus::Completed);
+    // 400 KB at 210 KB/s: about 1.9 s, less the last article's share
+    assert!(started.elapsed() > Duration::from_millis(1400), "{:?}", started.elapsed());
+}
+
+#[test]
+fn settings_survive_the_config_file() {
+    use crate::config::models::{ScheduleAction, ScheduleEntry, SpeedLimit};
+    let mut cfg = AppConfig::default();
+    cfg.usenet.servers = vec![test_server::config(1)];
+    cfg.usenet.schedule = vec![ScheduleEntry {
+        enabled: true,
+        days: vec![1],
+        time: "08:00".into(),
+        action: ScheduleAction::Limit,
+        limit: Some(SpeedLimit::default()),
+    }];
+    let text = toml::to_string_pretty(&cfg).unwrap();
+    let back: AppConfig = toml::from_str(&text).unwrap();
+    assert_eq!(back.usenet.schedule, cfg.usenet.schedule);
+    assert_eq!(back.usenet.servers, cfg.usenet.servers);
+}
