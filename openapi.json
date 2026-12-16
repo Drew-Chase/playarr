@@ -450,7 +450,7 @@
           {
             "name": "subtitle_size",
             "in": "query",
-            "description": "Size in percent of subtitles drawn into the video",
+            "description": "Size in percent of text subtitles drawn into the video; picture subtitles keep theirs",
             "schema": { "type": "integer", "minimum": 50, "maximum": 250, "default": 100 }
           },
           {

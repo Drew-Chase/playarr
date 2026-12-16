@@ -279,8 +279,8 @@ export interface StreamInfo {
     type: "direct" | "hls" | "directstream";
     /** Plex transcode session ID (present for hls/directstream, absent for direct play). */
     session?: string;
-    /** How the chosen subtitles arrive: as text to draw, or drawn into the video. */
-    subtitles?: "text" | "burned" | null;
+    /** How the chosen subtitles arrive: as text to draw, or drawn into the video as text or as fixed pictures. */
+    subtitles?: "text" | "burned" | "picture" | null;
     /** The master playlist, when it names text subtitles. */
     playlist?: string | null;
     media: PlexMedia;

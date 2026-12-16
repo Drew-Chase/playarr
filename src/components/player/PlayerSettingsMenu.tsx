@@ -93,7 +93,7 @@ interface PlayerSettingsMenuProps {
     onSubtitleSelect?: (streamId: number | null) => void;
     onAudioSelect?: (streamId: number) => void;
     /** How the chosen subtitles arrive; undefined when there are none. */
-    subtitleDelivery?: "text" | "burned";
+    subtitleDelivery?: "text" | "burned" | "picture";
     subtitleOffset?: number;
     /** Opens the dialog to find or upload subtitles; absent when not allowed. */
     onAddSubtitles?: () => void;
@@ -328,7 +328,9 @@ export default function PlayerSettingsMenu({
                                         {subtitleDelivery === "burned" && (
                                             <p className="text-xs text-default-500 mb-3">These subtitles are drawn into the video, so only their size can change. The video reloads when it does.</p>
                                         )}
-                                        <SubtitleStyleForm sizeOnly={subtitleDelivery === "burned"}/>
+                                        {subtitleDelivery === "picture"
+                                            ? <p className="text-xs text-default-500">These subtitles are pictures, so how they look can't change. Text subtitles can be styled.</p>
+                                            : <SubtitleStyleForm sizeOnly={subtitleDelivery === "burned"}/>}
                                     </div>
                                 </SubPanel>
                             </motion.div>

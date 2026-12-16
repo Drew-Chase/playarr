@@ -77,6 +77,8 @@ enum Subtitles {
     Text,
     /// Drawn into the video, which Plex has to transcode for it.
     Burned,
+    /// Pictures drawn into the video. Plex can't change their size.
+    Picture,
 }
 
 impl Subtitles {
@@ -89,7 +91,8 @@ impl Subtitles {
         match selected.map(|s| s["codec"].as_str().unwrap_or_default().to_lowercase()) {
             None => Self::None,
             Some(codec) if TEXT_SUBTITLES.contains(&codec.as_str()) => Self::Text,
-            Some(_) => Self::Burned,
+            Some(codec) if matches!(codec.as_str(), "ass" | "ssa" | "smi") => Self::Burned,
+            Some(_) => Self::Picture,
         }
     }
 
@@ -98,6 +101,7 @@ impl Subtitles {
             Self::None => None,
             Self::Text => Some("text"),
             Self::Burned => Some("burned"),
+            Self::Picture => Some("picture"),
         }
     }
 }
@@ -345,7 +349,7 @@ mod tests {
         let part = |codec: &str| json!({ "Stream": [{ "streamType": 3, "codec": codec, "selected": true }] });
         assert_eq!(Subtitles::chosen(&part("srt")), Subtitles::Text);
         assert_eq!(Subtitles::chosen(&part("ass")), Subtitles::Burned);
-        assert_eq!(Subtitles::chosen(&part("pgs")), Subtitles::Burned);
+        assert_eq!(Subtitles::chosen(&part("pgs")), Subtitles::Picture);
         assert_eq!(Subtitles::chosen(&json!({})), Subtitles::None);
     }
 

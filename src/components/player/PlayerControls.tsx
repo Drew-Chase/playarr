@@ -48,7 +48,7 @@ interface PlayerControlsProps
     onSubtitleSelect?: (streamId: number | null) => void;
     onAudioSelect?: (streamId: number) => void;
     /** How the chosen subtitles arrive; undefined when there are none. */
-    subtitleDelivery?: "text" | "burned";
+    subtitleDelivery?: "text" | "burned" | "picture";
     subtitleOffset?: number;
     onAddSubtitles?: () => void;
     onSubtitleOffset?: (seconds: number) => void;
