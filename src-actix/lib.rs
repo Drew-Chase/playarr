@@ -12,6 +12,7 @@ use watch_party::websocket::WsMessage;
 mod asset_endpoint;
 mod db;
 mod auth;
+mod backup;
 pub mod config;
 mod discover;
 mod downloads;
@@ -87,6 +88,13 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
     info!("Starting PlayServer v{}...", env!("CARGO_PKG_VERSION"));
     status_endpoints::START_TIME.get_or_init(|| chrono::Utc::now().timestamp_millis() as u64);
 
+    // A backup restored from the browser goes into place before anything reads the files.
+    {
+        let config_path = config::config_path();
+        let root = config_path.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+        backup::apply_pending(&root, &config_path, &db::database_path());
+    }
+
     // Initialize shared state
     let shared_config = config::init_shared_config();
     let plex_client = web::Data::new(plex::client::PlexClient::new(shared_config.clone()));
@@ -131,6 +139,12 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
         sonarr_client.clone(),
     ));
     actix_web::rt::spawn(tasks::run_db_maintenance(database.clone()));
+    let backups = web::Data::new(backup::Backups::new(
+        db::database_path().parent().map(std::path::Path::to_path_buf).unwrap_or_default(),
+        shared_config.clone(),
+        database.clone(),
+    ));
+    actix_web::rt::spawn(backups.get_ref().clone().run());
     let users = web::Data::new(users::Users::new(database, shared_config.clone()));
     usenet.start().await?;
 
@@ -211,6 +225,7 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
             .app_data(notifications.clone())
             .app_data(updates.clone())
             .app_data(logs.clone())
+            .app_data(backups.clone())
             .service(
                 web::scope("api")
                     // Every /api route needs a signed session except sign-in, setup and status.
@@ -279,7 +294,8 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
                     .configure(users::preferences::configure)
                     .configure(watchlist::configure)
                     .configure(ical::configure)
-                    .configure(tasks::configure),
+                    .configure(tasks::configure)
+                    .configure(backup::configure),
             )
             // Sonarr and Radarr reach the built-in downloader here, by API key, not session.
             .configure(usenet::sabapi::configure)

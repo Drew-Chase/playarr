@@ -44,6 +44,7 @@
     },
     { "name": "Calendar", "description": "Each user's private calendar feed link for calendar apps (iCal)." },
     { "name": "Tasks", "description": "Playarr's own background jobs and running them now." },
+    { "name": "Backups", "description": "Backups of Playarr settings and database, made by hand or on a schedule, and restoring one. Downloading, uploading and restoring are the Plex server owner only." },
     { "name": "Indexers", "description": "Newznab indexers: settings, unified search and grabbing results. API keys never reach the browser; NZBs are fetched by Playarr." },
     { "name": "Preferences", "description": "The signed-in user's own preferences (library order, pins and hidden libraries in the navigation; Home row order and hidden rows; saved library views), stored on the server so they follow the user. Any signed-in user; nobody can read or change someone else's." }
   ],
@@ -5476,6 +5477,89 @@
           "403": { "description": "The link's owner no longer has access to Playarr" },
           "404": { "description": "No such link (wrong, replaced or turned off)" },
           "503": { "description": "Neither Sonarr nor Radarr answered" }
+        }
+      }
+    },
+    "/backups": {
+      "get": {
+        "tags": ["Backups"],
+        "operationId": "listBackups",
+        "summary": "The backups in the backups folder next to config.toml, newest first, with the schedule settings and whether the signed-in user may download, upload and restore (needs the settings.manage permission)",
+        "responses": {
+          "200": { "description": "{ settings: { scheduled, every_days, keep }, backups: [{ name, kind: manual|scheduled|uploaded|pre-restore, size, created_at }], folder, can_restore }" },
+          "403": { "description": "Missing permission" }
+        }
+      },
+      "post": {
+        "tags": ["Backups"],
+        "operationId": "createBackup",
+        "summary": "Back up the settings and database now, as a zip of config.toml, playarr.db (copied with VACUUM INTO) and backup.json (needs the settings.manage permission)",
+        "responses": {
+          "200": { "description": "The new backup" },
+          "403": { "description": "Missing permission" }
+        }
+      }
+    },
+    "/backups/settings": {
+      "put": {
+        "tags": ["Backups"],
+        "operationId": "saveBackupSettings",
+        "summary": "Turn scheduled backups on or off, and set how often (1-90 days) and how many scheduled backups to keep (1-100); older scheduled ones are removed (needs the settings.manage permission)",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "properties": { "scheduled": { "type": "boolean" }, "every_days": { "type": "integer" }, "keep": { "type": "integer" } } } } } },
+        "responses": {
+          "200": { "description": "The saved settings" },
+          "403": { "description": "Missing permission" }
+        }
+      }
+    },
+    "/backups/upload": {
+      "post": {
+        "tags": ["Backups"],
+        "operationId": "uploadBackup",
+        "summary": "Add a backup made elsewhere; the body is the zip itself, up to 1 GB. Only the Plex server owner, since a backup holds every key and password",
+        "requestBody": { "required": true, "content": { "application/zip": { "schema": { "type": "string", "format": "binary" } } } },
+        "responses": {
+          "200": { "description": "The kept backup" },
+          "400": { "description": "Not a Playarr backup, or from a newer version" },
+          "403": { "description": "Not the server owner" }
+        }
+      }
+    },
+    "/backups/{name}": {
+      "get": {
+        "tags": ["Backups"],
+        "operationId": "downloadBackup",
+        "summary": "Download a backup zip. Only the Plex server owner, since a backup holds every key and password",
+        "parameters": [{ "name": "name", "in": "path", "required": true, "schema": { "type": "string" }, "description": "playarr-YYYYMMDD-HHMMSS-kind.zip" }],
+        "responses": {
+          "200": { "description": "The zip", "content": { "application/zip": { "schema": { "type": "string", "format": "binary" } } } },
+          "403": { "description": "Not the server owner" },
+          "404": { "description": "No such backup" }
+        }
+      },
+      "delete": {
+        "tags": ["Backups"],
+        "operationId": "deleteBackup",
+        "summary": "Delete a backup (needs the settings.manage permission)",
+        "parameters": [{ "name": "name", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": { "description": "Deleted" },
+          "403": { "description": "Missing permission" },
+          "404": { "description": "No such backup" }
+        }
+      }
+    },
+    "/backups/{name}/restore": {
+      "post": {
+        "tags": ["Backups"],
+        "operationId": "restoreBackup",
+        "summary": "Restore a backup: Playarr backs up how things are now (a pre-restore backup), restarts, and starts with the backup's settings and database. Only the Plex server owner",
+        "parameters": [{ "name": "name", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": { "description": "{ before, restarting }" },
+          "400": { "description": "Not a Playarr backup, or from a newer version" },
+          "403": { "description": "Not the server owner" },
+          "404": { "description": "No such backup" }
         }
       }
     },

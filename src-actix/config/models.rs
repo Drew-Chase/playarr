@@ -29,6 +29,40 @@ pub struct AppConfig {
     pub notifications: Vec<NotificationTarget>,
     #[serde(default)]
     pub updates: UpdatesConfig,
+    /// Backups of the settings and database.
+    #[serde(default)]
+    pub backups: BackupsConfig,
+}
+
+/// Scheduled backups of the settings and database.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BackupsConfig {
+    #[serde(default = "default_true")]
+    pub scheduled: bool,
+    /// Days between scheduled backups.
+    #[serde(default = "default_backup_days")]
+    pub every_days: u32,
+    /// How many scheduled backups to keep.
+    #[serde(default = "default_backup_keep")]
+    pub keep: u32,
+}
+
+fn default_backup_days() -> u32 {
+    7
+}
+
+fn default_backup_keep() -> u32 {
+    5
+}
+
+impl Default for BackupsConfig {
+    fn default() -> Self {
+        Self {
+            scheduled: true,
+            every_days: default_backup_days(),
+            keep: default_backup_keep(),
+        }
+    }
 }
 
 /// Looking for new versions of Playarr and Plex.

@@ -1,0 +1,19 @@
+info:
+  name: Restore a backup
+  type: http
+  seq: 6
+
+http:
+  method: POST
+  url: "{{baseUrl}}/backups/:name/restore"
+  params:
+    - name: name
+      value: "playarr-20261216-120000-manual.zip"
+      type: path
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

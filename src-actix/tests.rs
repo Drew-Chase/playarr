@@ -78,6 +78,11 @@ macro_rules! test_app {
         let indexers = web::Data::new(crate::indexers::Indexers::new(sc.clone(), crate::db::Db::open_temporary().unwrap()));
         let rss = web::Data::new(crate::indexers::rss::Rss::new(indexers.get_ref().clone(), usenet.get_ref().clone()));
         let users = web::Data::new($users.clone());
+        let backups = web::Data::new(crate::backup::Backups::new(
+            std::env::temp_dir().join(format!("playarr-test-backups-{}", uuid::Uuid::new_v4().simple())),
+            sc.clone(),
+            crate::db::Db::open_temporary().unwrap(),
+        ));
         let config_data = web::Data::new(sc);
         test::init_service(
             App::new()
@@ -89,6 +94,7 @@ macro_rules! test_app {
                 .app_data(radarr_client)
                 .app_data(room_manager)
                 .app_data(usenet)
+                .app_data(backups)
                 .app_data(indexers)
                 .app_data(rss)
                 .app_data(web::Data::new(crate::notifications::Notifications::new(config_data.get_ref().clone())))
@@ -154,7 +160,8 @@ macro_rules! test_app {
                         .configure(crate::users::preferences::configure)
                         .configure(crate::watchlist::configure)
                         .configure(crate::ical::configure)
-                        .configure(crate::tasks::configure),
+                        .configure(crate::tasks::configure)
+                        .configure(crate::backup::configure),
                 )
                 .configure(crate::indexers::proxy::configure)
                 .configure(crate::ical::configure_public),
@@ -5341,4 +5348,63 @@ async fn background_tasks_are_listed_and_run_now_only_when_runnable() {
     assert_eq!(test::call_service(&app, fixed).await.status(), 400);
     let unknown = test::TestRequest::post().cookie(admin_cookie()).uri("/api/tasks/nope/run").to_request();
     assert_eq!(test::call_service(&app, unknown).await.status(), 404);
+}
+
+#[actix_rt::test]
+async fn backups_are_made_listed_downloaded_by_the_owner_and_staged_for_restore() {
+    let app = test_app!(full_mock_config("http://plex.invalid:32400", "http://sonarr.invalid", "http://radarr.invalid"));
+    let made = test::TestRequest::post().cookie(admin_cookie()).uri("/api/backups").to_request();
+    let made: Value = test::call_and_read_body_json(&app, made).await;
+    let name = made["name"].as_str().unwrap().to_string();
+    assert!(name.ends_with("-manual.zip"), "{name}");
+
+    let list = test::TestRequest::get().cookie(admin_cookie()).uri("/api/backups").to_request();
+    let list: Value = test::call_and_read_body_json(&app, list).await;
+    assert_eq!(list["backups"][0]["name"], name.as_str());
+    assert_eq!(list["can_restore"], true);
+    assert_eq!(list["settings"]["keep"], 5);
+    let folder = std::path::PathBuf::from(list["folder"].as_str().unwrap());
+
+    // Others see none of it, and a backup holds secrets.
+    for (method, uri) in [
+        ("GET", "/api/backups".to_string()),
+        ("GET", format!("/api/backups/{name}")),
+        ("POST", format!("/api/backups/{name}/restore")),
+    ] {
+        let req = test::TestRequest::default()
+            .method(method.parse().unwrap())
+            .cookie(shared_user_cookie())
+            .uri(&uri)
+            .to_request();
+        assert_eq!(test::call_service(&app, req).await.status(), 403, "{uri}");
+    }
+
+    let get = test::TestRequest::get().cookie(admin_cookie()).uri(&format!("/api/backups/{name}")).to_request();
+    let resp = test::call_service(&app, get).await;
+    assert_eq!(resp.status(), 200);
+    let zip = test::read_body(resp).await;
+    assert!(zip.starts_with(b"PK"));
+
+    // Names never reach outside the folder.
+    let sneaky = test::TestRequest::get().cookie(admin_cookie()).uri("/api/backups/..%2Fconfig.toml").to_request();
+    assert_eq!(test::call_service(&app, sneaky).await.status(), 404);
+
+    let junk = test::TestRequest::post().cookie(admin_cookie()).uri("/api/backups/upload").set_payload("not a zip").to_request();
+    assert_eq!(test::call_service(&app, junk).await.status(), 400);
+    let upload = test::TestRequest::post().cookie(admin_cookie()).uri("/api/backups/upload").set_payload(zip).to_request();
+    let uploaded: Value = test::call_and_read_body_json(&app, upload).await;
+    assert!(uploaded["name"].as_str().unwrap().ends_with("-uploaded.zip"), "{uploaded}");
+
+    let restore = test::TestRequest::post().cookie(admin_cookie()).uri(&format!("/api/backups/{name}/restore")).to_request();
+    let restoring: Value = test::call_and_read_body_json(&app, restore).await;
+    assert!(restoring["before"]["name"].as_str().unwrap().ends_with("-pre-restore.zip"), "{restoring}");
+    let pending = folder.parent().unwrap().join("restore-pending");
+    assert!(pending.join("config.toml").is_file() && pending.join("playarr.db").is_file());
+
+    let delete = test::TestRequest::delete().cookie(admin_cookie()).uri(&format!("/api/backups/{name}")).to_request();
+    assert_eq!(test::call_service(&app, delete).await.status(), 200);
+    let list = test::TestRequest::get().cookie(admin_cookie()).uri("/api/backups").to_request();
+    let list: Value = test::call_and_read_body_json(&app, list).await;
+    assert!(list["backups"].as_array().unwrap().iter().all(|b| b["name"] != name.as_str()));
+    let _ = std::fs::remove_dir_all(folder.parent().unwrap());
 }

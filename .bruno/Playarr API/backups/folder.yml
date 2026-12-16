@@ -1,0 +1,6 @@
+info:
+  name: backups
+  type: folder
+  seq: 42
+
+request: {}

@@ -342,7 +342,7 @@ const MIGRATIONS: &[&str] = &[
     "#,
 ];
 
-#[cfg(test)]
+/// How many migrations this build knows: the newest `user_version` it can open.
 pub fn count() -> usize {
     MIGRATIONS.len()
 }

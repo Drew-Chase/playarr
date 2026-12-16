@@ -20,7 +20,7 @@ use tokio::sync::oneshot;
 
 use crate::http_error;
 
-mod migrations;
+pub(crate) mod migrations;
 
 /// Read connections kept open between reads.
 const MAX_IDLE_READERS: usize = 4;
