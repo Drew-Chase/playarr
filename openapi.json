@@ -45,6 +45,7 @@
     { "name": "Calendar", "description": "Each user's private calendar feed link for calendar apps (iCal)." },
     { "name": "Tasks", "description": "Playarr's own background jobs and running them now." },
     { "name": "Backups", "description": "Backups of Playarr settings and database, made by hand or on a schedule, and restoring one. Downloading, uploading and restoring are the Plex server owner only." },
+    { "name": "Header index", "description": "Playarr own Usenet index: it reads the headers of chosen newsgroups from a downloader news server, puts each post together and makes a release with an NZB of every complete one. The releases are searched with the indexers as Playarr headers, so they reach Indexer search, the RSS rules and the Newznab feed for Sonarr and Radarr." },
     { "name": "Indexers", "description": "Newznab indexers: settings, unified search and grabbing results. API keys never reach the browser; NZBs are fetched by Playarr." },
     { "name": "Preferences", "description": "The signed-in user's own preferences (library order, pins and hidden libraries in the navigation; Home row order and hidden rows; saved library views), stored on the server so they follow the user. Any signed-in user; nobody can read or change someone else's." }
   ],
@@ -5563,6 +5564,124 @@
         }
       }
     },
+    "/header-index": {
+      "get": {
+        "tags": ["Header index"],
+        "operationId": "headerIndex",
+        "summary": "Playarr's own Usenet index: its settings, the news servers it can read from, why it can't read (problem), the newsgroups with how far each was read, and counts of posts being put together and releases (needs the settings.manage permission)",
+        "responses": {
+          "200": { "description": "{ settings, servers: [{ id, name }], problem, groups: [{ name, enabled, first_article, last_article, oldest_post, newest_post, backfill_done, headers, last_run_at, last_error, added_at }], stats: { collections, binaries, parts, releases, release_bytes } }" },
+          "403": { "description": "Missing permission" }
+        }
+      }
+    },
+    "/header-index/settings": {
+      "put": {
+        "tags": ["Header index"],
+        "operationId": "saveHeaderIndexSettings",
+        "summary": "Turn the header index on or off and set how it reads. Runs on the background task \"header-index\"; run it now with POST /tasks/header-index/run (needs the settings.manage permission)",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "properties": {
+          "enabled": { "type": "boolean" },
+          "server_id": { "type": "string", "description": "A downloader news server id; empty for the first one that is on" },
+          "every_minutes": { "type": "integer", "description": "5-1440" },
+          "initial_articles": { "type": "integer", "description": "How many of the newest articles a new group starts with" },
+          "max_articles_per_run": { "type": "integer" },
+          "backfill_days": { "type": "integer", "description": "Read back this many days; 0 for none" },
+          "backfill_per_run": { "type": "integer" },
+          "min_completion": { "type": "integer", "description": "50-100: a post nobody adds to for 2 hours becomes a release when at least this share was found" },
+          "min_size_mb": { "type": "integer", "description": "Smaller posts are dropped" }
+        } } } } },
+        "responses": {
+          "200": { "description": "The saved settings" },
+          "403": { "description": "Missing permission" }
+        }
+      }
+    },
+    "/header-index/groups": {
+      "post": {
+        "tags": ["Header index"],
+        "operationId": "addHeaderGroup",
+        "summary": "Start reading a newsgroup (needs the settings.manage permission)",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["name"], "properties": { "name": { "type": "string", "example": "alt.binaries.example" } } } } } },
+        "responses": {
+          "200": { "description": "{ name }" },
+          "400": { "description": "Not a newsgroup name" },
+          "403": { "description": "Missing permission" },
+          "409": { "description": "On the list already" }
+        }
+      }
+    },
+    "/header-index/groups/{name}": {
+      "put": {
+        "tags": ["Header index"],
+        "operationId": "changeHeaderGroup",
+        "summary": "Pause or resume reading a newsgroup (needs the settings.manage permission)",
+        "parameters": [{ "name": "name", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["enabled"], "properties": { "enabled": { "type": "boolean" } } } } } },
+        "responses": { "200": { "description": "Changed" }, "403": { "description": "Missing permission" }, "404": { "description": "No such newsgroup" } }
+      },
+      "delete": {
+        "tags": ["Header index"],
+        "operationId": "removeHeaderGroup",
+        "summary": "Stop reading a newsgroup and forget its unfinished posts; its releases stay (needs the settings.manage permission)",
+        "parameters": [{ "name": "name", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "Removed" }, "403": { "description": "Missing permission" }, "404": { "description": "No such newsgroup" } }
+      }
+    },
+    "/header-index/releases": {
+      "get": {
+        "tags": ["Header index"],
+        "operationId": "headerReleases",
+        "summary": "The releases the header index made, newest post first. They are also searched with the indexers, as \"Playarr headers\" (needs the indexers.search permission)",
+        "parameters": [
+          { "name": "q", "in": "query", "schema": { "type": "string" }, "description": "Words that must all be in the name" },
+          { "name": "category", "in": "query", "schema": { "type": "integer" }, "description": "2000 movies, 5000 TV, 8000 other, or a subcategory" },
+          { "name": "page", "in": "query", "schema": { "type": "integer", "default": 1 } },
+          { "name": "pageSize", "in": "query", "schema": { "type": "integer", "default": 50, "maximum": 200 } }
+        ],
+        "responses": {
+          "200": { "description": "{ total, releases: [{ id, guid, name, group, poster, posted, added_at, size, files, completion, category, season, episode, grabs }] }" },
+          "403": { "description": "Missing permission" }
+        }
+      }
+    },
+    "/header-index/releases/{id}": {
+      "delete": {
+        "tags": ["Header index"],
+        "operationId": "deleteHeaderRelease",
+        "summary": "Delete a release from the header index (needs the settings.manage permission)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "Deleted" }, "403": { "description": "Missing permission" }, "404": { "description": "No such release" } }
+      }
+    },
+    "/header-index/releases/{id}/nzb": {
+      "get": {
+        "tags": ["Header index"],
+        "operationId": "headerReleaseNzb",
+        "summary": "Download a release's NZB, counting a grab (needs the indexers.search permission)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": {
+          "200": { "description": "The NZB", "content": { "application/x-nzb": { "schema": { "type": "string", "format": "binary" } } } },
+          "403": { "description": "Missing permission" },
+          "404": { "description": "No such release" }
+        }
+      }
+    },
+    "/header-index/releases/{id}/grab": {
+      "post": {
+        "tags": ["Header index"],
+        "operationId": "grabHeaderRelease",
+        "summary": "Send a release to Playarr's downloader (needs the indexers.search and downloads.manage permissions)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": { "required": false, "content": { "application/json": { "schema": { "type": "object", "properties": { "category": { "type": "string" }, "paused": { "type": "boolean" } } } } } },
+        "responses": {
+          "200": { "description": "{ job_id, message }" },
+          "400": { "description": "Already downloaded or queued" },
+          "403": { "description": "Missing permission" },
+          "404": { "description": "No such release" }
+        }
+      }
+    },
     "/tasks": {
       "get": {
         "tags": ["Tasks"],
@@ -5579,7 +5698,7 @@
         "tags": ["Tasks"],
         "operationId": "runPlayarrTask",
         "summary": "Run one of Playarr's background jobs now instead of waiting for its turn (needs the settings.manage permission)",
-        "parameters": [{ "name": "key", "in": "path", "required": true, "schema": { "type": "string" }, "description": "rss-sync, health, request-arrivals, update-check, disk-space or db-maintenance" }],
+        "parameters": [{ "name": "key", "in": "path", "required": true, "schema": { "type": "string" }, "description": "rss-sync, health, request-arrivals, update-check, disk-space, db-maintenance, backup or header-index" }],
         "responses": {
           "200": { "description": "Started" },
           "400": { "description": "The task runs on its own, or is turned off" },

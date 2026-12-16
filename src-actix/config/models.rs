@@ -32,6 +32,75 @@ pub struct AppConfig {
     /// Backups of the settings and database.
     #[serde(default)]
     pub backups: BackupsConfig,
+    /// Playarr's own index of Usenet headers.
+    #[serde(default)]
+    pub header_index: HeaderIndexConfig,
+}
+
+/// Reading headers from newsgroups and making releases of them.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HeaderIndexConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    /// The news server to read from; empty for the first one that is on.
+    #[serde(default)]
+    pub server_id: String,
+    #[serde(default = "default_header_minutes")]
+    pub every_minutes: u32,
+    /// How many of the newest articles a newly added group starts with.
+    #[serde(default = "default_header_initial")]
+    pub initial_articles: u64,
+    /// The most new articles read from one group in one run.
+    #[serde(default = "default_header_max")]
+    pub max_articles_per_run: u64,
+    /// Go back this many days in each group; 0 for none.
+    #[serde(default)]
+    pub backfill_days: u32,
+    /// The most older articles read from one group in one run.
+    #[serde(default = "default_header_backfill")]
+    pub backfill_per_run: u64,
+    /// A post nobody adds to any more becomes a release when at least this
+    /// share of it (percent) was found.
+    #[serde(default = "default_header_completion")]
+    pub min_completion: u32,
+    /// Smaller posts are dropped.
+    #[serde(default = "default_header_min_size")]
+    pub min_size_mb: u32,
+}
+
+fn default_header_minutes() -> u32 {
+    15
+}
+fn default_header_initial() -> u64 {
+    20_000
+}
+fn default_header_max() -> u64 {
+    200_000
+}
+fn default_header_backfill() -> u64 {
+    20_000
+}
+fn default_header_completion() -> u32 {
+    95
+}
+fn default_header_min_size() -> u32 {
+    20
+}
+
+impl Default for HeaderIndexConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            server_id: String::new(),
+            every_minutes: default_header_minutes(),
+            initial_articles: default_header_initial(),
+            max_articles_per_run: default_header_max(),
+            backfill_days: 0,
+            backfill_per_run: default_header_backfill(),
+            min_completion: default_header_completion(),
+            min_size_mb: default_header_min_size(),
+        }
+    }
 }
 
 /// Scheduled backups of the settings and database.

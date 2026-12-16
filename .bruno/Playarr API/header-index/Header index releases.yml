@@ -1,0 +1,25 @@
+info:
+  name: Header index releases
+  type: http
+  seq: 6
+
+http:
+  method: GET
+  url: "{{baseUrl}}/header-index/releases?q=&page=1&pageSize=50"
+  params:
+    - name: q
+      value: ""
+      type: query
+    - name: page
+      value: "1"
+      type: query
+    - name: pageSize
+      value: "50"
+      type: query
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

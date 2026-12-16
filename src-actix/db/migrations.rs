@@ -340,6 +340,77 @@ const MIGRATIONS: &[&str] = &[
         last_used_at INTEGER
     );
     "#,
+    // 14: Playarr's own index of Usenet headers (headers/)
+    r#"
+    CREATE TABLE header_groups (
+        name          TEXT PRIMARY KEY,
+        enabled       INTEGER NOT NULL DEFAULT 1,
+        -- The article numbers read so far: first..=last
+        first_article INTEGER,
+        last_article  INTEGER,
+        -- Unix times of the oldest and newest post read
+        oldest_post   INTEGER,
+        newest_post   INTEGER,
+        backfill_done INTEGER NOT NULL DEFAULT 0,
+        headers       INTEGER NOT NULL DEFAULT 0,
+        last_run_at   INTEGER,
+        last_error    TEXT,
+        added_at      INTEGER NOT NULL
+    );
+    -- Posts still being put together: a collection is one post of several
+    -- files, a binary one file, a part one article.
+    CREATE TABLE header_collections (
+        id          INTEGER PRIMARY KEY,
+        hash        TEXT NOT NULL UNIQUE,
+        group_name  TEXT NOT NULL,
+        subject     TEXT NOT NULL,
+        poster      TEXT NOT NULL,
+        total_files INTEGER NOT NULL,
+        posted      INTEGER NOT NULL,
+        updated_at  INTEGER NOT NULL
+    );
+    CREATE INDEX header_collections_updated ON header_collections (updated_at);
+    CREATE TABLE header_binaries (
+        id            INTEGER PRIMARY KEY,
+        collection_id INTEGER NOT NULL REFERENCES header_collections (id) ON DELETE CASCADE,
+        hash          TEXT NOT NULL UNIQUE,
+        name          TEXT NOT NULL,
+        subject       TEXT NOT NULL,
+        file_number   INTEGER NOT NULL,
+        total_parts   INTEGER NOT NULL
+    );
+    CREATE INDEX header_binaries_collection ON header_binaries (collection_id);
+    CREATE TABLE header_parts (
+        binary_id  INTEGER NOT NULL REFERENCES header_binaries (id) ON DELETE CASCADE,
+        part       INTEGER NOT NULL,
+        message_id TEXT NOT NULL,
+        bytes      INTEGER NOT NULL,
+        PRIMARY KEY (binary_id, part)
+    ) WITHOUT ROWID;
+    CREATE TABLE header_releases (
+        id          INTEGER PRIMARY KEY,
+        -- The collection's hash
+        guid        TEXT NOT NULL UNIQUE,
+        name        TEXT NOT NULL,
+        -- The name in lower case, words split by single spaces, for searching
+        search_name TEXT NOT NULL,
+        group_name  TEXT NOT NULL,
+        poster      TEXT NOT NULL,
+        posted      INTEGER NOT NULL,
+        added_at    INTEGER NOT NULL,
+        size        INTEGER NOT NULL,
+        files       INTEGER NOT NULL,
+        -- Share of the articles found, 0-100
+        completion  REAL NOT NULL,
+        category    INTEGER NOT NULL,
+        season      INTEGER,
+        episode     INTEGER,
+        grabs       INTEGER NOT NULL DEFAULT 0,
+        -- The NZB, gzipped
+        nzb         BLOB NOT NULL
+    );
+    CREATE INDEX header_releases_posted ON header_releases (posted);
+    "#,
 ];
 
 /// How many migrations this build knows: the newest `user_version` it can open.

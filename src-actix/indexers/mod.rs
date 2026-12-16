@@ -540,7 +540,17 @@ impl Indexers {
             .iter()
             .cloned()
             .map(|cfg| self.search_one(cfg, query.clone(), 100));
-        let done = join_all(runs).await;
+        // Playarr's own header index takes part like an indexer.
+        let local = async {
+            if only.as_ref().is_some_and(|ids| !ids.iter().any(|i| i == crate::headers::LOCAL_ID)) {
+                return None;
+            }
+            crate::headers::HeaderIndex::new(self.config.clone(), self.db.clone())
+                .search(&query, 100)
+                .await
+        };
+        let (mut done, local) = tokio::join!(join_all(runs), local);
+        done.extend(local);
         let mut outcomes = Vec::new();
         let mut merged: Vec<SearchResult> = Vec::new();
         for (outcome, releases) in done {
@@ -617,6 +627,11 @@ impl Indexers {
     }
 
     async fn fetch_link(&self, indexer_id: &str, title: &str, link: &str) -> Result<Vec<u8>> {
+        if indexer_id == crate::headers::LOCAL_ID {
+            let (_, data) = crate::headers::HeaderIndex::nzb_for_link(&self.db, link).await?;
+            info!("Made the NZB of \"{title}\" from the header index");
+            return Ok(data);
+        }
         let cfg = self.get(indexer_id)?;
         let status = self.status_of(&cfg.id).await;
         if let Some(why) = Self::unavailable(&cfg, &status, true) {
@@ -639,6 +654,11 @@ impl Indexers {
 
     /// Count a grab handed to Sonarr or Radarr (they fetch the NZB themselves).
     pub async fn count_grab(&self, indexer_id: &str) -> Result<()> {
+        if indexer_id == crate::headers::LOCAL_ID {
+            return Err(Error::BadRequest(
+                "Releases from Playarr's header index go to Playarr's downloader; Sonarr and Radarr find them through the Playarr indexer".into(),
+            ));
+        }
         let cfg = self.get(indexer_id)?;
         let status = self.status_of(&cfg.id).await;
         if let Some(why) = Self::unavailable(&cfg, &status, true) {

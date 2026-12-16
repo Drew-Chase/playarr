@@ -1,0 +1,25 @@
+info:
+  name: Pause or resume a newsgroup
+  type: http
+  seq: 4
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/header-index/groups/:name"
+  params:
+    - name: name
+      value: "alt.binaries.example"
+      type: path
+  body:
+    type: json
+    data: |-
+      {
+        "enabled": false
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

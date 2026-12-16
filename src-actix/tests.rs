@@ -95,6 +95,7 @@ macro_rules! test_app {
                 .app_data(room_manager)
                 .app_data(usenet)
                 .app_data(backups)
+                .app_data(web::Data::new(crate::headers::HeaderIndex::new(config_data.get_ref().clone(), crate::db::Db::open_temporary().unwrap())))
                 .app_data(indexers)
                 .app_data(rss)
                 .app_data(web::Data::new(crate::notifications::Notifications::new(config_data.get_ref().clone())))
@@ -161,7 +162,8 @@ macro_rules! test_app {
                         .configure(crate::watchlist::configure)
                         .configure(crate::ical::configure)
                         .configure(crate::tasks::configure)
-                        .configure(crate::backup::configure),
+                        .configure(crate::backup::configure)
+                        .configure(crate::headers::configure),
                 )
                 .configure(crate::indexers::proxy::configure)
                 .configure(crate::ical::configure_public),
@@ -5407,4 +5409,94 @@ async fn backups_are_made_listed_downloaded_by_the_owner_and_staged_for_restore(
     let list: Value = test::call_and_read_body_json(&app, list).await;
     assert!(list["backups"].as_array().unwrap().iter().all(|b| b["name"] != name.as_str()));
     let _ = std::fs::remove_dir_all(folder.parent().unwrap());
+}
+
+#[actix_rt::test]
+async fn header_index_reads_a_group_and_its_releases_show_up_in_indexer_search() {
+    use crate::indexers::{Indexers, Purpose};
+    use crate::indexers::newznab::Query;
+    // A group of 60 articles: one post of 2 files of 3 parts, plus chatter.
+    let mut lines = Vec::new();
+    let mut n = 0u64;
+    for file in 1..=2 {
+        for part in 1..=3 {
+            n += 1;
+            lines.push(format!(
+                "{n}\t[{file:02}/02] - \"Show.Name.S03E04.1080p.WEB.part0{file}.rar\" yEnc ({part}/3)\tposter <p@x>\tMon, 14 Dec 2026 10:00:00 +0000\t<m{n}@x>\t\t1048576\t8000"
+            ));
+        }
+    }
+    for i in 7..=60 {
+        lines.push(format!("{i}\tRe: chat {i}\tsomeone <s@x>\tMon, 14 Dec 2026 10:00:00 +0000\t<c{i}@x>\t\t300\t10"));
+    }
+    let groups = std::collections::HashMap::from([("alt.binaries.test".to_string(), lines)]);
+    let srv = crate::usenet::nntp::test_server::start_with_groups(Default::default(), None, groups).await;
+
+    let config: SharedConfig = Arc::new(RwLock::new(AppConfig {
+        usenet: UsenetConfig { servers: vec![crate::usenet::nntp::test_server::config(srv.port)], ..Default::default() },
+        header_index: HeaderIndexConfig { enabled: true, min_size_mb: 1, initial_articles: 40, ..Default::default() },
+        ..Default::default()
+    }));
+    let db = crate::db::Db::open_temporary().unwrap();
+    db.write(|c| c.execute("INSERT INTO header_groups (name, added_at) VALUES ('alt.binaries.test', 0)", [])).await.unwrap();
+    let index = crate::headers::HeaderIndex::new(config.clone(), db.clone());
+
+    // A new group starts with its newest 40 articles: 21..=60, so no post yet.
+    let first = index.update().await.unwrap();
+    assert!(first.contains("Read 40 headers"), "{first}");
+    // Reading back to the start finds the post.
+    config.write().unwrap().header_index.backfill_days = 3650;
+    let second = index.update().await.unwrap();
+    assert!(second.contains("1 new releases"), "{second}");
+    let row = db
+        .read(|c| c.query_row("SELECT first_article, last_article, backfill_done FROM header_groups", [], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, bool>(2)?))))
+        .await
+        .unwrap();
+    assert_eq!(row, (1, 60, true));
+
+    let indexers = Indexers::new(config.clone(), db.clone());
+    let query = Query { q: Some("show name".into()), season: Some(3), ..Default::default() };
+    let (results, outcomes) = indexers.search(query, None, Purpose::Interactive).await;
+    assert_eq!(outcomes.len(), 1);
+    assert_eq!(outcomes[0].id, crate::headers::LOCAL_ID);
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].release.title, "Show.Name.S03E04.1080p.WEB");
+    let (_, nzb) = indexers.fetch_nzb(&results[0].id).await.unwrap();
+    let nzb = crate::usenet::nzb::parse(&nzb).unwrap();
+    assert_eq!(nzb.files.len(), 2);
+
+    // Off, it takes no part.
+    config.write().unwrap().header_index.enabled = false;
+    let (_, outcomes) = indexers.search(Query { q: Some("show".into()), ..Default::default() }, None, Purpose::Interactive).await;
+    assert!(outcomes.is_empty());
+}
+
+#[actix_rt::test]
+async fn header_index_routes_need_permissions_and_check_group_names() {
+    let app = test_app!(full_mock_config("http://plex.invalid:32400", "http://sonarr.invalid", "http://radarr.invalid"));
+    let add = |name: &str| test::TestRequest::post().cookie(admin_cookie()).uri("/api/header-index/groups").set_json(json!({ "name": name })).to_request();
+    assert_eq!(test::call_service(&app, add("Alt.Binaries.Test")).await.status(), 200);
+    assert_eq!(test::call_service(&app, add("alt.binaries.test")).await.status(), 409);
+    assert_eq!(test::call_service(&app, add("../etc")).await.status(), 400);
+
+    let get = test::TestRequest::get().cookie(admin_cookie()).uri("/api/header-index").to_request();
+    let body: Value = test::call_and_read_body_json(&app, get).await;
+    assert_eq!(body["groups"][0]["name"], "alt.binaries.test");
+    assert_eq!(body["problem"], "Add a news server to the downloader first");
+    assert_eq!(body["settings"]["enabled"], false);
+
+    let off = test::TestRequest::put().cookie(admin_cookie()).uri("/api/header-index/groups/alt.binaries.test").set_json(json!({ "enabled": false })).to_request();
+    assert_eq!(test::call_service(&app, off).await.status(), 200);
+    let releases = test::TestRequest::get().cookie(admin_cookie()).uri("/api/header-index/releases?q=x").to_request();
+    let body: Value = test::call_and_read_body_json(&app, releases).await;
+    assert_eq!(body["total"], 0);
+    let missing = test::TestRequest::get().cookie(admin_cookie()).uri("/api/header-index/releases/9/nzb").to_request();
+    assert_eq!(test::call_service(&app, missing).await.status(), 404);
+
+    for (method, uri) in [("GET", "/api/header-index"), ("DELETE", "/api/header-index/groups/alt.binaries.test"), ("POST", "/api/header-index/releases/1/grab")] {
+        let req = test::TestRequest::default().method(method.parse().unwrap()).cookie(shared_user_cookie()).uri(uri).to_request();
+        assert_eq!(test::call_service(&app, req).await.status(), 403, "{uri}");
+    }
+    let delete = test::TestRequest::delete().cookie(admin_cookie()).uri("/api/header-index/groups/alt.binaries.test").to_request();
+    assert_eq!(test::call_service(&app, delete).await.status(), 200);
 }

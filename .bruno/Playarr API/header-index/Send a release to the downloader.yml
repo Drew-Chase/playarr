@@ -1,0 +1,19 @@
+info:
+  name: Send a release to the downloader
+  type: http
+  seq: 8
+
+http:
+  method: POST
+  url: "{{baseUrl}}/header-index/releases/:id/grab"
+  params:
+    - name: id
+      value: "1"
+      type: path
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

@@ -1,0 +1,19 @@
+info:
+  name: Remove a newsgroup
+  type: http
+  seq: 5
+
+http:
+  method: DELETE
+  url: "{{baseUrl}}/header-index/groups/:name"
+  params:
+    - name: name
+      value: "alt.binaries.example"
+      type: path
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

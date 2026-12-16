@@ -1,0 +1,21 @@
+info:
+  name: Add a newsgroup
+  type: http
+  seq: 3
+
+http:
+  method: POST
+  url: "{{baseUrl}}/header-index/groups"
+  body:
+    type: json
+    data: |-
+      {
+        "name": "alt.binaries.example"
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

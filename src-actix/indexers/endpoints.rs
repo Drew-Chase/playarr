@@ -225,6 +225,22 @@ async fn indexer_status(req: HttpRequest, ix: web::Data<Indexers>) -> Result<imp
                 grab_limit: c.grab_limit,
             })
             .collect();
+    let mut out = out;
+    // Playarr's own header index is searched like one of them while on.
+    if ix.config.read().is_ok_and(|c| c.header_index.enabled) {
+        out.push(IndexerSummary {
+            id: crate::headers::LOCAL_ID.into(),
+            name: crate::headers::LOCAL_NAME.into(),
+            enabled: true,
+            priority: 0,
+            status: super::IndexerStatus {
+                id: crate::headers::LOCAL_ID.into(),
+                ..Default::default()
+            },
+            api_limit: None,
+            grab_limit: None,
+        });
+    }
     Ok(HttpResponse::Ok().json(out))
 }
 
@@ -287,7 +303,8 @@ async fn search(
             .filter(|x| !x.is_empty())
             .collect()
     });
-    if ix.list().iter().all(|i| !i.enabled) {
+    let local = ix.config.read().is_ok_and(|c| c.header_index.enabled);
+    if !local && ix.list().iter().all(|i| !i.enabled) {
         return Err(Error::ServiceUnavailable("No indexers are set up".into()));
     }
     let (results, indexers) = ix.search(query, only, super::Purpose::Interactive).await;

@@ -16,6 +16,7 @@ mod backup;
 pub mod config;
 mod discover;
 mod downloads;
+mod headers;
 mod host;
 mod ical;
 mod tasks;
@@ -145,6 +146,8 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
         database.clone(),
     ));
     actix_web::rt::spawn(backups.get_ref().clone().run());
+    let header_index = web::Data::new(headers::HeaderIndex::new(shared_config.clone(), database.clone()));
+    actix_web::rt::spawn(header_index.get_ref().clone().run());
     let users = web::Data::new(users::Users::new(database, shared_config.clone()));
     usenet.start().await?;
 
@@ -226,6 +229,7 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
             .app_data(updates.clone())
             .app_data(logs.clone())
             .app_data(backups.clone())
+            .app_data(header_index.clone())
             .service(
                 web::scope("api")
                     // Every /api route needs a signed session except sign-in, setup and status.
@@ -295,7 +299,8 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
                     .configure(watchlist::configure)
                     .configure(ical::configure)
                     .configure(tasks::configure)
-                    .configure(backup::configure),
+                    .configure(backup::configure)
+                    .configure(headers::configure),
             )
             // Sonarr and Radarr reach the built-in downloader here, by API key, not session.
             .configure(usenet::sabapi::configure)
