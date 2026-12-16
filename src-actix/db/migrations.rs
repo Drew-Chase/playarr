@@ -281,6 +281,32 @@ const MIGRATIONS: &[&str] = &[
     ) WITHOUT ROWID;
     CREATE INDEX newznab_releases_seen ON newznab_releases (seen_at);
     "#,
+    // 11: releases the RSS rules matched, and what the rules looked for then
+    r#"
+    CREATE TABLE rss_releases (
+        id         TEXT PRIMARY KEY,
+        rule_id    TEXT NOT NULL,
+        rule_name  TEXT NOT NULL,
+        title      TEXT NOT NULL,
+        -- The episode or movie it is of
+        subject    TEXT NOT NULL,
+        indexer    TEXT NOT NULL,
+        size       INTEGER NOT NULL,
+        published  INTEGER,
+        -- grabbed, failed, duplicate or skipped
+        outcome    TEXT NOT NULL,
+        message    TEXT,
+        job_id     TEXT,
+        attempts   INTEGER NOT NULL,
+        at         INTEGER NOT NULL
+    ) WITHOUT ROWID;
+    CREATE INDEX rss_releases_at ON rss_releases (at);
+    CREATE INDEX rss_releases_subject ON rss_releases (subject, rule_id);
+    CREATE TABLE rss_rules (
+        id       TEXT PRIMARY KEY,
+        criteria TEXT NOT NULL
+    ) WITHOUT ROWID;
+    "#,
 ];
 
 #[cfg(test)]

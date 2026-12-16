@@ -98,6 +98,8 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
     let database = db::Db::open(&db::database_path())?;
     let usenet = web::Data::new(usenet::Usenet::new(shared_config.clone(), database.clone()));
     let indexers = web::Data::new(indexers::Indexers::new(shared_config.clone(), database.clone()));
+    let rss = web::Data::new(indexers::rss::Rss::new(indexers.get_ref().clone(), usenet.get_ref().clone()));
+    actix_web::rt::spawn(rss.get_ref().clone().run());
     // Samples Plex every minute for the statistics Plex doesn't keep.
     actix_web::rt::spawn(plex::history::run_recorder(plex_client.clone(), database.clone()));
     actix_web::rt::spawn(requests::run(
@@ -182,6 +184,7 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
             .app_data(users.clone())
             .app_data(usenet.clone())
             .app_data(indexers.clone())
+            .app_data(rss.clone())
             .service(
                 web::scope("api")
                     // Every /api route needs a signed session except sign-in, setup and status.

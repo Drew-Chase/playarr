@@ -33,7 +33,7 @@ pub mod sabapi;
 pub mod script;
 pub mod settings;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 pub mod unpack;
 pub mod usage;
 pub mod yenc;

@@ -33,6 +33,10 @@ use crate::usenet::sabapi::same_key;
 /// profiles hold releases for days.
 const KEEP_RELEASES: i64 = 30 * 86_400;
 
+/// Sonarr and Radarr check at most every ten minutes; each time they do is
+/// worth a fresh feed, unless another app just read the same one.
+const RSS_AGE: std::time::Duration = std::time::Duration::from_secs(9 * 60);
+
 /// Category ids from here on are each indexer's own invention.
 const CUSTOM_CATEGORIES: u32 = 10_000;
 
@@ -200,7 +204,7 @@ fn item_xml(x: &mut String, id: &str, r: &Release, base: &str, key: &str) {
 
 /// The same release gets the same id every time: Sonarr and Radarr remember
 /// what they have seen by it.
-fn release_id(r: &SearchResult) -> String {
+pub(super) fn release_id(r: &SearchResult) -> String {
     let mut h = Md5::new();
     h.update(r.indexer_id.as_bytes());
     h.update([0]);
@@ -286,7 +290,7 @@ impl Indexers {
 
     /// Remember where the releases come from, so they can be fetched later,
     /// also after a restart.
-    async fn keep_releases(&self, results: &mut [SearchResult]) -> Result<()> {
+    pub(super) async fn keep_releases(&self, results: &mut [SearchResult]) -> Result<()> {
         for r in results.iter_mut() {
             r.id = release_id(r);
         }
@@ -322,7 +326,7 @@ impl Indexers {
             .await
     }
 
-    async fn kept_release(&self, id: &str) -> Result<Option<(String, String, String)>> {
+    pub(super) async fn kept_release(&self, id: &str) -> Result<Option<(String, String, String)>> {
         let id = id.to_string();
         self.db
             .read(move |c| {
@@ -403,16 +407,15 @@ async fn newznab_api(
             if p.get("offset")
                 .is_none_or(|o| o.trim() == "0" || o.is_empty())
             {
-                let purpose = if query.latest {
-                    Purpose::Rss
-                } else {
-                    Purpose::Automatic
-                };
                 // Indexers that don't know the ids are asked by title.
                 if query.q.is_none() && query.has_id() {
                     query.q = title_for(&query, &sonarr, &radarr).await;
                 }
-                let (found, outcomes) = ix.gather(query, None, purpose).await;
+                let (found, outcomes) = if query.latest {
+                    ix.latest(&query.categories, RSS_AGE).await
+                } else {
+                    ix.gather(query, None, Purpose::Automatic).await
+                };
                 let failed: Vec<String> = outcomes
                     .iter()
                     .filter(|o| o.status == "error")

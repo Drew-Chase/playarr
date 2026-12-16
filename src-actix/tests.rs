@@ -76,6 +76,7 @@ macro_rules! test_app {
         let room_manager = web::Data::new(RoomManager::new());
         let usenet = web::Data::new(crate::usenet::Usenet::new(sc.clone(), crate::db::Db::open_temporary().unwrap()));
         let indexers = web::Data::new(crate::indexers::Indexers::new(sc.clone(), crate::db::Db::open_temporary().unwrap()));
+        let rss = web::Data::new(crate::indexers::rss::Rss::new(indexers.get_ref().clone(), usenet.get_ref().clone()));
         let users = web::Data::new($users.clone());
         let config_data = web::Data::new(sc);
         test::init_service(
@@ -89,6 +90,7 @@ macro_rules! test_app {
                 .app_data(room_manager)
                 .app_data(usenet)
                 .app_data(indexers)
+                .app_data(rss)
                 .service(
                     web::scope("/api")
                         .wrap(actix_web::middleware::from_fn(crate::users::audit))
@@ -4583,4 +4585,31 @@ async fn playarr_is_added_to_sonarr_as_an_indexer() {
         assert_eq!(test::call_service(&app, key(admin_cookie())).await.status(), status);
     }
     assert_ne!(config.read().unwrap().security.newznab_key, "k3y");
+}
+
+#[actix_rt::test]
+async fn rss_rules_are_checked_and_previewed() {
+    let indexer = mock_indexer().await;
+    let config = full_mock_config("http://plex.invalid:32400", "http://sonarr.invalid", "");
+    add_indexer(&config, indexer.uri());
+    let app = test_app!(config.clone());
+    let put = |rules: Value, cookie| test::TestRequest::put().uri("/api/indexers/rss").cookie(cookie)
+        .set_json(json!({ "enabled": true, "interval_minutes": 1, "rules": rules })).to_request();
+    let rule = json!({ "name": "Monkeys", "must_match": "monkey", "categories": [], "min_size_mb": null });
+    assert_eq!(test::call_service(&app, put(json!([rule]), shared_user_cookie())).await.status(), 403);
+    for bad in [
+        json!({ "name": "", "must_match": "x" }),
+        json!({ "name": "Everything" }),
+        json!({ "name": "Broken", "must_match": "[" }),
+        json!({ "name": "Sizes", "must_match": "x", "min_size_mb": 5, "max_size_mb": 2 }),
+    ] {
+        assert_eq!(test::call_service(&app, put(json!([bad]), admin_cookie())).await.status(), 400, "{bad}");
+    }
+    let saved: Value = test::call_and_read_body_json(&app, put(json!([rule]), admin_cookie())).await;
+    assert_eq!(saved["interval_minutes"], 10);
+    assert!(!saved["rules"][0]["id"].as_str().unwrap().is_empty());
+    let preview = test::TestRequest::post().uri("/api/indexers/rss/preview").cookie(admin_cookie()).set_json(&rule).to_request();
+    let v: Value = test::call_and_read_body_json(&app, preview).await;
+    assert_eq!((&v["checked"], &v["matches"][0]["title"]), (&json!(1), &json!("Bad.Monkey.S01E02-GRP")));
+    assert!(!v.to_string().contains("SECRET"));
 }

@@ -19,6 +19,91 @@ pub struct AppConfig {
     /// Newznab indexers searched from Playarr.
     #[serde(default)]
     pub indexers: Vec<IndexerConfig>,
+    /// Rules that download new releases from the indexers' feeds.
+    #[serde(default)]
+    pub rss: RssConfig,
+}
+
+/// RSS sync: how often, and what to download.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RssConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    /// 10 minutes to a day.
+    #[serde(default = "default_rss_interval")]
+    pub interval_minutes: u32,
+    /// The first one that matches a release decides.
+    #[serde(default)]
+    pub rules: Vec<RssRule>,
+}
+
+impl Default for RssConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            interval_minutes: default_rss_interval(),
+            rules: Vec::new(),
+        }
+    }
+}
+
+fn default_rss_interval() -> u32 {
+    30
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RssRule {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// Indexer ids; empty means all that have RSS on.
+    #[serde(default)]
+    pub indexers: Vec<String>,
+    /// Newznab categories; a round thousand includes its subcategories.
+    #[serde(default)]
+    pub categories: Vec<u32>,
+    /// Regular expressions on the release's name, ignoring case.
+    #[serde(default)]
+    pub must_match: String,
+    #[serde(default)]
+    pub must_not_match: String,
+    #[serde(default)]
+    pub min_size_mb: Option<u32>,
+    #[serde(default)]
+    pub max_size_mb: Option<u32>,
+    /// Only the first release of each episode or movie.
+    #[serde(default = "default_true")]
+    pub once: bool,
+    /// The downloader's category; empty for its default.
+    #[serde(default)]
+    pub category: String,
+    #[serde(default)]
+    pub priority: Option<UsenetPriority>,
+    #[serde(default)]
+    pub paused: bool,
+}
+
+impl Default for RssRule {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            enabled: true,
+            indexers: Vec::new(),
+            categories: Vec::new(),
+            must_match: String::new(),
+            must_not_match: String::new(),
+            min_size_mb: None,
+            max_size_mb: None,
+            once: true,
+            category: String::new(),
+            priority: None,
+            paused: false,
+        }
+    }
 }
 
 /// A Newznab indexer. The API key is a secret.

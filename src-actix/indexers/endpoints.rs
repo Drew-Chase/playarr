@@ -108,6 +108,7 @@ async fn update(
             .cloned()
             .collect();
     }
+    ix.feeds.clear();
     for c in changed {
         ix.reset_health(&c.id).await?;
         let id = c.id.clone();
@@ -457,6 +458,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
             .service(grab)
             .service(test)
             .configure(super::apps::configure)
+            .configure(super::rss::configure)
             .service(list)
             .service(update)
             .service(refresh_caps)

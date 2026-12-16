@@ -10,6 +10,7 @@ pub mod apps;
 pub mod endpoints;
 pub mod newznab;
 pub mod proxy;
+pub mod rss;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -49,12 +50,18 @@ pub struct Cached {
     at: Instant,
 }
 
+/// The newest releases as last read, one feed for each set of indexers and
+/// categories asked for.
+type Feed = Option<(Instant, Vec<SearchResult>, Vec<IndexerOutcome>)>;
+type Feeds = DashMap<(Vec<String>, Vec<u32>), Arc<tokio::sync::Mutex<Feed>>>;
+
 /// The indexers service, shared as `web::Data<Indexers>`.
 #[derive(Clone)]
 pub struct Indexers {
     pub(crate) config: SharedConfig,
     pub(crate) db: Db,
     pub(crate) http: reqwest::Client,
+    feeds: Arc<Feeds>,
     results: Arc<DashMap<String, Cached>>,
 }
 
@@ -119,6 +126,7 @@ impl Indexers {
                 .build()
                 .unwrap_or_default(),
             results: Arc::new(DashMap::new()),
+            feeds: Arc::default(),
         }
     }
 
@@ -442,6 +450,56 @@ impl Indexers {
         }
         self.prune();
         (merged, outcomes)
+    }
+
+    /// The newest releases of the indexers with RSS on, from memory when they
+    /// were read less than `max_age` ago. Sonarr, Radarr and the RSS rules
+    /// share these, so each poll doesn't cost the indexers another request.
+    async fn latest(
+        &self,
+        categories: &[u32],
+        max_age: Duration,
+    ) -> (Vec<SearchResult>, Vec<IndexerOutcome>) {
+        let mut categories = categories.to_vec();
+        categories.sort_unstable();
+        categories.dedup();
+        let from: Vec<String> = self
+            .taking_part(Purpose::Rss)
+            .into_iter()
+            .map(|i| i.id)
+            .collect();
+        let feed = self
+            .feeds
+            .entry((from, categories.clone()))
+            .or_default()
+            .clone();
+        // Whoever comes second waits for the first one's answer.
+        let mut feed = feed.lock().await;
+        if let Some((at, results, outcomes)) = feed.as_ref()
+            && at.elapsed() < max_age
+        {
+            return (results.clone(), outcomes.clone());
+        }
+        let query = Query {
+            kind: Some(newznab::SearchKind::Search),
+            categories,
+            latest: true,
+            ..Default::default()
+        };
+        let (results, outcomes) = self.gather(query, None, Purpose::Rss).await;
+        // Keep nothing when an indexer failed, so the next one asks again.
+        *feed = outcomes
+            .iter()
+            .all(|o| o.status != "error")
+            .then(|| (Instant::now(), results.clone(), outcomes.clone()));
+        drop(feed);
+        // Forget feeds nobody reads any more.
+        self.feeds.retain(|_, f| {
+            f.try_lock().map_or(true, |f| {
+                f.as_ref().is_some_and(|(at, ..)| at.elapsed() < RESULT_TTL)
+            })
+        });
+        (results, outcomes)
     }
 
     /// Search and merge, newest first. The results have no ids yet.
