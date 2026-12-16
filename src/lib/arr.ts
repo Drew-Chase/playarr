@@ -10,6 +10,8 @@ import type {
     ArrUpdate,
     ArrHistoryRecord,
     ArrLookup,
+    RadarrCollection,
+    RadarrCollectionChange,
     ArrManualImportItem,
     ArrMediaFile,
     ArrPage,
@@ -118,6 +120,14 @@ export const arrApi = {
         installUpdate: (svc: ArrService) => api.post<unknown>(`/${svc}/system/updates`),
         logs: (svc: ArrService, page: number, pageSize: number, level: string) =>
             api.get<ArrPage<ArrLogEntry>>(`/${svc}/system/logs`, {page: String(page), pageSize: String(pageSize), level}),
+    },
+
+    /** Radarr's TMDB collections. */
+    collections: {
+        list: () => api.get<RadarrCollection[]>("/radarr/collections"),
+        update: (id: number, change: RadarrCollectionChange) => api.put<unknown>(`/radarr/collections/${id}`, change),
+        search: (id: number) => api.post<unknown>(`/radarr/collections/${id}/search`),
+        refresh: () => api.post<unknown>("/radarr/collections/refresh"),
     },
 
     /** Root folders with the folders in them no series or movie uses yet. */

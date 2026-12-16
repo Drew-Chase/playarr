@@ -1,0 +1,19 @@
+info:
+  name: Search a Radarr collection's missing movies
+  type: http
+  seq: 3
+
+http:
+  method: POST
+  url: "{{baseUrl}}/radarr/collections/:id/search"
+  params:
+    - name: id
+      value: "1"
+      type: path
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

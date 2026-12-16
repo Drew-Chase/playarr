@@ -1,0 +1,23 @@
+info:
+  name: Change a Radarr collection
+  type: http
+  seq: 2
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/radarr/collections/:id"
+  params:
+    - name: id
+      value: "1"
+      type: path
+  body:
+    type: json
+    data: |-
+      { "monitored": true, "qualityProfileId": 1, "rootFolderPath": "/movies", "minimumAvailability": "released", "searchOnAdd": true }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

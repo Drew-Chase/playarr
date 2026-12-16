@@ -143,6 +143,7 @@ macro_rules! test_app {
                                     .configure(crate::radarr::movies::configure)
                                     .configure(crate::radarr::calendar::configure)
                                     .configure(crate::radarr::queue::configure)
+                                    .configure(crate::radarr::collections::configure)
                                     .configure(crate::arr::configure::<RadarrClient>),
                             );
                         })
@@ -5181,4 +5182,68 @@ async fn plex_logs_are_read_without_tokens() {
     for uri in ["plex/entries?file=../x", "playarr/entries?file=../config.toml", "playarr/download?file=playarr.log"] {
         assert_eq!(test::call_service(&app, get(uri, admin_cookie())).await.status(), 404, "{uri}");
     }
+}
+
+#[actix_rt::test]
+async fn radarr_collections_join_the_library_monitor_and_search_missing_files() {
+    let radarr = MockServer::start().await;
+    let collection = json!({
+        "id": 4, "title": "Alien Collection", "tmdbId": 8091, "monitored": false,
+        "rootFolderPath": "/movies", "qualityProfileId": 1, "minimumAvailability": "released", "searchOnAdd": true,
+        "images": [{ "coverType": "poster", "remoteUrl": "https://image.tmdb.org/t/p/original/a.jpg" }],
+        "movies": [
+            { "tmdbId": 348, "title": "Alien", "year": 1979, "images": [] },
+            { "tmdbId": 679, "title": "Aliens", "year": 1986, "images": [] },
+            { "tmdbId": 8077, "title": "Alien 3", "year": 1992, "images": [] }
+        ]
+    });
+    Mock::given(method("GET")).and(path("/api/v3/collection"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([collection.clone()])))
+        .mount(&radarr).await;
+    Mock::given(method("GET")).and(path("/api/v3/collection/4"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(collection))
+        .mount(&radarr).await;
+    Mock::given(method("GET")).and(path("/api/v3/movie"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            { "id": 10, "tmdbId": 348, "hasFile": true, "monitored": true },
+            { "id": 11, "tmdbId": 679, "hasFile": false, "monitored": true }
+        ])))
+        .mount(&radarr).await;
+    Mock::given(method("PUT")).and(path("/api/v3/collection/4"))
+        .and(wiremock::matchers::body_partial_json(json!({ "monitored": true, "qualityProfileId": 2, "title": "Alien Collection" })))
+        .respond_with(ResponseTemplate::new(202).set_body_json(json!({ "id": 4, "monitored": true })))
+        .expect(1).mount(&radarr).await;
+    Mock::given(method("POST")).and(path("/api/v3/command"))
+        .and(wiremock::matchers::body_json(json!({ "name": "RefreshCollections", "collectionIds": [4] })))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({ "id": 1 })))
+        .expect(1).mount(&radarr).await;
+    // Only the one in the library without a file is searched
+    Mock::given(method("POST")).and(path("/api/v3/command"))
+        .and(wiremock::matchers::body_json(json!({ "name": "MoviesSearch", "movieIds": [11] })))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({ "id": 2 })))
+        .expect(1).mount(&radarr).await;
+
+    let app = test_app!(full_mock_config("http://plex.invalid:32400", "http://sonarr.invalid", &radarr.uri()));
+    let list = test::TestRequest::get().cookie(admin_cookie()).uri("/api/radarr/collections").to_request();
+    let body: Value = test::call_and_read_body_json(&app, list).await;
+    assert_eq!(body[0]["poster"], "https://image.tmdb.org/t/p/w342/a.jpg");
+    assert_eq!(body[0]["movies"][0]["movieId"], 10);
+    assert_eq!(body[0]["movies"][0]["hasFile"], true);
+    assert_eq!(body[0]["movies"][1]["hasFile"], false);
+    assert_eq!(body[0]["movies"][2]["movieId"], Value::Null);
+    let shared = test::TestRequest::get().cookie(shared_user_cookie()).uri("/api/radarr/collections").to_request();
+    assert_eq!(test::call_service(&app, shared).await.status(), 403);
+
+    let monitor = test::TestRequest::put().cookie(admin_cookie()).uri("/api/radarr/collections/4")
+        .set_json(json!({ "monitored": true, "qualityProfileId": 2 })).to_request();
+    assert_eq!(test::call_service(&app, monitor).await.status(), 200);
+    let bad = test::TestRequest::put().cookie(admin_cookie()).uri("/api/radarr/collections/4")
+        .set_json(json!({ "minimumAvailability": "whenever" })).to_request();
+    assert_eq!(test::call_service(&app, bad).await.status(), 400);
+    let unknown = test::TestRequest::put().cookie(admin_cookie()).uri("/api/radarr/collections/4")
+        .set_json(json!({ "title": "Renamed" })).to_request();
+    assert_eq!(test::call_service(&app, unknown).await.status(), 400);
+
+    let search = test::TestRequest::post().cookie(admin_cookie()).uri("/api/radarr/collections/4/search").to_request();
+    assert_eq!(test::call_service(&app, search).await.status(), 200);
 }

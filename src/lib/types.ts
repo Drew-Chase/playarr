@@ -1547,3 +1547,33 @@ export interface RadarrWantedMovie extends RadarrMovie {
     images?: ArrImage[];
     movieFile?: { quality?: ReleaseQuality };
 }
+
+/** A movie of a Radarr collection; `movieId` is set when it is in the library. */
+export interface RadarrCollectionMovie {
+    tmdbId: number;
+    title: string;
+    year?: number;
+    runtime?: number;
+    poster?: string | null;
+    isExcluded: boolean;
+    movieId?: number | null;
+    hasFile: boolean;
+    monitored: boolean;
+}
+
+/** A TMDB collection as Radarr keeps it, with the settings used to add its movies. */
+export interface RadarrCollection {
+    id: number;
+    title: string;
+    tmdbId: number;
+    overview?: string;
+    poster?: string | null;
+    monitored: boolean;
+    rootFolderPath: string;
+    qualityProfileId: number;
+    minimumAvailability: string;
+    searchOnAdd: boolean;
+    movies: RadarrCollectionMovie[];
+}
+
+export type RadarrCollectionChange = Partial<Pick<RadarrCollection, "monitored" | "qualityProfileId" | "rootFolderPath" | "minimumAvailability" | "searchOnAdd">>;

@@ -23,6 +23,7 @@ import RssPage from "../components/usenet/RssPage.tsx";
 import IndexerSearch from "../components/usenet/IndexerSearch.tsx";
 import LibraryEditor from "../components/arr/LibraryEditor.tsx";
 import LibraryImport from "../components/arr/LibraryImport.tsx";
+import RadarrCollections from "../components/arr/RadarrCollections.tsx";
 import ArrSystem from "../components/arr/ArrSystem.tsx";
 import {useArrIssueCount} from "../hooks/useArrSystem.ts";
 import WatchHistory from "../components/activity/WatchHistory.tsx";
@@ -88,6 +89,8 @@ const GROUPS: Group[] = [
                 description: "Change or delete many series and movies at once, and choose which seasons are monitored"},
             {key: "library-import", label: "Import folders", icon: "mdi:folder-arrow-down-outline", permission: "arr.manage",
                 description: "Add series and movies for folders already in the root folders"},
+            {key: "collections", label: "Movie collections", icon: "mdi:movie-roll", permission: "arr.manage",
+                description: "Radarr's TMDB collections: monitor one to add all of its movies, and search for the ones without a file"},
             {key: "downloader", label: "Downloader", icon: "mdi:newspaper-variant-outline", permission: "activity.view",
                 description: "Playarr's own Usenet downloader: its queue, speed, servers and history"},
             {key: "indexer-search", label: "Indexer search", icon: "mdi:database-search-outline", permission: "indexers.search",
@@ -201,6 +204,7 @@ function SectionContent({section}: { section: string }) {
     if (section === "statistics") return <WatchStats/>;
     if (section === "library-editor") return <LibraryEditor/>;
     if (section === "library-import") return <LibraryImport/>;
+    if (section === "collections") return <RadarrCollections/>;
     if (section === "arr-system") return <ArrSystem/>;
     if (section === "downloader") return <DownloaderPage/>;
     if (section === "indexer-search") return <IndexerSearch/>;

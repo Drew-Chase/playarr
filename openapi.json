@@ -1940,6 +1940,76 @@
         }
       }
     },
+    "/radarr/collections": {
+      "get": {
+        "tags": ["Radarr"],
+        "operationId": "radarrCollections",
+        "summary": "Radarr's TMDB collections with their settings, and for each movie whether it is in the library (movieId), downloaded (hasFile) or excluded (needs the arr.manage permission)",
+        "responses": {
+          "200": { "description": "Collections", "content": { "application/json": { "schema": { "type": "array", "items": { "type": "object", "additionalProperties": true } } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/radarr/collections/refresh": {
+      "post": {
+        "tags": ["Radarr"],
+        "operationId": "radarrRefreshCollections",
+        "summary": "Look every collection up on TMDB again; Radarr adds the missing movies of monitored ones (needs the arr.manage permission)",
+        "responses": {
+          "200": { "description": "The command started", "content": { "application/json": { "schema": { "type": "object", "additionalProperties": true } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/radarr/collections/{id}": {
+      "put": {
+        "tags": ["Radarr"],
+        "operationId": "radarrUpdateCollection",
+        "summary": "Change a collection's settings. Turning monitored on has Radarr add its missing movies now (needs the arr.manage permission)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "monitored": { "type": "boolean" },
+                  "qualityProfileId": { "type": "integer" },
+                  "rootFolderPath": { "type": "string" },
+                  "minimumAvailability": { "type": "string", "enum": ["announced", "inCinemas", "released"] },
+                  "searchOnAdd": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "The saved collection", "content": { "application/json": { "schema": { "type": "object", "additionalProperties": true } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
+    "/radarr/collections/{id}/search": {
+      "post": {
+        "tags": ["Radarr"],
+        "operationId": "radarrSearchCollection",
+        "summary": "Search for the collection's movies that are in the library and monitored but have no file (needs the arr.manage permission)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": {
+          "200": { "description": "The search started", "content": { "application/json": { "schema": { "type": "object", "additionalProperties": true } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
+        }
+      }
+    },
     "/radarr/system/status": {
       "get": {
         "tags": [

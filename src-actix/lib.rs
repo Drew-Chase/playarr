@@ -249,6 +249,7 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
                                 .configure(radarr::profiles::configure)
                                 .configure(radarr::commands::configure)
                                 .configure(radarr::releases::configure)
+                                .configure(radarr::collections::configure)
                                 .configure(arr::configure::<radarr::client::RadarrClient>),
                         );
                     })
