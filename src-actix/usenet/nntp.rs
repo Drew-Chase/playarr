@@ -236,6 +236,42 @@ impl NntpConnection {
         Ok(out)
     }
 
+    /// Select a newsgroup: its estimated article count and the lowest and
+    /// highest article numbers.
+    pub async fn group(&mut self, name: &str) -> Result<(u64, u64, u64)> {
+        let reply = self.command(&format!("GROUP {name}")).await?;
+        if reply.code != 211 {
+            return Err(NntpError::Protocol(format!(
+                "{} {}",
+                reply.code, reply.text
+            )));
+        }
+        let mut n = reply
+            .text
+            .split_whitespace()
+            .map(|v| v.parse::<u64>().unwrap_or(0));
+        Ok((
+            n.next().unwrap_or(0),
+            n.next().unwrap_or(0),
+            n.next().unwrap_or(0),
+        ))
+    }
+
+    /// The overview lines (number, subject, from, date, message id,
+    /// references, bytes, lines; tab separated) of articles `low..=high` of
+    /// the selected group. Empty when it has none in that range.
+    pub async fn xover(&mut self, low: u64, high: u64) -> Result<Vec<u8>> {
+        let reply = self.command(&format!("XOVER {low}-{high}")).await?;
+        match reply.code {
+            224 => self.read_block().await,
+            420 | 423 => Ok(Vec::new()),
+            _ => Err(NntpError::Protocol(format!(
+                "{} {}",
+                reply.code, reply.text
+            ))),
+        }
+    }
+
     /// Whether the server has an article, without downloading it.
     pub async fn stat(&mut self, id: &str) -> Result<bool> {
         let reply = self.command(&format!("STAT {}", bracket(id))).await?;
@@ -328,6 +364,17 @@ pub mod test_server {
         articles: HashMap<String, Vec<u8>>,
         login: Option<(&str, &str)>,
     ) -> TestServer {
+        start_with_groups(articles, login, HashMap::new()).await
+    }
+
+    /// Like `start`, with newsgroups: name → overview lines, the first
+    /// field of each being its article number.
+    pub async fn start_with_groups(
+        articles: HashMap<String, Vec<u8>>,
+        login: Option<(&str, &str)>,
+        groups: HashMap<String, Vec<String>>,
+    ) -> TestServer {
+        let groups = Arc::new(groups);
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let articles = Arc::new(articles);
@@ -340,6 +387,7 @@ pub mod test_server {
                     return;
                 };
                 let articles = articles.clone();
+                let groups = groups.clone();
                 let login = login.clone();
                 let counter = counter.clone();
                 tokio::spawn(async move {
@@ -348,6 +396,7 @@ pub mod test_server {
                     let _ = w.write_all(b"200 test server ready\r\n").await;
                     let mut authed = login.is_none();
                     let mut user = String::new();
+                    let mut current: Option<String> = None;
                     let mut line = String::new();
                     loop {
                         line.clear();
@@ -374,6 +423,46 @@ pub mod test_server {
                             }
                             _ if !authed => b"480 authentication required\r\n".to_vec(),
                             "DATE" => b"111 20261215120000\r\n".to_vec(),
+                            "GROUP" => match groups.get(arg) {
+                                None => b"411 no such group\r\n".to_vec(),
+                                Some(lines) => {
+                                    current = Some(arg.to_string());
+                                    let num = |l: &String| {
+                                        l.split('\t')
+                                            .next()
+                                            .and_then(|n| n.parse::<u64>().ok())
+                                            .unwrap_or(0)
+                                    };
+                                    let low = lines.iter().map(num).min().unwrap_or(0);
+                                    let high = lines.iter().map(num).max().unwrap_or(0);
+                                    format!("211 {} {low} {high} {arg}\r\n", lines.len())
+                                        .into_bytes()
+                                }
+                            },
+                            "XOVER" => match current.as_ref().and_then(|g| groups.get(g)) {
+                                None => b"412 no group selected\r\n".to_vec(),
+                                Some(lines) => {
+                                    let (lo, hi) = arg.split_once('-').unwrap_or((arg, arg));
+                                    let (lo, hi) = (
+                                        lo.parse::<u64>().unwrap_or(0),
+                                        hi.parse::<u64>().unwrap_or(u64::MAX),
+                                    );
+                                    let mut out = b"224 overview follows\r\n".to_vec();
+                                    for l in lines {
+                                        let n = l
+                                            .split('\t')
+                                            .next()
+                                            .and_then(|n| n.parse::<u64>().ok())
+                                            .unwrap_or(0);
+                                        if (lo..=hi).contains(&n) {
+                                            out.extend_from_slice(l.as_bytes());
+                                            out.extend_from_slice(b"\r\n");
+                                        }
+                                    }
+                                    out.extend_from_slice(b".\r\n");
+                                    out
+                                }
+                            },
                             "QUIT" => {
                                 let _ = w.write_all(b"205 bye\r\n").await;
                                 return;
