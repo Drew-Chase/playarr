@@ -47,6 +47,10 @@ interface PlayerControlsProps
     onQualityChange: (q: string) => void;
     onSubtitleSelect?: (streamId: number | null) => void;
     onAudioSelect?: (streamId: number) => void;
+    /** How the chosen subtitles arrive; undefined when there are none. */
+    subtitleDelivery?: "text" | "burned";
+    subtitleOffset?: number;
+    onSubtitleOffset?: (seconds: number) => void;
     chapters?: PlexChapter[];
     markers?: TimelineMarker[];
     isInParty?: boolean;
@@ -92,6 +96,9 @@ export default function PlayerControls({
                                            onQualityChange,
                                            onSubtitleSelect,
                                            onAudioSelect,
+                                           subtitleDelivery,
+                                           subtitleOffset,
+                                           onSubtitleOffset,
                                            chapters,
                                            markers,
                                            isInParty,
@@ -222,6 +229,9 @@ export default function PlayerControls({
                         onQualityChange={onQualityChange}
                         onSubtitleSelect={onSubtitleSelect}
                         onAudioSelect={onAudioSelect}
+                        subtitleDelivery={subtitleDelivery}
+                        subtitleOffset={subtitleOffset}
+                        onSubtitleOffset={onSubtitleOffset}
                         chapters={chapters}
                         currentTime={currentTime}
                         onChapterSelect={onSeek}

@@ -122,12 +122,14 @@ export const plexApi = {
             type: mediaType,
         }),
 
-    getStreamUrl: (id: string, quality?: string, directPlay = true, directStream = false, version?: number | null) =>
+    getStreamUrl: (id: string, quality?: string, directPlay = true, directStream = false, {version, subtitleSize, textSubtitles}: { version?: number | null; subtitleSize?: number; textSubtitles?: boolean } = {}) =>
         api.get<StreamInfo>(`/media/${id}/stream`, {
             ...(quality ? { quality } : {}),
             direct_play: directPlay.toString(),
             ...(directStream ? { direct_stream: "true" } : {}),
             ...(version ? { version: String(version) } : {}),
+            ...(subtitleSize ? { subtitle_size: String(subtitleSize) } : {}),
+            ...(textSubtitles ? { text_subtitles: "true" } : {}),
         }, sessionHeaders),
 
     /** Ping a Plex transcode session to keep it alive during pause. */

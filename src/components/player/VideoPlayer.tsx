@@ -6,6 +6,9 @@ import {plexApi} from "../../lib/plex.ts";
 import {checkDirectPlayability, type PlayRecommendation} from "../../lib/codec-support.ts";
 import {QUALITY_GROUPS, ALL_QUALITY_KEYS} from "./PlayerSettingsMenu.tsx";
 import {parseBif} from "../../lib/bif-parser.ts";
+import SubtitleOverlay from "./SubtitleOverlay.tsx";
+import {readOffset, saveOffset, useSubtitleStyle} from "../../lib/subtitles.ts";
+import type {SubtitleCue} from "../../lib/subtitles.ts";
 import {findVersion, playerPath} from "../../lib/versions.ts";
 import type {PlexMediaItem, StreamInfo, PlexStream, BifData, WsMessage} from "../../lib/types.ts";
 import {useAuth} from "../../providers/AuthProvider.tsx";
@@ -109,6 +112,15 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
     const [streamReloadKey, setStreamReloadKey] = useState(0);
     const networkRetryCountRef = useRef(0);
     const lastNetworkErrorRef = useRef(0);
+
+    // Subtitles: cues of the current stream, and how much later to show them
+    const cuesRef = useRef(new Map<string, SubtitleCue>());
+    const [subtitleStyle] = useSubtitleStyle();
+    const subtitleSizeRef = useRef(subtitleStyle.size);
+    subtitleSizeRef.current = subtitleStyle.size;
+    const subtitleId = streamInfo?.part?.Stream?.find(s => s.streamType === 3 && s.selected)?.id;
+    const [subtitleOffset, setSubtitleOffset] = useState(0);
+    useEffect(() => setSubtitleOffset(readOffset(subtitleId)), [subtitleId]);
 
     const isDraggingRef = useRef(false);
     const isOverControlsRef = useRef(false);
@@ -240,6 +252,17 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
             setStreamReloadKey(k => k + 1);
         });
     }, [partId]);
+
+    // Subtitles in the picture only change size with a new stream
+    const burned = streamInfo?.subtitles === "burned";
+    const burnedSizeRef = useRef(subtitleStyle.size);
+    useEffect(() => {
+        if (burnedSizeRef.current === subtitleStyle.size) return;
+        burnedSizeRef.current = subtitleStyle.size;
+        if (!burned) return;
+        savedPositionRef.current = videoRef.current?.currentTime ?? 0;
+        setStreamReloadKey(k => k + 1);
+    }, [subtitleStyle.size, burned]);
 
     const handleAudioSelect = useCallback((streamId: number) => {
         if (!partId) return;
@@ -381,17 +404,18 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
         partyLoadedRef.current = false;
 
         let info: StreamInfo;
+        const options = {version, subtitleSize: subtitleSizeRef.current, textSubtitles: Hls.isSupported()};
 
         try {
             if (quality === "original") {
                 // "Original" is only available when codec check passed (direct or directstream)
                 if (playRecommendation === "directstream") {
-                    info = await plexApi.getStreamUrl(item.ratingKey, quality, false, true, version);
+                    info = await plexApi.getStreamUrl(item.ratingKey, quality, false, true, options);
                 } else {
-                    info = await plexApi.getStreamUrl(item.ratingKey, quality, true, false, version);
+                    info = await plexApi.getStreamUrl(item.ratingKey, quality, true, false, options);
                 }
             } else {
-                info = await plexApi.getStreamUrl(item.ratingKey, quality, false, false, version);
+                info = await plexApi.getStreamUrl(item.ratingKey, quality, false, false, options);
             }
         } catch (err) {
             console.warn("Failed to get stream URL, falling back to transcode:", err);
@@ -412,6 +436,7 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
         video.removeAttribute("src");
         video.load();
         cleanup();
+        cuesRef.current.clear();
 
         // Outside a party, play as soon as the stream is ready. In a party the
         // server decides: the player loads paused, reports "ready" on its first
@@ -422,9 +447,27 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
         if ((info.type === "hls" || info.type === "directstream") && Hls.isSupported()) {
             const hls = new Hls({
                 startPosition: resumePosition,
+                // Subtitles are drawn by SubtitleOverlay
+                renderTextTracksNatively: false,
+                enableCEA708Captions: false,
             });
             hlsRef.current = hls;
-            hls.loadSource(info.url);
+            if (info.playlist) {
+                // A playlist from a blob has no address for its paths to start from
+                const text = info.playlist.replace(/\/api\/media\/transcode\//g, `${window.location.origin}/api/media/transcode/`);
+                const source = URL.createObjectURL(new Blob([text], {type: "application/vnd.apple.mpegurl"}));
+                hls.on(Hls.Events.DESTROYING, () => URL.revokeObjectURL(source));
+                hls.on(Hls.Events.MANIFEST_PARSED, () => { hls.subtitleTrack = 0; });
+                hls.on(Hls.Events.CUES_PARSED, (_event, data) => {
+                    // A line that spans two segments comes with both
+                    for (const cue of data.cues as VTTCue[]) {
+                        cuesRef.current.set(`${cue.startTime.toFixed(2)}|${cue.text}`, {start: cue.startTime, end: cue.endTime, text: cue.text});
+                    }
+                });
+                hls.loadSource(source);
+            } else {
+                hls.loadSource(info.url);
+            }
             hls.attachMedia(video);
             hls.on(Hls.Events.MANIFEST_PARSED, () => {
                 isTransitioningRef.current = false;
@@ -1295,6 +1338,10 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
                 }}
             />
 
+            {streamInfo?.subtitles === "text" && !creditsActive && (
+                <SubtitleOverlay videoRef={videoRef} cuesRef={cuesRef} offset={subtitleOffset} controlsVisible={showControls}/>
+            )}
+
             <PlayerOverlay
                 item={item}
                 visible={showControls && !creditsActive}
@@ -1359,6 +1406,13 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
                 onToggleFullscreen={toggleFullscreen}
                 onSubtitleSelect={handleSubtitleSelect}
                 onAudioSelect={handleAudioSelect}
+                subtitleDelivery={streamInfo?.subtitles ?? undefined}
+                subtitleOffset={subtitleOffset}
+                onSubtitleOffset={seconds => {
+                    if (!subtitleId) return;
+                    saveOffset(subtitleId, seconds);
+                    setSubtitleOffset(seconds);
+                }}
                 chapters={item.Chapter}
                 markers={timelineMarkers}
                 onQualityChange={(q) => {

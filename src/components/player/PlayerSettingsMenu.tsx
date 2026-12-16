@@ -2,6 +2,7 @@ import {Button, Chip, Switch} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {AnimatePresence, motion} from "framer-motion";
 import {useEffect, useRef, useState} from "react";
+import SubtitleStyleForm from "./SubtitleStyleForm.tsx";
 import {versionDetail, versionName} from "../../lib/versions.ts";
 import type {PlexChapter, PlexMedia, PlexStream} from "../../lib/types.ts";
 import {useAutoSkip} from "../../hooks/usePlaybackPrefs.ts";
@@ -67,7 +68,7 @@ function qualityLabel(quality: string, groups: QualityGroup[]): string {
 
 // ── Animation variants ──────────────────────────────────────────
 
-type PanelId = "main" | "subtitles" | "audio" | "quality" | "version" | "chapters";
+type PanelId = "main" | "subtitles" | "audio" | "quality" | "version" | "chapters" | "subtitle-style";
 
 const SLIDE_DISTANCE = 320;
 
@@ -91,6 +92,10 @@ interface PlayerSettingsMenuProps {
     onQualityChange: (q: string) => void;
     onSubtitleSelect?: (streamId: number | null) => void;
     onAudioSelect?: (streamId: number) => void;
+    /** How the chosen subtitles arrive; undefined when there are none. */
+    subtitleDelivery?: "text" | "burned";
+    subtitleOffset?: number;
+    onSubtitleOffset?: (seconds: number) => void;
     chapters?: PlexChapter[];
     currentTime?: number;
     onChapterSelect?: (time: number) => void;
@@ -111,6 +116,9 @@ export default function PlayerSettingsMenu({
     onQualityChange,
     onSubtitleSelect,
     onAudioSelect,
+    subtitleDelivery,
+    subtitleOffset = 0,
+    onSubtitleOffset,
     chapters = [],
     currentTime = 0,
     onChapterSelect,
@@ -195,7 +203,7 @@ export default function PlayerSettingsMenu({
             {isOpen && (
                 <div
                     className={`absolute bottom-[calc(100%+8px)] right-0 z-[100000] rounded-large bg-content1 shadow-medium overflow-hidden transition-[width] duration-200 max-h-[min(400px,60vh)] ${
-                        activePanel === "quality" || activePanel === "version" || activePanel === "chapters" ? "w-[320px]" : "w-[260px]"
+                        activePanel === "quality" || activePanel === "subtitles" || activePanel === "subtitle-style" || activePanel === "version" || activePanel === "chapters" ? "w-[320px]" : "w-[260px]"
                     }`}
                 >
                     <AnimatePresence mode="popLayout" custom={dirRef.current}>
@@ -241,6 +249,12 @@ export default function PlayerSettingsMenu({
                                         showNone
                                         onSelect={onSubtitleSelect}
                                     />
+                                    {subtitleDelivery && (
+                                        <div className="border-t border-default-200 mt-1 pt-1">
+                                            {subtitleDelivery === "text" && <OffsetRow seconds={subtitleOffset} onChange={onSubtitleOffset}/>}
+                                            <MenuRow icon="mdi:format-size" label="Appearance" onClick={() => goTo("subtitle-style")}/>
+                                        </div>
+                                    )}
                                 </SubPanel>
                             </motion.div>
                         )}
@@ -282,6 +296,31 @@ export default function PlayerSettingsMenu({
                                         groups={groups}
                                         onSelect={selectQuality}
                                     />
+                                </SubPanel>
+                            </motion.div>
+                        )}
+
+                        {activePanel === "subtitle-style" && (
+                            <motion.div
+                                key="subtitle-style"
+                                custom={dirRef.current}
+                                variants={panelVariants}
+                                initial="enter"
+                                animate="center"
+                                exit="exit"
+                                transition={{duration: 0.2, ease: "easeInOut"}}
+                                className="p-1.5"
+                            >
+                                <SubPanel title="Subtitle appearance" onBack={() => {
+                                    dirRef.current = -1;
+                                    setActivePanel("subtitles");
+                                }}>
+                                    <div className="px-2.5 py-2 max-h-[min(320px,48vh)] overflow-y-auto">
+                                        {subtitleDelivery === "burned" && (
+                                            <p className="text-xs text-default-500 mb-3">These subtitles are drawn into the video, so only their size can change. The video reloads when it does.</p>
+                                        )}
+                                        <SubtitleStyleForm sizeOnly={subtitleDelivery === "burned"}/>
+                                    </div>
                                 </SubPanel>
                             </motion.div>
                         )}
@@ -497,6 +536,24 @@ function MenuRow({icon, label, value, onClick}: {
             )}
             <Icon icon="mdi:chevron-right" width="16" className="text-default-400 shrink-0"/>
         </button>
+    );
+}
+
+/** Shows subtitles earlier or later, for files that are out of sync. */
+function OffsetRow({seconds, onChange}: { seconds: number; onChange?: (seconds: number) => void }) {
+    const step = (by: number) => onChange?.(Math.max(-60, Math.min(60, Math.round((seconds + by) * 10) / 10)));
+    const label = seconds === 0 ? "In sync" : `${Math.abs(seconds).toFixed(1)} s ${seconds > 0 ? "later" : "earlier"}`;
+    return (
+        <div className="flex items-center gap-2.5 px-2.5 py-1.5 text-sm">
+            <Icon icon="mdi:timer-sync-outline" width="18" className="text-default-500 shrink-0"/>
+            <span className="font-medium flex-1">Timing</span>
+            <button type="button" aria-label="Show subtitles earlier" className="w-7 h-7 flex items-center justify-center rounded-full bg-default-100 hover:bg-default-200"
+                    onClick={e => step(e.shiftKey ? -1 : -0.1)}><Icon icon="mdi:minus" width="16"/></button>
+            <button type="button" aria-live="polite" title="Shift-click the buttons for whole seconds; click here to reset" onClick={() => onChange?.(0)}
+                    className="text-xs text-default-500 hover:text-foreground w-[76px] text-center tabular-nums">{label}</button>
+            <button type="button" aria-label="Show subtitles later" className="w-7 h-7 flex items-center justify-center rounded-full bg-default-100 hover:bg-default-200"
+                    onClick={e => step(e.shiftKey ? 1 : 0.1)}><Icon icon="mdi:plus" width="16"/></button>
+        </div>
     );
 }
 
