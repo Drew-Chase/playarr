@@ -6,6 +6,7 @@ import SubtitleStyleForm from "./SubtitleStyleForm.tsx";
 import {versionDetail, versionName} from "../../lib/versions.ts";
 import type {PlexChapter, PlexMedia, PlexStream} from "../../lib/types.ts";
 import {useAutoSkip} from "../../hooks/usePlaybackPrefs.ts";
+import {MAX_DELAY_MS, useAudioEnhance} from "../../lib/audioEnhance.ts";
 import {isRecapChapterTitle} from "../../lib/skipSegments.ts";
 import {formatTimestamp, plexImage} from "../../lib/utils.ts";
 
@@ -68,7 +69,7 @@ function qualityLabel(quality: string, groups: QualityGroup[]): string {
 
 // ── Animation variants ──────────────────────────────────────────
 
-type PanelId = "main" | "subtitles" | "audio" | "quality" | "version" | "chapters" | "subtitle-style";
+type PanelId = "main" | "subtitles" | "audio" | "sound" | "quality" | "version" | "chapters" | "subtitle-style";
 
 const SLIDE_DISTANCE = 320;
 
@@ -288,6 +289,23 @@ export default function PlayerSettingsMenu({
                             </motion.div>
                         )}
 
+                        {activePanel === "sound" && (
+                            <motion.div
+                                key="sound"
+                                custom={dirRef.current}
+                                variants={panelVariants}
+                                initial="enter"
+                                animate="center"
+                                exit="exit"
+                                transition={{duration: 0.2, ease: "easeInOut"}}
+                                className="p-1.5"
+                            >
+                                <SubPanel title="Sound" onBack={goBack}>
+                                    <SoundPanel/>
+                                </SubPanel>
+                            </motion.div>
+                        )}
+
                         {activePanel === "quality" && (
                             <motion.div
                                 key="quality"
@@ -434,6 +452,7 @@ function MainPanel({
                     onClick={() => onGoTo("audio")}
                 />
             )}
+            <SoundRow onClick={() => onGoTo("sound")}/>
             <MenuRow
                 icon="mdi:quality-high"
                 label="Quality"
@@ -464,6 +483,38 @@ function MainPanel({
                 selected={autoSkipRecap}
                 onChange={setAutoSkipRecap}
             />
+        </div>
+    );
+}
+
+function SoundRow({onClick}: { onClick: () => void }) {
+    const [sound] = useAudioEnhance();
+    const on = [sound.voices && "Voices", sound.leveling && "Leveled", sound.delayMs > 0 && `+${sound.delayMs} ms`].filter(Boolean);
+    return <MenuRow icon="mdi:tune-vertical" label="Sound" value={on.length ? on.join(", ") : "Normal"} onClick={onClick}/>;
+}
+
+/** Boost voices, leveling and an audio delay: personal, for this browser only. */
+function SoundPanel() {
+    const [sound, setSound] = useAudioEnhance();
+    const step = (by: number) => setSound({delayMs: Math.min(MAX_DELAY_MS, Math.max(0, sound.delayMs + by))});
+    return (
+        <div className="flex flex-col">
+            <ToggleRow icon="mdi:account-voice" label="Boost voices" selected={sound.voices} onChange={voices => setSound({voices})}/>
+            <p className="px-2.5 pl-[38px] -mt-1 mb-1 text-xs text-default-500">Clearer dialogue over music and effects</p>
+            <ToggleRow icon="mdi:equalizer" label="Volume leveling" selected={sound.leveling} onChange={leveling => setSound({leveling})}/>
+            <p className="px-2.5 pl-[38px] -mt-1 mb-1 text-xs text-default-500">Quieter explosions, louder whispers</p>
+            <div className="flex items-center gap-2.5 px-2.5 py-1.5 text-sm">
+                <Icon icon="mdi:timer-sync-outline" width="18" className="text-default-500 shrink-0"/>
+                <span className="font-medium flex-1">Audio delay</span>
+                <Button size="sm" isIconOnly variant="flat" aria-label="Less delay" isDisabled={sound.delayMs <= 0} onPress={() => step(-50)}>
+                    <Icon icon="mdi:minus" width="16"/>
+                </Button>
+                <span className="w-14 text-center tabular-nums text-xs">{sound.delayMs} ms</span>
+                <Button size="sm" isIconOnly variant="flat" aria-label="More delay" isDisabled={sound.delayMs >= MAX_DELAY_MS} onPress={() => step(50)}>
+                    <Icon icon="mdi:plus" width="16"/>
+                </Button>
+            </div>
+            <p className="px-2.5 pl-[38px] -mt-1 mb-1 text-xs text-default-500">If voices come before lips move, delay the sound to match</p>
         </div>
     );
 }

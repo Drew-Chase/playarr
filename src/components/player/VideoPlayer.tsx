@@ -28,6 +28,7 @@ import {useIntroDb} from "../../hooks/usePlex.ts";
 import CreditsOverlay from "./CreditsOverlay.tsx";
 
 import {plexImage} from "../../lib/utils.ts";
+import {createEnhanceChain, type EnhanceChain, useAudioEnhance} from "../../lib/audioEnhance.ts";
 
 // Firefox has an audio playback bug where frequent playbackRate changes cause
 // audible glitches, so rate changes are throttled to once every 2000ms.
@@ -68,6 +69,11 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
     const lastRateChangeRef = useRef(0);
     const audioContextRef = useRef<AudioContext | null>(null);
     const gainNodeRef = useRef<GainNode | null>(null);
+    const enhanceRef = useRef<EnhanceChain | null>(null);
+    const [audioEnhance] = useAudioEnhance();
+    const audioEnhanceRef = useRef(audioEnhance);
+    audioEnhanceRef.current = audioEnhance;
+    useEffect(() => enhanceRef.current?.apply(audioEnhance), [audioEnhance]);
     const sourceNodeRef = useRef<MediaElementAudioSourceNode | null>(null);
 
     const currentRatingKeyRef = useRef<string>(item.ratingKey);
@@ -317,7 +323,12 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
         }
 
         const gain = ctx.createGain();
-        source.connect(gain);
+        // Boost voices, leveling and the audio delay sit before the volume.
+        const enhance = createEnhanceChain(ctx);
+        enhance.apply(audioEnhanceRef.current);
+        enhanceRef.current = enhance;
+        source.connect(enhance.input);
+        enhance.output.connect(gain);
         gain.connect(ctx.destination);
 
         gain.gain.value = volume;
@@ -336,8 +347,10 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
             video.removeEventListener("play", resume);
             // Disconnect gain but keep source + context alive for re-mount
             source.disconnect();
+            enhance.disconnect();
             gain.disconnect();
             gainNodeRef.current = null;
+            enhanceRef.current = null;
         };
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
