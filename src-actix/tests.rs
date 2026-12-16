@@ -103,6 +103,8 @@ macro_rules! test_app {
                         .configure(crate::plex::collections::configure)
                         .configure(crate::plex::metadata::configure)
                         .configure(crate::requests::configure)
+                        .configure(crate::usenet::configure)
+                        .configure(crate::indexers::configure)
                         .configure(crate::plex::sessions::configure)
                         .configure(crate::plex::statistics::configure)
                         .configure(crate::plex::server_settings::configure)
@@ -4332,4 +4334,30 @@ async fn requests_can_be_denied_taken_back_limited_and_automatic() {
     assert_eq!(own["status"], "approved");
     let bad = test::TestRequest::post().uri("/api/requests").cookie(admin_cookie()).set_json(json!({ "mediaType": "movie", "tmdbId": 603, "options": { "monitor": "x" } })).to_request();
     assert_eq!(test::call_service(&app, bad).await.status(), 400);
+}
+
+#[actix_rt::test]
+async fn sonarr_is_asked_whether_it_reads_the_finished_folder() {
+    let sonarr = MockServer::start().await;
+    Mock::given(method("GET")).and(path("/api/v3/downloadclient"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([{ "implementation": "Sabnzbd", "fields": [{ "name": "host", "value": "playarr" }, { "name": "urlBase", "value": "/sabnzbd" }] }]))).mount(&sonarr).await;
+    Mock::given(method("GET")).and(path("/api/v3/remotepathmapping")).respond_with(ResponseTemplate::new(200).set_body_json(json!([]))).up_to_n_times(1).mount(&sonarr).await;
+    Mock::given(method("GET")).and(path("/api/v3/remotepathmapping"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([{ "host": "playarr", "remotePath": "/downloads/done/", "localPath": "/data/done/" }]))).mount(&sonarr).await;
+    Mock::given(method("GET")).and(path("/api/v3/filesystem")).and(query_param("path", "/downloads/"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "directories": [] }))).mount(&sonarr).await;
+    Mock::given(method("GET")).and(path("/api/v3/filesystem")).and(query_param("path", "/data/"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "directories": [{ "path": "/data/done/" }] }))).mount(&sonarr).await;
+    Mock::given(method("POST")).and(path("/api/v3/remotepathmapping"))
+        .and(wiremock::matchers::body_json(json!({ "host": "playarr", "remotePath": "/downloads/done", "localPath": "/data/done" })))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({ "id": 1 }))).expect(1).mount(&sonarr).await;
+    let config = full_mock_config("http://127.0.0.1:9", &sonarr.uri(), "");
+    config.write().unwrap().usenet.complete_dir = "/downloads/done".into();
+    let app = test_app!(config);
+    let get = test::TestRequest::get().uri("/api/usenet/folders/arr").cookie(admin_cookie()).to_request();
+    let v: Value = test::call_and_read_body_json(&app, get).await;
+    assert_eq!((&v["services"][0]["connected"], &v["services"][0]["sees"]), (&json!(true), &json!(false)));
+    let map = test::TestRequest::post().uri("/api/usenet/folders/arr/sonarr").cookie(admin_cookie()).set_json(json!({ "local_path": "/data/done" })).to_request();
+    let v: Value = test::call_and_read_body_json(&app, map).await;
+    assert_eq!((&v["mapped_to"], &v["sees"]), (&json!("/data/done"), &json!(true)));
 }

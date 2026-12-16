@@ -87,9 +87,20 @@ fn arr_message(body: &Value) -> Option<String> {
     body.as_str().map(|s| s.chars().take(300).collect())
 }
 
-/// Send a request and pass the arr's JSON back, mapping failures onto the
-/// API's error shape. An empty success body becomes `{"success": true}`.
+/// Send a request and pass the arr's JSON back. An empty success body becomes
+/// `{"success": true}`.
 pub async fn forward<C: Arr>(request: reqwest::RequestBuilder) -> Result<HttpResponse> {
+    let body = call::<C>(request).await?;
+    Ok(HttpResponse::Ok().json(if body.is_null() {
+        json!({ "success": true })
+    } else {
+        body
+    }))
+}
+
+/// Send a request and return the arr's JSON (null when it answers nothing),
+/// mapping failures onto the API's error shape.
+pub async fn call<C: Arr>(request: reqwest::RequestBuilder) -> Result<Value> {
     let resp = request
         .send()
         .await
@@ -105,11 +116,7 @@ pub async fn forward<C: Arr>(request: reqwest::RequestBuilder) -> Result<HttpRes
         serde_json::from_str(&text).unwrap_or(Value::String(text))
     };
     if status.is_success() {
-        return Ok(HttpResponse::Ok().json(if body.is_null() {
-            json!({ "success": true })
-        } else {
-            body
-        }));
+        return Ok(body);
     }
     let message = arr_message(&body).unwrap_or_else(|| status.to_string());
     Err(match status.as_u16() {

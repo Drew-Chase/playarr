@@ -56,6 +56,7 @@ webpki-roots = "1"
 quick-xml = "0.38"
 crc32fast = "1.4"
 md-5 = "0.10"
+fs4 = "1.1"
 tray-icon = { version = "0.26", optional = true }
 tao = { version = "0.37", default-features = false, features = ["rwh_06"], optional = true }
 open = { version = "5", optional = true }

@@ -32,6 +32,8 @@ pub struct QueueJob {
     pub missing_articles: usize,
     pub added_at: i64,
     pub has_password: bool,
+    /// Why it doesn't start, when something holds it back.
+    pub waiting: Option<String>,
     pub source: String,
 }
 
@@ -426,6 +428,7 @@ fn summarize(job: &Job, index: usize, speed: u64) -> QueueJob {
         missing_articles: job.missing_articles(),
         added_at: job.added_at,
         has_password: job.password.is_some(),
+        waiting: job.waiting.clone(),
         source: job.source.clone(),
     }
 }

@@ -260,6 +260,14 @@ const MIGRATIONS: &[&str] = &[
         SELECT role_id, p.value FROM role_permissions, (SELECT 'requests.auto' AS value UNION ALL SELECT 'requests.manage') p
         WHERE permission = 'arr.manage';
     "#,
+    // 9: how much each news server sent for a job, and how often it failed
+    r#"
+    -- JSON: server id to bytes
+    ALTER TABLE usenet_jobs ADD COLUMN servers TEXT NOT NULL DEFAULT '{}';
+    -- Articles the server didn't have, and connections that failed
+    ALTER TABLE usenet_server_stats ADD COLUMN missing INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE usenet_server_stats ADD COLUMN errors INTEGER NOT NULL DEFAULT 0;
+    "#,
 ];
 
 #[cfg(test)]

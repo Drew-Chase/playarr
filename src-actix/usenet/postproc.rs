@@ -163,6 +163,15 @@ impl Usenet {
             }
         };
         self.log_step(id, "move", format!("Moved to {}", storage.display()), true);
+        if let Some(mode) = super::folders::parse_permissions(&cfg.permissions) {
+            let folder = storage.clone();
+            let done =
+                tokio::task::spawn_blocking(move || super::folders::set_permissions(&folder, mode))
+                    .await;
+            if let Ok(Err(e)) = done {
+                self.log_step(id, "move", format!("Setting permissions failed: {e}"), false);
+            }
+        }
         self.script_stage(id, &cfg, &category, &storage).await;
         Outcome::Completed { storage }
     }

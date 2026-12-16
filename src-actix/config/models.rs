@@ -115,6 +115,13 @@ pub struct UsenetConfig {
     /// Decoded articles waiting to be written, in MiB.
     #[serde(default = "default_article_cache_mb")]
     pub article_cache_mb: u64,
+    /// Downloading waits while a download folder has less free space than this.
+    #[serde(default = "default_min_free_gb")]
+    pub min_free_gb: u32,
+    /// Octal permissions of finished folders, such as `775`; files get the same
+    /// without the execute bits. Empty: leave them as they are. Not on Windows.
+    #[serde(default)]
+    pub permissions: String,
     #[serde(default)]
     pub post: PostProcessingConfig,
 }
@@ -130,9 +137,15 @@ impl Default for UsenetConfig {
             watch_dir: String::new(),
             api_key: String::new(),
             article_cache_mb: default_article_cache_mb(),
+            min_free_gb: default_min_free_gb(),
+            permissions: String::new(),
             post: PostProcessingConfig::default(),
         }
     }
+}
+
+fn default_min_free_gb() -> u32 {
+    1
 }
 
 fn default_article_cache_mb() -> u64 {

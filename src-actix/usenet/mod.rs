@@ -4,6 +4,8 @@
 //! - `nzb`, `queue`, `jobs`: NZBs, the job queue and history (SQLite)
 //! - `engine`, `yenc`: fetching, decoding and writing articles
 //! - `postproc`: verify, repair, unpack and move finished jobs
+//! - `folders`: free space, permissions, leftovers, and whether Sonarr and
+//!   Radarr can read the finished folder
 //! - `settings`: servers, categories, folders and post-processing (in
 //!   `config.toml`, secrets redacted)
 //! - `endpoints`: `/api/usenet/...` for the UI
@@ -12,6 +14,7 @@
 pub mod endpoints;
 pub mod engine;
 pub mod failure;
+pub mod folders;
 pub mod jobs;
 pub mod nntp;
 pub mod nzb;
@@ -116,6 +119,7 @@ pub struct Usenet {
     pub(crate) engine: Arc<engine::Engine>,
     /// par2 progress of jobs being verified or repaired.
     pub(crate) par2: Arc<Mutex<std::collections::HashMap<String, par2::Par2Status>>>,
+    pub(crate) disk: Arc<folders::Disk>,
 }
 
 impl Usenet {
@@ -126,6 +130,7 @@ impl Usenet {
             .unwrap_or(128);
         let usenet = Self {
             engine: Arc::new(engine::Engine::new(cache_mb)),
+            disk: Arc::default(),
             par2: Arc::new(Mutex::new(std::collections::HashMap::new())),
             config,
             db,
@@ -279,6 +284,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
     cfg.service(
         web::scope("/usenet")
             .configure(settings::configure)
-            .configure(endpoints::configure),
+            .configure(endpoints::configure)
+            .configure(folders::configure),
     );
 }

@@ -112,8 +112,13 @@ impl Usenet {
         let mut tick = tokio::time::interval(Duration::from_secs(1));
         let mut flushed: HashMap<String, (u64, u64)> = HashMap::new();
         let mut since_stats = 0u32;
+        let mut ticks = 0u32;
         loop {
             tick.tick().await;
+            if ticks.is_multiple_of(5) {
+                self.check_disk().await;
+            }
+            ticks = ticks.wrapping_add(1);
             let enabled = self.usenet_config().enabled;
             if enabled {
                 for pool in self.servers().iter() {
@@ -377,6 +382,11 @@ impl Usenet {
         let now = chrono::Utc::now().timestamp();
 
         let mut out = Vec::new();
+        // Even force priority waits for disk space
+        if self.disk.low().is_some() {
+            return out;
+        }
+        let reserve = self.disk.reserve();
         let Ok(mut q) = self.queue.lock() else {
             return out;
         };
@@ -387,6 +397,13 @@ impl Usenet {
                 || (paused && job.priority != UsenetPriority::Force)
             {
                 continue;
+            }
+            if job.status == JobStatus::Queued {
+                let left = job.total_bytes().saturating_sub(job.downloaded_bytes());
+                job.waiting = self.disk.lacks(left, reserve);
+                if job.waiting.is_some() {
+                    continue;
+                }
             }
             // Articles other servers didn't have.
             let mut k = 0;

@@ -290,6 +290,8 @@ pub struct Job {
     pub par2_slice: Option<u64>,
     /// Check article availability before downloading (not stored).
     pub needs_check: bool,
+    /// Why the job doesn't start, when something holds it back (not stored).
+    pub waiting: Option<String>,
     /// File progress changed since it was last written.
     pub dirty: bool,
 }
@@ -553,6 +555,7 @@ impl Queue {
             direct_tried: HashSet::new(),
             needs_check: cfg.post.check_availability,
             par2_slice: None,
+            waiting: None,
             dirty: true,
         };
         // Without any par2 index, fetch the volumes too: they are the only
@@ -884,6 +887,7 @@ pub fn load_active(c: &rusqlite::Connection) -> rusqlite::Result<Vec<Job>> {
             direct_tried: HashSet::new(),
             needs_check: false,
             par2_slice: None,
+            waiting: None,
             dirty: false,
         });
     }

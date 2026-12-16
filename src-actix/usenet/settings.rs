@@ -39,6 +39,8 @@ pub struct RedactedUsenetSettings {
     pub watch_dir: String,
     pub has_api_key: bool,
     pub article_cache_mb: u64,
+    pub min_free_gb: u32,
+    pub permissions: String,
     pub post: PostProcessingConfig,
 }
 
@@ -70,6 +72,8 @@ pub fn redact(cfg: &UsenetConfig) -> RedactedUsenetSettings {
         watch_dir: cfg.watch_dir.clone(),
         has_api_key: !cfg.api_key.is_empty(),
         article_cache_mb: cfg.article_cache_mb,
+        min_free_gb: cfg.min_free_gb,
+        permissions: cfg.permissions.clone(),
         post: cfg.post.clone(),
     }
 }
@@ -91,6 +95,10 @@ pub struct UsenetSettingsUpdate {
     pub watch_dir: String,
     #[serde(default)]
     pub article_cache_mb: Option<u64>,
+    #[serde(default)]
+    pub min_free_gb: Option<u32>,
+    #[serde(default)]
+    pub permissions: Option<String>,
     #[serde(default)]
     pub post: Option<PostProcessingConfig>,
 }
@@ -144,6 +152,14 @@ fn validate(update: &UsenetSettingsUpdate) -> Result<()> {
             )));
         }
     }
+    if let Some(p) = &update.permissions
+        && !p.trim().is_empty()
+        && super::folders::parse_permissions(p).is_none()
+    {
+        return Err(Error::BadRequest(
+            "Permissions are three or four octal digits, such as 775".into(),
+        ));
+    }
     if update.enabled && update.complete_dir.trim().is_empty() {
         return Err(Error::BadRequest(
             "Choose a folder for completed downloads".into(),
@@ -193,6 +209,8 @@ async fn update_settings(
                 .article_cache_mb
                 .unwrap_or(saved.article_cache_mb)
                 .clamp(16, 4096),
+            min_free_gb: update.min_free_gb.unwrap_or(saved.min_free_gb),
+            permissions: update.permissions.map_or(saved.permissions, |p| p.trim().to_string()),
             post: update.post.unwrap_or(saved.post),
         };
         if next.enabled && next.api_key.is_empty() {
