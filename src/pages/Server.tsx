@@ -246,7 +246,8 @@ export default function Server() {
     return (
         <div className="w-full max-w-[1600px] mx-auto px-6 md:px-10 pt-24 pb-12 flex gap-8">
             <aside className="hidden md:block w-56 shrink-0">
-                <nav aria-label="Server" className="sticky top-24 flex flex-col gap-5">
+                {/* Scrolls by itself when it's taller than the window, scrollbar hidden */}
+                <nav aria-label="Server" className="sticky top-40 flex flex-col gap-5 max-h-[calc(100vh-11rem)] overflow-y-auto overscroll-contain scrollbar-hide pb-4">
                     {groups.map(g => (
                         <div key={g.title}>
                             <p className="px-3 mb-1 text-xs font-semibold uppercase tracking-wider text-default-400">{g.title}</p>
