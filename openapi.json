@@ -704,6 +704,45 @@
         }
       }
     },
+    "/player/rate/{id}": {
+      "put": {
+        "tags": ["Player"],
+        "operationId": "rateItem",
+        "summary": "Rate an item for the signed-in user",
+        "description": "Saves the user's own star rating in Plex with their token (Plex keeps it 0-10, two points a star). Any signed-in user; the UI hides it for the shared guest account.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Plex rating key (media ID)",
+            "schema": { "type": "string", "pattern": "^[0-9]+$" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "stars": { "type": ["number", "null"], "minimum": 0.5, "maximum": 5, "multipleOf": 0.5, "description": "Null clears the rating" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": { "application/json": { "schema": { "type": "object", "properties": { "success": { "type": "boolean" }, "stars": { "type": ["number", "null"] } } } } }
+          },
+          "400": { "description": "Not a Plex id, or not 0.5 to 5 stars in halves" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
     "/sonarr/lookup": {
       "get": {
         "tags": ["Sonarr"],

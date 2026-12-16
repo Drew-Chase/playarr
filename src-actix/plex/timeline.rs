@@ -133,12 +133,53 @@ async fn unscrobble(
     }
 }
 
+#[derive(Deserialize)]
+struct RateBody {
+    /// 1 to 5 stars, halves allowed; null clears the rating.
+    stars: Option<f32>,
+}
+
+/// Plex's 0–10 scale for a star rating, or -1 to clear it.
+fn plex_rating(stars: Option<f32>) -> Result<String> {
+    match stars {
+        None => Ok("-1".into()),
+        Some(s) if (0.5..=5.0).contains(&s) && (s * 2.0).fract() == 0.0 => Ok(((s * 2.0) as u8).to_string()),
+        Some(s) => Err(crate::http_error::Error::BadRequest(format!("A rating is 0.5 to 5 stars in halves, not {s}"))),
+    }
+}
+
+/// Rate an item for the signed-in user (their own rating, kept by Plex).
+#[put("/rate/{id}")]
+async fn rate(
+    req: HttpRequest,
+    plex: web::Data<PlexClient>,
+    path: web::Path<String>,
+    body: web::Json<RateBody>,
+) -> Result<impl Responder> {
+    let id = super::plex_id(&path)?;
+    let rating = plex_rating(body.stars)?;
+    let user_token = PlexClient::user_token_from_request(&req).unwrap_or_default();
+    plex.send_as_user_method(
+        reqwest::Method::PUT,
+        "/:/rate",
+        &user_token,
+        &[
+            ("identifier", "com.plexapp.plugins.library"),
+            ("key", id),
+            ("rating", &rating),
+        ],
+    )
+    .await?;
+    Ok(HttpResponse::Ok().json(serde_json::json!({ "success": true, "stars": body.stars })))
+}
+
 pub fn configure(cfg: &mut web::ServiceConfig) {
     cfg.service(
         web::scope("/player")
             .service(update_timeline)
             .service(stop_playback)
             .service(scrobble)
-            .service(unscrobble),
+            .service(unscrobble)
+            .service(rate),
     );
 }

@@ -1,0 +1,26 @@
+info:
+  name: Rate an item
+  type: http
+  seq: 1
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/player/rate/:id"
+  params:
+    - name: id
+      value: ""
+      type: path
+      description: Plex rating key (media ID)
+  body:
+    type: json
+    data: |-
+      {
+        "stars": 4.5
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

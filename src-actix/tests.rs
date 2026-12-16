@@ -1044,6 +1044,23 @@ async fn unscrobble_marks_unwatched() {
     assert_eq!(body["success"], true);
 }
 
+#[actix_rt::test]
+async fn rating_sends_plex_its_ten_point_scale() {
+    let plex = MockServer::start().await;
+    for rating in ["7", "-1"] {
+        Mock::given(method("PUT")).and(path("/:/rate")).and(query_param("key", "123")).and(query_param("rating", rating))
+            .respond_with(ResponseTemplate::new(200)).expect(1).mount(&plex).await;
+    }
+    let app = test_app!(mock_config(&plex.uri(), "valid-token"));
+    let rate = |uri: &str, body: Value| test::TestRequest::put().cookie(admin_cookie()).uri(uri).set_json(body).to_request();
+    assert_eq!(test::call_service(&app, rate("/api/player/rate/123", json!({ "stars": 3.5 }))).await.status(), 200);
+    assert_eq!(test::call_service(&app, rate("/api/player/rate/123", json!({ "stars": null }))).await.status(), 200);
+    for bad in [json!({ "stars": 6 }), json!({ "stars": 2.25 }), json!({ "stars": 0 })] {
+        assert_eq!(test::call_service(&app, rate("/api/player/rate/123", bad)).await.status(), 400);
+    }
+    assert_eq!(test::call_service(&app, rate("/api/player/rate/abc", json!({ "stars": 1 }))).await.status(), 400);
+}
+
 // ─── Plex Error Handling ─────────────────────────────────────────────────────
 
 #[actix_rt::test]
