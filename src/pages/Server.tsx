@@ -19,6 +19,7 @@ import LibrariesPage from "../components/settings/LibrariesPage.tsx";
 import DownloaderPage from "../components/usenet/DownloaderPage.tsx";
 import DownloaderSettingsPage from "../components/usenet/DownloaderSettingsPage.tsx";
 import IndexersSettingsPage from "../components/usenet/IndexersSettingsPage.tsx";
+import RssPage from "../components/usenet/RssPage.tsx";
 import IndexerSearch from "../components/usenet/IndexerSearch.tsx";
 import LibraryEditor from "../components/arr/LibraryEditor.tsx";
 import WatchHistory from "../components/activity/WatchHistory.tsx";
@@ -110,6 +111,8 @@ const GROUPS: Group[] = [
                 description: "News servers, categories, folders and post-processing for Playarr's own downloader"},
             {key: "indexers", label: "Indexers", icon: "mdi:database-cog-outline", permission: "settings.manage",
                 description: "The Newznab indexers searched from Playarr, and through it by Sonarr and Radarr"},
+            {key: "rss", label: "RSS rules", icon: "mdi:rss", permission: "settings.manage",
+                description: "Download new releases from the indexers as they appear, by name, category and size"},
         ],
     },
     {
@@ -178,6 +181,7 @@ function SectionContent({section}: { section: string }) {
     if (section === "downloader") return <DownloaderPage/>;
     if (section === "indexer-search") return <IndexerSearch/>;
     if (section === "downloader-settings") return <DownloaderSettingsPage/>;
+    if (section === "rss") return <RssPage/>;
     if (section === "indexers") return <IndexersSettingsPage/>;
     return <ServiceSettings key={section} service={section}/>;
 }

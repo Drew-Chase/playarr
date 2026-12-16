@@ -446,6 +446,57 @@ export const usenetApi = {
     testServer: (server: NewsServer) => api.post<{ success: boolean; message: string }>("/usenet/servers/test", server),
 };
 
+/* RSS rules ─────────────────────────────────────────────────────────────── */
+
+export interface RssRule {
+    id: string;
+    name: string;
+    enabled: boolean;
+    /** Indexer ids; empty means all with RSS on. */
+    indexers: string[];
+    categories: number[];
+    /** Regular expressions on the release's name. */
+    must_match: string;
+    must_not_match: string;
+    min_size_mb: number | null;
+    max_size_mb: number | null;
+    /** Only the first release of each episode or movie. */
+    once: boolean;
+    /** The downloader's category; empty for its default. */
+    category: string;
+    priority: UsenetPriority | null;
+    paused: boolean;
+}
+
+export interface RssConfig { enabled: boolean; interval_minutes: number; rules: RssRule[] }
+
+export interface RssOverview extends RssConfig {
+    last_run: { at: number | null; next_at: number | null; running: boolean; checked: number; grabbed: number; indexers: IndexerOutcome[] };
+}
+
+/** A release a rule matched, and what came of it. */
+export interface RssHandled {
+    id: string;
+    rule_id: string;
+    rule_name: string;
+    title: string;
+    indexer: string;
+    size: number;
+    published: number | null;
+    outcome: "grabbed" | "failed" | "duplicate" | "skipped";
+    message: string | null;
+    at: number;
+}
+
+export const rssApi = {
+    get: () => api.get<RssOverview>("/indexers/rss"),
+    save: (config: RssConfig) => api.put<RssOverview>("/indexers/rss", config),
+    run: () => api.post<RssOverview>("/indexers/rss/run"),
+    preview: (rule: RssRule) => api.post<{ checked: number; matches: SearchResult[]; indexers: IndexerOutcome[] }>("/indexers/rss/preview", rule),
+    history: () => api.get<RssHandled[]>("/indexers/rss/history"),
+    grab: (id: string) => api.post<{ job_id: string }>(`/indexers/rss/history/${id}/grab`),
+};
+
 export interface IndexerApp {
     service: "Sonarr" | "Radarr";
     /** Playarr is one of its indexers. */

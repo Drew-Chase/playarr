@@ -1,6 +1,6 @@
 import {keepPreviousData, useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
-import {indexerApi, type SearchQuery, usenetApi} from "../lib/usenet.ts";
+import {indexerApi, rssApi, type SearchQuery, usenetApi} from "../lib/usenet.ts";
 
 /** The downloader's queue, refreshed every second while shown. */
 export function useUsenetQueue(enabled = true) {
@@ -90,6 +90,15 @@ export function useUsenetAction<A>(fn: (arg: A) => Promise<unknown>, success?: (
 
 export function useIndexers() {
     return useQuery({queryKey: ["indexers", "list"], queryFn: indexerApi.list, retry: false});
+}
+
+/** The RSS rules and the last sync; quick to follow while one runs. */
+export function useRss() {
+    return useQuery({queryKey: ["indexers", "rss"], queryFn: rssApi.get, refetchInterval: q => (q.state.data?.last_run.running ? 2000 : 60_000)});
+}
+
+export function useRssHistory() {
+    return useQuery({queryKey: ["indexers", "rss", "history"], queryFn: rssApi.history, refetchInterval: 60_000});
 }
 
 /** Whether Sonarr and Radarr search through Playarr. */
