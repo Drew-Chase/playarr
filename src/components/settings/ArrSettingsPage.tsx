@@ -18,6 +18,7 @@ import {
     TableColumn,
     TableHeader,
     TableRow,
+    Textarea,
 } from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
@@ -762,32 +763,293 @@ function ReleaseProfiles({svc, tags}: { svc: ArrService; tags: Tag[] }) {
     );
 }
 
-type CustomFormat = { id: number; name: string; specifications?: unknown[]; includeCustomFormatWhenRenaming?: boolean };
+type Spec = { id?: number; name: string; implementation: string; implementationName?: string; negate: boolean; required: boolean; fields: ArrField[]; infoLink?: string };
+type CustomFormat = { id?: number; name: string; includeCustomFormatWhenRenaming?: boolean; specifications: Spec[] };
+
+/** One input for one field of a condition, compact enough to sit in a row. */
+function SpecField({f, onChange}: { f: ArrField; onChange: (v: unknown) => void }) {
+    const label = f.label || humanize(f.name);
+    if (f.type === "checkbox") return <Checkbox size="sm" isSelected={!!f.value} onValueChange={onChange}>{label}</Checkbox>;
+    if (f.type === "select" && f.selectOptions?.length) {
+        return (
+            <Select size="sm" label={label} className="min-w-40 flex-1" selectedKeys={f.value == null ? [] : [String(f.value)]}
+                    onSelectionChange={k => {
+                        const v = Array.from(k)[0];
+                        onChange(f.selectOptions!.find(o => String(o.value) === String(v))?.value ?? v);
+                    }}>
+                {f.selectOptions.map(o => <SelectItem key={String(o.value)}>{o.name}</SelectItem>)}
+            </Select>
+        );
+    }
+    if (f.type === "number") {
+        return <Input size="sm" type="number" label={label} className="w-36" value={f.value == null ? "" : String(f.value)} endContent={f.unit ? <span className="text-xs text-default-500">{f.unit}</span> : null}
+                      onValueChange={v => onChange(v === "" ? 0 : Number(v))}/>;
+    }
+    return <Input size="sm" label={label} className="min-w-48 flex-1 font-mono" value={String(f.value ?? "")} onValueChange={onChange}/>;
+}
+
+/**
+ * Turn a pasted custom format (the arr's own export, or a TRaSH guide's,
+ * whose fields are `{"value": …}`) into one the arr takes, using the
+ * schema's fields for anything the paste leaves out.
+ */
+function fromPaste(text: string, schema: Spec[]): CustomFormat {
+    const raw = JSON.parse(text) as Json;
+    if (typeof raw.name !== "string" || !Array.isArray(raw.specifications)) throw new Error("That isn't a custom format: it needs a name and specifications");
+    const specifications = (raw.specifications as Json[]).map(s => {
+        const base = schema.find(x => x.implementation === s.implementation);
+        if (!base) throw new Error(`Unknown condition kind ${String(s.implementation)}`);
+        const given = Array.isArray(s.fields)
+            ? Object.fromEntries((s.fields as { name: string; value: unknown }[]).map(f => [f.name, f.value]))
+            : (s.fields as Json | undefined) ?? {};
+        return {
+            ...base, name: String(s.name ?? base.implementationName), negate: !!s.negate, required: !!s.required,
+            fields: base.fields.map(f => (f.name in given ? {...f, value: given[f.name]} : f)),
+        };
+    });
+    return {name: raw.name, includeCustomFormatWhenRenaming: !!raw.includeCustomFormatWhenRenaming, specifications};
+}
+
+/** What the arr's own export looks like, for copying elsewhere. */
+const toExport = (cf: CustomFormat) => JSON.stringify({
+    name: cf.name, includeCustomFormatWhenRenaming: !!cf.includeCustomFormatWhenRenaming,
+    specifications: cf.specifications.map(s => ({
+        name: s.name, implementation: s.implementation, negate: s.negate, required: s.required,
+        fields: Object.fromEntries(s.fields.map(f => [f.name, f.value])),
+    })),
+}, null, 2);
+
+function CustomFormatModal({svc, initial, schema, onClose}: { svc: ArrService; initial: CustomFormat; schema: Spec[]; onClose: () => void }) {
+    const [cf, setCf] = useState<CustomFormat>(initial);
+    const [pasting, setPasting] = useState(false);
+    const [paste, setPaste] = useState("");
+    const isNew = !initial.id;
+    const save = useArrMutation(svc, (body: CustomFormat) =>
+        isNew ? sapi.arrPost(svc, "customformat", body) : sapi.arrPut(svc, `customformat/${body.id}`, body), "Custom format saved");
+    const setSpec = (i: number, change: Partial<Spec>) => setCf(c => ({...c, specifications: c.specifications.map((s, j) => (j === i ? {...s, ...change} : s))}));
+    const setField = (i: number, name: string, value: unknown) =>
+        setCf(c => ({...c, specifications: c.specifications.map((s, j) => (j === i ? {...s, fields: s.fields.map(f => (f.name === name ? {...f, value} : f))} : s))}));
+    const add = (implementation: string) => {
+        const base = schema.find(s => s.implementation === implementation);
+        if (base) setCf(c => ({...c, specifications: [...c.specifications, {...base, name: "", negate: false, required: false}]}));
+    };
+    const incomplete = !cf.name.trim() || cf.specifications.length === 0 || cf.specifications.some(s => !s.name.trim());
+    const applyPaste = () => {
+        try {
+            const parsed = fromPaste(paste, schema);
+            setCf(c => ({...parsed, id: c.id}));
+            setPasting(false);
+            setPaste("");
+        } catch (e) {
+            toast.error(errorText(e));
+        }
+    };
+
+    return (
+        <Modal isOpen onClose={onClose} size="4xl" scrollBehavior="inside" backdrop="blur">
+            <ModalContent>
+                <ModalHeader>{isNew ? "New custom format" : cf.name}</ModalHeader>
+                <ModalBody className="gap-4">
+                    <div className="flex flex-wrap items-center gap-4">
+                        <Input label="Name" size="sm" className="flex-1 min-w-56" value={cf.name} onValueChange={name => setCf({...cf, name})} isRequired/>
+                        <Switch size="sm" isSelected={!!cf.includeCustomFormatWhenRenaming} onValueChange={v => setCf({...cf, includeCustomFormatWhenRenaming: v})}>
+                            <span className="text-sm">Use in file names</span>
+                        </Switch>
+                    </div>
+                    {pasting ? (
+                        <div className="flex flex-col gap-2">
+                            <Textarea aria-label="Custom format JSON" minRows={6} maxRows={16} className="font-mono" placeholder='{"name": "…", "specifications": […]}'
+                                      value={paste} onValueChange={setPaste}/>
+                            <div className="flex gap-2 justify-end">
+                                <Button size="sm" variant="light" onPress={() => setPasting(false)}>Cancel</Button>
+                                <Button size="sm" color="primary" isDisabled={!paste.trim()} onPress={applyPaste}>Use this</Button>
+                            </div>
+                        </div>
+                    ) : (
+                        <div className="flex flex-col gap-2">
+                            <div className="flex items-baseline gap-3">
+                                <p className="text-sm font-medium">Conditions</p>
+                                <p className="text-xs text-default-500">A release has this format when every required condition matches and, of each kind, at least one other does.</p>
+                            </div>
+                            {cf.specifications.length === 0 && <p className="text-sm text-default-500 py-3">No conditions yet.</p>}
+                            {cf.specifications.map((s, i) => (
+                                <div key={i} className="rounded-xl bg-content2/50 ring-1 ring-white/[0.06] p-3 flex flex-col gap-3">
+                                    <div className="flex flex-wrap items-center gap-3">
+                                        <Chip size="sm" variant="flat" color="primary">{s.implementationName ?? s.implementation}</Chip>
+                                        <Input size="sm" aria-label="Condition name" placeholder="Condition name" className="flex-1 min-w-40" value={s.name}
+                                               onValueChange={name => setSpec(i, {name})} isInvalid={!s.name.trim()}/>
+                                        <Switch size="sm" isSelected={s.negate} onValueChange={negate => setSpec(i, {negate})}><span className="text-xs">Must not match</span></Switch>
+                                        <Switch size="sm" isSelected={s.required} onValueChange={required => setSpec(i, {required})}><span className="text-xs">Required</span></Switch>
+                                        <Button size="sm" isIconOnly variant="light" aria-label={`Remove ${s.name || "condition"}`}
+                                                onPress={() => setCf(c => ({...c, specifications: c.specifications.filter((_, j) => j !== i)}))}>
+                                            <Icon icon="mdi:trash-can-outline" width="18"/>
+                                        </Button>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-3">
+                                        {s.fields.filter(f => f.hidden !== "hidden").map(f => <SpecField key={f.name} f={f} onChange={v => setField(i, f.name, v)}/>)}
+                                    </div>
+                                </div>
+                            ))}
+                            <Select size="sm" aria-label="Add a condition" placeholder="Add a condition" className="max-w-xs" selectedKeys={[]}
+                                    startContent={<Icon icon="mdi:plus" width="16"/>} onSelectionChange={k => add(String(Array.from(k)[0] ?? ""))}>
+                                {schema.map(s => <SelectItem key={s.implementation}>{s.implementationName ?? s.implementation}</SelectItem>)}
+                            </Select>
+                        </div>
+                    )}
+                </ModalBody>
+                <ModalFooter className="justify-between">
+                    <div className="flex gap-1">
+                        <Button variant="light" size="sm" startContent={<Icon icon="mdi:code-json" width="16"/>} onPress={() => setPasting(p => !p)}>Paste JSON</Button>
+                        {cf.specifications.length > 0 && (
+                            <Button variant="light" size="sm" startContent={<Icon icon="mdi:content-copy" width="16"/>}
+                                    onPress={() => navigator.clipboard.writeText(toExport(cf)).then(() => toast.success("Copied"), () => toast.error("Couldn't copy"))}>Copy JSON</Button>
+                        )}
+                    </div>
+                    <div className="flex gap-2">
+                        <Button variant="light" onPress={onClose}>Cancel</Button>
+                        <Button color="primary" isLoading={save.isPending} isDisabled={incomplete} onPress={() => save.mutate(cf, {onSuccess: onClose})}>Save</Button>
+                    </div>
+                </ModalFooter>
+            </ModalContent>
+        </Modal>
+    );
+}
+
+/** Ask before something goes that other settings may lean on. */
+function ConfirmDelete({title, body, pending, onConfirm, onClose}: { title: string; body: ReactNode; pending: boolean; onConfirm: () => void; onClose: () => void }) {
+    return (
+        <Modal isOpen onClose={onClose} backdrop="blur">
+            <ModalContent>
+                <ModalHeader>{title}</ModalHeader>
+                <ModalBody><div className="text-sm text-default-500">{body}</div></ModalBody>
+                <ModalFooter>
+                    <Button variant="light" onPress={onClose}>Cancel</Button>
+                    <Button color="danger" isLoading={pending} onPress={onConfirm}>Delete</Button>
+                </ModalFooter>
+            </ModalContent>
+        </Modal>
+    );
+}
 
 function CustomFormats({svc}: { svc: ArrService }) {
     const {data, isLoading, error} = useArr<CustomFormat[]>(svc, "customformat");
+    const {data: schema = []} = useArr<Spec[]>(svc, "customformat/schema");
+    const [editing, setEditing] = useState<CustomFormat | null>(null);
+    const [deleting, setDeleting] = useState<CustomFormat | null>(null);
     const remove = useArrMutation(svc, (id: number) => sapi.arrDelete(svc, `customformat/${id}`), "Custom format deleted");
     return (
         <SettingsCard id="custom-formats" title="Custom formats"
-                      description="Release traits that quality profiles score. Create and edit their conditions in the arr itself.">
+                      description="Release traits that quality profiles score, such as HDR, a release group or a language. Give each a score in a quality profile."
+                      actions={<Button size="sm" variant="flat" startContent={<Icon icon="mdi:plus" width="16"/>} isDisabled={!schema.length}
+                                       onPress={() => setEditing({name: "", includeCustomFormatWhenRenaming: false, specifications: []})}>Add</Button>}>
             {isLoading ? <Loading/> : !data ? <Problem text={errorText(error)}/> : data.length === 0 ? <p className="text-sm text-default-500">None yet.</p> : (
-                <div className="flex flex-wrap gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2">
                     {data.map(f => (
-                        <Chip key={f.id} variant="flat" onClose={() => remove.mutate(f.id)}>
-                            {f.name} <span className="text-default-500">· {f.specifications?.length ?? 0} conditions</span>
-                        </Chip>
+                        <div key={f.id} className="flex items-center gap-2 rounded-xl bg-content2/50 ring-1 ring-white/[0.06] pl-3 pr-1 py-1.5">
+                            <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setEditing(f)}>
+                                <p className="text-sm font-medium truncate">{f.name}</p>
+                                <p className="text-xs text-default-500 truncate">
+                                    {f.specifications.length} {f.specifications.length === 1 ? "condition" : "conditions"}
+                                    {f.includeCustomFormatWhenRenaming ? " · in file names" : ""}
+                                </p>
+                            </button>
+                            <Button size="sm" isIconOnly variant="light" aria-label={`Delete ${f.name}`} onPress={() => setDeleting(f)}>
+                                <Icon icon="mdi:trash-can-outline" width="18"/>
+                            </Button>
+                        </div>
                     ))}
                 </div>
+            )}
+            {editing && <CustomFormatModal svc={svc} initial={editing} schema={schema} onClose={() => setEditing(null)}/>}
+            {deleting && (
+                <ConfirmDelete title={`Delete ${deleting.name}?`} pending={remove.isPending} onClose={() => setDeleting(null)}
+                               onConfirm={() => remove.mutate(deleting.id!, {onSuccess: () => setDeleting(null)})}
+                               body="Quality profiles lose the score they give it, and releases stop being matched against it."/>
             )}
         </SettingsCard>
     );
 }
 
-function Tags({tags, isLoading}: { tags: Tag[]; isLoading: boolean }) {
+type TagDetail = Tag & Record<string, number[] | number | string>;
+const USES: [string, string, string][] = [
+    ["seriesIds", "series", "series"], ["movieIds", "movie", "movies"], ["indexerIds", "indexer", "indexers"],
+    ["downloadClientIds", "download client", "download clients"], ["notificationIds", "connection", "connections"],
+    ["importListIds", "import list", "import lists"], ["delayProfileIds", "delay profile", "delay profiles"],
+    ["releaseProfileIds", "release profile", "release profiles"], ["autoTagIds", "auto tag", "auto tags"],
+];
+
+function uses(t?: TagDetail): string[] {
+    if (!t) return [];
+    return USES.flatMap(([key, one, many]) => {
+        const n = Array.isArray(t[key]) ? (t[key] as number[]).length : 0;
+        return n ? [`${n} ${n === 1 ? one : many}`] : [];
+    });
+}
+
+/** The arrs take lowercase letters, digits and dashes. */
+const tagLabel = (s: string) => s.trim().toLowerCase().replace(/\s+/g, "-");
+const validTag = (s: string) => /^[a-z0-9-]{1,64}$/.test(s);
+
+function Tags({svc, tags, isLoading}: { svc: ArrService; tags: Tag[]; isLoading: boolean }) {
+    const {data: details = []} = useArr<TagDetail[]>(svc, "tag/detail");
+    const [label, setLabel] = useState("");
+    const [renaming, setRenaming] = useState<{ tag: Tag; label: string } | null>(null);
+    const [deleting, setDeleting] = useState<Tag | null>(null);
+    const create = useArrMutation(svc, (l: string) => sapi.arrPost(svc, "tag", {label: l}), l => `Added ${l}`);
+    const rename = useArrMutation(svc, (t: Tag) => sapi.arrPut(svc, `tag/${t.id}`, t), "Tag renamed");
+    const remove = useArrMutation(svc, (id: number) => sapi.arrDelete(svc, `tag/${id}`), "Tag deleted");
+    const detail = (id: number) => details.find(d => d.id === id);
+    const next = tagLabel(label);
     return (
         <SettingsCard id="tags" title="Tags" description="Tags tie series or movies to profiles, indexers, clients and connections">
+            <form className="flex gap-2 max-w-md" onSubmit={e => {
+                e.preventDefault();
+                if (validTag(next)) create.mutate(next, {onSuccess: () => setLabel("")});
+            }}>
+                <Input size="sm" aria-label="New tag" placeholder="New tag" value={label} onValueChange={setLabel}
+                       isInvalid={!!label && !validTag(next)} errorMessage="Letters, digits and dashes"/>
+                <Button size="sm" type="submit" variant="flat" isDisabled={!validTag(next)} isLoading={create.isPending}>Add</Button>
+            </form>
             {isLoading ? <Loading/> : tags.length === 0 ? <p className="text-sm text-default-500">No tags.</p> : (
-                <div className="flex flex-wrap gap-2">{tags.map(t => <Chip key={t.id} variant="bordered">{t.label}</Chip>)}</div>
+                <ul className="divide-y divide-white/[0.05]">
+                    {[...tags].sort((a, b) => a.label.localeCompare(b.label, undefined, {numeric: true})).map(t => {
+                        const used = uses(detail(t.id));
+                        return (
+                            <li key={t.id} className="flex items-center gap-3 py-2">
+                                {renaming?.tag.id === t.id ? (
+                                    <form className="flex gap-2 flex-1" onSubmit={e => {
+                                        e.preventDefault();
+                                        const l = tagLabel(renaming.label);
+                                        if (validTag(l)) rename.mutate({...t, label: l}, {onSuccess: () => setRenaming(null)});
+                                    }}>
+                                        <Input autoFocus size="sm" aria-label={`Rename ${t.label}`} value={renaming.label} className="max-w-xs"
+                                               onValueChange={v => setRenaming({tag: t, label: v})} isInvalid={!validTag(tagLabel(renaming.label))}/>
+                                        <Button size="sm" type="submit" color="primary" isLoading={rename.isPending} isDisabled={!validTag(tagLabel(renaming.label))}>Save</Button>
+                                        <Button size="sm" variant="light" onPress={() => setRenaming(null)}>Cancel</Button>
+                                    </form>
+                                ) : (
+                                    <>
+                                        <Chip variant="bordered" size="sm">{t.label}</Chip>
+                                        <p className="text-xs text-default-500 flex-1 truncate">{used.length ? used.join(" · ") : "Not used"}</p>
+                                        <Button size="sm" isIconOnly variant="light" aria-label={`Rename ${t.label}`} onPress={() => setRenaming({tag: t, label: t.label})}>
+                                            <Icon icon="mdi:pencil-outline" width="16"/>
+                                        </Button>
+                                        <Button size="sm" isIconOnly variant="light" aria-label={`Delete ${t.label}`} onPress={() => setDeleting(t)}>
+                                            <Icon icon="mdi:trash-can-outline" width="16"/>
+                                        </Button>
+                                    </>
+                                )}
+                            </li>
+                        );
+                    })}
+                </ul>
+            )}
+            {deleting && (
+                <ConfirmDelete title={`Delete the tag ${deleting.label}?`} pending={remove.isPending} onClose={() => setDeleting(null)}
+                               onConfirm={() => remove.mutate(deleting.id, {onSuccess: () => setDeleting(null)})}
+                               body={uses(detail(deleting.id)).length
+                                   ? <>It's taken off {uses(detail(deleting.id)).join(", ")}. Indexers, clients, connections and profiles that had only this tag then apply to every title.</>
+                                   : "Nothing uses it."}/>
             )}
         </SettingsCard>
     );
@@ -863,7 +1125,7 @@ export default function ArrSettingsPage({svc, connection, onSaved}: {
                                   description="Notifications and scripts run on grabs, imports, upgrades and more"/>
                     <ProviderCard svc={svc} id="metadata" kind="metadata" title="Metadata" noun="Metadata" tags={tags}
                                   description="Metadata files written for media centers like Kodi"/>
-                    <Tags tags={tags} isLoading={tagsQuery.isLoading}/>
+                    <Tags svc={svc} tags={tags} isLoading={tagsQuery.isLoading}/>
                     <ConfigCard svc={svc} id="ui" resource="ui" title="Interface" description={`${name}'s own calendar, date and theme settings`}/>
                 </>
             )}
