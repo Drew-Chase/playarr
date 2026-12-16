@@ -5,6 +5,7 @@
 //! Actions that remove downloads or files, or change what the arr grabs, are
 //! limited to the Plex server owner.
 
+pub mod library;
 pub mod settings;
 
 use actix_web::{HttpRequest, HttpResponse, guard, web};
@@ -22,6 +23,9 @@ pub trait Arr: Send + Sync + 'static {
     const NAME: &'static str;
     /// The library resource: `/series` or `/movie`.
     const MEDIA: &'static str;
+    /// Its files' resource, and the field listing them in bulk requests.
+    const FILE: &'static str;
+    const FILE_IDS: &'static str;
     /// Delete's "don't add this again from import lists" parameter.
     const EXCLUSION_PARAM: &'static str;
     /// Extra query parameters for the Wanted lists.
@@ -42,6 +46,8 @@ pub trait Arr: Send + Sync + 'static {
 impl Arr for SonarrClient {
     const NAME: &'static str = "Sonarr";
     const MEDIA: &'static str = "/series";
+    const FILE: &'static str = "/episodefile";
+    const FILE_IDS: &'static str = "episodeFileIds";
     const EXCLUSION_PARAM: &'static str = "addImportListExclusion";
     const WANTED_EXTRA: &'static [(&'static str, &'static str)] =
         &[("includeSeries", "true"), ("includeEpisodeFile", "true")];
@@ -58,6 +64,8 @@ impl Arr for SonarrClient {
 impl Arr for RadarrClient {
     const NAME: &'static str = "Radarr";
     const MEDIA: &'static str = "/movie";
+    const FILE: &'static str = "/moviefile";
+    const FILE_IDS: &'static str = "movieFileIds";
     const EXCLUSION_PARAM: &'static str = "addImportExclusion";
     const WANTED_EXTRA: &'static [(&'static str, &'static str)] = &[];
     const HISTORY_EXTRA: &'static [(&'static str, &'static str)] = &[("includeMovie", "true")];
@@ -531,6 +539,7 @@ pub fn configure<C: Arr>(cfg: &mut web::ServiceConfig) {
             .guard(guard::Get())
             .to(quality_definitions::<C>),
     )
+    .configure(library::configure::<C>)
     .configure(settings::configure::<C>);
 }
 

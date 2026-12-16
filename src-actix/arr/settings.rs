@@ -17,7 +17,7 @@ use actix_web::{HttpRequest, HttpResponse, web};
 use reqwest::Method;
 use serde_json::Value;
 
-use super::{Arr, arr_message};
+use super::{Arr, call};
 use crate::http_error::{Error, Result};
 use crate::users::{Permission, require};
 
@@ -133,35 +133,6 @@ fn unmask(body: &mut Value, stored: &Value) {
     }
 }
 
-/// Send a request to the arr and read its JSON, mapping failures onto the
-/// API's error shape.
-async fn send<C: Arr>(request: reqwest::RequestBuilder) -> Result<Value> {
-    let resp = request
-        .send()
-        .await
-        .map_err(|e| Error::ServiceUnavailable(format!("{} is unreachable: {e}", C::NAME)))?;
-    let status = resp.status();
-    let text = resp
-        .text()
-        .await
-        .map_err(|e| color_eyre::eyre::eyre!("Failed to read the {} response: {e}", C::NAME))?;
-    let body: Value = if text.trim().is_empty() {
-        Value::Null
-    } else {
-        serde_json::from_str(&text).unwrap_or(Value::String(text))
-    };
-    if status.is_success() {
-        return Ok(body);
-    }
-    let message = arr_message(&body).unwrap_or_else(|| status.to_string());
-    Err(match status.as_u16() {
-        401 | 403 => Error::ServiceUnavailable(format!("{} rejected the API key", C::NAME)),
-        404 => Error::NotFound(format!("{}: {message}", C::NAME)),
-        400..=499 => Error::BadRequest(format!("{}: {message}", C::NAME)),
-        _ => Error::UpstreamError(format!("{}: {message}", C::NAME)),
-    })
-}
-
 async fn proxy<C: Arr>(
     req: HttpRequest,
     arr: web::Data<C>,
@@ -195,7 +166,7 @@ async fn proxy<C: Arr>(
             .is_some_and(|f| f.iter().any(|f| f["value"].as_str() == Some(MASK)));
         if let (Some(id), true) = (id, masked) {
             let stored =
-                send::<C>(arr.request(Method::GET, &format!("/{}/{id}", segments[0]))).await?;
+                call::<C>(arr.request(Method::GET, &format!("/{}/{id}", segments[0]))).await?;
             unmask(b, &stored);
         }
     }
@@ -204,7 +175,7 @@ async fn proxy<C: Arr>(
     if let Some(b) = &body {
         request = request.json(b);
     }
-    let mut result = send::<C>(request).await?;
+    let mut result = call::<C>(request).await?;
     if provider {
         mask(&mut result);
     }

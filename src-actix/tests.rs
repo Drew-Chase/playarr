@@ -4361,3 +4361,101 @@ async fn sonarr_is_asked_whether_it_reads_the_finished_folder() {
     let v: Value = test::call_and_read_body_json(&app, map).await;
     assert_eq!((&v["mapped_to"], &v["sees"]), (&json!("/data/done"), &json!(true)));
 }
+
+/// A mock arr that answers one request and checks its body.
+async fn arr_expecting(verb: &str, at: &str, body: Value) -> MockServer {
+    let server = MockServer::start().await;
+    Mock::given(method(verb))
+        .and(path(at))
+        .and(wiremock::matchers::body_json(body))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .expect(1)
+        .mount(&server)
+        .await;
+    server
+}
+
+#[actix_rt::test]
+async fn arr_files_renames_and_bulk_edits_reach_each_arrs_own_endpoints() {
+    let quality = json!({ "quality": { "id": 7, "name": "Bluray-1080p" }, "revision": { "version": 1, "real": 0 } });
+    let cases = [
+        ("PUT", "/sonarr/files", json!({ "ids": [5, 6], "quality": quality, "releaseGroup": " NTb " }),
+            "/episodefile/editor", json!({ "episodeFileIds": [5, 6], "quality": quality, "releaseGroup": "NTb" })),
+        ("PUT", "/radarr/files", json!({ "ids": [5], "languages": [{ "id": 1, "name": "English" }] }),
+            "/moviefile/editor", json!({ "movieFileIds": [5], "languages": [{ "id": 1, "name": "English" }] })),
+        ("DELETE", "/sonarr/files", json!({ "ids": [5] }), "/episodefile/bulk", json!({ "episodeFileIds": [5] })),
+        ("POST", "/radarr/rename", json!({ "mediaId": 3, "files": [9] }),
+            "/command", json!({ "name": "RenameFiles", "movieId": 3, "files": [9] })),
+        ("PUT", "/sonarr/editor", json!({ "ids": [1, 2], "seriesType": "anime", "minimumAvailability": "released", "tags": [4] }),
+            "/series/editor", json!({ "seriesIds": [1, 2], "seriesType": "anime", "tags": [4], "applyTags": "add", "moveFiles": false })),
+        ("PUT", "/radarr/editor", json!({ "ids": [1], "rootFolderPath": "/films", "moveFiles": true }),
+            "/movie/editor", json!({ "movieIds": [1], "rootFolderPath": "/films", "moveFiles": true })),
+        ("DELETE", "/radarr/editor", json!({ "ids": [1], "deleteFiles": true }),
+            "/movie/editor", json!({ "movieIds": [1], "deleteFiles": true, "addImportExclusion": false })),
+        ("POST", "/sonarr/seasonpass", json!({ "series": [{ "id": 1, "seasons": [{ "seasonNumber": 2, "monitored": false }] }] }),
+            "/seasonpass", json!({ "series": [{ "id": 1, "seasons": [{ "seasonNumber": 2, "monitored": false }] }] })),
+        ("POST", "/sonarr/seasonpass", json!({ "series": [{ "id": 1 }], "monitor": "firstSeason" }),
+            "/seasonpass", json!({ "series": [{ "id": 1 }], "monitoringOptions": { "monitor": "firstSeason" } })),
+    ];
+    for (verb, uri, body, upstream, sent) in cases {
+        let arr = arr_expecting(verb, &format!("/api/v3{upstream}"), sent).await;
+        let app = test_app!(full_mock_config("http://plex.invalid:32400", &arr.uri(), &arr.uri()));
+        let request = || {
+            test::TestRequest::default()
+                .method(verb.parse().unwrap())
+                .uri(&format!("/api{uri}"))
+                .set_json(&body)
+        };
+        let denied = test::call_service(&app, request().cookie(shared_user_cookie()).to_request()).await;
+        assert_eq!(denied.status(), 403, "{verb} {uri}");
+        let resp = test::call_service(&app, request().cookie(admin_cookie()).to_request()).await;
+        assert_eq!(resp.status(), 200, "{verb} {uri}");
+    }
+}
+
+#[actix_rt::test]
+async fn arr_bulk_requests_are_checked_first() {
+    let app = test_app!(full_mock_config("http://plex.invalid:32400", "http://sonarr.invalid", "http://radarr.invalid"));
+    for (verb, uri, body) in [
+        ("DELETE", "/sonarr/files", json!({ "ids": [] })),
+        ("PUT", "/sonarr/files", json!({ "ids": [1] })),
+        ("PUT", "/radarr/editor", json!({ "ids": [1], "seriesType": "anime" })),
+        ("PUT", "/radarr/editor", json!({ "ids": [1], "tags": [1], "applyTags": "shred" })),
+        ("POST", "/sonarr/seasonpass", json!({ "series": [{ "id": 1 }], "monitor": "everything" })),
+    ] {
+        let req = test::TestRequest::default()
+            .method(verb.parse().unwrap())
+            .uri(&format!("/api{uri}"))
+            .set_json(&body)
+            .cookie(admin_cookie())
+            .to_request();
+        assert_eq!(test::call_service(&app, req).await.status(), 400, "{verb} {uri} {body}");
+    }
+}
+
+#[actix_rt::test]
+async fn arr_file_lists_and_naming_previews_are_read() {
+    let arr = MockServer::start().await;
+    for (at, param, value) in [
+        ("/api/v3/episodefile", "seriesId", "4"),
+        ("/api/v3/rename", "seriesId", "4"),
+        ("/api/v3/config/naming/examples", "standardEpisodeFormat", "{Series Title} - S{season:00}"),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(at))
+            .and(query_param(param, value))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "at": at })))
+            .expect(1)
+            .mount(&arr)
+            .await;
+    }
+    let app = test_app!(full_mock_config("http://plex.invalid:32400", &arr.uri(), "http://radarr.invalid"));
+    for req in [
+        test::TestRequest::get().uri("/api/sonarr/files?mediaId=4"),
+        test::TestRequest::get().uri("/api/sonarr/rename?mediaId=4"),
+        test::TestRequest::post().uri("/api/sonarr/naming/examples")
+            .set_json(json!({ "renameEpisodes": true, "standardEpisodeFormat": "{Series Title} - S{season:00}", "x": null })),
+    ] {
+        assert_eq!(test::call_service(&app, req.cookie(admin_cookie()).to_request()).await.status(), 200);
+    }
+}
