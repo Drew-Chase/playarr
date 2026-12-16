@@ -1,0 +1,19 @@
+info:
+  name: "Go on with a failed download"
+  type: http
+  seq: 28
+
+http:
+  method: POST
+  url: "{{baseUrl}}/usenet/history/:id/reprocess"
+  params:
+    - name: id
+      value: ""
+      type: path
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

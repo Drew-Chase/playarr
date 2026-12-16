@@ -1,0 +1,26 @@
+info:
+  name: "Change files' quality, languages or release group in Sonarr"
+  type: http
+  seq: 16
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/sonarr/files"
+  body:
+    type: json
+    data: |-
+      {
+        "ids": [
+          1
+        ],
+        "quality": {},
+        "languages": [],
+        "releaseGroup": "NTb"
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

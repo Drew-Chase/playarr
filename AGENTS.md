@@ -144,6 +144,17 @@ Module → routes, as registered in `lib.rs::run()`:
   `arr/settings.rs` (`/{sonarr|radarr}/settings/{path}`, an allowlisted proxy
   that masks secret provider fields) and `downloads/settings.rs`
   (`/downloads/clients/{index}/settings`)
+- `arr.rs`, `arr/library.rs`: what Sonarr and Radarr share, registered in both
+  scopes: queue, Wanted, history, files, renaming and editing many titles
+- `usenet/`: the built-in Usenet downloader (`/usenet`): queue, news servers
+  with quotas, speed limit and schedule, post-processing, history and
+  statistics. `usenet/sabapi.rs` is its SABnzbd-compatible API at
+  `/sabnzbd/api`
+- `indexers/`: Newznab indexers, their limits and back-off, search and grabs
+  (`/indexers`). `indexers/proxy.rs` offers them all as one Newznab indexer at
+  `/newznab/api`, and `indexers/apps.rs` adds that to Sonarr and Radarr.
+  `/sabnzbd/api` and `/newznab/api` sit outside the `/api` session guard and
+  check their own API keys
 - `users/`: users list, Plex user sync, roles, default role, audit log
 - `requests.rs`: requests for movies and shows (`/requests`). Every way of
   adding a title goes through it: with `requests.auto` it is added at once,
@@ -164,6 +175,9 @@ routes.
 - `src/lib/api.ts`: generic fetch wrapper; `src/lib/plex.ts`: Plex API
   functions; `src/lib/tmdb.ts`, `src/lib/person.ts`: TMDB helpers
 - `src/hooks/usePlex.ts`, `src/hooks/useDiscover.ts`: query hooks
+- `src/components/media/ItemMenu.tsx`: the one menu of everything that can be
+  done with a Plex item, on the details page and on every card (⋮ and
+  right-click). New item actions go there
 - `hls.js` for transcoded video playback
 
 Routes: `/` (Home), `/library/:key`, `/detail/:id` (Plex),
@@ -172,7 +186,8 @@ Routes: `/` (Home), `/library/:key`, `/detail/:id` (Plex),
 `/person/:personId` and `/person/lookup` (cast profiles), `/search`,
 `/calendar`, `/watchlist`, `/playlists`, `/playlist/:id`, `/collection/:id`, `/player/:id`, and the Server area at
 `/server/:section` (Status, Downloads, Requests, Users, Settings and This browser
-groups in a sidebar; `/activity?tab=` and `/users?tab=` redirect into it). The legacy
+groups in a sidebar, with the library editor and the downloader's own pages;
+`/activity?tab=` and `/users?tab=` redirect into it). The legacy
 `/discover/:mediaType/:tmdbId` redirects to the TMDB detail route.
 
 TV navigation: Show → Seasons grid → Episodes grid → Episode detail → Player.

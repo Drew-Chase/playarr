@@ -1,0 +1,33 @@
+info:
+  name: "Set what is monitored of many series at once"
+  type: http
+  seq: 24
+
+http:
+  method: POST
+  url: "{{baseUrl}}/sonarr/seasonpass"
+  body:
+    type: json
+    data: |-
+      {
+        "series": [
+          {
+            "id": 1,
+            "monitored": true,
+            "seasons": [
+              {
+                "seasonNumber": 1,
+                "monitored": true
+              }
+            ]
+          }
+        ],
+        "monitor": "future"
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

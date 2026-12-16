@@ -1,0 +1,25 @@
+info:
+  name: "Add a remote path mapping for the finished folder"
+  type: http
+  seq: 25
+
+http:
+  method: POST
+  url: "{{baseUrl}}/usenet/folders/arr/:service"
+  params:
+    - name: service
+      value: ""
+      type: path
+  body:
+    type: json
+    data: |-
+      {
+        "local_path": "/data/usenet/complete"
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

@@ -1,0 +1,32 @@
+info:
+  name: "Edit many series at once in Sonarr"
+  type: http
+  seq: 22
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/sonarr/editor"
+  body:
+    type: json
+    data: |-
+      {
+        "ids": [
+          1
+        ],
+        "monitored": true,
+        "qualityProfileId": 1,
+        "rootFolderPath": "/media",
+        "moveFiles": false,
+        "tags": [],
+        "applyTags": "add",
+        "seriesType": "standard",
+        "seasonFolder": true,
+        "monitorNewItems": "all"
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

@@ -1,0 +1,24 @@
+info:
+  name: "Rename a series's files in Sonarr"
+  type: http
+  seq: 20
+
+http:
+  method: POST
+  url: "{{baseUrl}}/sonarr/rename"
+  body:
+    type: json
+    data: |-
+      {
+        "mediaId": 1,
+        "files": [
+          1
+        ]
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

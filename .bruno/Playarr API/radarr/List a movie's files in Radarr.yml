@@ -1,0 +1,19 @@
+info:
+  name: "List a movie's files in Radarr"
+  type: http
+  seq: 14
+
+http:
+  method: GET
+  url: "{{baseUrl}}/radarr/files"
+  params:
+    - name: mediaId
+      value: "0"
+      type: query
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

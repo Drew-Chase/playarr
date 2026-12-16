@@ -1,0 +1,30 @@
+info:
+  name: "Edit many movies at once in Radarr"
+  type: http
+  seq: 21
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/radarr/editor"
+  body:
+    type: json
+    data: |-
+      {
+        "ids": [
+          1
+        ],
+        "monitored": true,
+        "qualityProfileId": 1,
+        "rootFolderPath": "/media",
+        "moveFiles": false,
+        "tags": [],
+        "applyTags": "add",
+        "minimumAvailability": "announced"
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

@@ -33,6 +33,7 @@
     { "name": "Status", "description": "Health and service status" },
     { "name": "Usenet", "description": "The built-in Usenet downloader: news servers, queue, history and statistics" },
     { "name": "SABnzbd API", "description": "SABnzbd-compatible API for Sonarr, Radarr and Prowlarr, at /sabnzbd/api (API key, no session)" },
+    { "name": "Newznab API", "description": "All indexers as one Newznab indexer at /newznab/api, outside /api and authenticated by its own API key" },
     { "name": "Indexers", "description": "Newznab indexers: settings, unified search and grabbing results. API keys never reach the browser; NZBs are fetched by Playarr." },
     { "name": "Preferences", "description": "The signed-in user's own preferences (library order, pins and hidden libraries in the navigation; Home row order and hidden rows; saved library views), stored on the server so they follow the user. Any signed-in user; nobody can read or change someone else's." }
   ],
@@ -3440,7 +3441,7 @@
         ],
         "operationId": "getUsenetSettings",
         "summary": "Get the downloader settings (needs the settings.manage permission)",
-        "description": "News servers, categories, folders and post-processing. Passwords are replaced by has_password and the API key by has_api_key.",
+        "description": "News servers, categories, folders and post-processing. Passwords are replaced by has_password and the API key by has_api_key. server_time is the clock the schedule and days go by.",
         "responses": {
           "200": {
             "description": "OK",
@@ -3463,7 +3464,7 @@
         ],
         "operationId": "updateUsenetSettings",
         "summary": "Save the downloader settings (needs the settings.manage permission)",
-        "description": "Replaces the whole [usenet] config. An empty server password keeps the saved one (matched by server id). Turning the downloader on generates an API key if there is none.",
+        "description": "Replaces the whole [usenet] config. An empty server password keeps the saved one (matched by server id). Turning the downloader on generates an API key if there is none. Also takes the speed limit with its schedule, quotas per server, clean-up rules and scripts.",
         "requestBody": {
           "required": true,
           "content": {
@@ -3606,7 +3607,7 @@
         ],
         "operationId": "getUsenetQueue",
         "summary": "Get the download queue (needs the activity.view permission)",
-        "description": "{ enabled, paused, speed, jobs[] } in queue order, with progress, ETA, priority, category and status.",
+        "description": "{ enabled, paused, speed, jobs[] } in queue order, with progress, ETA, priority, category and status. hold says why nothing is downloading (such as quotas that are used up), limit is the speed limit in force, and waiting marks jobs that wait for post-processing.",
         "responses": {
           "200": {
             "description": "OK",
@@ -3963,7 +3964,7 @@
         ],
         "operationId": "getUsenetHistory",
         "summary": "Get finished jobs (needs the activity.view permission)",
-        "description": "Newest first: status, size, times, storage folder, failure reason and post-processing steps. Returns { items, total }.",
+        "description": "Newest first: status, size, times, storage folder, failure reason and post-processing steps. Returns { items, total }. servers has the bytes each news server sent; can_reprocess and can_run_script tell which actions are possible.",
         "parameters": [
           {
             "name": "category",
@@ -4024,6 +4025,43 @@
       }
     },
     "/usenet/history/{id}": {
+      "get": {
+        "tags": [
+          "Usenet"
+        ],
+        "operationId": "getUsenetHistoryJob",
+        "summary": "Get a finished download's details (needs the activity.view permission)",
+        "description": "Its files, post-processing log and what each news server sent.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Job id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
       "delete": {
         "tags": [
           "Usenet"
@@ -4135,7 +4173,7 @@
         ],
         "operationId": "getUsenetStats",
         "summary": "Downloader statistics (needs the activity.view permission)",
-        "description": "Current speed, the last five minutes of speed samples, article cache use, live server counters and stored per-server totals (today, 7 days, 30 days, all time).",
+        "description": "Current speed, the last five minutes of speed samples, article cache use, live server counters and stored per-server totals (today, 7 days, 30 days, all time). Servers with a quota have quota.",
         "responses": {
           "200": {
             "description": "OK",
@@ -7742,6 +7780,1816 @@
           },
           "409": {
             "description": "Someone already decided on it"
+          }
+        }
+      }
+    },
+    "/usenet/folders": {
+      "get": {
+        "tags": [
+          "Usenet"
+        ],
+        "operationId": "getUsenetFolders",
+        "summary": "Get the downloader's folders (needs the settings.manage permission)",
+        "description": "Each folder with its free space and whether it can be written to, and leftovers of jobs that are gone.",
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/usenet/folders/leftovers/delete": {
+      "post": {
+        "tags": [
+          "Usenet"
+        ],
+        "operationId": "deleteUsenetLeftovers",
+        "summary": "Delete leftover download folders (needs the settings.manage permission)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "names"
+                ],
+                "properties": {
+                  "names": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "example": [
+                      "Some.Release"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "deleted": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not valid"
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/usenet/folders/arr": {
+      "get": {
+        "tags": [
+          "Usenet"
+        ],
+        "operationId": "getUsenetArrFolders",
+        "summary": "Check that Sonarr and Radarr see the finished folder (needs the settings.manage permission)",
+        "description": "For each service that is set up: connected (it uses Playarr as a SABnzbd client), mapped_to (the folder through a remote path mapping) and sees.",
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    },
+                    "services": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/usenet/folders/arr/{service}": {
+      "post": {
+        "tags": [
+          "Usenet"
+        ],
+        "operationId": "mapUsenetArrFolder",
+        "summary": "Add a remote path mapping for the finished folder (needs the settings.manage permission)",
+        "parameters": [
+          {
+            "name": "service",
+            "in": "path",
+            "required": true,
+            "description": "sonarr or radarr",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "local_path"
+                ],
+                "properties": {
+                  "local_path": {
+                    "type": "string",
+                    "example": "/data/usenet/complete",
+                    "description": "The folder as Sonarr or Radarr sees it"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not valid"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/usenet/limit": {
+      "put": {
+        "tags": [
+          "Usenet"
+        ],
+        "operationId": "setUsenetLimit",
+        "summary": "Set the speed limit (needs the downloads.manage permission)",
+        "description": "A value of 0, or 100 percent and more, means no limit. The limit in force also depends on the schedule; see `limit` in GET /usenet/queue.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "value",
+                  "unit"
+                ],
+                "properties": {
+                  "value": {
+                    "type": "number",
+                    "example": 50
+                  },
+                  "unit": {
+                    "type": "string",
+                    "enum": [
+                      "percent",
+                      "mbs"
+                    ],
+                    "description": "Percent of the line speed, or MB/s"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not valid"
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/usenet/stats/servers": {
+      "get": {
+        "tags": [
+          "Usenet"
+        ],
+        "operationId": "getUsenetServerStats",
+        "summary": "Get what each news server sent per day (needs the activity.view permission)",
+        "description": "Days are in the server's time zone (TZ). A server that was removed has no name.",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "description": "How many days back, 1 to 366",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "days": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "servers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "server_id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "daily": {
+                            "type": "array",
+                            "items": {
+                              "type": "integer"
+                            }
+                          },
+                          "articles": {
+                            "type": "integer"
+                          },
+                          "missing": {
+                            "type": "integer"
+                          },
+                          "errors": {
+                            "type": "integer"
+                          },
+                          "total": {
+                            "type": "integer"
+                          },
+                          "today": {
+                            "type": "integer"
+                          },
+                          "week": {
+                            "type": "integer"
+                          },
+                          "month": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/usenet/history/{id}/reprocess": {
+      "post": {
+        "tags": [
+          "Usenet"
+        ],
+        "operationId": "reprocessUsenetJob",
+        "summary": "Go on with a failed download (needs the downloads.manage permission)",
+        "description": "Runs post-processing again on the files that are there. Possible while can_reprocess is true.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Job id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not valid"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/sonarr/files": {
+      "get": {
+        "tags": [
+          "Sonarr"
+        ],
+        "operationId": "getFilesSonarr",
+        "summary": "List a series's files in Sonarr (needs the arr.manage permission)",
+        "parameters": [
+          {
+            "name": "mediaId",
+            "in": "query",
+            "required": true,
+            "description": "The series's id in Sonarr",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "502": {
+            "description": "The upstream service failed"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Sonarr"
+        ],
+        "operationId": "editFilesSonarr",
+        "summary": "Change files' quality, languages or release group in Sonarr (needs the arr.manage permission)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ids"
+                ],
+                "properties": {
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "example": [
+                      1
+                    ]
+                  },
+                  "quality": {
+                    "type": "object",
+                    "description": "As in the file's quality"
+                  },
+                  "languages": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "releaseGroup": {
+                    "type": "string",
+                    "example": "NTb"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not valid"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "502": {
+            "description": "The upstream service failed"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Sonarr"
+        ],
+        "operationId": "deleteFilesSonarr",
+        "summary": "Delete files from disk through Sonarr (needs the arr.manage permission)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ids"
+                ],
+                "properties": {
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "example": [
+                      1
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not valid"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "502": {
+            "description": "The upstream service failed"
+          }
+        }
+      }
+    },
+    "/sonarr/language": {
+      "get": {
+        "tags": [
+          "Sonarr"
+        ],
+        "operationId": "getLanguagesSonarr",
+        "summary": "List the languages Sonarr knows (needs the arr.manage permission)",
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "502": {
+            "description": "The upstream service failed"
+          }
+        }
+      }
+    },
+    "/sonarr/rename": {
+      "get": {
+        "tags": [
+          "Sonarr"
+        ],
+        "operationId": "previewRenameSonarr",
+        "summary": "Preview renaming a series's files in Sonarr (needs the arr.manage permission)",
+        "parameters": [
+          {
+            "name": "mediaId",
+            "in": "query",
+            "required": true,
+            "description": "The series's id in Sonarr",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "502": {
+            "description": "The upstream service failed"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Sonarr"
+        ],
+        "operationId": "renameFilesSonarr",
+        "summary": "Rename a series's files in Sonarr (needs the arr.manage permission)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "mediaId",
+                  "files"
+                ],
+                "properties": {
+                  "mediaId": {
+                    "type": "integer",
+                    "example": 1
+                  },
+                  "files": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "example": [
+                      1
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not valid"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "502": {
+            "description": "The upstream service failed"
+          }
+        }
+      }
+    },
+    "/sonarr/naming/examples": {
+      "post": {
+        "tags": [
+          "Sonarr"
+        ],
+        "operationId": "previewNamingSonarr",
+        "summary": "Get example names for a Sonarr naming format (needs the settings.manage permission)",
+        "description": "Takes the naming settings as they would be saved; saves nothing.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "502": {
+            "description": "The upstream service failed"
+          }
+        }
+      }
+    },
+    "/sonarr/editor": {
+      "put": {
+        "tags": [
+          "Sonarr"
+        ],
+        "operationId": "editManySonarr",
+        "summary": "Edit many series at once in Sonarr (needs the arr.manage permission)",
+        "description": "Only the fields given are changed. seriesType, seasonFolder and monitorNewItems are Sonarr's own.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ids"
+                ],
+                "properties": {
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "example": [
+                      1
+                    ]
+                  },
+                  "monitored": {
+                    "type": "boolean",
+                    "example": true
+                  },
+                  "qualityProfileId": {
+                    "type": "integer",
+                    "example": 1
+                  },
+                  "rootFolderPath": {
+                    "type": "string",
+                    "example": "/media"
+                  },
+                  "moveFiles": {
+                    "type": "boolean",
+                    "example": false
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "example": []
+                  },
+                  "applyTags": {
+                    "type": "string",
+                    "enum": [
+                      "add",
+                      "remove",
+                      "replace"
+                    ]
+                  },
+                  "seriesType": {
+                    "type": "string",
+                    "enum": [
+                      "standard",
+                      "daily",
+                      "anime"
+                    ]
+                  },
+                  "seasonFolder": {
+                    "type": "boolean",
+                    "example": true
+                  },
+                  "monitorNewItems": {
+                    "type": "string",
+                    "enum": [
+                      "all",
+                      "none"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not valid"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "502": {
+            "description": "The upstream service failed"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Sonarr"
+        ],
+        "operationId": "deleteManySonarr",
+        "summary": "Remove many series at once from Sonarr (needs the arr.manage permission)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ids"
+                ],
+                "properties": {
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "example": [
+                      1
+                    ]
+                  },
+                  "deleteFiles": {
+                    "type": "boolean",
+                    "example": false
+                  },
+                  "addExclusion": {
+                    "type": "boolean",
+                    "example": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not valid"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "502": {
+            "description": "The upstream service failed"
+          }
+        }
+      }
+    },
+    "/radarr/files": {
+      "get": {
+        "tags": [
+          "Radarr"
+        ],
+        "operationId": "getFilesRadarr",
+        "summary": "List a movie's files in Radarr (needs the arr.manage permission)",
+        "parameters": [
+          {
+            "name": "mediaId",
+            "in": "query",
+            "required": true,
+            "description": "The movie's id in Radarr",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "502": {
+            "description": "The upstream service failed"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Radarr"
+        ],
+        "operationId": "editFilesRadarr",
+        "summary": "Change files' quality, languages or release group in Radarr (needs the arr.manage permission)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ids"
+                ],
+                "properties": {
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "example": [
+                      1
+                    ]
+                  },
+                  "quality": {
+                    "type": "object",
+                    "description": "As in the file's quality"
+                  },
+                  "languages": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "releaseGroup": {
+                    "type": "string",
+                    "example": "NTb"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not valid"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "502": {
+            "description": "The upstream service failed"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Radarr"
+        ],
+        "operationId": "deleteFilesRadarr",
+        "summary": "Delete files from disk through Radarr (needs the arr.manage permission)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ids"
+                ],
+                "properties": {
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "example": [
+                      1
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not valid"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "502": {
+            "description": "The upstream service failed"
+          }
+        }
+      }
+    },
+    "/radarr/language": {
+      "get": {
+        "tags": [
+          "Radarr"
+        ],
+        "operationId": "getLanguagesRadarr",
+        "summary": "List the languages Radarr knows (needs the arr.manage permission)",
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "502": {
+            "description": "The upstream service failed"
+          }
+        }
+      }
+    },
+    "/radarr/rename": {
+      "get": {
+        "tags": [
+          "Radarr"
+        ],
+        "operationId": "previewRenameRadarr",
+        "summary": "Preview renaming a movie's files in Radarr (needs the arr.manage permission)",
+        "parameters": [
+          {
+            "name": "mediaId",
+            "in": "query",
+            "required": true,
+            "description": "The movie's id in Radarr",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "502": {
+            "description": "The upstream service failed"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Radarr"
+        ],
+        "operationId": "renameFilesRadarr",
+        "summary": "Rename a movie's files in Radarr (needs the arr.manage permission)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "mediaId",
+                  "files"
+                ],
+                "properties": {
+                  "mediaId": {
+                    "type": "integer",
+                    "example": 1
+                  },
+                  "files": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "example": [
+                      1
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not valid"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "502": {
+            "description": "The upstream service failed"
+          }
+        }
+      }
+    },
+    "/radarr/naming/examples": {
+      "post": {
+        "tags": [
+          "Radarr"
+        ],
+        "operationId": "previewNamingRadarr",
+        "summary": "Get example names for a Radarr naming format (needs the settings.manage permission)",
+        "description": "Takes the naming settings as they would be saved; saves nothing.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "502": {
+            "description": "The upstream service failed"
+          }
+        }
+      }
+    },
+    "/radarr/editor": {
+      "put": {
+        "tags": [
+          "Radarr"
+        ],
+        "operationId": "editManyRadarr",
+        "summary": "Edit many movies at once in Radarr (needs the arr.manage permission)",
+        "description": "Only the fields given are changed. minimumAvailability is Radarr's own.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ids"
+                ],
+                "properties": {
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "example": [
+                      1
+                    ]
+                  },
+                  "monitored": {
+                    "type": "boolean",
+                    "example": true
+                  },
+                  "qualityProfileId": {
+                    "type": "integer",
+                    "example": 1
+                  },
+                  "rootFolderPath": {
+                    "type": "string",
+                    "example": "/media"
+                  },
+                  "moveFiles": {
+                    "type": "boolean",
+                    "example": false
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "example": []
+                  },
+                  "applyTags": {
+                    "type": "string",
+                    "enum": [
+                      "add",
+                      "remove",
+                      "replace"
+                    ]
+                  },
+                  "minimumAvailability": {
+                    "type": "string",
+                    "enum": [
+                      "announced",
+                      "inCinemas",
+                      "released"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not valid"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "502": {
+            "description": "The upstream service failed"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Radarr"
+        ],
+        "operationId": "deleteManyRadarr",
+        "summary": "Remove many movies at once from Radarr (needs the arr.manage permission)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ids"
+                ],
+                "properties": {
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "example": [
+                      1
+                    ]
+                  },
+                  "deleteFiles": {
+                    "type": "boolean",
+                    "example": false
+                  },
+                  "addExclusion": {
+                    "type": "boolean",
+                    "example": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not valid"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "502": {
+            "description": "The upstream service failed"
+          }
+        }
+      }
+    },
+    "/sonarr/seasonpass": {
+      "post": {
+        "tags": [
+          "Sonarr"
+        ],
+        "operationId": "seasonPass",
+        "summary": "Set what is monitored of many series at once (needs the arr.manage permission)",
+        "description": "Seasons given are set one by one; monitor applies one of Sonarr's rules to all of the series.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "series"
+                ],
+                "properties": {
+                  "series": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    },
+                    "example": [
+                      {
+                        "id": 1,
+                        "monitored": true,
+                        "seasons": [
+                          {
+                            "seasonNumber": 1,
+                            "monitored": true
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  "monitor": {
+                    "type": "string",
+                    "example": "future"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not valid"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "502": {
+            "description": "The upstream service failed"
+          }
+        }
+      }
+    },
+    "/indexers/api-key": {
+      "get": {
+        "tags": [
+          "Indexers"
+        ],
+        "operationId": "getNewznabKey",
+        "summary": "Get the API key of the Newznab endpoint (needs the settings.manage permission)",
+        "description": "Makes one when there is none, which turns /newznab/api on.",
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "api_key": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Indexers"
+        ],
+        "operationId": "regenerateNewznabKey",
+        "summary": "Make a new API key for the Newznab endpoint (needs the settings.manage permission)",
+        "description": "The old one stops working at once; connect Sonarr and Radarr again to give them the new one.",
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "api_key": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/indexers/apps": {
+      "get": {
+        "tags": [
+          "Indexers"
+        ],
+        "operationId": "getIndexerApps",
+        "summary": "List which of Sonarr and Radarr search through Playarr (needs the settings.manage permission)",
+        "description": "Only the services that are set up.",
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "service": {
+                        "type": "string",
+                        "enum": [
+                          "Sonarr",
+                          "Radarr"
+                        ]
+                      },
+                      "connected": {
+                        "type": "boolean",
+                        "description": "Playarr is one of its indexers"
+                      },
+                      "enabled": {
+                        "type": "boolean"
+                      },
+                      "url": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Playarr's address there"
+                      },
+                      "others": {
+                        "type": "integer",
+                        "description": "Other Usenet indexers it uses"
+                      },
+                      "error": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          }
+        }
+      }
+    },
+    "/indexers/apps/{service}": {
+      "post": {
+        "tags": [
+          "Indexers"
+        ],
+        "operationId": "connectIndexerApp",
+        "summary": "Add Playarr to Sonarr or Radarr as an indexer (needs the settings.manage permission)",
+        "description": "Or brings the address and key of its entry up to date, leaving its other settings. The service tries the connection before it saves.",
+        "parameters": [
+          {
+            "name": "service",
+            "in": "path",
+            "required": true,
+            "description": "sonarr or radarr",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "url"
+                ],
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "example": "http://playarr:3698",
+                    "description": "Playarr's address as the service reaches it"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "service": {
+                      "type": "string",
+                      "enum": [
+                        "Sonarr",
+                        "Radarr"
+                      ]
+                    },
+                    "connected": {
+                      "type": "boolean",
+                      "description": "Playarr is one of its indexers"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "url": {
+                      "type": "string",
+                      "nullable": true,
+                      "description": "Playarr's address there"
+                    },
+                    "others": {
+                      "type": "integer",
+                      "description": "Other Usenet indexers it uses"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not valid"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Indexers"
+        ],
+        "operationId": "disconnectIndexerApp",
+        "summary": "Remove Playarr from Sonarr's or Radarr's indexers (needs the settings.manage permission)",
+        "parameters": [
+          {
+            "name": "service",
+            "in": "path",
+            "required": true,
+            "description": "sonarr or radarr",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "service": {
+                      "type": "string",
+                      "enum": [
+                        "Sonarr",
+                        "Radarr"
+                      ]
+                    },
+                    "connected": {
+                      "type": "boolean",
+                      "description": "Playarr is one of its indexers"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "url": {
+                      "type": "string",
+                      "nullable": true,
+                      "description": "Playarr's address there"
+                    },
+                    "others": {
+                      "type": "integer",
+                      "description": "Other Usenet indexers it uses"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/newznab/api": {
+      "servers": [
+        {
+          "url": "http://localhost:8080",
+          "description": "Outside /api; authenticated by apikey"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Newznab API"
+        ],
+        "operationId": "newznabApi",
+        "summary": "Every indexer as one Newznab indexer",
+        "description": "For Sonarr, Radarr and other apps that speak Newznab: URL http://playarr:3698/newznab, API path /api and the key of /indexers/api-key. Searches go to all enabled indexers within their own limits; results are merged and NZBs are fetched by Playarr, so the indexers' keys stay on the server. Without q and ids it returns the newest releases (from indexers with RSS on). Indexers that don't know an id are searched by the title Sonarr or Radarr has for it. Everything is on the first page: any offset above 0 returns no items. Errors are <error code description> with status 200, except for t=get: 404 unknown release, 429 grab limit or paused indexer, 502 the indexer failed.",
+        "parameters": [
+          {
+            "name": "t",
+            "in": "query",
+            "required": true,
+            "description": "caps, search, tvsearch, movie or get",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "apikey",
+            "in": "query",
+            "required": true,
+            "description": "The key of the endpoint",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Text to search for",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cat",
+            "in": "query",
+            "required": false,
+            "description": "Category ids, separated by commas",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tvdbid",
+            "in": "query",
+            "required": false,
+            "description": "tvsearch",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "description": "tvsearch; the year of a daily show",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ep",
+            "in": "query",
+            "required": false,
+            "description": "tvsearch; MM/DD for a daily show",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "imdbid",
+            "in": "query",
+            "required": false,
+            "description": "movie",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tmdbid",
+            "in": "query",
+            "required": false,
+            "description": "movie",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "Only 0 returns items",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "query",
+            "required": false,
+            "description": "The release to fetch, for t=get",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Newznab XML, or the NZB",
+            "content": {
+              "application/xml": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/x-nzb": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "t=get: no such release"
+          },
+          "429": {
+            "description": "t=get: the indexer's grab limit is reached"
           }
         }
       }

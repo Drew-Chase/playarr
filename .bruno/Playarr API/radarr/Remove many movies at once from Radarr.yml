@@ -1,0 +1,25 @@
+info:
+  name: "Remove many movies at once from Radarr"
+  type: http
+  seq: 22
+
+http:
+  method: DELETE
+  url: "{{baseUrl}}/radarr/editor"
+  body:
+    type: json
+    data: |-
+      {
+        "ids": [
+          1
+        ],
+        "deleteFiles": false,
+        "addExclusion": false
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

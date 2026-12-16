@@ -1,0 +1,15 @@
+info:
+  name: "Make a new API key for the Newznab endpoint"
+  type: http
+  seq: 10
+
+http:
+  method: POST
+  url: "{{baseUrl}}/indexers/api-key"
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

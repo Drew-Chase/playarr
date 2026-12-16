@@ -1,0 +1,26 @@
+info:
+  name: "Change files' quality, languages or release group in Radarr"
+  type: http
+  seq: 15
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/radarr/files"
+  body:
+    type: json
+    data: |-
+      {
+        "ids": [
+          1
+        ],
+        "quality": {},
+        "languages": [],
+        "releaseGroup": "NTb"
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

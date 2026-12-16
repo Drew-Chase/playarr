@@ -1,0 +1,23 @@
+info:
+  name: "Delete files from disk through Sonarr"
+  type: http
+  seq: 17
+
+http:
+  method: DELETE
+  url: "{{baseUrl}}/sonarr/files"
+  body:
+    type: json
+    data: |-
+      {
+        "ids": [
+          1
+        ]
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

@@ -1,0 +1,22 @@
+info:
+  name: "Set the speed limit"
+  type: http
+  seq: 26
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/usenet/limit"
+  body:
+    type: json
+    data: |-
+      {
+        "value": 50,
+        "unit": "percent"
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
