@@ -280,7 +280,7 @@ function MassEditor({svc}: { svc: ArrService }) {
             <AnimatePresence>
                 {chosen.length > 0 && !dialog && (
                     <motion.div initial={{y: 40, opacity: 0}} animate={{y: 0, opacity: 1}} exit={{y: 40, opacity: 0}}
-                                className="fixed bottom-6 inset-x-0 z-40 flex justify-center px-4 pointer-events-none">
+                                className="fixed bottom-[calc(1.5rem+var(--music-bar))] inset-x-0 z-40 flex justify-center px-4 pointer-events-none">
                         <div role="toolbar" aria-label="Selection" className="pointer-events-auto flex items-center gap-2 rounded-2xl bg-content2 ring-1 ring-white/10 shadow-2xl pl-5 pr-2 py-2">
                             <span className="text-sm font-medium mr-2 whitespace-nowrap">{chosen.length} selected</span>
                             <Button size="sm" variant="light" onPress={() => setPicked(new Set())}>Clear</Button>

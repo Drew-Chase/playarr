@@ -1,4 +1,5 @@
 import {createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState} from "react";
+import {music} from "../lib/music.ts";
 import {plexApi} from "../lib/plex.ts";
 import {isSignedOut} from "../lib/api.ts";
 import type {Permission, PlexUser, SetupData} from "../lib/types.ts";
@@ -106,6 +107,7 @@ export function AuthProvider({children}: { children: ReactNode }) {
         clearTimeout(retry.current);
         await plexApi.logout();
         loadedUser.current = false;
+        music.close();
         setUser(null);
     };
 

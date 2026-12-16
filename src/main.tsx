@@ -1,5 +1,6 @@
 import React from "react";
 import {BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, useSearchParams} from "react-router-dom";
+import {MusicSession} from "./components/music/MusicBar.tsx";
 import RequestNotices from "./components/requests/RequestNotices.tsx";
 import Server from "./pages/Server.tsx";
 import ReactDOM from "react-dom/client";
@@ -160,8 +161,9 @@ export function MainContentRenderer() {
         <HeroUIProvider navigate={navigate}>
             {debugMode && <ReactScanComponent/>}
             <ScrollToTop/>
-            <Toaster richColors position="bottom-right"/>
+            <Toaster richColors position="bottom-right" offset={{bottom: "calc(24px + var(--music-bar))"}} mobileOffset={{bottom: "calc(16px + var(--music-bar))"}}/>
             <RequestNotices/>
+            <MusicSession/>
             <AppRoutes/>
         </HeroUIProvider>
     );

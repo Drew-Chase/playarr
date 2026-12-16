@@ -2,6 +2,7 @@ import {useEffect, useRef, useState} from "react";
 import Hls from "hls.js";
 import {Modal, ModalBody, ModalContent, ModalHeader} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
+import {music} from "../../lib/music.ts";
 import {plexApi} from "../../lib/plex.ts";
 import {formatTimestamp} from "../../lib/utils.ts";
 import type {StreamInfo} from "../../lib/types.ts";
@@ -40,6 +41,8 @@ function TrailerPlayer({source}: { source: TrailerSource }) {
 
     const plexKey = source.kind === "plex" ? source.ratingKey : null;
     const youtubeKey = source.kind === "youtube" ? source.videoKey : null;
+
+    useEffect(() => music.pause(), []);
 
     // Load the stream for this source; clean up the previous one when it changes
     useEffect(() => {

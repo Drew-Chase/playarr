@@ -140,6 +140,12 @@ export const plexApi = {
 
     getShowOnDeck: (id: string) => api.get<PlexMediaItem | null>(`/media/${id}/onDeck`),
 
+    /** An artist's best known tracks. */
+    getPopularTracks: (artistId: string, limit = 10) => api.get<PlexMediaItem[]>(`/media/${artistId}/popular`, {limit: String(limit)}),
+
+    /** A track as HLS, for a file this browser can't play. */
+    getTrackStream: (id: string) => api.get<{ url: string; session: string }>(`/media/${id}/audio`, undefined, sessionHeaders),
+
     getRelated: (id: string) => api.get<PlexMediaItem[]>(`/media/${id}/related`),
 
     getTmdbVideos: (tmdbId: number, mediaType: "movie" | "tv") =>
@@ -211,7 +217,7 @@ export const plexApi = {
     getLibraryCollections: (key: string) =>
         api.get<PlexCollection[]>(`/libraries/${key}/collections`),
 
-    getPlaylists: () => api.get<PlexPlaylist[]>("/hubs/playlists"),
+    getPlaylists: (kind: "video" | "audio" = "video") => api.get<PlexPlaylist[]>("/hubs/playlists", {kind}),
     getLibraryPlaylists: (section: string, kind: "video" | "audio") =>
         api.get<PlexPlaylist[]>("/hubs/playlists", {section, kind}),
 
@@ -248,8 +254,8 @@ export const plexApi = {
 
 
     // Playlist editing (runs as the signed-in user)
-    createPlaylist: (title: string, ratingKeys: string[]) =>
-        api.post<PlexPlaylist>("/playlists", {title, ratingKeys}),
+    createPlaylist: (title: string, ratingKeys: string[], kind: "video" | "audio" = "video") =>
+        api.post<PlexPlaylist>("/playlists", {title, ratingKeys, kind}),
 
     editPlaylist: (id: string, changes: { title?: string; summary?: string }) =>
         api.put<{ success: boolean }>(`/playlists/${id}`, changes),

@@ -182,7 +182,7 @@ export interface PlexMediaItem {
     key: string;
     title: string;
     titleSort?: string;
-    type: "movie" | "show" | "season" | "episode";
+    type: "movie" | "show" | "season" | "episode" | "artist" | "album" | "track";
     summary: string;
     year: number;
     thumb: string;
@@ -209,6 +209,7 @@ export interface PlexMediaItem {
     Image?: Array<{ type: string; url: string; alt?: string }>;
     grandparentRatingKey?: string;
     grandparentThumb?: string;
+    parentThumb?: string;
     parentRatingKey?: string;
     leafCount?: number;
     childCount?: number;
@@ -224,6 +225,13 @@ export interface PlexMediaItem {
     Collection?: PlexTag[];
     Producer?: PlexTag[];
     Country?: PlexTag[];
+    /** Music only. */
+    Mood?: PlexTag[];
+    Style?: PlexTag[];
+    /** "Album", "EP" or "Single"; `Subformat` adds "Live", "Compilation" and such. */
+    Format?: PlexTag[];
+    Subformat?: PlexTag[];
+    /** Who performs a track, when that isn't the album's artist. */
     originalTitle?: string;
     librarySectionID?: number;
     /** Fields locked against metadata refreshes. */
