@@ -3518,7 +3518,7 @@
         "summary": "Read Sonarr settings (needs the settings.manage permission)",
         "description": "Proxies Sonarr's own API for its Settings pages. Other resources, including config/host (the arr's API key and address), return 404. Secret provider fields come back as ********; sending ******** back keeps the stored value.",
         "parameters": [
-          { "name": "path", "in": "path", "required": true, "description": "An arr v3 settings resource: config/mediamanagement, config/naming, config/ui, config/indexer, config/downloadclient, indexer, downloadclient, notification, importlist, importlistexclusion, metadata, qualityprofile, qualitydefinition, customformat, delayprofile, releaseprofile, remotepathmapping, rootfolder or tag, followed by an id, schema, test or update", "schema": { "type": "string" } }
+          { "name": "path", "in": "path", "required": true, "description": "An arr v3 settings resource: config/mediamanagement, config/naming, config/ui, config/indexer, config/downloadclient, config/importlist, indexer, downloadclient, notification, importlist, importlistexclusion (Sonarr), exclusions (Radarr), metadata, qualityprofile, qualitydefinition, customformat, delayprofile, releaseprofile, remotepathmapping, rootfolder or tag, followed by an id, schema, test or update", "schema": { "type": "string" } }
         ],
         "responses": {
           "200": { "description": "Sonarr's answer", "content": { "application/json": { "schema": {  } } } },
@@ -3534,7 +3534,7 @@
         "summary": "Add or test Sonarr settings (needs the settings.manage permission)",
         "description": "Proxies Sonarr's own API for its Settings pages. Other resources, including config/host (the arr's API key and address), return 404. Secret provider fields come back as ********; sending ******** back keeps the stored value.",
         "parameters": [
-          { "name": "path", "in": "path", "required": true, "description": "An arr v3 settings resource: config/mediamanagement, config/naming, config/ui, config/indexer, config/downloadclient, indexer, downloadclient, notification, importlist, importlistexclusion, metadata, qualityprofile, qualitydefinition, customformat, delayprofile, releaseprofile, remotepathmapping, rootfolder or tag, followed by an id, schema, test or update", "schema": { "type": "string" } }
+          { "name": "path", "in": "path", "required": true, "description": "An arr v3 settings resource: config/mediamanagement, config/naming, config/ui, config/indexer, config/downloadclient, config/importlist, indexer, downloadclient, notification, importlist, importlistexclusion (Sonarr), exclusions (Radarr), metadata, qualityprofile, qualitydefinition, customformat, delayprofile, releaseprofile, remotepathmapping, rootfolder or tag, followed by an id, schema, test or update", "schema": { "type": "string" } }
         ],
         "requestBody": {
           "required": false,
@@ -3554,7 +3554,7 @@
         "summary": "Change Sonarr settings (needs the settings.manage permission)",
         "description": "Proxies Sonarr's own API for its Settings pages. Other resources, including config/host (the arr's API key and address), return 404. Secret provider fields come back as ********; sending ******** back keeps the stored value.",
         "parameters": [
-          { "name": "path", "in": "path", "required": true, "description": "An arr v3 settings resource: config/mediamanagement, config/naming, config/ui, config/indexer, config/downloadclient, indexer, downloadclient, notification, importlist, importlistexclusion, metadata, qualityprofile, qualitydefinition, customformat, delayprofile, releaseprofile, remotepathmapping, rootfolder or tag, followed by an id, schema, test or update", "schema": { "type": "string" } }
+          { "name": "path", "in": "path", "required": true, "description": "An arr v3 settings resource: config/mediamanagement, config/naming, config/ui, config/indexer, config/downloadclient, config/importlist, indexer, downloadclient, notification, importlist, importlistexclusion (Sonarr), exclusions (Radarr), metadata, qualityprofile, qualitydefinition, customformat, delayprofile, releaseprofile, remotepathmapping, rootfolder or tag, followed by an id, schema, test or update", "schema": { "type": "string" } }
         ],
         "requestBody": {
           "required": false,
@@ -3574,7 +3574,7 @@
         "summary": "Delete Sonarr settings (needs the settings.manage permission)",
         "description": "Proxies Sonarr's own API for its Settings pages. Other resources, including config/host (the arr's API key and address), return 404. Secret provider fields come back as ********; sending ******** back keeps the stored value.",
         "parameters": [
-          { "name": "path", "in": "path", "required": true, "description": "An arr v3 settings resource: config/mediamanagement, config/naming, config/ui, config/indexer, config/downloadclient, indexer, downloadclient, notification, importlist, importlistexclusion, metadata, qualityprofile, qualitydefinition, customformat, delayprofile, releaseprofile, remotepathmapping, rootfolder or tag, followed by an id, schema, test or update", "schema": { "type": "string" } }
+          { "name": "path", "in": "path", "required": true, "description": "An arr v3 settings resource: config/mediamanagement, config/naming, config/ui, config/indexer, config/downloadclient, config/importlist, indexer, downloadclient, notification, importlist, importlistexclusion (Sonarr), exclusions (Radarr), metadata, qualityprofile, qualitydefinition, customformat, delayprofile, releaseprofile, remotepathmapping, rootfolder or tag, followed by an id, schema, test or update", "schema": { "type": "string" } }
         ],
         "responses": {
           "200": { "description": "Sonarr's answer", "content": { "application/json": { "schema": {  } } } },
@@ -3592,7 +3592,7 @@
         "summary": "Read Radarr settings (needs the settings.manage permission)",
         "description": "Proxies Radarr's own API for its Settings pages. Other resources, including config/host (the arr's API key and address), return 404. Secret provider fields come back as ********; sending ******** back keeps the stored value.",
         "parameters": [
-          { "name": "path", "in": "path", "required": true, "description": "An arr v3 settings resource: config/mediamanagement, config/naming, config/ui, config/indexer, config/downloadclient, indexer, downloadclient, notification, importlist, importlistexclusion, metadata, qualityprofile, qualitydefinition, customformat, delayprofile, releaseprofile, remotepathmapping, rootfolder or tag, followed by an id, schema, test or update", "schema": { "type": "string" } }
+          { "name": "path", "in": "path", "required": true, "description": "An arr v3 settings resource: config/mediamanagement, config/naming, config/ui, config/indexer, config/downloadclient, config/importlist, indexer, downloadclient, notification, importlist, importlistexclusion (Sonarr), exclusions (Radarr), metadata, qualityprofile, qualitydefinition, customformat, delayprofile, releaseprofile, remotepathmapping, rootfolder or tag, followed by an id, schema, test or update", "schema": { "type": "string" } }
         ],
         "responses": {
           "200": { "description": "Radarr's answer", "content": { "application/json": { "schema": {  } } } },
@@ -3608,7 +3608,7 @@
         "summary": "Add or test Radarr settings (needs the settings.manage permission)",
         "description": "Proxies Radarr's own API for its Settings pages. Other resources, including config/host (the arr's API key and address), return 404. Secret provider fields come back as ********; sending ******** back keeps the stored value.",
         "parameters": [
-          { "name": "path", "in": "path", "required": true, "description": "An arr v3 settings resource: config/mediamanagement, config/naming, config/ui, config/indexer, config/downloadclient, indexer, downloadclient, notification, importlist, importlistexclusion, metadata, qualityprofile, qualitydefinition, customformat, delayprofile, releaseprofile, remotepathmapping, rootfolder or tag, followed by an id, schema, test or update", "schema": { "type": "string" } }
+          { "name": "path", "in": "path", "required": true, "description": "An arr v3 settings resource: config/mediamanagement, config/naming, config/ui, config/indexer, config/downloadclient, config/importlist, indexer, downloadclient, notification, importlist, importlistexclusion (Sonarr), exclusions (Radarr), metadata, qualityprofile, qualitydefinition, customformat, delayprofile, releaseprofile, remotepathmapping, rootfolder or tag, followed by an id, schema, test or update", "schema": { "type": "string" } }
         ],
         "requestBody": {
           "required": false,
@@ -3628,7 +3628,7 @@
         "summary": "Change Radarr settings (needs the settings.manage permission)",
         "description": "Proxies Radarr's own API for its Settings pages. Other resources, including config/host (the arr's API key and address), return 404. Secret provider fields come back as ********; sending ******** back keeps the stored value.",
         "parameters": [
-          { "name": "path", "in": "path", "required": true, "description": "An arr v3 settings resource: config/mediamanagement, config/naming, config/ui, config/indexer, config/downloadclient, indexer, downloadclient, notification, importlist, importlistexclusion, metadata, qualityprofile, qualitydefinition, customformat, delayprofile, releaseprofile, remotepathmapping, rootfolder or tag, followed by an id, schema, test or update", "schema": { "type": "string" } }
+          { "name": "path", "in": "path", "required": true, "description": "An arr v3 settings resource: config/mediamanagement, config/naming, config/ui, config/indexer, config/downloadclient, config/importlist, indexer, downloadclient, notification, importlist, importlistexclusion (Sonarr), exclusions (Radarr), metadata, qualityprofile, qualitydefinition, customformat, delayprofile, releaseprofile, remotepathmapping, rootfolder or tag, followed by an id, schema, test or update", "schema": { "type": "string" } }
         ],
         "requestBody": {
           "required": false,
@@ -3648,7 +3648,7 @@
         "summary": "Delete Radarr settings (needs the settings.manage permission)",
         "description": "Proxies Radarr's own API for its Settings pages. Other resources, including config/host (the arr's API key and address), return 404. Secret provider fields come back as ********; sending ******** back keeps the stored value.",
         "parameters": [
-          { "name": "path", "in": "path", "required": true, "description": "An arr v3 settings resource: config/mediamanagement, config/naming, config/ui, config/indexer, config/downloadclient, indexer, downloadclient, notification, importlist, importlistexclusion, metadata, qualityprofile, qualitydefinition, customformat, delayprofile, releaseprofile, remotepathmapping, rootfolder or tag, followed by an id, schema, test or update", "schema": { "type": "string" } }
+          { "name": "path", "in": "path", "required": true, "description": "An arr v3 settings resource: config/mediamanagement, config/naming, config/ui, config/indexer, config/downloadclient, config/importlist, indexer, downloadclient, notification, importlist, importlistexclusion (Sonarr), exclusions (Radarr), metadata, qualityprofile, qualitydefinition, customformat, delayprofile, releaseprofile, remotepathmapping, rootfolder or tag, followed by an id, schema, test or update", "schema": { "type": "string" } }
         ],
         "responses": {
           "200": { "description": "Radarr's answer", "content": { "application/json": { "schema": {  } } } },

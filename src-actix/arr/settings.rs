@@ -32,11 +32,14 @@ const ALLOWED: &[&str] = &[
     "config/ui",
     "config/indexer",
     "config/downloadclient",
+    "config/importlist",
     "indexer",
     "downloadclient",
     "notification",
     "importlist",
     "importlistexclusion",
+    // Radarr's name for import list exclusions
+    "exclusions",
     "metadata",
     "qualityprofile",
     "qualitydefinition",
@@ -223,6 +226,9 @@ mod tests {
     #[test]
     fn only_listed_resources_pass() {
         assert!(allowed("config/naming").is_some());
+        assert!(allowed("config/importlist/1").is_some());
+        assert!(allowed("exclusions/4").is_some());
+        assert!(allowed("importlistexclusion/4").is_some());
         assert!(allowed("indexer/schema").is_some());
         assert!(allowed("indexer/12").is_some());
         assert!(allowed("downloadclient/test").is_some());

@@ -9,7 +9,9 @@ import {
     ModalContent,
     ModalFooter,
     ModalHeader,
+    Pagination,
     Select,
+    Spinner,
     SelectItem,
     Switch,
     Table,
@@ -25,7 +27,9 @@ import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {type ReactNode, useEffect, useMemo, useState} from "react";
 import {toast} from "sonner";
 import {serverSettingsApi as sapi, type ArrField, type ArrProvider, type ArrService} from "../../lib/serverSettings.ts";
-import type {RedactedSettings} from "../../lib/types.ts";
+import type {ArrLookup, RedactedSettings} from "../../lib/types.ts";
+import {useArrLookup} from "../../hooks/useArr.ts";
+import {useDebounce} from "../../hooks/useDebounce.ts";
 import RadarrSettings from "./RadarrSettings.tsx";
 import SonarrSettings from "./SonarrSettings.tsx";
 import {type Field, Loading, Problem, SaveBar, SettingControl, SettingsCard, SettingsGrid, SettingsList, SettingsPage, humanize, inferField, useDraft} from "./SettingsKit.tsx";
@@ -72,10 +76,12 @@ const CHOICES: Record<string, { value: string; label: string }[]> = {
     certificationCountry: opts([["us", "United States"], ["au", "Australia"], ["br", "Brazil"], ["ca", "Canada"], ["fr", "France"], ["de", "Germany"], ["gb", "United Kingdom"], ["in", "India"], ["ie", "Ireland"], ["it", "Italy"], ["nz", "New Zealand"], ["ro", "Romania"], ["es", "Spain"]]),
 };
 const SONARR_CHOICES: Record<string, { value: string; label: string }[]> = {
+    listSyncLevel: opts([["disabled", "Do nothing"], ["logOnly", "Only log it"], ["keepAndUnmonitor", "Unmonitor it"], ["keepAndTag", "Tag it"]]),
     fileDate: opts([["none", "None"], ["localAirDate", "Local air date"], ["utcAirDate", "UTC air date"]]),
     colonReplacementFormat: opts([[0, "Delete"], [1, "Replace with dash"], [2, "Replace with space dash"], [3, "Replace with space dash space"], [4, "Smart replace"]]),
 };
 const RADARR_CHOICES: Record<string, { value: string; label: string }[]> = {
+    listSyncLevel: opts([["disabled", "Do nothing"], ["logOnly", "Only log it"], ["keepAndUnmonitor", "Unmonitor it"], ["removeAndKeep", "Remove it, keep the files"], ["removeAndDelete", "Remove it and delete the files"]]),
     fileDate: opts([["none", "None"], ["cinemas", "In cinemas date"], ["release", "Physical release date"]]),
     colonReplacementFormat: opts([["delete", "Delete"], ["dash", "Replace with dash"], ["spaceDash", "Replace with space dash"], ["spaceDashSpace", "Replace with space dash space"], ["smart", "Smart replace"]]),
 };
@@ -98,6 +104,8 @@ const HELP: Record<string, string> = {
     enableCompletedDownloadHandling: "Import finished downloads from the download clients automatically",
     autoRedownloadFailed: "Search for another release when a download fails",
     checkForFinishedDownloadInterval: "How often to ask the download clients for finished downloads",
+    listSyncLevel: "What happens to a title in the library once it is no longer on any of your import lists",
+    listSyncTag: "The tag given to titles that dropped off every list, when they are tagged",
 };
 
 const UNITS: Record<string, string> = {
@@ -109,8 +117,8 @@ const UNITS: Record<string, string> = {
 /** Long text settings that read better as their own full-width row. */
 const WIDE = /Format$/;
 
-function configFields(svc: ArrService, obj: Json, skip: string[] = []): Field[] {
-    const choices = {...CHOICES, ...(svc === "sonarr" ? SONARR_CHOICES : RADARR_CHOICES)};
+function configFields(svc: ArrService, obj: Json, skip: string[] = [], extra: typeof CHOICES = {}): Field[] {
+    const choices = {...CHOICES, ...(svc === "sonarr" ? SONARR_CHOICES : RADARR_CHOICES), ...extra};
     return Object.entries(obj)
         .filter(([k, v]) => k !== "id" && !skip.includes(k) && (v === null || typeof v !== "object"))
         .map(([k, v]) => inferField(k, v, {
@@ -122,13 +130,15 @@ function configFields(svc: ArrService, obj: Json, skip: string[] = []): Field[] 
 }
 
 /** A card that edits one of the arr's `config/*` objects. */
-function ConfigCard({svc, id, resource, title, description, skip}: {
+function ConfigCard({svc, id, resource, title, description, skip, choices}: {
     svc: ArrService; id: string; resource: string; title: string; description?: string; skip?: string[];
+    /** Choices known only at run time, like tags. */
+    choices?: typeof CHOICES;
 }) {
     const {data, isLoading, error} = useArr<Json>(svc, `config/${resource}`);
     const {draft, set, dirty, reset} = useDraft(data);
     const save = useArrMutation(svc, (body: Json) => sapi.arrPut(svc, `config/${resource}/${body.id}`, body), `${title} saved`);
-    const fields = useMemo(() => (data ? configFields(svc, data, skip) : []), [svc, data, skip]);
+    const fields = useMemo(() => (data ? configFields(svc, data, skip, choices) : []), [svc, data, skip, choices]);
     return (
         <SettingsCard id={id} title={title} description={description}
                       actions={data && <SaveBar dirty={dirty} saving={save.isPending} onSave={() => draft && save.mutate(draft)} onReset={reset}/>}>
@@ -970,6 +980,129 @@ function CustomFormats({svc}: { svc: ArrService }) {
     );
 }
 
+/* Import list exclusions ─────────────────────────────────────────────────── */
+
+/** Sonarr keeps `{tvdbId, title}`, Radarr `{tmdbId, movieTitle, movieYear}` under another name. */
+type Exclusion = { id: number; tvdbId?: number; title?: string; tmdbId?: number; movieTitle?: string; movieYear?: number };
+const exclusionPath = (svc: ArrService) => svc === "sonarr" ? "importlistexclusion" : "exclusions";
+const exclusionTitle = (e: Exclusion) => e.title ?? e.movieTitle ?? "Untitled";
+const EXCLUSION_PAGE = 20;
+
+function ListExclusions({svc}: { svc: ArrService }) {
+    const path = exclusionPath(svc);
+    const {data, isLoading, error} = useArr<Exclusion[]>(svc, path);
+    const [filter, setFilter] = useState("");
+    const [page, setPage] = useState(1);
+    const [selected, setSelected] = useState<Set<number>>(new Set());
+    const [adding, setAdding] = useState(false);
+    const [deleting, setDeleting] = useState<number[] | null>(null);
+    const remove = useArrMutation(svc, async (ids: number[]) => {
+        for (const id of ids) await sapi.arrDelete(svc, `${path}/${id}`);
+    }, ids => ids.length === 1 ? "Exclusion removed" : `${ids.length} exclusions removed`);
+
+    const shown = useMemo(() => {
+        const t = filter.trim().toLowerCase();
+        return (data ?? []).filter(e => !t || exclusionTitle(e).toLowerCase().includes(t))
+            .sort((a, b) => exclusionTitle(a).localeCompare(exclusionTitle(b)));
+    }, [data, filter]);
+    const pages = Math.max(1, Math.ceil(shown.length / EXCLUSION_PAGE));
+    const current = Math.min(page, pages);
+    const idName = svc === "sonarr" ? "TVDB" : "TMDB";
+
+    return (
+        <SettingsCard id="list-exclusions" title="List exclusions"
+                      description={`${svc === "sonarr" ? "Series" : "Movies"} your import lists never add, even when a list has them`}
+                      actions={<Button size="sm" variant="flat" onPress={() => setAdding(true)} startContent={<Icon icon="mdi:plus" width="16"/>}>Add</Button>}>
+            {isLoading ? <Loading/> : !data ? <Problem text={errorText(error)}/> : data.length === 0 ? (
+                <p className="text-sm text-default-500">None yet. Titles you delete with "don't add them again" land here too.</p>
+            ) : (
+                <div className="flex flex-col gap-3">
+                    <div className="flex items-center gap-2">
+                        <Input size="sm" className="max-w-xs" placeholder="Filter" value={filter} isClearable
+                               onValueChange={v => { setFilter(v); setPage(1); }} onClear={() => setFilter("")}
+                               startContent={<Icon icon="mdi:magnify" width="16" className="text-default-400"/>}/>
+                        <span className="text-xs text-default-500">{data.length} in all</span>
+                        <div className="flex-1"/>
+                        {selected.size > 0 && (
+                            <Button size="sm" color="danger" variant="flat" onPress={() => setDeleting([...selected])}
+                                    startContent={<Icon icon="mdi:delete-outline" width="16"/>}>Remove {selected.size}</Button>
+                        )}
+                    </div>
+                    <Table aria-label="List exclusions" removeWrapper selectionMode="multiple"
+                           selectedKeys={new Set([...selected].map(String))}
+                           onSelectionChange={keys => setSelected(new Set(keys === "all" ? shown.map(e => e.id) : [...keys].map(Number)))}>
+                        <TableHeader>
+                            <TableColumn>Title</TableColumn>
+                            <TableColumn>{idName} id</TableColumn>
+                            <TableColumn width={60}>{" "}</TableColumn>
+                        </TableHeader>
+                        <TableBody>
+                            {shown.slice((current - 1) * EXCLUSION_PAGE, current * EXCLUSION_PAGE).map(e => (
+                                <TableRow key={String(e.id)}>
+                                    <TableCell>{exclusionTitle(e)}{e.movieYear ? ` (${e.movieYear})` : ""}</TableCell>
+                                    <TableCell className="text-default-500">{e.tvdbId ?? e.tmdbId ?? "–"}</TableCell>
+                                    <TableCell>
+                                        <Button isIconOnly size="sm" variant="light" aria-label={`Remove ${exclusionTitle(e)}`} onPress={() => setDeleting([e.id])}>
+                                            <Icon icon="mdi:close" width="16"/>
+                                        </Button>
+                                    </TableCell>
+                                </TableRow>
+                            ))}
+                        </TableBody>
+                    </Table>
+                    {pages > 1 && <Pagination size="sm" className="self-center" total={pages} page={current} onChange={setPage}/>}
+                </div>
+            )}
+            {adding && <AddExclusion svc={svc} existing={data ?? []} onClose={() => setAdding(false)}/>}
+            {deleting && (
+                <ConfirmDelete title={deleting.length === 1 ? "Remove this exclusion?" : `Remove ${deleting.length} exclusions?`}
+                               body="Your import lists may add these titles again the next time they sync."
+                               pending={remove.isPending} onClose={() => setDeleting(null)}
+                               onConfirm={() => remove.mutate(deleting, {onSuccess: () => { setDeleting(null); setSelected(new Set()); }})}/>
+            )}
+        </SettingsCard>
+    );
+}
+
+function AddExclusion({svc, existing, onClose}: { svc: ArrService; existing: Exclusion[]; onClose: () => void }) {
+    const [term, setTerm] = useState("");
+    const debounced = useDebounce(term, 400);
+    const {data: found, isFetching} = useArrLookup(svc, debounced);
+    const add = useArrMutation(svc, (m: ArrLookup) => sapi.arrPost(svc, exclusionPath(svc), svc === "sonarr"
+        ? {tvdbId: m.tvdbId, title: m.title}
+        : {tmdbId: m.tmdbId, movieTitle: m.title, movieYear: m.year ?? 0}), m => `${m.title} won't be added from lists`);
+    const excluded = (m: ArrLookup) => existing.some(e => svc === "sonarr" ? e.tvdbId === m.tvdbId : e.tmdbId === m.tmdbId);
+    return (
+        <Modal isOpen onClose={onClose} size="lg" scrollBehavior="inside">
+            <ModalContent>
+                <ModalHeader>Exclude a {svc === "sonarr" ? "series" : "movie"} from import lists</ModalHeader>
+                <ModalBody>
+                    <Input autoFocus placeholder={svc === "sonarr" ? "Search for a series" : "Search for a movie"} value={term} onValueChange={setTerm}
+                           startContent={<Icon icon="mdi:magnify" width="18" className="text-default-400"/>}
+                           endContent={isFetching && <Spinner size="sm"/>}/>
+                    <div className="flex flex-col gap-1 min-h-[12rem]">
+                        {(found ?? []).filter(m => svc === "sonarr" ? m.tvdbId : m.tmdbId).slice(0, 15).map(m => {
+                            const done = excluded(m);
+                            return (
+                                <div key={`${m.tvdbId ?? m.tmdbId}`} className="flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-white/5">
+                                    <div className="flex-1 min-w-0">
+                                        <p className="text-sm truncate">{m.title}{m.year && !m.title.endsWith(`(${m.year})`) ? ` (${m.year})` : ""}</p>
+                                        {m.id != null && <p className="text-xs text-default-500">Already in {svc === "sonarr" ? "Sonarr" : "Radarr"}</p>}
+                                    </div>
+                                    <Button size="sm" variant="flat" color={done ? "default" : "danger"} isDisabled={done || add.isPending}
+                                            onPress={() => add.mutate(m)}>{done ? "Excluded" : "Exclude"}</Button>
+                                </div>
+                            );
+                        })}
+                        {debounced && !isFetching && found?.length === 0 && <p className="text-sm text-default-500 py-4 text-center">Nothing found.</p>}
+                    </div>
+                </ModalBody>
+                <ModalFooter><Button variant="light" onPress={onClose}>Done</Button></ModalFooter>
+            </ModalContent>
+        </Modal>
+    );
+}
+
 type TagDetail = Tag & Record<string, number[] | number | string>;
 const USES: [string, string, string][] = [
     ["seriesIds", "series", "series"], ["movieIds", "movie", "movies"], ["indexerIds", "indexer", "indexers"],
@@ -1068,6 +1201,9 @@ export default function ArrSettingsPage({svc, connection, onSaved}: {
     const configured = !!connection?.url && connection.has_api_key;
     const tagsQuery = useArr<Tag[]>(svc, "tag", configured);
     const tags = tagsQuery.data ?? [];
+    const tagChoices = useMemo(() => svc === "sonarr"
+        ? {listSyncTag: [{value: "0", label: "No tag"}, ...(tagsQuery.data ?? []).map(t => ({value: String(t.id), label: t.label}))]}
+        : undefined, [svc, tagsQuery.data]);
     const sections = [
         {id: "connection", title: "Connection"},
         ...(configured ? [
@@ -1084,6 +1220,8 @@ export default function ArrSettingsPage({svc, connection, onSaved}: {
             {id: "download-clients", title: "Download clients"},
             {id: "download-options", title: "Download handling"},
             {id: "import-lists", title: "Import lists"},
+            {id: "list-sync", title: "List sync"},
+            {id: "list-exclusions", title: "List exclusions"},
             {id: "connect", title: "Connections"},
             {id: "metadata", title: "Metadata"},
             {id: "tags", title: "Tags"},
@@ -1121,6 +1259,9 @@ export default function ArrSettingsPage({svc, connection, onSaved}: {
                     </SettingsCard>
                     <ProviderCard svc={svc} id="import-lists" kind="importlist" title="Import lists" noun="Import list" tags={tags}
                                   description={`Lists ${name} adds ${svc === "sonarr" ? "series" : "movies"} from automatically`}/>
+                    <ConfigCard svc={svc} id="list-sync" resource="importlist" title="List sync"
+                                description="What happens to titles that drop off your lists" choices={tagChoices}/>
+                    <ListExclusions svc={svc}/>
                     <ProviderCard svc={svc} id="connect" kind="notification" title="Connections" noun="Connection" tags={tags}
                                   description="Notifications and scripts run on grabs, imports, upgrades and more"/>
                     <ProviderCard svc={svc} id="metadata" kind="metadata" title="Metadata" noun="Metadata" tags={tags}
