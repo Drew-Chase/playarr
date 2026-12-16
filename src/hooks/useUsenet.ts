@@ -1,4 +1,4 @@
-import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
+import {keepPreviousData, useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
 import {indexerApi, type SearchQuery, usenetApi} from "../lib/usenet.ts";
 
@@ -27,6 +27,27 @@ export function useUsenetHistory(search: string, failed: boolean) {
         queryKey: ["usenet", "history", search, failed],
         queryFn: () => usenetApi.history({search, failed, limit: 100}),
         refetchInterval: 5000,
+    });
+}
+
+/** One finished job; its log grows while a script runs again. */
+export function useUsenetHistoryItem(id: string | null) {
+    return useQuery({
+        queryKey: ["usenet", "history-item", id],
+        queryFn: () => usenetApi.historyItem(id!),
+        enabled: !!id,
+        refetchInterval: 3000,
+        retry: false,
+    });
+}
+
+/** What each server sent on each of the last days. */
+export function useServerHistory(days: number) {
+    return useQuery({
+        queryKey: ["usenet", "server-history", days],
+        queryFn: () => usenetApi.serverHistory(days),
+        refetchInterval: 60_000,
+        placeholderData: keepPreviousData,
     });
 }
 

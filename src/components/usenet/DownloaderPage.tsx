@@ -12,7 +12,9 @@ import {useAuth} from "../../providers/AuthProvider.tsx";
 import {EmptyState, ReleaseTitle, Stat, TONE_STYLE, toneOf} from "../downloads/DownloadsModal.tsx";
 import AddNzbModal from "./AddNzbModal.tsx";
 import JobDetailModal from "./JobDetailModal.tsx";
+import HistoryDetailModal from "./HistoryDetailModal.tsx";
 import LimitControl from "./LimitControl.tsx";
+import ServerStats from "./ServerStats.tsx";
 
 /* Speed graph ───────────────────────────────────────────────────────────── */
 
@@ -247,7 +249,7 @@ function Queue({jobs, canManage, onDetail}: { jobs: QueueJob[]; canManage: boole
 
 /* History ───────────────────────────────────────────────────────────────── */
 
-function HistoryRow({item, canManage}: { item: UsenetHistoryItem; canManage: boolean }) {
+function HistoryRow({item, canManage, onDetail}: { item: UsenetHistoryItem; canManage: boolean; onDetail: () => void }) {
     const tone = toneOf(item.status);
     const s = TONE_STYLE[tone];
     const retry = useUsenetAction(() => usenetApi.retry(item.id), () => `Retrying ${item.name}`);
@@ -255,13 +257,13 @@ function HistoryRow({item, canManage}: { item: UsenetHistoryItem; canManage: boo
     return (
         <div className="flex gap-3.5 items-start px-3.5 py-3 rounded-2xl hover:bg-content1 transition-colors">
             <div className={`w-8 h-8 shrink-0 rounded-lg ring-1 flex items-center justify-center ${s.tile}`}><Icon icon={s.icon} width="16"/></div>
-            <div className="flex-1 min-w-0">
+            <button type="button" className="flex-1 min-w-0 text-left" onClick={onDetail}>
                 <ReleaseTitle name={item.name}/>
                 {item.fail_message && <p className="text-xs text-danger mt-1">{item.fail_message}</p>}
                 {!item.fail_message && item.storage && <p className="text-[11px] text-default-500 mt-1 truncate" title={item.storage}>{item.storage}</p>}
-            </div>
+            </button>
             <div className="shrink-0 text-right text-xs text-default-500 space-y-0.5">
-                <p className="tabular-nums">{formatFileSize(item.size)}</p>
+                <p className="tabular-nums">{formatFileSize(item.size)}{item.download_secs > 0 && ` · ${formatSpeed(item.downloaded / item.download_secs)}`}</p>
                 <p>{item.completed_at ? `${formatDistanceToNowStrict(new Date(item.completed_at * 1000))} ago` : "–"}</p>
             </div>
             {canManage && (
@@ -294,6 +296,7 @@ function HistoryRow({item, canManage}: { item: UsenetHistoryItem; canManage: boo
 function History({canManage}: { canManage: boolean }) {
     const [search, setSearch] = useState("");
     const [failed, setFailed] = useState(false);
+    const [detail, setDetail] = useState<UsenetHistoryItem | null>(null);
     const q = useDebounce(search, 300);
     const {data, isLoading} = useUsenetHistory(q, failed);
     return (
@@ -306,8 +309,9 @@ function History({canManage}: { canManage: boolean }) {
             </div>
             {!isLoading && !data?.items.length && <EmptyState icon="mdi:history" title="Nothing here yet" body="Finished and failed downloads show up here."/>}
             <div className="flex flex-col">
-                {data?.items.map(i => <HistoryRow key={i.id} item={i} canManage={canManage}/>)}
+                {data?.items.map(i => <HistoryRow key={i.id} item={i} canManage={canManage} onDetail={() => setDetail(i)}/>)}
             </div>
+            <HistoryDetailModal item={detail} canManage={canManage} onClose={() => setDetail(null)}/>
         </div>
     );
 }
@@ -321,7 +325,7 @@ export default function DownloaderPage() {
     const canManage = can("downloads.manage");
     const {data: queue, isLoading} = useUsenetQueue();
     const {data: stats} = useUsenetStats(!!queue?.enabled);
-    const [tab, setTab] = useState<"queue" | "history">("queue");
+    const [tab, setTab] = useState<"queue" | "history" | "stats">("queue");
     const [adding, setAdding] = useState(false);
     const [detail, setDetail] = useState<string | null>(null);
     const pause = useUsenetAction((p: boolean) => usenetApi.setPaused(p));
@@ -389,16 +393,17 @@ export default function DownloaderPage() {
                 </div>
             )}
 
-            <Tabs aria-label="Downloader" selectedKey={tab} onSelectionChange={k => setTab(k as "queue" | "history")} variant="underlined">
+            <Tabs aria-label="Downloader" selectedKey={tab} onSelectionChange={k => setTab(k as typeof tab)} variant="underlined">
                 <Tab key="queue" title={`Queue (${queue.jobs.length})`}/>
                 <Tab key="history" title="History"/>
+                <Tab key="stats" title="Statistics"/>
             </Tabs>
             {tab === "queue" ? (
                 queue.jobs.length
                     ? <Queue jobs={queue.jobs} canManage={canManage} onDetail={setDetail}/>
                     : <EmptyState icon="mdi:tray" title="The queue is empty"
                                   body="Add an NZB, grab a result from the indexer search, or let Sonarr and Radarr send downloads here."/>
-            ) : <History canManage={canManage}/>}
+            ) : tab === "history" ? <History canManage={canManage}/> : <ServerStats/>}
 
             <AddNzbModal isOpen={adding} onClose={() => setAdding(false)}/>
             <JobDetailModal id={detail} onClose={() => setDetail(null)}/>

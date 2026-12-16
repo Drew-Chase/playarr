@@ -123,8 +123,30 @@ export interface UsenetHistoryItem {
     post_log: PostStep[];
     source: string;
     work_dir: string;
+    /** Bytes each server sent, by server id. */
+    servers: Record<string, number>;
     can_retry: boolean;
+    /** Its files are still there, so it can go on without downloading. */
+    can_reprocess: boolean;
+    can_run_script: boolean;
 }
+
+/** What one server sent; `name` is null once it is removed from the settings. */
+export interface ServerDays {
+    server_id: string;
+    name: string | null;
+    /** Bytes per day, in the order of `ServerHistory.days`. */
+    daily: number[];
+    articles: number;
+    missing: number;
+    errors: number;
+    total: number;
+    today: number;
+    week: number;
+    month: number;
+}
+
+export interface ServerHistory { days: string[]; servers: ServerDays[] }
 
 export interface ServerStatus {
     id: string;
@@ -399,6 +421,9 @@ export const usenetApi = {
     deleteHistory: (id: string, deleteFiles = false) =>
         api.delete(`/usenet/history/${encodeURIComponent(id)}?delete_files=${deleteFiles}`),
     retry: (id: string) => api.post<{ id: string }>(`/usenet/history/${encodeURIComponent(id)}/retry`),
+    historyItem: (id: string) => api.get<UsenetHistoryItem>(`/usenet/history/${encodeURIComponent(id)}`),
+    reprocess: (id: string) => api.post(`/usenet/history/${encodeURIComponent(id)}/reprocess`),
+    serverHistory: (days: number) => api.get<ServerHistory>("/usenet/stats/servers", {days: String(days)}),
     stats: () => api.get<UsenetStats>("/usenet/stats"),
     categories: () => api.get<UsenetCategory[]>("/usenet/categories"),
     uploadNzbs: (files: File[], opts: AddOptions) => {
