@@ -243,25 +243,3 @@ video::-webkit-media-controls {
   animation-timing-function: linear;
   animation-fill-mode: forwards;
 }
-
-/* The music player's bar (components/music/MusicBar). `--music-bar` is the room
-   it takes at the bottom; whatever floats there adds it to its own offset. */
-:root { --music-bar: 0px; }
-:root[data-music] { --music-bar: 4rem; }
-@media (min-width: 768px) { :root[data-music] { --music-bar: 5.5rem; } }
-/* Position and volume. `--at` is how much of the track is filled. */
-.music-range {
-  appearance: none;
-  height: 16px;
-  background: linear-gradient(to right, hsl(var(--heroui-primary)) var(--at), rgb(255 255 255 / 0.16) var(--at)) center / 100% 4px no-repeat;
-  cursor: pointer;
-}
-.music-range::-webkit-slider-thumb {
-  appearance: none;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: #fff;
-}
-.music-range::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 50%; background: #fff; }
-.music-range:focus-visible { outline: 2px solid hsl(var(--heroui-primary)); outline-offset: 2px; border-radius: 4px; }
