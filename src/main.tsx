@@ -1,5 +1,6 @@
 import React from "react";
 import {BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, useSearchParams} from "react-router-dom";
+import RequestNotices from "./components/requests/RequestNotices.tsx";
 import Server from "./pages/Server.tsx";
 import ReactDOM from "react-dom/client";
 import {QueryClient, QueryClientProvider} from "@tanstack/react-query";
@@ -160,6 +161,7 @@ export function MainContentRenderer() {
             {debugMode && <ReactScanComponent/>}
             <ScrollToTop/>
             <Toaster richColors position="bottom-right"/>
+            <RequestNotices/>
             <AppRoutes/>
         </HeroUIProvider>
     );

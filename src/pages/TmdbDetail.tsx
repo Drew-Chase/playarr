@@ -16,6 +16,7 @@ import {radarrMovieUrl, sonarrSeriesUrl} from "../lib/serviceLinks.ts";
 import {useRadarrMovieByTmdb, useServiceUrls, useSonarrSeriesByTmdb, useTmdbMovieDetail, useTmdbTvDetail} from "../hooks/useDiscover.ts";
 import {usePlexByTmdb} from "../hooks/usePlexMatch.ts";
 import {useTmdbLogoById} from "../hooks/useTmdbLogo.ts";
+import RequestAction from "../components/requests/RequestAction.tsx";
 import RequestModal from "../components/discover/RequestModal.tsx";
 import ManualSearchModal from "../components/discover/ManualSearchModal.tsx";
 import {indexerSearchPath} from "../lib/usenet.ts";
@@ -280,17 +281,8 @@ export default function TmdbDetail() {
 
                         {/* Actions, styled like the Plex detail page */}
                         <div className="flex flex-wrap gap-3 mt-5">
-                            {!isInArr ? (can("arr.request") &&
-                                <Button
-                                    color="primary"
-                                    radius="sm"
-                                    size="lg"
-                                    startContent={<Icon icon="mdi:plus" width="24"/>}
-                                    onPress={() => setShowRequestModal(true)}
-                                    className="font-semibold"
-                                >
-                                    Request
-                                </Button>
+                            {!isInArr ? (
+                                <RequestAction mediaType={kind} tmdbId={Number(tmdbId)} onPress={() => setShowRequestModal(true)}/>
                             ) : (canManageArr &&
                                 <Button
                                     color="primary"

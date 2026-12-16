@@ -1,43 +1,94 @@
-import type {QueryClient} from "@tanstack/react-query";
 import {api} from "./api.ts";
-import type {QualityProfile, RadarrMovie, RootFolder, SonarrSeries, TmdbTvDetail} from "./types.ts";
+import type {TmdbTvDetail} from "./types.ts";
 
-/**
- * Add a title to Radarr or Sonarr with the request dialog's defaults: the first
- * quality profile and root folder, everything monitored and searched for.
- * Resolves to false when it is there already.
- */
-export async function requestTitle(qc: QueryClient, mediaType: "movie" | "tv", tmdbId: number, title: string): Promise<boolean> {
-    const movie = mediaType === "movie";
-    const svc = movie ? "radarr" : "sonarr";
-    const existing = movie
-        ? await qc.fetchQuery({queryKey: ["radarr", "movies"], queryFn: () => api.get<RadarrMovie[]>("/radarr/movie"), staleTime: 60_000})
-        : await qc.fetchQuery({queryKey: ["sonarr", "series"], queryFn: () => api.get<SonarrSeries[]>("/sonarr/series"), staleTime: 60_000});
-    if (existing.some(m => m.tmdbId === tmdbId)) return false;
+export type RequestStatus = "pending" | "adding" | "approved" | "available" | "denied";
 
-    const [profiles, folders] = await Promise.all([
-        api.get<QualityProfile[]>(`/${svc}/qualityprofile`),
-        api.get<RootFolder[]>(`/${svc}/rootfolder`),
-    ]);
-    if (!profiles[0] || !folders[0]) throw new Error(`${movie ? "Radarr" : "Sonarr"} has no quality profile or root folder`);
-    const common = {title, qualityProfileId: profiles[0].id, rootFolderPath: folders[0].path, monitored: true};
+/** How a title is added; what is left out uses the service's defaults. */
+export interface RequestOptions {
+    qualityProfileId?: number;
+    rootFolderPath?: string;
+    monitor?: string;
+    minimumAvailability?: string;
+    seriesType?: string;
+    seasonFolder?: boolean;
+    search?: boolean;
+    searchCutoff?: boolean;
+}
 
-    if (movie) {
-        await api.post("/radarr/movie", {
-            ...common, tmdbId, minimumAvailability: "released",
-            addOptions: {searchForMovie: true, monitor: "movieOnly"},
-        });
-    } else {
-        // Sonarr knows shows by their TVDB id
-        const tv = await api.get<TmdbTvDetail>(`/discover/tv/${tmdbId}`);
-        const tvdbId = tv.external_ids?.tvdb_id;
-        if (!tvdbId) throw new Error("TMDB has no TVDB id for this show");
-        if ((existing as SonarrSeries[]).some(s => s.tvdbId === tvdbId)) return false;
-        await api.post("/sonarr/series", {
-            ...common, tvdbId, seriesType: "standard", seasonFolder: true,
-            addOptions: {monitor: "all", searchForMissingEpisodes: true, searchForCutoffUnmetEpisodes: false},
-        });
-    }
-    void qc.invalidateQueries({queryKey: movie ? ["radarr", "movies"] : ["sonarr", "series"]});
-    return true;
+export interface TitleRequest {
+    id: number;
+    mediaType: "movie" | "tv";
+    tmdbId: number;
+    tvdbId?: number | null;
+    title: string;
+    year?: number | null;
+    poster?: string | null;
+    status: RequestStatus;
+    options: RequestOptions;
+    reason?: string | null;
+    /** Unix seconds, like the other times. */
+    requestedAt: number;
+    decidedAt?: number | null;
+    availableAt?: number | null;
+    user?: { id: number; title: string; thumb?: string | null } | null;
+    decidedBy?: string | null;
+}
+
+export interface NewTitleRequest {
+    mediaType: "movie" | "tv";
+    tmdbId: number;
+    tvdbId?: number;
+    poster?: string | null;
+    options?: RequestOptions;
+}
+
+export interface RequestQuota {
+    /** Requests are added right away. */
+    automatic: boolean;
+    movies: { limit: number; used: number } | null;
+    shows: { limit: number; used: number } | null;
+    days: number | null;
+}
+
+export interface RequestLimit {
+    movies: number | null;
+    shows: number | null;
+    days: number;
+}
+
+export interface RequestLimits {
+    limits: Record<string, RequestLimit>;
+    roles: { id: string; name: string }[];
+    people: { id: string; name: string }[];
+}
+
+export const requestsApi = {
+    list: (status: string, page: number) =>
+        api.get<{ items: TitleRequest[]; total: number; pageSize: number }>("/requests", {status, page: String(page)}),
+    mine: () => api.get<TitleRequest[]>("/requests/mine"),
+    summary: () => api.get<{ pending: number; notices: TitleRequest[] }>("/requests/summary"),
+    seen: (ids: number[]) => api.post("/requests/notices/seen", {ids}),
+    quota: () => api.get<RequestQuota>("/requests/quota"),
+    create: (request: NewTitleRequest) => api.post<TitleRequest>("/requests", request),
+    edit: (id: number, options: RequestOptions) => api.put<TitleRequest>(`/requests/${id}`, options),
+    approve: (id: number) => api.post<TitleRequest>(`/requests/${id}/approve`),
+    deny: (id: number, reason: string) => api.post<TitleRequest>(`/requests/${id}/deny`, {reason}),
+    remove: (id: number) => api.delete(`/requests/${id}`),
+    limits: () => api.get<RequestLimits>("/requests/limits"),
+    setLimit: (subject: string, limit: RequestLimit) => api.put(`/requests/limits/${subject}`, limit),
+};
+
+/** Request a title known only by its TMDB id, with the defaults. */
+export async function requestTitle(mediaType: "movie" | "tv", tmdbId: number, poster?: string | null): Promise<TitleRequest> {
+    if (mediaType === "movie") return requestsApi.create({mediaType, tmdbId, poster});
+    // Sonarr knows shows by their TVDB id
+    const tv = await api.get<TmdbTvDetail>(`/discover/tv/${tmdbId}`);
+    const tvdbId = tv.external_ids?.tvdb_id;
+    if (!tvdbId) throw new Error("TMDB has no TVDB id for this show");
+    return requestsApi.create({mediaType, tmdbId, tvdbId, poster});
+}
+
+/** What happened to a title that was just requested, for a message. */
+export function requestedMessage(r: TitleRequest): string {
+    return r.status === "pending" ? `Requested "${r.title}". You'll hear when it's approved` : `Added "${r.title}" to ${r.mediaType === "movie" ? "Radarr" : "Sonarr"}`;
 }

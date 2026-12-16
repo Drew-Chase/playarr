@@ -28,7 +28,7 @@ export default function DiscoverRow({title, items, mediaType}: DiscoverRowProps)
                         />
                         <CardFooter className="flex-col items-start p-2 gap-1">
                             <p className="text-xs font-semibold truncate w-full">{itemTitle}</p>
-                            <RequestButton tmdbId={item.id} title={itemTitle} mediaType={mediaType}/>
+                            <RequestButton tmdbId={item.id} mediaType={mediaType}/>
                         </CardFooter>
                     </Card>
                 );

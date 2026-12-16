@@ -35,7 +35,7 @@ export default function Watchlist() {
                     <Switch size="sm" color="primary" className="sm:ml-auto flex-row-reverse gap-3 max-w-none"
                             isSelected={watchlist.autoRequest} onValueChange={autoRequest => save.mutate({autoRequest})}>
                         <span className="block text-sm font-medium">Request missing titles</span>
-                        <span className="block text-xs text-default-500">Adds them to Radarr or Sonarr when you save them</span>
+                        <span className="block text-xs text-default-500">{can("requests.auto") ? "Adds them to Radarr or Sonarr when you save them" : "Sends a request when you save them"}</span>
                     </Switch>
                 )}
             </div>

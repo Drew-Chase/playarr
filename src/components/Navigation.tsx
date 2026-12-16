@@ -7,6 +7,7 @@ import {useNowPlaying} from "../hooks/useArr.ts";
 import {countActiveDownloads, useDownloads} from "../hooks/useDownloads.ts";
 import {useWatchPartyContext} from "../providers/WatchPartyProvider.tsx";
 import {useLibraries} from "../hooks/usePlex.ts";
+import {useRequestSummary} from "../hooks/useRequests.ts";
 import {navigationLibraries, usePreferences, type SavedView} from "../lib/preferences.ts";
 import {useServerHome} from "../pages/Server.tsx";
 import DownloadsModal from "./downloads/DownloadsModal.tsx";
@@ -73,6 +74,9 @@ export default function Navigation()
     const watchParty = useWatchPartyContext();
     const {data: libraries} = useLibraries();
     const serverHome = useServerHome();
+    const requestsPath = can("requests.manage") ? "/server/requests" : can("arr.request") ? "/server/my-requests" : null;
+    const requestsLabel = can("requests.manage") ? "Requests" : "My requests";
+    const waiting = useRequestSummary().data?.pending;
     const settingsPath = can("settings.manage") ? "/server/plex" : "/server/playback";
     const {isOpen: isDownloadsOpen, onOpen: onDownloadsOpen, onClose: onDownloadsClose} = useDisclosure();
     const {isOpen: isSignOutOpen, onOpen: onSignOutOpen, onClose: onSignOutClose} = useDisclosure();
@@ -315,6 +319,13 @@ export default function Navigation()
                                             Switch profile
                                         </DropdownItem>
                                     ),
+                                    requestsPath && (
+                                        <DropdownItem key="requests" onPress={() => navigate(requestsPath)}
+                                                      endContent={!!waiting && <span className="rounded-full bg-primary/15 text-primary text-xs font-semibold px-2 py-0.5 tabular-nums">{waiting}</span>}
+                                                      startContent={<Icon icon="mdi:inbox-arrow-down-outline" width="18"/>}>
+                                            {requestsLabel}
+                                        </DropdownItem>
+                                    ),
                                     can("users.manage") && (
                                         <DropdownItem key="users" onPress={() => navigate("/server/users")}
                                                       startContent={<Icon icon="mdi:account-key" width="18"/>}>
@@ -524,6 +535,19 @@ export default function Navigation()
                                 <Icon icon="mdi:account-switch" width="18"/>
                                 Switch profile
                             </button>
+                        </NavbarMenuItem>
+                    )}
+                    {requestsPath && (
+                        <NavbarMenuItem>
+                            <Link
+                                to={requestsPath}
+                                className="flex items-center gap-3 w-full px-3 py-2.5 rounded-xl hover:bg-white/5 font-medium text-foreground"
+                                onClick={() => setIsMenuOpen(false)}
+                            >
+                                <Icon icon="mdi:inbox-arrow-down-outline" width="18"/>
+                                {requestsLabel}
+                                {!!waiting && <span className="rounded-full bg-primary/15 text-primary text-xs font-semibold px-2 py-0.5 tabular-nums">{waiting}</span>}
+                            </Link>
                         </NavbarMenuItem>
                     )}
                     {can("users.manage") && (

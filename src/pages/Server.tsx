@@ -11,6 +11,8 @@ import Users from "./Users.tsx";
 import PlexServerSettings from "../components/settings/PlexServerSettings.tsx";
 import ArrSettingsPage from "../components/settings/ArrSettingsPage.tsx";
 import DownloadClientsPage from "../components/settings/DownloadClientsPage.tsx";
+import {MyRequests, RequestQueue} from "../components/requests/RequestsPage.tsx";
+import {useRequestSummary} from "../hooks/useRequests.ts";
 import LanguageSettings from "../components/settings/LanguageSettings.tsx";
 import PlaybackSettings from "../components/settings/PlaybackSettings.tsx";
 import LibrariesPage from "../components/settings/LibrariesPage.tsx";
@@ -66,6 +68,15 @@ const GROUPS: Group[] = [
                 description: "Playarr's own Usenet downloader: its queue, speed, servers and history"},
             {key: "indexer-search", label: "Indexer search", icon: "mdi:database-search-outline", permission: "indexers.search",
                 description: "Search every indexer at once and send results to the downloader, Sonarr or Radarr"},
+        ],
+    },
+    {
+        title: "Requests",
+        sections: [
+            {key: "requests", label: "Requests", icon: "mdi:inbox-arrow-down-outline", permission: "requests.manage",
+                description: "Movies and shows people have asked for. Approved ones go to Radarr and Sonarr"},
+            {key: "my-requests", label: "My requests", icon: "mdi:movie-plus-outline", permission: "arr.request",
+                description: "What you asked for, and what became of it"},
         ],
     },
     {
@@ -156,6 +167,8 @@ function SectionContent({section}: { section: string }) {
     if (section === "watch-history") return <WatchHistory/>;
     if (section === "tasks") return <PlexTasks/>;
     if (section === "customize") return <CustomizePage/>;
+    if (section === "requests") return <RequestQueue/>;
+    if (section === "my-requests") return <MyRequests/>;
     if (section === "languages") return <LanguageSettings/>;
     if (section === "statistics") return <WatchStats/>;
     if (section === "downloader") return <DownloaderPage/>;
@@ -177,7 +190,7 @@ function SidebarLink({section, count}: { section: Section; count?: number }) {
                     <span className="flex-1 truncate">{section.label}</span>
                     {!!count && (
                         <span className="inline-flex items-center justify-center h-5 min-w-5 px-1.5 rounded-full bg-primary/15 text-primary text-xs font-semibold leading-none tabular-nums"
-                              aria-label={`${count} watching`}>{count}</span>
+                              aria-label={String(count)}>{count}</span>
                     )}
                 </>
             )}
@@ -197,6 +210,7 @@ export default function Server() {
     const groups = useSections();
     const {data: sessions} = useNowPlaying(can("dashboard.view"));
     const watching = sessions?.length ?? 0;
+    const waiting = useRequestSummary().data?.pending;
 
     if (isLoading) return <div className="flex justify-center pt-40"><Spinner/></div>;
     const all = groups.flatMap(g => g.sections);
@@ -211,7 +225,7 @@ export default function Server() {
                         <div key={g.title}>
                             <p className="px-3 mb-1 text-xs font-semibold uppercase tracking-wider text-default-400">{g.title}</p>
                             <div className="flex flex-col gap-0.5">
-                                {g.sections.map(s => <SidebarLink key={s.key} section={s} count={s.key === "now-playing" ? watching : undefined}/>)}
+                                {g.sections.map(s => <SidebarLink key={s.key} section={s} count={s.key === "now-playing" ? watching : s.key === "requests" ? waiting : undefined}/>)}
                             </div>
                         </div>
                     ))}

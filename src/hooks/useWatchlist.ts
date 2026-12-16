@@ -1,6 +1,6 @@
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
-import {api} from "../lib/api.ts";
+import {api, ApiError} from "../lib/api.ts";
 import {requestTitle} from "../lib/requests.ts";
 import {usePreferences} from "../lib/preferences.ts";
 import type {PlexMediaItem, TmdbItem, WatchlistEntry} from "../lib/types.ts";
@@ -63,9 +63,16 @@ export function useOnWatchlist(title: WatchlistTitle) {
                 return;
             }
             try {
-                const requested = await requestTitle(qc, entry.mediaType, entry.tmdbId, entry.title);
-                toast.success(`Added "${title.title}" to your watchlist${requested ? " and requested it" : ""}`);
+                await requestTitle(entry.mediaType, entry.tmdbId, entry.poster);
+                void qc.invalidateQueries({queryKey: ["requests"]});
+                void qc.invalidateQueries({queryKey: [entry.mediaType === "movie" ? "radarr" : "sonarr"]});
+                toast.success(`Added "${title.title}" to your watchlist and requested it`);
             } catch (err) {
+                // Already in Radarr or Sonarr, or requested before: nothing is missing
+                if (err instanceof ApiError && err.status === 409 && !err.message.startsWith("You can")) {
+                    toast.success(`Added "${title.title}" to your watchlist`, {description: err.message});
+                    return;
+                }
                 toast.warning(`Added "${title.title}" to your watchlist, but couldn't request it: ${err instanceof Error ? err.message : String(err)}`);
             }
         },

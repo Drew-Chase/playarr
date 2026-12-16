@@ -11,6 +11,7 @@ import {tmdbImage} from "../lib/utils.ts";
 import {sonarrSeriesUrl} from "../lib/serviceLinks.ts";
 import {useServiceUrls, useSonarrSeriesByTmdb, useTmdbSeason, useTmdbTvDetail} from "../hooks/useDiscover.ts";
 import EpisodeList from "../components/media/EpisodeList.tsx";
+import RequestAction from "../components/requests/RequestAction.tsx";
 import RequestModal from "../components/discover/RequestModal.tsx";
 import ManualSearchModal from "../components/discover/ManualSearchModal.tsx";
 import {BreadcrumbTrail, CastRow, DetailHero, DetailPoster, DetailTitle, MetaLine, Summary} from "../components/media/DetailLayout.tsx";
@@ -198,17 +199,8 @@ export default function TmdbSeason() {
                                         </DropdownMenu>
                                     </Dropdown>}
                                 </>
-                            ) : (can("arr.request") &&
-                                <Button
-                                    color="primary"
-                                    radius="sm"
-                                    size="lg"
-                                    startContent={<Icon icon="mdi:plus" width="24"/>}
-                                    onPress={() => setShowRequest(true)}
-                                    className="font-semibold"
-                                >
-                                    Request Show
-                                </Button>
+                            ) : (
+                                <RequestAction mediaType="tv" tmdbId={Number(tmdbId)} label="Request show" onPress={() => setShowRequest(true)}/>
                             )}
                         </div>
                     </div>
