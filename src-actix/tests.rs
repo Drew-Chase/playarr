@@ -1092,6 +1092,18 @@ async fn rating_sends_plex_its_ten_point_scale() {
 }
 
 #[actix_rt::test]
+async fn removing_from_continue_watching_asks_plex_as_the_viewer() {
+    let plex = MockServer::start().await;
+    Mock::given(method("PUT")).and(path("/actions/removeFromContinueWatching")).and(query_param("ratingKey", "42"))
+        .and(header("X-Plex-Token", "user-token"))
+        .respond_with(ResponseTemplate::new(200)).expect(1).mount(&plex).await;
+    let app = test_app!(mock_config(&plex.uri(), "admin-token"));
+    let remove = |uri: &str| test::TestRequest::delete().cookie(shared_user_cookie()).uri(uri).to_request();
+    assert_eq!(test::call_service(&app, remove("/api/hubs/continue-watching/42")).await.status(), 200);
+    assert_eq!(test::call_service(&app, remove("/api/hubs/continue-watching/4x")).await.status(), 400);
+}
+
+#[actix_rt::test]
 async fn theme_music_plays_the_shows_theme_for_people_who_can_see_it() {
     let plex = MockServer::start().await;
     // The episode is read with the viewer's token; it carries its show's theme.

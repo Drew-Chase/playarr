@@ -1,6 +1,6 @@
 use crate::http_error::Result;
 use crate::plex::client::PlexClient;
-use actix_web::{get, web, HttpRequest, HttpResponse, Responder};
+use actix_web::{delete, get, web, HttpRequest, HttpResponse, Responder};
 use chrono::Utc;
 use super::libraries::{only_video_items, video_section_keys};
 use serde::Deserialize;
@@ -28,6 +28,26 @@ async fn continue_watching(
     )?;
     let first = body["MediaContainer"]["Hub"].as_array().and_then(|a| a.first()).map(|h| &h["Metadata"]);
     Ok(HttpResponse::Ok().json(first.map(|m| only_video_items(m, &sections)).unwrap_or_default()))
+}
+
+/// Take a title off the signed-in user's Continue Watching. It stays watched or
+/// part-watched; Plex brings it back when they play it again.
+#[delete("/continue-watching/{id}")]
+async fn remove_from_continue_watching(
+    req: HttpRequest,
+    plex: web::Data<PlexClient>,
+    path: web::Path<String>,
+) -> Result<impl Responder> {
+    let id = super::plex_id(&path)?;
+    let user_token = PlexClient::user_token_from_request(&req).unwrap_or_default();
+    plex.send_as_user_method(
+        reqwest::Method::PUT,
+        "/actions/removeFromContinueWatching",
+        &user_token,
+        &[("ratingKey", id)],
+    )
+    .await?;
+    Ok(HttpResponse::Ok().json(serde_json::json!({ "success": true })))
 }
 
 /// A server-wide Plex list, without music, photos and home videos.
@@ -387,6 +407,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
     cfg.service(
         web::scope("/hubs")
             .service(continue_watching)
+            .service(remove_from_continue_watching)
             .service(on_deck)
             .service(recently_added)
             .service(recently_aired)

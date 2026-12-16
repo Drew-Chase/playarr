@@ -1,0 +1,20 @@
+info:
+  name: Remove from continue watching
+  type: http
+  seq: 1
+
+http:
+  method: DELETE
+  url: "{{baseUrl}}/hubs/continue-watching/:id"
+  params:
+    - name: id
+      value: ""
+      type: path
+      description: Plex rating key (media ID)
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

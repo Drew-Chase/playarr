@@ -532,6 +532,42 @@
         }
       }
     },
+    "/hubs/continue-watching/{id}": {
+      "delete": {
+        "tags": [
+          "Hubs"
+        ],
+        "operationId": "removeFromContinueWatching",
+        "summary": "Remove an item from continue watching",
+        "description": "Takes a movie or episode off the signed-in user's Continue Watching in Plex (Plex's removeFromContinueWatching action, sent with the user's own token). Its watch state is unchanged, and Plex shows it again once it is played.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Plex rating key",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Removed",
+            "content": { "application/json": { "schema": { "type": "object", "properties": { "success": { "type": "boolean" } } } } }
+          },
+          "400": {
+            "description": "The id is not a Plex rating key"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/hubs/on-deck": {
       "get": {
         "tags": ["Hubs"],
