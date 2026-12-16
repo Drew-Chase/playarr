@@ -153,7 +153,8 @@ macro_rules! test_app {
                         .configure(crate::users::endpoints::configure)
                         .configure(crate::users::preferences::configure)
                         .configure(crate::watchlist::configure)
-                        .configure(crate::ical::configure),
+                        .configure(crate::ical::configure)
+                        .configure(crate::tasks::configure),
                 )
                 .configure(crate::indexers::proxy::configure)
                 .configure(crate::ical::configure_public),
@@ -5315,4 +5316,29 @@ async fn calendar_feed_links_serve_ics_until_replaced_or_turned_off() {
     let off = test::TestRequest::delete().cookie(user_cookie(42)).uri("/api/calendar/feed").to_request();
     assert_eq!(test::call_service(&app, off).await.status(), 200);
     assert_eq!(test::call_service(&app, test::TestRequest::get().uri(&second).to_request()).await.status(), 404);
+}
+
+#[actix_rt::test]
+async fn background_tasks_are_listed_and_run_now_only_when_runnable() {
+    let ran = crate::tasks::register("test-runnable", "Runnable", "For the tests", true);
+    crate::tasks::register("test-fixed", "Fixed", "For the tests", false);
+    let app = test_app!(full_mock_config("http://plex.invalid:32400", "http://sonarr.invalid", "http://radarr.invalid"));
+    let list = test::TestRequest::get().cookie(admin_cookie()).uri("/api/tasks").to_request();
+    let body: Value = test::call_and_read_body_json(&app, list).await;
+    assert!(body.as_array().unwrap().iter().any(|t| t["key"] == "test-runnable" && t["runnable"] == true));
+    let shared = test::TestRequest::get().cookie(shared_user_cookie()).uri("/api/tasks").to_request();
+    assert_eq!(test::call_service(&app, shared).await.status(), 403);
+
+    let waiter = {
+        let ran = ran.clone();
+        actix_rt::spawn(async move { ran.wait(std::time::Duration::from_secs(3600)).await })
+    };
+    actix_rt::time::sleep(std::time::Duration::from_millis(20)).await;
+    let run = test::TestRequest::post().cookie(admin_cookie()).uri("/api/tasks/test-runnable/run").to_request();
+    assert_eq!(test::call_service(&app, run).await.status(), 200);
+    assert!(waiter.await.unwrap(), "the task woke up");
+    let fixed = test::TestRequest::post().cookie(admin_cookie()).uri("/api/tasks/test-fixed/run").to_request();
+    assert_eq!(test::call_service(&app, fixed).await.status(), 400);
+    let unknown = test::TestRequest::post().cookie(admin_cookie()).uri("/api/tasks/nope/run").to_request();
+    assert_eq!(test::call_service(&app, unknown).await.status(), 404);
 }

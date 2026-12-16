@@ -586,12 +586,21 @@ fn content_disposition_name(header: &str) -> Option<String> {
 /// are renamed to `.nzb.bad` so they aren't retried forever.
 pub async fn watch_folder(usenet: Usenet) {
     let mut tick = tokio::time::interval(Duration::from_secs(5));
+    let task = crate::tasks::register(
+        "watch-folder",
+        "Watch folder",
+        "Queues NZB files dropped into the downloader's watch folder",
+        false,
+    );
     loop {
-        tick.tick().await;
+        task.tick(&mut tick).await;
         let cfg = usenet.usenet_config();
-        if !cfg.enabled || cfg.watch_dir.trim().is_empty() {
+        let off = !cfg.enabled || cfg.watch_dir.trim().is_empty();
+        task.set_off(off);
+        if off {
             continue;
         }
+        let _run = task.start();
         let dir = std::path::PathBuf::from(cfg.watch_dir.trim());
         let found = tokio::task::spawn_blocking(move || scan_watch_dir(&dir))
             .await

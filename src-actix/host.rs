@@ -414,8 +414,15 @@ impl Host {
         let disks = self.clone();
         actix_web::rt::spawn(async move {
             let mut tick = tokio::time::interval(DISKS_EVERY);
+            let task = crate::tasks::register(
+                "disk-space",
+                "Disk space check",
+                "Measures the disks of Playarr, Sonarr and Radarr, and warns when one runs low",
+                true,
+            );
             loop {
-                tick.tick().await;
+                task.tick(&mut tick).await;
+                let _run = task.start();
                 let volumes = disks.measure_disks(&sonarr, &radarr).await;
                 disks.with(|s| s.volumes = volumes);
                 disks.check();

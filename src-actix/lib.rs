@@ -17,6 +17,7 @@ mod discover;
 mod downloads;
 mod host;
 mod ical;
+mod tasks;
 mod http_error;
 mod introdb;
 mod notifications;
@@ -129,6 +130,7 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
         radarr_client.clone(),
         sonarr_client.clone(),
     ));
+    actix_web::rt::spawn(tasks::run_db_maintenance(database.clone()));
     let users = web::Data::new(users::Users::new(database, shared_config.clone()));
     usenet.start().await?;
 
@@ -276,7 +278,8 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
                     .configure(users::endpoints::configure)
                     .configure(users::preferences::configure)
                     .configure(watchlist::configure)
-                    .configure(ical::configure),
+                    .configure(ical::configure)
+                    .configure(tasks::configure),
             )
             // Sonarr and Radarr reach the built-in downloader here, by API key, not session.
             .configure(usenet::sabapi::configure)

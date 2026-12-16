@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-use actix_web::{rt::time::sleep, web};
+use actix_web::web;
 
 use super::fetch_all;
 use crate::config::SharedConfig;
@@ -69,12 +69,20 @@ pub async fn run(
     // Lowercased names of items currently in the download clients' queues.
     let mut tracked: HashSet<String> = HashSet::new();
     let mut last_refresh: Option<Instant> = None;
+    let task = crate::tasks::register(
+        "download-watcher",
+        "Download watcher",
+        "Asks Sonarr and Radarr to import a download as soon as it leaves the download client",
+        false,
+    );
 
     loop {
+        let run = task.start();
         let (busy, sonarr_on, radarr_on) = arr_status(&config, &sonarr, &radarr).await;
         if !busy {
             tracked.clear();
-            sleep(IDLE_INTERVAL).await;
+            drop(run);
+            task.wait(IDLE_INTERVAL).await;
             continue;
         }
 
@@ -93,9 +101,11 @@ pub async fn run(
         if finished && last_refresh.is_none_or(|t| t.elapsed() >= TRIGGER_DEBOUNCE) {
             last_refresh = Some(Instant::now());
             log::info!("Download left the client queue; asking Sonarr/Radarr to refresh monitored downloads");
+            task.note("A download finished; asked Sonarr and Radarr to import it");
             request_refresh(&sonarr, &radarr, sonarr_on, radarr_on).await;
         }
 
-        sleep(ACTIVE_INTERVAL).await;
+        drop(run);
+        task.wait(ACTIVE_INTERVAL).await;
     }
 }

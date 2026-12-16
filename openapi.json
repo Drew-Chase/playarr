@@ -43,6 +43,7 @@
       "description": "Where Playarr sends messages about what happens"
     },
     { "name": "Calendar", "description": "Each user's private calendar feed link for calendar apps (iCal)." },
+    { "name": "Tasks", "description": "Playarr's own background jobs and running them now." },
     { "name": "Indexers", "description": "Newznab indexers: settings, unified search and grabbing results. API keys never reach the browser; NZBs are fetched by Playarr." },
     { "name": "Preferences", "description": "The signed-in user's own preferences (library order, pins and hidden libraries in the navigation; Home row order and hidden rows; saved library views), stored on the server so they follow the user. Any signed-in user; nobody can read or change someone else's." }
   ],
@@ -5475,6 +5476,32 @@
           "403": { "description": "The link's owner no longer has access to Playarr" },
           "404": { "description": "No such link (wrong, replaced or turned off)" },
           "503": { "description": "Neither Sonarr nor Radarr answered" }
+        }
+      }
+    },
+    "/tasks": {
+      "get": {
+        "tags": ["Tasks"],
+        "operationId": "playarrTasks",
+        "summary": "Playarr's own background jobs: last start and finish, duration, last error, next run, whether it is off, run and failure counts, and the last log lines (needs the settings.manage permission)",
+        "responses": {
+          "200": { "description": "The tasks", "content": { "application/json": { "schema": { "type": "array", "items": { "type": "object" } } } } },
+          "403": { "description": "Missing permission" }
+        }
+      }
+    },
+    "/tasks/{key}/run": {
+      "post": {
+        "tags": ["Tasks"],
+        "operationId": "runPlayarrTask",
+        "summary": "Run one of Playarr's background jobs now instead of waiting for its turn (needs the settings.manage permission)",
+        "parameters": [{ "name": "key", "in": "path", "required": true, "schema": { "type": "string" }, "description": "rss-sync, health, request-arrivals, update-check, disk-space or db-maintenance" }],
+        "responses": {
+          "200": { "description": "Started" },
+          "400": { "description": "The task runs on its own, or is turned off" },
+          "403": { "description": "Missing permission" },
+          "404": { "description": "No such task" },
+          "409": { "description": "It is running already" }
         }
       }
     },

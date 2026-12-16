@@ -516,16 +516,29 @@ impl Updates {
         notifications: web::Data<Notifications>,
         db: Db,
     ) {
-        tokio::time::sleep(Duration::from_secs(30)).await;
+        let task = crate::tasks::register(
+            "update-check",
+            "Update check",
+            "Looks for new versions of Playarr and Plex Media Server",
+            true,
+        );
+        task.wait(Duration::from_secs(30)).await;
         loop {
-            if config.read().is_ok_and(|c| c.updates.check) {
+            let on = config.read().is_ok_and(|c| c.updates.check);
+            task.set_off(!on);
+            if on {
+                let mut run = task.start();
                 match self.check().await {
                     Ok(Some(release)) => {
+                        task.note(format!("Playarr {} is out", release.version));
                         watch::playarr_update(&notifications, &db, &release.version, &release.url)
                             .await;
                     }
                     Ok(None) => {}
-                    Err(e) => debug!("Couldn't check for an update: {e}"),
+                    Err(e) => {
+                        debug!("Couldn't check for an update: {e}");
+                        run.fail(format!("Playarr: {e}"));
+                    }
                 }
                 match plex_status(&plex, true).await {
                     Ok(PlexUpdate {
@@ -536,10 +549,15 @@ impl Updates {
                         watch::plex_update(&notifications, &db, &new.version, &version).await;
                     }
                     Ok(_) => {}
-                    Err(e) => debug!("Couldn't check for a Plex update: {e}"),
+                    Err(e) => {
+                        debug!("Couldn't check for a Plex update: {e}");
+                        run.fail(format!("Plex: {e}"));
+                    }
                 }
+            } else {
+                task.set_next(None);
             }
-            tokio::time::sleep(CHECK_EVERY).await;
+            task.wait(CHECK_EVERY).await;
         }
     }
 

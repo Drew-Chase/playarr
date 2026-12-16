@@ -1,0 +1,19 @@
+info:
+  name: Run a Playarr task now
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: "{{baseUrl}}/tasks/:key/run"
+  params:
+    - name: key
+      value: "db-maintenance"
+      type: path
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

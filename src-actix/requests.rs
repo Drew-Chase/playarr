@@ -1134,13 +1134,21 @@ pub async fn run(
     {
         log::warn!("Could not resume requests: {e}");
     }
+    let task = crate::tasks::register(
+        "request-arrivals",
+        "Request arrivals",
+        "Notices when requested movies and shows show up in Plex, and tells whoever asked",
+        true,
+    );
     loop {
-        tokio::time::sleep(ARRIVAL_INTERVAL).await;
+        task.wait(ARRIVAL_INTERVAL).await;
         if config.read().is_ok_and(|c| c.plex.url.is_empty()) {
             continue;
         }
+        let mut run = task.start();
         if let Err(e) = check_arrivals(&db, &plex, &radarr, &sonarr).await {
             log::debug!("Could not check which requests arrived: {e}");
+            run.fail(e);
         }
     }
 }

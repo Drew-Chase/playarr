@@ -212,25 +212,39 @@ impl Rss {
     pub async fn run(self) {
         // Let the rest start first.
         tokio::time::sleep(Duration::from_secs(20)).await;
+        let task = crate::tasks::register(
+            "rss-sync",
+            "RSS sync",
+            "Reads the indexers' newest releases and downloads what the RSS rules match",
+            true,
+        );
         loop {
             let cfg = self.config();
             if !cfg.enabled || cfg.rules.iter().all(|r| !r.enabled) {
                 self.update_last(|l| l.next_at = None);
+                task.set_off(true);
                 self.wake.notified().await;
+                task.set_off(false);
                 continue;
             }
             let interval = cfg.interval_minutes.clamp(10, 1440) as i64 * 60;
             let due = self.last().at.map_or(now(), |at| at + interval);
             self.update_last(|l| l.next_at = Some(due));
+            task.set_next(Some(due));
             let wait = Duration::from_secs((due - now()).max(0) as u64);
-            tokio::select! {
-                _ = tokio::time::sleep(wait) => {
-                    if let Err(e) = self.sync().await {
-                        warn!("RSS sync failed: {e}");
-                    }
-                }
+            let sync = tokio::select! {
+                _ = tokio::time::sleep(wait) => true,
+                // Run now, from the task list
+                _ = task.woken() => true,
                 // The settings changed, or someone started a sync.
-                _ = self.wake.notified() => {}
+                _ = self.wake.notified() => false,
+            };
+            if sync {
+                let mut run = task.start();
+                if let Err(e) = self.sync().await {
+                    warn!("RSS sync failed: {e}");
+                    run.fail(e);
+                }
             }
         }
     }

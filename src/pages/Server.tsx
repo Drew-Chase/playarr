@@ -58,7 +58,7 @@ const GROUPS: Group[] = [
             {key: "resources", label: "Resources", icon: "mdi:chart-line", permission: "dashboard.view",
                 description: "CPU, memory, network and disk space of the machines Playarr and Plex run on"},
             {key: "tasks", label: "Background tasks", icon: "mdi:cog-sync-outline", permission: "libraries.manage",
-                description: "What Plex is doing in the background, and its scheduled maintenance"},
+                description: "What Playarr and Plex are doing in the background, when their jobs run next, and running them now"},
             {key: "optimized", label: "Optimized versions", icon: "mdi:movie-cog-outline", permission: "libraries.manage",
                 description: "Copies Plex makes ahead of time so videos play without converting"},
             {key: "watch-history", label: "Watch history", icon: "mdi:play-box-multiple-outline", permission: "dashboard.view",

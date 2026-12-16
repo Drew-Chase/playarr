@@ -685,8 +685,15 @@ pub async fn run_recorder(plex: web::Data<PlexClient>, db: Db) {
     let mut last_day = None;
     let mut interval = tokio::time::interval(SAMPLE_EVERY);
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let task = crate::tasks::register(
+        "watch-recorder",
+        "Watch statistics",
+        "Samples what Plex is playing every minute, for the statistics Plex doesn't keep",
+        false,
+    );
     loop {
-        interval.tick().await;
+        task.tick(&mut interval).await;
+        let _run = task.start();
         record_once(&plex, &db, Utc::now().timestamp(), &mut last_day).await;
     }
 }

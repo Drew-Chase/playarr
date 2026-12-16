@@ -89,8 +89,15 @@ pub async fn run_health_checks(
 ) {
     let mut interval = actix_web::rt::time::interval(std::time::Duration::from_secs(30));
     let mut outages = Outages::default();
+    let task = crate::tasks::register(
+        "health",
+        "Service health check",
+        "Checks that Plex, Sonarr, Radarr and the download clients answer, and tells you when one goes down",
+        true,
+    );
     loop {
-        interval.tick().await;
+        task.tick(&mut interval).await;
+        let _run = task.start();
         let statuses = check_all(&config, &plex, &sonarr, &radarr).await;
         outages.update(&statuses).into_iter().for_each(emit);
         if let Ok(mut guard) = state.write() {
