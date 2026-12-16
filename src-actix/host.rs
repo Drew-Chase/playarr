@@ -11,13 +11,14 @@ use actix_web::{HttpRequest, HttpResponse, get, put, web};
 use log::{info, warn};
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sysinfo::{Networks, Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
 use crate::arr::{Arr, call};
 use crate::config::models::MonitoringConfig;
 use crate::config::{SharedConfig, config_path, save_config};
 use crate::http_error::Result;
+use crate::notifications::{Event, Kind, emit};
 use crate::radarr::client::RadarrClient;
 use crate::sonarr::client::SonarrClient;
 use crate::usenet::failure::human;
@@ -466,9 +467,11 @@ impl Host {
         });
         for a in started {
             warn!("{}: {}", a.title, a.message);
+            emit(Event::new(Kind::HostAlert, a.title, a.message).data(json!({ "alert": a.key })));
         }
         for a in ended {
             info!("No longer: {} ({})", a.title, a.message);
+            emit(Event::new(Kind::HostResolved, format!("No longer: {}", a.title), a.message).data(json!({ "alert": a.key })));
         }
     }
 

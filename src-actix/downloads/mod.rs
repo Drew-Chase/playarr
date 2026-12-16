@@ -58,6 +58,16 @@ struct PauseResumeRequest {
     action: String, // "pause" or "resume"
 }
 
+/// One client's queue and history.
+pub async fn fetch_client(c: &crate::config::models::DownloadClientConfig) -> color_eyre::eyre::Result<ClientDownloads> {
+    match c.client_type {
+        DownloadClientType::Sabnzbd => sabnzbd::fetch_downloads(&c.url, &c.api_key).await,
+        DownloadClientType::Nzbget => nzbget::fetch_downloads(&c.url, &c.username, &c.password).await,
+        DownloadClientType::Qbittorrent => qbittorrent::fetch_downloads(&c.url).await,
+        DownloadClientType::Transmission => transmission::fetch_downloads(&c.url, &c.username, &c.password).await,
+    }
+}
+
 /// Queries every enabled download client, and Playarr's own downloader when
 /// it is turned on, and merges their queues and history.
 /// Shared by the HTTP endpoint and the background import watcher.
@@ -80,22 +90,7 @@ pub async fn fetch_all(clients: &[crate::config::models::DownloadClientConfig], 
         if !client_cfg.enabled {
             continue;
         }
-        let result = match client_cfg.client_type {
-            DownloadClientType::Sabnzbd => {
-                sabnzbd::fetch_downloads(&client_cfg.url, &client_cfg.api_key).await
-            }
-            DownloadClientType::Nzbget => {
-                nzbget::fetch_downloads(&client_cfg.url, &client_cfg.username, &client_cfg.password).await
-            }
-            DownloadClientType::Qbittorrent => {
-                qbittorrent::fetch_downloads(&client_cfg.url).await
-            }
-            DownloadClientType::Transmission => {
-                transmission::fetch_downloads(&client_cfg.url, &client_cfg.username, &client_cfg.password).await
-            }
-        };
-
-        match result {
+        match fetch_client(client_cfg).await {
             Ok(mut downloads) => {
                 for item in &mut downloads.queue {
                     item.client_name = client_cfg.name.clone();

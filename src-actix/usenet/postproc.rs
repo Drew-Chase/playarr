@@ -12,6 +12,7 @@ use super::queue::{self, FileKind, JobStatus};
 use super::script::Finished;
 use super::unpack;
 use crate::config::models::{UnwantedAction, UsenetConfig};
+use crate::notifications::{Event, Kind, emit};
 
 enum Par2Result {
     Verified,
@@ -773,10 +774,16 @@ impl Usenet {
         {
             let _ = tokio::task::spawn_blocking(move || std::fs::remove_dir_all(dir)).await;
         }
-        match status {
-            JobStatus::Completed => info!("Completed \"{}\"", snap.name),
-            _ => warn!("Failed \"{}\": {}", snap.name, reason.unwrap_or_default()),
-        }
+        let name = &snap.name;
+        let event = if status == JobStatus::Completed {
+            info!("Completed \"{name}\"");
+            Event::new(Kind::DownloadCompleted, "Download completed", format!("{name} in Playarr"))
+        } else {
+            let reason = reason.unwrap_or_default();
+            warn!("Failed \"{name}\": {reason}");
+            Event::new(Kind::DownloadFailed, "Download failed", format!("{name} in Playarr\n{reason}"))
+        };
+        emit(event.data(serde_json::json!({ "name": name, "client": "Playarr" })));
         self.wake();
     }
 }

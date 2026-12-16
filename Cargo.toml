@@ -58,6 +58,7 @@ crc32fast = "1.4"
 md-5 = "0.10"
 regex = "1"
 fs4 = "1.1"
+lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1", "tokio1-rustls", "ring", "webpki-roots"] }
 sysinfo = { version = "0.40", default-features = false, features = ["system", "network"] }
 tray-icon = { version = "0.26", optional = true }
 tao = { version = "0.37", default-features = false, features = ["rwh_06"], optional = true }

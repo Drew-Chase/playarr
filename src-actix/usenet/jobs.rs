@@ -10,6 +10,7 @@ use super::Usenet;
 use super::queue::{self, AddError, FileKind, HistoryItem, Job, JobStatus, NewJob};
 use crate::config::models::UsenetPriority;
 use crate::http_error::{Error, Result};
+use crate::notifications::{Event, Kind, emit};
 
 /// NZBs larger than this are refused (the biggest real ones are a few MiB).
 pub const MAX_NZB_BYTES: usize = 64 * 1024 * 1024;
@@ -79,10 +80,11 @@ impl Usenet {
                 AddError::NotConfigured(m) => Error::ServiceUnavailable(m),
             })?
         };
-        let (hash, name) = (job.nzb_hash.clone(), job.name.clone());
+        let name = job.name.clone();
+        let (hash, wanted) = (job.nzb_hash.clone(), name.clone());
         if let Some(dup) = self
             .db
-            .read(move |c| queue::completed_duplicate(c, &hash, &name))
+            .read(move |c| queue::completed_duplicate(c, &hash, &wanted))
             .await?
         {
             return Err(Error::BadRequest(format!("Already downloaded: {dup}")));
@@ -104,6 +106,10 @@ impl Usenet {
             q.sort();
         }
         self.wake();
+        emit(
+            Event::new(Kind::DownloadGrabbed, "Download started", format!("{name} in Playarr"))
+                .data(serde_json::json!({ "name": name, "client": "Playarr" })),
+        );
         Ok(id)
     }
 

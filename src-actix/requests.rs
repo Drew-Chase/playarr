@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 use crate::config::SharedConfig;
 use crate::db::Db;
 use crate::http_error::{Error, Result, scrub_secrets};
+use crate::notifications::{Event, Kind, emit};
 use crate::plex::client::PlexClient;
 use crate::plex::search::find_by_tmdb;
 use crate::radarr::client::RadarrClient;
@@ -149,6 +150,38 @@ struct Person {
     id: i64,
     title: String,
     thumb: Option<String>,
+}
+
+impl Request {
+    /// "Dune (2021)"
+    fn label(&self) -> String {
+        match self.year {
+            Some(year) => format!("{} ({year})", self.title),
+            None => self.title.clone(),
+        }
+    }
+
+    fn requester(&self) -> &str {
+        self.user.as_ref().map_or("Someone", |u| u.title.as_str())
+    }
+
+    /// Tell that something happened to it.
+    fn tell(&self, kind: Kind, title: String, message: String) {
+        emit(
+            Event::new(kind, title, message)
+                .poster(self.poster.as_deref())
+                .data(json!({
+                    "id": self.id,
+                    "media_type": self.media_type,
+                    "tmdb_id": self.tmdb_id,
+                    "title": self.title,
+                    "year": self.year,
+                    "requested_by": self.user.as_ref().map(|u| &u.title),
+                    "decided_by": self.decided_by,
+                    "reason": self.reason,
+                })),
+        );
+    }
 }
 
 const SELECT: &str = "SELECT r.id, r.media_type, r.tmdb_id, r.tvdb_id, r.title, r.year, r.poster, r.status, r.options,
@@ -657,7 +690,18 @@ async fn create(
             media.service().to_string(),
         )
         .await;
-    Ok(HttpResponse::Ok().json(load(&users.db, id).await?))
+    let request = load(&users.db, id).await?;
+    let message = if automatic {
+        format!("Added to {}", media.service())
+    } else {
+        "Waits for approval".to_string()
+    };
+    request.tell(
+        Kind::RequestCreated,
+        format!("{} asked for {}", request.requester(), request.label()),
+        message,
+    );
+    Ok(HttpResponse::Ok().json(request))
 }
 
 /// Add a request in the `adding` state to its service, and record it.
@@ -871,7 +915,17 @@ async fn approve(
             String::new(),
         )
         .await;
-    Ok(HttpResponse::Ok().json(load(&users.db, id).await?))
+    let request = load(&users.db, id).await?;
+    request.tell(
+        Kind::RequestApproved,
+        format!("{} is approved", request.label()),
+        format!(
+            "Asked for by {}, approved by {}",
+            request.requester(),
+            request.decided_by.as_deref().unwrap_or("someone")
+        ),
+    );
+    Ok(HttpResponse::Ok().json(request))
 }
 
 #[derive(Deserialize)]
@@ -912,7 +966,17 @@ async fn deny(
     users
         .log(by, "Denied a request".to_string(), request.title, detail)
         .await;
-    Ok(HttpResponse::Ok().json(load(&users.db, id).await?))
+    let request = load(&users.db, id).await?;
+    let mut message = format!("Asked for by {}", request.requester());
+    if let Some(reason) = &request.reason {
+        message.push_str(&format!("\n{reason}"));
+    }
+    request.tell(
+        Kind::RequestDenied,
+        format!("{} is denied", request.label()),
+        message,
+    );
+    Ok(HttpResponse::Ok().json(request))
 }
 
 /// Take back one's own request while it waits, or as an approver remove any
@@ -1040,6 +1104,11 @@ pub async fn check_arrivals(
                 )
             })
             .await?;
+            r.tell(
+                Kind::RequestAvailable,
+                format!("{} is in Plex", r.label()),
+                format!("Asked for by {}", r.requester()),
+            );
         }
     }
     Ok(())

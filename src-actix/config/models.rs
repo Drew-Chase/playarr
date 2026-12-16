@@ -25,6 +25,56 @@ pub struct AppConfig {
     /// When the machine Playarr runs on is short of something.
     #[serde(default)]
     pub monitoring: MonitoringConfig,
+    #[serde(default)]
+    pub notifications: Vec<NotificationTarget>,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum NotifyService {
+    Discord,
+    Slack,
+    Telegram,
+    Ntfy,
+    Gotify,
+    Email,
+    #[default]
+    Webhook,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum SmtpSecurity {
+    /// Encrypted from the start, usually port 465
+    #[default]
+    Tls,
+    /// Encrypted after connecting, usually port 587
+    Starttls,
+    None,
+}
+
+/// Where notifications go. Which fields count depends on the service.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct NotificationTarget {
+    pub id: String,
+    pub name: String,
+    pub enabled: bool,
+    pub service: NotifyService,
+    /// The events it gets, such as `request.created`
+    pub events: Vec<String>,
+    /// The webhook's address, the server's, or the mail server's name
+    pub url: String,
+    /// A token, the SMTP password, or a webhook's Authorization header
+    pub secret: String,
+    /// Telegram's chat id, ntfy's topic, or email addresses
+    pub recipient: String,
+    /// The rest is for email
+    pub username: String,
+    pub sender: String,
+    /// 0 for the usual one
+    pub port: u16,
+    pub security: SmtpSecurity,
 }
 
 /// Thresholds for alerts about the machine. Zero turns one off.

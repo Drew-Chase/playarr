@@ -91,6 +91,7 @@ macro_rules! test_app {
                 .app_data(usenet)
                 .app_data(indexers)
                 .app_data(rss)
+                .app_data(web::Data::new(crate::notifications::Notifications::new(config_data.get_ref().clone())))
                 .app_data(web::Data::new(crate::host::Host::new(config_data.get_ref().clone())))
                 .service(
                     web::scope("/api")
@@ -111,6 +112,7 @@ macro_rules! test_app {
                         .configure(crate::usenet::configure)
                         .configure(crate::indexers::configure)
                         .configure(crate::host::configure)
+                        .configure(crate::notifications::endpoints::configure)
                         .configure(crate::plex::sessions::configure)
                         .configure(crate::plex::statistics::configure)
                         .configure(crate::plex::server_settings::configure)
@@ -4305,6 +4307,10 @@ async fn requests_wait_for_approval_and_say_when_they_arrive() {
     crate::requests::check_arrivals(&users.db, &PlexClient::new(config.clone()), &RadarrClient::new(config.clone()), &SonarrClient::new(config.clone())).await.unwrap();
     let s: Value = test::call_and_read_body_json(&app, summary(member())).await;
     assert_eq!(s["notices"][0]["status"], "available");
+    let sent: Vec<&str> = crate::notifications::SENT.lock().unwrap().iter().map(|e| e.kind.key()).collect();
+    for kind in ["request.created", "request.approved", "request.available"] {
+        assert!(sent.contains(&kind), "{kind}");
+    }
 }
 
 #[actix_rt::test]
@@ -4630,4 +4636,36 @@ async fn host_thresholds_need_the_settings_permission() {
     let v: Value = test::call_and_read_body_json(&app, get(admin_cookie())).await;
     assert_eq!(v["thresholds"], saved);
     assert_eq!(config.read().unwrap().monitoring.disk_free_gb, 50);
+}
+
+#[actix_rt::test]
+async fn notification_secrets_stay_on_the_server() {
+    let hook = MockServer::start().await;
+    Mock::given(method("POST")).and(path("/hook")).and(header("Authorization", "TOKEN"))
+        .and(wiremock::matchers::body_partial_json(json!({ "event": "test" })))
+        .respond_with(ResponseTemplate::new(200)).expect(1).mount(&hook).await;
+    let config = full_mock_config("http://plex.invalid:32400", "", "");
+    let app = test_app!(config.clone());
+    let address = format!("{}/hook", hook.uri());
+    let put = |list: Value, cookie| test::TestRequest::put().uri("/api/notifications").cookie(cookie).set_json(list).to_request();
+    let target = json!({ "id": "t", "name": "Mine", "enabled": true, "service": "webhook", "url": address, "secret": "TOKEN", "events": ["request.created", "nonsense"] });
+    assert_eq!(test::call_service(&app, put(json!([target]), shared_user_cookie())).await.status(), 403);
+    assert_eq!(test::call_service(&app, put(json!([{ "name": "No address", "service": "discord" }]), admin_cookie())).await.status(), 400);
+    let saved: Value = test::call_and_read_body_json(&app, put(json!([target]), admin_cookie())).await;
+    let text = saved.to_string();
+    assert!(!text.contains("TOKEN") && !text.contains("/hook"), "{text}");
+    assert_eq!(saved["targets"][0]["events"], json!(["request.created"]));
+    assert!(saved["events"].as_array().unwrap().len() > 10);
+
+    // The form sends back what it got: the saved secrets are used
+    let mut form = saved["targets"][0].clone();
+    let try_it = |form: &Value| test::TestRequest::post().uri("/api/notifications/test").cookie(admin_cookie()).set_json(form).to_request();
+    assert_eq!(test::call_service(&app, try_it(&form)).await.status(), 200);
+    test::call_service(&app, put(json!([form]), admin_cookie())).await;
+    assert_eq!(config.read().unwrap().notifications[0].secret, "TOKEN");
+    // ... but never at another address
+    form["url"] = json!(format!("{}/elsewhere", hook.uri()));
+    assert_eq!(test::call_service(&app, try_it(&form)).await.status(), 400);
+    let other = hook.received_requests().await.unwrap();
+    assert!(other.iter().filter(|r| r.url.path() == "/elsewhere").all(|r| !r.headers.contains_key("authorization")));
 }

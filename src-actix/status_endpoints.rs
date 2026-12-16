@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::{Arc, OnceLock, RwLock};
 
 use actix_web::{get, web, HttpResponse, Responder};
@@ -8,6 +9,7 @@ use serde_json::json;
 use crate::config::models::DownloadClientType;
 use crate::config::SharedConfig;
 use crate::http_error::Result;
+use crate::notifications::{Event, Kind, emit};
 use crate::plex::client::PlexClient;
 use crate::radarr::client::RadarrClient;
 use crate::sonarr::client::SonarrClient;
@@ -82,12 +84,54 @@ pub async fn run_health_checks(
     radarr: web::Data<RadarrClient>,
 ) {
     let mut interval = actix_web::rt::time::interval(std::time::Duration::from_secs(30));
+    let mut outages = Outages::default();
     loop {
         interval.tick().await;
         let statuses = check_all(&config, &plex, &sonarr, &radarr).await;
+        outages.update(&statuses).into_iter().for_each(emit);
         if let Ok(mut guard) = state.write() {
             *guard = statuses;
         }
+    }
+}
+
+/// Services that stopped answering, for notifications. One missed check can be
+/// a restart, so only the second in a row counts.
+#[derive(Default)]
+struct Outages {
+    /// Checks missed in a row, by name
+    missed: HashMap<String, u32>,
+}
+
+impl Outages {
+    fn update(&mut self, now: &ServiceStatuses) -> Vec<Event> {
+        let all = [("Plex", &now.plex), ("Sonarr", &now.sonarr), ("Radarr", &now.radarr)]
+            .map(|(name, s)| (name, s.reachable))
+            .into_iter()
+            .chain(now.download_clients.iter().map(|c| (c.name.as_str(), c.reachable)));
+        let mut events = Vec::new();
+        for (name, reachable) in all {
+            let data = json!({ "service": name });
+            match reachable {
+                Some(false) => {
+                    let missed = self.missed.entry(name.to_string()).or_default();
+                    *missed += 1;
+                    if *missed == 2 {
+                        events.push(Event::new(Kind::ServiceDown, format!("{name} can't be reached"), "Playarr checks again every 30 seconds").data(data));
+                    }
+                }
+                Some(true) => {
+                    if self.missed.remove(name).is_some_and(|missed| missed >= 2) {
+                        events.push(Event::new(Kind::ServiceUp, format!("{name} can be reached again"), "").data(data));
+                    }
+                }
+                // Turned off or not set up
+                None => {
+                    self.missed.remove(name);
+                }
+            }
+        }
+        events
     }
 }
 
@@ -402,4 +446,23 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
                 }))
             })),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_outage_is_told_after_two_missed_checks_and_again_when_over() {
+        let with = |reachable| ServiceStatuses {
+            sonarr: ServiceHealth { configured: true, reachable, ..Default::default() },
+            ..Default::default()
+        };
+        let mut outages = Outages::default();
+        let told: Vec<Vec<&str>> = [Some(true), Some(false), Some(true), Some(false), Some(false), Some(false), Some(true), Some(false), None, Some(false)]
+            .map(|r| outages.update(&with(r)).iter().map(|e| e.kind.key()).collect())
+            .into();
+        let none: Vec<&str> = vec![];
+        assert_eq!(told, [none.clone(), none.clone(), none.clone(), none.clone(), vec!["service.down"], none.clone(), vec!["service.up"], none.clone(), none.clone(), none]);
+    }
 }
