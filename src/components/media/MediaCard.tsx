@@ -1,5 +1,6 @@
 import React, {memo, useEffect, useRef, useState} from "react";
 import PosterImage from "./PosterImage.tsx";
+import {plexTitle, useOnWatchlist} from "../../hooks/useWatchlist.ts";
 import {useCardMenu} from "../../hooks/useCardMenu.ts";
 import {Progress, Dropdown, DropdownTrigger, DropdownMenu, DropdownItem, DropdownSection, Button} from "@heroui/react";
 import {useNavigate, useLocation} from "react-router-dom";
@@ -144,6 +145,9 @@ const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAir
     const [dialog, setDialog] = useState<"playlist" | "collection" | "edit" | null>(null);
     const canCollect = can("collections.manage") && (item.type === "movie" || item.type === "show");
 
+    const watchlist = useOnWatchlist(plexTitle(item));
+    const canWatchlist = watchlist.available && (item.type === "movie" || item.type === "show");
+
     const cardMenu = useCardMenu();
 
     const queueMenu = (
@@ -159,6 +163,7 @@ const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAir
                     if (key === "play-next") handlePlayNext();
                     if (key === "add-to-queue") handleAddToQueue();
                     if (key === "shuffle-and-play") handleShuffleAndPlay();
+                    if (key === "watchlist") watchlist.toggle();
                     if (key === "add-to-playlist") setDialog("playlist");
                     if (key === "add-to-collection") setDialog("collection");
                     if (key === "edit") setDialog("edit");
@@ -183,6 +188,11 @@ const MediaCardInner = memo(function MediaCardInner({item, showProgress, showAir
                     </DropdownSection>
                     {!isGuest ? (
                         <DropdownSection title="Library">
+                            {canWatchlist ? (
+                                <DropdownItem key="watchlist" startContent={<Icon icon={watchlist.listed ? "mdi:bookmark" : "mdi:bookmark-outline"} width="16"/>}>
+                                    {watchlist.listed ? "Remove from Watchlist" : "Add to Watchlist"}
+                                </DropdownItem>
+                            ) : null}
                             <DropdownItem key="add-to-playlist" startContent={<Icon icon="mdi:playlist-plus" width="16"/>}>
                                 Add to Playlist…
                             </DropdownItem>

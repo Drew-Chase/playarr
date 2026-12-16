@@ -558,6 +558,23 @@ export interface TmdbVideo {
 }
 
 // TMDB types
+/** A title on the user's watchlist. */
+export interface WatchlistEntry {
+    id: number;
+    mediaType: "movie" | "tv";
+    tmdbId: number | null;
+    ratingKey: string | null;
+    title: string;
+    year: number | null;
+    /** TMDB poster path. */
+    poster: string | null;
+    addedAt: number;
+    /** When Plex was last searched for it; null when Plex couldn't be asked. */
+    checkedAt: number | null;
+    /** The Plex item, when Plex has it. Only in the list, not in the answer to adding one. */
+    plex?: PlexMediaItem | null;
+}
+
 export interface TmdbItem {
     id: number;
     title?: string;

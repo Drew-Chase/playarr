@@ -33,6 +33,8 @@ interface Preferences {
     navigation?: Partial<NavigationPrefs>;
     home?: Partial<HomePrefs>;
     views?: { items?: SavedView[] };
+    /** `autoRequest`: ask Radarr or Sonarr for titles saved to the watchlist that Plex doesn't have. */
+    watchlist?: { autoRequest?: boolean };
 }
 
 const KEY = ["preferences"];
@@ -55,6 +57,7 @@ export function usePreferences() {
         home: {order: list(data?.home?.order), hidden: list(data?.home?.hidden)} as HomePrefs,
         views: (Array.isArray(data?.views?.items) ? data.views.items : [])
             .filter(v => v && typeof v.id === "string" && typeof v.name === "string" && typeof v.sectionId === "string" && typeof v.query === "string"),
+        watchlist: {autoRequest: data?.watchlist?.autoRequest === true},
         hasNavigation: !!data?.navigation,
         hasHome: !!data?.home,
     };
@@ -108,6 +111,7 @@ export function navigationLibraries(libraries: PlexLibrary[] | undefined, prefs:
 /** Playarr's own Home rows, in their default order. */
 export const HOME_ROWS: { id: string; title: string; discover?: boolean }[] = [
     {id: "continue-watching", title: "Continue Watching"},
+    {id: "watchlist", title: "Your Watchlist"},
     {id: "recently-aired", title: "Recently Aired Episodes"},
     {id: "recently-added-tv", title: "Recently Added TV Shows"},
     {id: "recently-released-movies", title: "Recently Released Movies"},

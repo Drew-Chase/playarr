@@ -4,6 +4,8 @@ import {Button, Chip, Skeleton} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useQuery} from "@tanstack/react-query";
 import {useCollectionItems, useContinueWatching, useLibraries, useLibraryByGenre, useLibraryCollections, useLibraryGenres, useOnDeck, usePlaylists, useRecentlyAdded, useRecentlyAired, useRecentlyReleasedMovies, useRecommendations} from "../hooks/usePlex.ts";
+import {useWatchlist} from "../hooks/useWatchlist.ts";
+import WatchlistCard from "../components/media/WatchlistCard.tsx";
 import {useRadarrMovies} from "../hooks/useDiscover.ts";
 import {useAuth} from "../providers/AuthProvider.tsx";
 import {useNavigate, useSearchParams} from "react-router-dom";
@@ -147,6 +149,19 @@ function CollectionRows({library}: { library: PlexLibrary })
                 </WhenNear>
             ))}
         </>
+    );
+}
+
+/** The newest titles on the user's watchlist. */
+function WatchlistRow()
+{
+    const navigate = useNavigate();
+    const {data} = useWatchlist();
+    if (!data?.length) return null;
+    return (
+        <ContentRow title="Your Watchlist" onSeeAll={() => navigate("/watchlist")}>
+            {data.slice(0, 20).map(entry => <WatchlistCard key={entry.id} entry={entry} width={250}/>)}
+        </ContentRow>
     );
 }
 
@@ -359,6 +374,7 @@ export default function Home()
                 )}
             </>
         ),
+        "watchlist": <WatchlistRow/>,
         "recently-aired": (
             <>
                 {recentAiredLoading && !recentAired && (

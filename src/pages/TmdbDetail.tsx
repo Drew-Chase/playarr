@@ -2,6 +2,8 @@ import {useState} from "react";
 import {useAuth} from "../providers/AuthProvider.tsx";
 import PosterImage from "../components/media/PosterImage.tsx";
 import {useCardMenu} from "../hooks/useCardMenu.ts";
+import {tmdbTitle} from "../hooks/useWatchlist.ts";
+import WatchlistButton from "../components/media/WatchlistButton.tsx";
 import {Navigate, useNavigate, useParams} from "react-router-dom";
 import {AnimatePresence, motion} from "framer-motion";
 import {Button, Chip, Dropdown, DropdownItem, DropdownMenu, DropdownSection, DropdownTrigger, Spinner} from "@heroui/react";
@@ -301,6 +303,7 @@ export default function TmdbDetail() {
                                     Search
                                 </Button>
                             )}
+                            <WatchlistButton title={tmdbTitle(details, kind)}/>
                             {trailer && (
                                 <Button
                                     variant="ghost"

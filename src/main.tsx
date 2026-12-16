@@ -18,6 +18,7 @@ import Calendar from "./pages/Calendar.tsx";
 import Person, {PersonLookup} from "./pages/Person.tsx";
 import Playlist from "./pages/Playlist.tsx";
 import Collection from "./pages/Collection.tsx";
+import Watchlist from "./pages/Watchlist.tsx";
 import Playlists from "./pages/Playlists.tsx";
 import Login from "./pages/Login.tsx";
 import Setup from "./pages/Setup.tsx";
@@ -68,6 +69,7 @@ export function AppRoutes({playerElement}: { playerElement?: React.ReactNode }) 
                 <Route path="/server/:section?" element={<Server/>}/>
                 <Route path="/activity" element={<LegacyServerRedirect/>}/>
                 <Route path="/users" element={<LegacyServerRedirect/>}/>
+                <Route path="/watchlist" element={<Watchlist/>}/>
                 <Route path="/playlists" element={<Playlists/>}/>
                 <Route path="/playlist/:id" element={<Playlist/>}/>
                 <Route path="/collection/:id" element={<Collection/>}/>

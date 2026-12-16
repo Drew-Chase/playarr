@@ -27,6 +27,8 @@ import ManualSearchModal from "../components/discover/ManualSearchModal.tsx";
 import {plexIndexerSearchPath} from "../lib/usenet.ts";
 import ExtrasRow from "../components/media/ExtrasRow.tsx";
 import TrailerModal, {type TrailerSource} from "../components/media/TrailerModal.tsx";
+import WatchlistButton from "../components/media/WatchlistButton.tsx";
+import {plexTitle} from "../hooks/useWatchlist.ts";
 import {plexApi} from "../lib/plex.ts";
 import {api} from "../lib/api.ts";
 import {formatDuration, plexImage, plexThumb, shuffleArray} from "../lib/utils.ts";
@@ -493,6 +495,7 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer,
             >
                 {playLabel}
             </Button>
+            {isTitle && <WatchlistButton title={plexTitle(item)}/>}
             {isCollectionType && (
                 <Tooltip content="Shuffle and play">
                     <Button
