@@ -54,3 +54,52 @@ export function formatCode(code: string): string {
     const c = code.replace(/[^a-z0-9]/gi, "").toUpperCase();
     return c.length > 4 ? `${c.slice(0, 4)}-${c.slice(4, 8)}` : c;
 }
+
+/** Where an app could reach this server: a LAN address, or the public one set in settings. */
+export interface ConnectAddress {
+    url: string;
+    kind: "lan" | "public";
+}
+
+/** A one-time code for signing an app in as you, from a QR code. */
+export interface ConnectOffer {
+    code: string;
+    /** Unix ms. */
+    expiresAt: number;
+    addresses: ConnectAddress[];
+}
+
+/** How apps find this server. */
+export interface AppsSettings {
+    /** Announce the server on the local network (mDNS, `_playarr._tcp`). */
+    announce: boolean;
+    /** The address for apps away from home, or empty. */
+    publicUrl: string;
+}
+
+export const connectApi = {
+    create: () => api.post<ConnectOffer>("/devices/connect", {}),
+    settings: () => api.get<AppsSettings>("/devices/apps-settings"),
+    saveSettings: (s: AppsSettings) => api.put<AppsSettings>("/devices/apps-settings", s),
+};
+
+/** What the app's scanner reads: the server address and the code. */
+export function connectLink(server: string, code: string): string {
+    return `playarr://connect?server=${encodeURIComponent(server)}&code=${encodeURIComponent(code)}`;
+}
+
+/** Plain HTTP outside the home network, where a sign-in could be read on the way. */
+export function isInsecureRemote(url: string): boolean {
+    try {
+        const u = new URL(url);
+        if (u.protocol === "https:") return false;
+        const h = u.hostname;
+        return !(
+            h === "localhost" || h.endsWith(".local") || h.endsWith(".lan") ||
+            /^10\./.test(h) || /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
+            /^127\./.test(h) || /^169\.254\./.test(h)
+        );
+    } catch {
+        return false;
+    }
+}
