@@ -12,6 +12,7 @@ import {Toaster} from "@playarr/ui-native";
 import {SessionProvider, useSession} from "../src/session";
 import {PartyProvider} from "../src/party";
 import {ItemMenuProvider} from "../src/item/ItemMenuProvider";
+import {QueueProvider} from "../src/player/queue";
 import {PartyBanner} from "../src/PartyBanner";
 
 void SplashScreen.preventAutoHideAsync();
@@ -81,7 +82,7 @@ export default function RootLayout() {
                         <SessionProvider>
                             <StatusBar style="light"/>
                             <PartyProvider>
-                                <ItemMenuProvider><Routes/></ItemMenuProvider>
+                                <QueueProvider><ItemMenuProvider><Routes/></ItemMenuProvider></QueueProvider>
                                 <PartyBanner/>
                                 <Toaster/>
                             </PartyProvider>

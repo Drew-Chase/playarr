@@ -13,6 +13,7 @@ import {Icon, Sheet, toast} from "@playarr/ui-native";
 import {art, subtitleOf} from "../media";
 import {useCan, useUser} from "../session";
 import {plexTitle, useOnWatchlist} from "../watchlist";
+import {usePlayActions} from "../player/queue";
 import {
     AdvancedSheet, ArrDeleteSheet, ArrEditSheet, CollectionSheet, DeleteSheet, EditSheet, FilesSheet, HistorySheet, InfoSheet,
     MatchSheet, OptimizeSheet, PlaylistSheet, ReleasesSheet, RenameSheet, SubtitlesSheet, VersionsSheet,
@@ -93,6 +94,8 @@ function Menu({item, onClose, onDialog, inContinueWatching}: {
     const {arr, search, autoSearch, url, isLoading} = useItemArr(item);
     const {data: urls} = useServiceUrls();
     const plexUrl = plexWebUrl(urls, item.ratingKey);
+    const playback = usePlayActions(item);
+    const playable = ["movie", "episode", "show", "season"].includes(item.type);
 
     const isTitle = item.type === "movie" || item.type === "show";
     const isCollection = (item.type as string) === "collection";
@@ -135,6 +138,20 @@ function Menu({item, onClose, onDialog, inContinueWatching}: {
     };
 
     const sections = ([
+        ["Playback", playable && [
+            action("play-next", "Play next", "mdi:playlist-play", () => {
+                onClose();
+                void playback.playNext();
+            }),
+            action("add-to-queue", "Add to queue", "mdi:playlist-plus", () => {
+                onClose();
+                void playback.addToQueue();
+            }),
+            playback.shuffle && action("shuffle", "Shuffle & play", "mdi:shuffle-variant", () => {
+                onClose();
+                void playback.shuffle?.();
+            }),
+        ]],
         [service, (arr || isLoading) && [
             manages && (search || isLoading) && action("auto-search", "Auto search", "mdi:magnify",
                 () => run(async () => {

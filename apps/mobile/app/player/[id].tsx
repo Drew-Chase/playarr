@@ -3,8 +3,8 @@
 // can't or when you pick a lower quality. Choosing audio or subtitles saves
 // the choice in Plex, as the web player does, and reloads where you are: the
 // server then sends the stream that carries them. It resumes where you left
-// off, tells Plex how far you got, offers Skip intro, and goes on to the next
-// episode.
+// off, tells Plex how far you got, offers Skip intro, and goes on through the
+// play queue, or to the next episode.
 import {useCallback, useEffect, useRef, useState} from "react";
 import {ActivityIndicator, BackHandler, Pressable, Text, useWindowDimensions, View} from "react-native";
 import {useLocalSearchParams, useRouter} from "expo-router";
@@ -15,14 +15,17 @@ import {StatusBar} from "expo-status-bar";
 import {NavigationBar} from "expo-navigation-bar";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {useKeepAwake} from "expo-keep-awake";
+import * as SecureStore from "expo-secure-store";
 import {LinearGradient} from "expo-linear-gradient";
 import Animated, {FadeIn, FadeOut, ZoomIn} from "react-native-reanimated";
 import {authHeaders, findVersion, plexApi, type PlexMediaItem, type StreamInfo, useAllEpisodes, useMetadata, versionId} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Icon, toast} from "@playarr/ui-native";
-import {useSession, useUser} from "../../src/session";
+import {useCan, useSession, useUser} from "../../src/session";
 import {MarkerButtons, Timeline} from "../../src/player/Clocked";
-import {Panel, type PanelKind, QUALITIES, type Quality} from "../../src/player/Panel";
+import {type Fit, FITS, Panel, type PanelKind, QUALITIES, type Quality} from "../../src/player/Panel";
+import {useQueue} from "../../src/player/queue";
+import {SubtitlesSheet} from "../../src/item/dialogs";
 import {type SyncState, usePartySync} from "../../src/player/usePartySync";
 
 /** How often Plex hears where playback is, as the web player does. */
@@ -31,6 +34,8 @@ const REPORT_MS = 10_000;
 const HIDE_MS = 4_000;
 /** How far a double tap or the skip buttons jump. */
 const JUMP_S = 10;
+/** Where the picture fit is kept on this phone, as the web keeps it per browser. */
+const FIT_KEY = "playarr.player.fit";
 
 const SYNC: Record<SyncState, { text: string; color: string }> = {
     in_sync: {text: "In sync", color: colors.primary.DEFAULT},
@@ -77,6 +82,10 @@ export default function Player() {
     const [panel, setPanel] = useState<PanelKind | null>(null);
     const [scrubbing, setScrubbing] = useState(false);
     const [nudge, setNudge] = useState(0);
+    const [fit, setFit] = useState<Fit>("contain");
+    const [addingSubtitles, setAddingSubtitles] = useState(false);
+    const can = useCan();
+    const queue = useQueue();
     const startedAt = useRef<number | null>(null);
     const infoRef = useRef<StreamInfo | undefined>(undefined);
     infoRef.current = info;
@@ -219,12 +228,22 @@ export default function Player() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [item?.ratingKey, user.isGuest]);
 
-    // The next episode, for Up next and the end of this one
-    const next: PlexMediaItem | undefined = (() => {
+    // What plays after this: the queue's next title, else the next episode
+    const nextEpisode: PlexMediaItem | undefined = (() => {
         if (!item || item.type !== "episode" || !episodes) return undefined;
         const i = episodes.findIndex(e => e.ratingKey === item.ratingKey);
         return i >= 0 ? episodes[i + 1] : undefined;
     })();
+    const next = queue.upNext ?? nextEpisode;
+    const {sync: syncQueue} = queue;
+    useEffect(() => syncQueue(id), [id, syncQueue]);
+    useEffect(() => {
+        SecureStore.getItemAsync(FIT_KEY).then(f => FITS.some(x => x.key === f) && setFit(f as Fit)).catch(() => undefined);
+    }, []);
+    const pickFit = (f: Fit) => {
+        setFit(f);
+        void SecureStore.setItemAsync(FIT_KEY, f).catch(() => undefined);
+    };
     const playNext = useCallback(() => {
         if (next) router.replace({pathname: "/player/[id]", params: {id: next.ratingKey, start: "0"}});
     }, [next, router]);
@@ -339,7 +358,7 @@ export default function Player() {
         <View className="flex-1 bg-black">
             <StatusBar hidden/>
             <NavigationBar hidden/>
-            <VideoView player={player} style={{flex: 1}} nativeControls={false} contentFit="contain"
+            <VideoView player={player} style={{flex: 1}} nativeControls={false} contentFit={fit}
                        allowsPictureInPicture startsPictureInPictureAutomatically
                        fullscreenOptions={{enable: false}}/>
 
@@ -375,6 +394,8 @@ export default function Player() {
                             </View>
                             {sync.inParty ? <PartyPill people={sync.people} state={sync.syncState} onPress={() => router.push("/party")}/> : null}
                             {converting ? <Text className="text-default-400 text-xs mr-1">Converting to {converting}</Text> : null}
+                            {queue.queue.length ? <Button variant="light" pill icon="mdi:playlist-play" accessibilityLabel="Queue"
+                                                          onPress={() => setPanel("queue")}/> : null}
                             <Button variant="light" pill icon="mdi:subtitles-outline" accessibilityLabel="Audio and subtitles"
                                     isDisabled={!info} onPress={() => setPanel("tracks")}/>
                             <Button variant="light" pill icon="mdi:cog-outline" accessibilityLabel="Quality and speed"
@@ -418,7 +439,7 @@ export default function Player() {
                         {/* Bottom: time, seek bar, time left, next episode */}
                         <View className="absolute flex-row items-center gap-4" style={{...edge, bottom: Math.max(insets.bottom, 0) + 20}} pointerEvents="box-none">
                             <Timeline player={player} duration={duration} markers={item?.Marker} onScrub={setScrubbing} onSeek={seekTo}/>
-                            {next ? <Button variant="light" pill icon="mdi:skip-next" accessibilityLabel="Next episode" onPress={playNext}/> : null}
+                            {next ? <Button variant="light" pill icon="mdi:skip-next" accessibilityLabel={queue.upNext ? "Next in queue" : "Next episode"} onPress={playNext}/> : null}
                         </View>
                     </Animated.View>
                 ) : null}
@@ -434,9 +455,24 @@ export default function Player() {
             {panel ? (
                 <Panel kind={panel} streams={info?.part?.Stream ?? []} onAudio={pickAudio} onSubtitle={pickSubtitle}
                        quality={quality} onQuality={pickQuality} speed={speed} onSpeed={pickSpeed}
+                       fit={fit} onFit={pickFit}
+                       onAddSubtitles={can("subtitles.add") && item ? () => {
+                           setPanel(null);
+                           setAddingSubtitles(true);
+                       } : undefined}
+                       queue={{
+                           items: queue.queue, index: queue.index, onClear: () => {
+                               queue.clear();
+                               setPanel(null);
+                           },
+                           onRemove: queue.remove,
+                           onPick: it => router.replace({pathname: "/player/[id]", params: {id: it.ratingKey}}),
+                       }}
                        versions={versions} versionId={Number(item ? findVersion(item, version)?.id : 0)} onVersion={pickVersion}
                        onClose={() => setPanel(null)}/>
             ) : null}
+
+            {addingSubtitles && item ? <SubtitlesSheet item={item} onClose={() => setAddingSubtitles(false)}/> : null}
 
             {failed ? (
                 <View className="absolute inset-0 items-center justify-center gap-3 bg-black/80 px-10">
