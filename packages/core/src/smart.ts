@@ -1,5 +1,5 @@
-import {api} from "@playarr/core";
-import type {PlexCollection, PlexMediaItem, PlexPlaylist} from "@playarr/core";
+import {api} from "./api.ts";
+import type {PlexCollection, PlexMediaItem, PlexPlaylist} from "./types.ts";
 import type {PlexServerSetting} from "./serverSettings.ts";
 
 /** Item types a smart list can hold. */

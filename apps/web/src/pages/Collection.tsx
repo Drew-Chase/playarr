@@ -24,7 +24,7 @@ import {useCollectionEdits} from "../hooks/useLibraryEdits.ts";
 import MediaCard from "../components/media/MediaCard.tsx";
 import EditMetadataModal from "../components/media/EditMetadataModal.tsx";
 import SmartListModal from "../components/media/SmartListModal.tsx";
-import {parseSmartContent, smartApi, type CollectionSettings} from "../lib/smart.ts";
+import {parseSmartContent, smartApi, type CollectionSettings} from "@playarr/core";
 import {plexImage, shuffleArray} from "../lib/utils.ts";
 import {usePlayer} from "../providers/PlayerProvider.tsx";
 import {useAuth} from "../providers/AuthProvider.tsx";

@@ -1,7 +1,7 @@
 import {Button, Card, CardBody, Input, Select, SelectItem, Spinner, Switch, Textarea} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {createContext, type ReactNode, useContext, useEffect, useMemo, useState} from "react";
-import type {PlexServerSetting} from "../../lib/serverSettings.ts";
+import type {PlexServerSetting} from "@playarr/core";
 
 /** Whether settings show as list rows (label left, control right) or stacked in a grid. */
 const Stacked = createContext(false);

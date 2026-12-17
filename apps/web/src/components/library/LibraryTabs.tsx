@@ -3,7 +3,7 @@ import {Link, useSearchParams} from "react-router-dom";
 import {Button, Input, Spinner, Tab, Tabs} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useQuery} from "@tanstack/react-query";
-import {browseApi, type Folder} from "../../lib/browse.ts";
+import {browseApi, type Folder} from "@playarr/core";
 import type {PlexLibrary, PlexMediaItem} from "@playarr/core";
 import ContentRow from "../layout/ContentRow.tsx";
 import MediaCard from "../media/MediaCard.tsx";

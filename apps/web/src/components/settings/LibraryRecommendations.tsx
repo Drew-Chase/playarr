@@ -5,7 +5,7 @@ import {Reorder, useDragControls} from "framer-motion";
 import {useEffect, useState} from "react";
 import {toast} from "sonner";
 import {useLibraries} from "@playarr/core";
-import {libraryAdminApi, type ManagedHub} from "../../lib/smart.ts";
+import {libraryAdminApi, type ManagedHub} from "@playarr/core";
 import {Loading, Problem, SettingsCard} from "./SettingsKit.tsx";
 import {useEdgeAutoScroll} from "../../hooks/useEdgeAutoScroll.ts";
 

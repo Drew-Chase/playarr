@@ -18,3 +18,6 @@ export * from "./arr.ts";
 export * from "./optimize.ts";
 export * from "./serviceLinks.ts";
 export * from "./hooks/useItemArr.ts";
+export * from "./browse.ts";
+export * from "./smart.ts";
+export * from "./serverSettings.ts";

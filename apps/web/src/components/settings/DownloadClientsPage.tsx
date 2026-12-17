@@ -2,7 +2,7 @@ import {Chip} from "@heroui/react";
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {useMemo} from "react";
 import {toast} from "sonner";
-import {serverSettingsApi, type ClientSetting} from "../../lib/serverSettings.ts";
+import {serverSettingsApi, type ClientSetting} from "@playarr/core";
 import type {RedactedSettings} from "@playarr/core";
 import DownloadClientSettings from "./DownloadClientSettings.tsx";
 import {type Field, Loading, Problem, SaveBar, SettingControl, SettingsCard, SettingsList, SettingsPage, useDraft} from "./SettingsKit.tsx";

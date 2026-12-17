@@ -1,6 +1,6 @@
 import {useCallback, useMemo, useState} from "react";
 import {useQueries, useQuery, useQueryClient} from "@tanstack/react-query";
-import {browseApi, DEFAULT_SORT, type BrowsePage, type LibraryView} from "../lib/browse.ts";
+import {browseApi, DEFAULT_SORT, type BrowsePage, type LibraryView} from "@playarr/core";
 import {plexApi} from "@playarr/core";
 import type {PlexMediaItem} from "@playarr/core";
 

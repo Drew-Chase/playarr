@@ -2,7 +2,7 @@ import {useEffect, useState} from "react";
 import {Autocomplete, AutocompleteItem, Button, Input, Select, SelectItem} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useQuery} from "@tanstack/react-query";
-import {smartApi, type FilterField, type SmartItemType, type SmartRule} from "../../lib/smart.ts";
+import {smartApi, type FilterField, type SmartItemType, type SmartRule} from "@playarr/core";
 
 /** Tags and Plex's own choice types (resolution, languages) have a list of values. */
 export const hasValues = (type: string) => !["string", "integer", "date", "boolean"].includes(type);

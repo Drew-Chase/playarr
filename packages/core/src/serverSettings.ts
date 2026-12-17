@@ -1,4 +1,5 @@
-import {api} from "@playarr/core";
+import {api} from "./api.ts";
+import type {ArrService} from "./arr.ts";
 
 /** One of the Plex Media Server's own settings. */
 export interface PlexServerSetting {
@@ -57,7 +58,6 @@ export interface ArrProvider {
     [key: string]: unknown;
 }
 
-export type ArrService = "sonarr" | "radarr";
 
 /** Whether the Plex server is reachable from outside (`GET /api/plex/settings/remote-access`). */
 export interface PlexRemoteAccess {

@@ -18,7 +18,7 @@ import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {useNavigate} from "react-router-dom";
 import {toast} from "sonner";
 import {useLibraries} from "@playarr/core";
-import {itemTypesFor, smartApi, type SmartFilter, type SmartItemType, type SmartRule} from "../../lib/smart.ts";
+import {itemTypesFor, smartApi, type SmartFilter, type SmartItemType, type SmartRule} from "@playarr/core";
 import {plexImage} from "../../lib/utils.ts";
 import RuleRow, {useDebounced} from "./RuleRow.tsx";
 

@@ -19,7 +19,7 @@ import {useLibraries} from "@playarr/core";
 import {useServerMaintenance} from "../../hooks/useArr.ts";
 import {RunningActivities} from "../activity/PlexTasks.tsx";
 import LibraryRecommendations from "./LibraryRecommendations.tsx";
-import {libraryAdminApi, type LibraryType, type ServerFolder} from "../../lib/smart.ts";
+import {libraryAdminApi, type LibraryType, type ServerFolder} from "@playarr/core";
 import {Loading, Problem, SettingControl, SettingsCard, SettingsList, plexSettingField, plexSettingValue} from "./SettingsKit.tsx";
 
 const TYPES: { key: LibraryType; label: string; icon: string }[] = [

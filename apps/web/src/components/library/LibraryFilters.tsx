@@ -5,9 +5,9 @@ import {
 } from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useQuery} from "@tanstack/react-query";
-import {browseApi, type LibraryView} from "../../lib/browse.ts";
+import {browseApi, type LibraryView} from "@playarr/core";
 import {usePreferences, useSavePreference, type SavedView} from "../../lib/preferences.ts";
-import {smartApi, type FilterCatalog, type SmartItemType, type SmartRule} from "../../lib/smart.ts";
+import {smartApi, type FilterCatalog, type SmartItemType, type SmartRule} from "@playarr/core";
 import RuleRow, {DATE_OPS, hasValues, useDebounced, useFilterValues} from "../media/RuleRow.tsx";
 
 export const TOOL_BUTTON = "h-9 px-4 bg-content2/80 ring-1 ring-white/5 font-semibold";
