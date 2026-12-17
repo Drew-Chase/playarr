@@ -1,22 +1,35 @@
-// The player: full screen in landscape with Android's own controls. It plays
+// The player: full screen in landscape with Playarr's own controls. It plays
 // the file as it is when the phone can, and Plex's transcode (HLS) when it
-// can't. It resumes where you left off, tells Plex how far you got, offers
-// Skip intro, and goes on to the next episode.
+// can't or when you pick a lower quality. Choosing audio or subtitles saves
+// the choice in Plex, as the web player does, and reloads where you are: the
+// server then sends the stream that carries them. It resumes where you left
+// off, tells Plex how far you got, offers Skip intro, and goes on to the next
+// episode.
 import {useCallback, useEffect, useRef, useState} from "react";
-import {ActivityIndicator, Text, View} from "react-native";
+import {ActivityIndicator, BackHandler, Pressable, Text, useWindowDimensions, View} from "react-native";
 import {useLocalSearchParams, useRouter} from "expo-router";
 import {useEvent} from "expo";
-import {useVideoPlayer, VideoView, type VideoSource} from "expo-video";
+import {useVideoPlayer, VideoView, type SubtitleTrack, type VideoSource} from "expo-video";
 import * as ScreenOrientation from "expo-screen-orientation";
 import {StatusBar} from "expo-status-bar";
+import {NavigationBar} from "expo-navigation-bar";
+import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {useKeepAwake} from "expo-keep-awake";
+import {LinearGradient} from "expo-linear-gradient";
+import Animated, {FadeIn, FadeOut, ZoomIn} from "react-native-reanimated";
 import {authHeaders, plexApi, type PlexMediaItem, type StreamInfo, useAllEpisodes, useMetadata} from "@playarr/core";
 import {colors} from "@playarr/theme";
-import {Button} from "@playarr/ui-native";
+import {Button, Icon, toast} from "@playarr/ui-native";
 import {useSession, useUser} from "../../src/session";
+import {MarkerButtons, Timeline} from "../../src/player/Clocked";
+import {Panel, type PanelKind, QUALITIES, type Quality} from "../../src/player/Panel";
 
 /** How often Plex hears where playback is, as the web player does. */
 const REPORT_MS = 10_000;
+/** How long the controls stay up while playing. */
+const HIDE_MS = 4_000;
+/** How far a double tap or the skip buttons jump. */
+const JUMP_S = 10;
 
 export default function Player() {
     const {id, start} = useLocalSearchParams<{ id: string; start?: string }>();
@@ -26,18 +39,35 @@ export default function Player() {
     const server = state.status === "signed-in" ? state.server.url : "";
     const {data: item} = useMetadata(id);
     const {data: episodes} = useAllEpisodes(item?.type === "episode" ? item.grandparentRatingKey ?? "" : "");
+    const {width} = useWindowDimensions();
+    // In landscape the camera cutout sits on a side, and the system's swipe
+    // area along the bottom would take drags meant for the seek bar
+    const insets = useSafeAreaInsets();
+    const edge = {left: Math.max(insets.left, 24), right: Math.max(insets.right, 24)};
     const [info, setInfo] = useState<StreamInfo>();
     const [failed, setFailed] = useState<string>();
-    const [now, setNow] = useState(0);
-    const transcoding = useRef(false);
+    const [quality, setQuality] = useState<Quality>("original");
+    const [speed, setSpeed] = useState(1);
+    const [shown, setShown] = useState(true);
+    const [panel, setPanel] = useState<PanelKind | null>(null);
+    const [scrubbing, setScrubbing] = useState(false);
+    const [nudge, setNudge] = useState(0);
     const startedAt = useRef<number | null>(null);
+    const infoRef = useRef<StreamInfo | undefined>(undefined);
+    infoRef.current = info;
     useKeepAwake();
 
     const player = useVideoPlayer(null, p => {
-        p.timeUpdateEventInterval = 1;
+        p.timeUpdateEventInterval = 0.5;
         p.staysActiveInBackground = false;
     });
     const {status, error} = useEvent(player, "statusChange", {status: player.status});
+    const {isPlaying} = useEvent(player, "playingChange", {isPlaying: player.playing});
+    // A stream Plex is still converting has no length yet (ExoPlayer says
+    // -9.2e15 s), so Plex's own length stands in for it
+    const itemLength = (item?.duration ?? 0) / 1000;
+    const lengthNow = useCallback(() => (player.duration > 0 ? player.duration : itemLength), [player, itemLength]);
+    const duration = lengthNow();
 
     // Landscape while playing, back to the phone's own way on leaving
     useEffect(() => {
@@ -45,14 +75,15 @@ export default function Player() {
         return () => void ScreenOrientation.unlockAsync();
     }, []);
 
-    const load = useCallback(async (transcode: boolean) => {
-        transcoding.current = transcode;
-        const stream = transcode
-            ? await plexApi.getStreamUrl(id, "1080p", false, false)
-            : await plexApi.getStreamUrl(id, undefined, true, false);
+    /** Start the stream at a quality, from a point in milliseconds. */
+    const load = useCallback(async (q: Quality, fromMs: number) => {
+        startedAt.current = fromMs;
+        const original = q === "original";
+        const stream = await plexApi.getStreamUrl(id, original ? undefined : q, original, false, {textSubtitles: true});
         setInfo(stream);
         const source: VideoSource = {
-            uri: `${server}${stream.url}`,
+            // The master playlist, when there is one, names the text subtitles
+            uri: `${server}${stream.master ?? stream.url}`,
             headers: authHeaders(),
             contentType: stream.type === "direct" ? "progressive" : "hls",
             metadata: {title: item?.title, artist: item?.grandparentTitle},
@@ -61,43 +92,67 @@ export default function Player() {
         player.play();
     }, [id, server, player, item?.title, item?.grandparentTitle]);
 
+    const fail = (e: unknown) => setFailed(e instanceof Error ? e.message : String(e));
+
+    /** Load again where we are, for a new quality or new tracks. */
+    const reload = useCallback((q: Quality) => {
+        // A resume point not reached yet still counts
+        load(q, startedAt.current ?? Math.floor(player.currentTime * 1000)).catch(fail);
+    }, [load, player]);
+
     // Start once the item is known (for its resume point)
     useEffect(() => {
         if (!item || !server) return;
-        startedAt.current = start != null ? Number(start) : (item.viewOffset ?? 0);
-        load(false).catch(() => load(true)).catch(e => setFailed(e instanceof Error ? e.message : String(e)));
+        const from = start != null ? Number(start) : (item.viewOffset ?? 0);
+        load("original", from).catch(() => {
+            setQuality("1080p");
+            return load("1080p", from);
+        }).catch(fail);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [item?.ratingKey, server]);
 
-    // Seek to the resume point once the stream can play
+    // Text subtitles come as a track of the stream: show the one Plex chose
+    const showSubtitles = useCallback((tracks: SubtitleTrack[]) => {
+        const kind = infoRef.current?.subtitles;
+        if (kind === "text" && tracks.length) player.subtitleTrack = tracks[0];
+        else if (!kind && infoRef.current?.type !== "direct") player.subtitleTrack = null;
+    }, [player]);
     useEffect(() => {
-        if (status === "readyToPlay" && startedAt.current != null) {
-            if (startedAt.current > 0) player.currentTime = startedAt.current / 1000;
-            startedAt.current = null;
+        const sub = player.addListener("availableSubtitleTracksChange", e => showSubtitles(e.availableSubtitleTracks));
+        return () => sub.remove();
+    }, [player, showSubtitles]);
+
+    // Once the stream can play: the resume point, the speed and the subtitles
+    useEffect(() => {
+        if (status === "readyToPlay") {
+            if (startedAt.current != null) {
+                if (startedAt.current > 0) player.currentTime = startedAt.current / 1000;
+                startedAt.current = null;
+            }
+            player.playbackRate = speed;
+            showSubtitles(player.availableSubtitleTracks);
         }
         if (status === "error") {
-            if (!transcoding.current) {
+            if (quality === "original") {
                 // The phone can't play this file as it is: ask Plex to convert it
-                load(true).catch(e => setFailed(e instanceof Error ? e.message : String(e)));
+                setQuality("1080p");
+                reload("1080p");
             } else {
                 setFailed(error?.message ?? "This video can't be played.");
             }
         }
-    }, [status, error, player, load]);
-
-    useEffect(() => {
-        const sub = player.addListener("timeUpdate", e => setNow(e.currentTime));
-        return () => sub.remove();
-    }, [player]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [status, error]);
 
     // Tell Plex how far along we are, and that we stopped when leaving
     const report = useCallback((stateName: "playing" | "paused" | "stopped") => {
-        if (!item || user.isGuest || !player.duration) return;
+        const length = lengthNow();
+        if (!item || user.isGuest || !length) return;
         plexApi.updateTimeline({
             ratingKey: item.ratingKey, key: item.key, state: stateName,
-            time: Math.floor(player.currentTime * 1000), duration: Math.floor(player.duration * 1000),
+            time: Math.floor(player.currentTime * 1000), duration: Math.floor(length * 1000),
         }).catch(() => undefined);
-    }, [item, user.isGuest, player]);
+    }, [item, user.isGuest, player, lengthNow]);
 
     useEffect(() => {
         const timer = setInterval(() => report(player.playing ? "playing" : "paused"), REPORT_MS);
@@ -121,15 +176,15 @@ export default function Player() {
     const last = useRef({time: 0, duration: 0});
     useEffect(() => {
         const sub = player.addListener("timeUpdate", e => {
-            last.current = {time: e.currentTime, duration: player.duration || last.current.duration};
+            last.current = {time: e.currentTime, duration: lengthNow() || last.current.duration};
         });
         return () => sub.remove();
-    }, [player]);
+    }, [player, lengthNow]);
     useEffect(() => {
         if (!item || user.isGuest) return;
         return () => {
-            const {time, duration} = last.current;
-            if (duration) plexApi.sendStopBeacon(item.ratingKey, item.key, Math.floor(time * 1000), Math.floor(duration * 1000));
+            const {time, duration: length} = last.current;
+            if (length) plexApi.sendStopBeacon(item.ratingKey, item.key, Math.floor(time * 1000), Math.floor(length * 1000));
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [item?.ratingKey, user.isGuest]);
@@ -147,54 +202,200 @@ export default function Player() {
     useEffect(() => {
         // Only a real ending: a stream that fails at once can also report its end
         const sub = player.addListener("playToEnd", () => {
-            if (!player.duration || player.currentTime < player.duration - 5) return;
+            const length = lengthNow();
+            if (!length || player.currentTime < length - 5) return;
             if (next) playNext();
             else router.back();
         });
         return () => sub.remove();
-    }, [player, next, playNext, router]);
+    }, [player, next, playNext, router, lengthNow]);
 
-    const ms = now * 1000;
-    const intro = item?.Marker?.find(m => m.type === "intro" && ms >= m.startTimeOffset && ms < m.endTimeOffset - 1000);
-    const credits = item?.Marker?.find(m => m.type === "credits" && ms >= m.startTimeOffset);
+    // The controls hide a few seconds after the last touch, unless paused,
+    // dragging or choosing something
+    const keepShown = () => setNudge(n => n + 1);
+    useEffect(() => {
+        if (!shown || !isPlaying || panel || scrubbing) return;
+        const timer = setTimeout(() => setShown(false), HIDE_MS);
+        return () => clearTimeout(timer);
+    }, [shown, isPlaying, panel, scrubbing, nudge]);
+
+    // Back closes the panel before it leaves the player
+    useEffect(() => {
+        if (!panel) return;
+        const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+            setPanel(null);
+            return true;
+        });
+        return () => sub.remove();
+    }, [panel]);
+
+    const seekTo = useCallback((seconds: number) => {
+        player.currentTime = Math.min(Math.max(0, seconds), Math.max(0, lengthNow() - 1));
+    }, [player, lengthNow]);
+
+    // A double tap on the left or right third jumps back or ahead; more taps
+    // jump further. A single tap shows or hides the controls.
+    const taps = useRef({at: 0, side: 0, before: true});
+    const [jump, setJump] = useState<{ side: number; seconds: number; key: number } | null>(null);
+    useEffect(() => {
+        if (!jump) return;
+        const timer = setTimeout(() => setJump(null), 700);
+        return () => clearTimeout(timer);
+    }, [jump]);
+    const onTap = (x: number) => {
+        const side = x < width / 3 ? -1 : x > (width * 2) / 3 ? 1 : 0;
+        const at = Date.now();
+        const t = taps.current;
+        if (side !== 0 && t.side === side && at - t.at < 350) {
+            seekTo(player.currentTime + side * JUMP_S);
+            setShown(t.before);
+            setJump(j => ({side, seconds: (j && j.side === side ? j.seconds : 0) + JUMP_S, key: at}));
+            t.at = at;
+            return;
+        }
+        taps.current = {at, side, before: shown};
+        setShown(s => !s);
+    };
+
+    const partId = info?.part?.id;
+    const pickAudio = (streamId: number) => {
+        if (!partId) return;
+        setPanel(null);
+        plexApi.setPartStreams(partId, {audioStreamId: streamId}).then(() => reload(quality))
+            .catch(() => toast.error("Couldn't change the audio"));
+    };
+    const pickSubtitle = (streamId: number | null) => {
+        if (!partId) return;
+        setPanel(null);
+        // 0 turns subtitles off in Plex
+        plexApi.setPartStreams(partId, {subtitleStreamId: streamId ?? 0}).then(() => reload(quality))
+            .catch(() => toast.error("Couldn't change the subtitles"));
+    };
+    const pickQuality = (q: Quality) => {
+        setPanel(null);
+        setQuality(q);
+        reload(q);
+    };
+    const pickSpeed = (s: number) => {
+        setSpeed(s);
+        player.playbackRate = s;
+    };
+
+    // The status can stay "loading" after playback has started again, while
+    // isPlaying is false whenever ExoPlayer waits for data
+    const loading = !failed && (!info || (status === "loading" && !isPlaying));
+    const converting = info && info.type === "hls" ? QUALITIES.find(q => q.key === quality)?.title ?? "1080p" : null;
 
     return (
         <View className="flex-1 bg-black">
             <StatusBar hidden/>
-            <VideoView player={player} style={{flex: 1}} nativeControls contentFit="contain"
+            <NavigationBar hidden/>
+            <VideoView player={player} style={{flex: 1}} nativeControls={false} contentFit="contain"
                        allowsPictureInPicture startsPictureInPictureAutomatically
                        fullscreenOptions={{enable: false}}/>
 
-            <View className="absolute top-3 left-3 right-3 flex-row items-center gap-2" pointerEvents="box-none">
-                <Button variant="flat" pill icon="mdi:arrow-left" accessibilityLabel="Back" onPress={() => router.back()}/>
-                <View className="flex-1" pointerEvents="none">
-                    {item?.type === "episode" ? <Text className="text-default-400 text-xs" numberOfLines={1}>{item.grandparentTitle} · S{item.parentIndex} E{item.index}</Text> : null}
-                    <Text className="text-white text-base font-semibold" numberOfLines={1}>{item?.title}</Text>
-                </View>
-                {transcoding.current && info ? <Text className="text-default-400 text-xs">Converting to 1080p</Text> : null}            </View>
+            {/* Taps on the video: show or hide, and double taps to jump */}
+            <Pressable className="absolute inset-0" accessibilityLabel={shown ? "Hide controls" : "Show controls"}
+                       onPress={e => onTap(e.nativeEvent.locationX)}/>
 
-            {(status === "loading" || !info) && !failed ? (
+                            {jump ? (
+                    <Animated.View key={jump.key} entering={ZoomIn.duration(150)} exiting={FadeOut.duration(200)} pointerEvents="none"
+                              style={[{position: "absolute", top: 0, bottom: 0, alignItems: "center", justifyContent: "center", width: width / 3},
+                                  jump.side < 0 ? {left: 0} : {right: 0}]}>
+                        <View className="items-center gap-1 bg-black/50 rounded-full px-5 py-4">
+                            <Icon icon={jump.side < 0 ? "mdi:rewind" : "mdi:fast-forward"} size={28} color="white"/>
+                            <Text className="text-white text-sm font-semibold">{jump.side < 0 ? "−" : "+"}{jump.seconds} s</Text>
+                        </View>
+                    </Animated.View>
+                ) : null}
+
+                            {shown && !failed ? (
+                    <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(180)} pointerEvents="box-none"
+                                   style={{position: "absolute", top: 0, left: 0, right: 0, bottom: 0}}>
+                        <LinearGradient colors={["rgba(0,0,0,0.75)", "transparent"]} pointerEvents="none"
+                                        style={{position: "absolute", top: 0, left: 0, right: 0, height: 120}}/>
+                        <LinearGradient colors={["transparent", "rgba(0,0,0,0.8)"]} pointerEvents="none"
+                                        style={{position: "absolute", bottom: 0, left: 0, right: 0, height: 140}}/>
+
+                        {/* Top: back, what's playing, tracks and settings */}
+                        <View className="absolute top-3 flex-row items-center gap-2" style={edge} pointerEvents="box-none">
+                            <Button variant="light" pill icon="mdi:arrow-left" accessibilityLabel="Back" onPress={() => router.back()}/>
+                            <View className="flex-1" pointerEvents="none">
+                                {item?.type === "episode" ? <Text className="text-default-300 text-xs" numberOfLines={1}>{item.grandparentTitle} · S{item.parentIndex} E{item.index}</Text> : null}
+                                <Text className="text-white text-base font-semibold" numberOfLines={1}>{item?.title}</Text>
+                            </View>
+                            {converting ? <Text className="text-default-400 text-xs mr-1">Converting to {converting}</Text> : null}
+                            <Button variant="light" pill icon="mdi:subtitles-outline" accessibilityLabel="Audio and subtitles"
+                                    isDisabled={!info} onPress={() => setPanel("tracks")}/>
+                            <Button variant="light" pill icon="mdi:cog-outline" accessibilityLabel="Quality and speed"
+                                    isDisabled={!info} onPress={() => setPanel("settings")}/>
+                        </View>
+
+                        {/* Middle: jump back, play or pause, jump ahead */}
+                        <View className="absolute inset-0 flex-row items-center justify-center gap-16" pointerEvents="box-none">
+                            <Pressable accessibilityLabel={`Back ${JUMP_S} seconds`} hitSlop={16}
+                                       onPress={() => {
+                                           seekTo(player.currentTime - JUMP_S);
+                                           keepShown();
+                                       }}>
+                                <Icon icon="mdi:rewind-10" size={40} color="white"/>
+                            </Pressable>
+                            <View className="w-20 h-20 items-center justify-center">
+                                {loading ? <ActivityIndicator size="large" color={colors.primary.DEFAULT}/> : (
+                                    <Pressable accessibilityLabel={isPlaying ? "Pause" : "Play"}
+                                               className="w-20 h-20 rounded-full bg-white/15 items-center justify-center active:bg-white/25"
+                                               onPress={() => {
+                                                   if (isPlaying) player.pause();
+                                                   else player.play();
+                                                   keepShown();
+                                               }}>
+                                        <Icon icon={isPlaying ? "mdi:pause" : "mdi:play"} size={44} color="white"/>
+                                    </Pressable>
+                                )}
+                            </View>
+                            <Pressable accessibilityLabel={`Ahead ${JUMP_S} seconds`} hitSlop={16}
+                                       onPress={() => {
+                                           seekTo(player.currentTime + JUMP_S);
+                                           keepShown();
+                                       }}>
+                                <Icon icon="mdi:fast-forward-10" size={40} color="white"/>
+                            </Pressable>
+                        </View>
+
+                        {/* Bottom: time, seek bar, time left, next episode */}
+                        <View className="absolute flex-row items-center gap-4" style={{...edge, bottom: Math.max(insets.bottom, 0) + 20}} pointerEvents="box-none">
+                            <Timeline player={player} duration={duration} markers={item?.Marker} onScrub={setScrubbing} onSeek={seekTo}/>
+                            {next ? <Button variant="light" pill icon="mdi:skip-next" accessibilityLabel="Next episode" onPress={playNext}/> : null}
+                        </View>
+                    </Animated.View>
+                ) : null}
+
+            {loading && !shown ? (
                 <View className="absolute inset-0 items-center justify-center" pointerEvents="none">
                     <ActivityIndicator size="large" color={colors.primary.DEFAULT}/>
                 </View>
+            ) : null}
+
+            <MarkerButtons player={player} markers={item?.Marker} hasNext={!!next} raised={shown} onSeek={seekTo} onNext={playNext}/>
+
+            {panel ? (
+                <Panel kind={panel} streams={info?.part?.Stream ?? []} onAudio={pickAudio} onSubtitle={pickSubtitle}
+                       quality={quality} onQuality={pickQuality} speed={speed} onSpeed={pickSpeed} onClose={() => setPanel(null)}/>
             ) : null}
 
             {failed ? (
                 <View className="absolute inset-0 items-center justify-center gap-3 bg-black/80 px-10">
                     <Text className="text-white text-lg font-semibold">Can't play this</Text>
                     <Text className="text-default-400 text-sm text-center">{failed}</Text>
-                    <Button variant="flat" onPress={() => router.back()}>Go back</Button>
+                    <View className="flex-row gap-2">
+                        <Button variant="flat" onPress={() => router.back()}>Go back</Button>
+                        <Button color="primary" icon="mdi:refresh" onPress={() => {
+                            setFailed(undefined);
+                            reload(quality);
+                        }}>Try again</Button>
+                    </View>
                 </View>
             ) : null}
-
-            <View className="absolute bottom-24 right-6 gap-2 items-end" pointerEvents="box-none">
-                {intro ? (
-                    <Button color="primary" icon="mdi:skip-forward" onPress={() => {
-                        player.currentTime = intro.endTimeOffset / 1000;
-                    }}>Skip intro</Button>
-                ) : null}
-                {credits && next ? <Button color="primary" icon="mdi:skip-next" onPress={playNext}>Next episode</Button> : null}
-            </View>
         </View>
     );
 }
