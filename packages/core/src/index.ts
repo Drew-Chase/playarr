@@ -21,3 +21,4 @@ export * from "./hooks/useItemArr.ts";
 export * from "./browse.ts";
 export * from "./smart.ts";
 export * from "./serverSettings.ts";
+export * from "./hooks/useCalendar.ts";
