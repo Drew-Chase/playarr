@@ -1,0 +1,69 @@
+import "../global.css";
+import {useEffect} from "react";
+import {Stack} from "expo-router";
+import * as SplashScreen from "expo-splash-screen";
+import {StatusBar} from "expo-status-bar";
+import {DarkTheme, ThemeProvider} from "@react-navigation/native";
+import {GestureHandlerRootView} from "react-native-gesture-handler";
+import {SafeAreaProvider} from "react-native-safe-area-context";
+import {QueryClient, QueryClientProvider} from "@tanstack/react-query";
+import {colors} from "@playarr/theme";
+import {Toaster} from "@playarr/ui-native";
+import {SessionProvider, useSession} from "../src/session";
+
+void SplashScreen.preventAutoHideAsync();
+
+const queryClient = new QueryClient({defaultOptions: {queries: {staleTime: 30_000, retry: 1}}});
+
+// The web's dark surfaces for the navigators' own backgrounds and headers.
+const theme = {
+    ...DarkTheme,
+    colors: {
+        ...DarkTheme.colors,
+        primary: colors.primary.DEFAULT,
+        background: colors.background,
+        card: colors.content1,
+        text: colors.foreground,
+        border: colors.divider,
+    },
+};
+
+function Routes() {
+    const {state} = useSession();
+    useEffect(() => {
+        if (state.status !== "loading") void SplashScreen.hideAsync();
+    }, [state.status]);
+    if (state.status === "loading") return null;
+    const signedIn = state.status === "signed-in";
+    return (
+        <Stack screenOptions={{headerShown: false, contentStyle: {backgroundColor: colors.background}}}>
+            <Stack.Protected guard={signedIn}>
+                <Stack.Screen name="(tabs)"/>
+            </Stack.Protected>
+            <Stack.Protected guard={state.status === "signed-out"}>
+                <Stack.Screen name="sign-in"/>
+            </Stack.Protected>
+            <Stack.Protected guard={state.status === "no-server"}>
+                <Stack.Screen name="connect"/>
+            </Stack.Protected>
+        </Stack>
+    );
+}
+
+export default function RootLayout() {
+    return (
+        <GestureHandlerRootView style={{flex: 1, backgroundColor: colors.background}}>
+            <QueryClientProvider client={queryClient}>
+                <SafeAreaProvider>
+                    <ThemeProvider value={theme}>
+                        <SessionProvider>
+                            <StatusBar style="light"/>
+                            <Routes/>
+                            <Toaster/>
+                        </SessionProvider>
+                    </ThemeProvider>
+                </SafeAreaProvider>
+            </QueryClientProvider>
+        </GestureHandlerRootView>
+    );
+}

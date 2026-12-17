@@ -6,7 +6,7 @@ const {nativeTailwindPreset} = require("@playarr/theme/tailwind");
 module.exports = {
     darkMode: "class",
     content: [
-        "./App.tsx",
+        "./app/**/*.{ts,tsx}",
         "./src/**/*.{ts,tsx}",
         "../../packages/ui-native/src/**/*.{ts,tsx}",
     ],

@@ -17,6 +17,7 @@
     "date-fns": "4.1.0",
     "framer-motion": "11.18.2",
     "hls.js": "1.6.15",
+    "qrcode-generator": "^2.0.4",
     "react": "catalog:",
     "react-dom": "catalog:",
     "react-router-dom": "7.18.7",

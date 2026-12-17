@@ -26,3 +26,4 @@ minimumReleaseAgeExclude:
   - expo-modules-core@58.2.3
   - expo-server@58.1.2
   - expo@58.1.4
+  - expo-router@58.1.1

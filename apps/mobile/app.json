@@ -8,16 +8,74 @@
     "userInterfaceStyle": "dark",
     "backgroundColor": "#09090b",
     "android": {
-      "package": "com.drewchase.playarr"
+      "package": "com.drewchase.playarr",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#09090b"
+      },
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.ACCESS_WIFI_STATE",
+        "android.permission.CHANGE_WIFI_MULTICAST_STATE"
+      ]
     },
     "ios": {
-      "bundleIdentifier": "com.drewchase.playarr"
+      "bundleIdentifier": "com.drewchase.playarr",
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "Playarr looks for Playarr servers on your network.",
+        "NSBonjourServices": [
+          "_playarr._tcp"
+        ],
+        "NSCameraUsageDescription": "Scan the QR codes Playarr shows to connect and pair devices."
+      }
     },
     "web": {
-      "bundler": "metro"
+      "bundler": "metro",
+      "output": "single",
+      "favicon": "./assets/icon.png"
     },
     "plugins": [
-      "expo-status-bar"
-    ]
+      "expo-status-bar",
+      "expo-router",
+      "expo-secure-store",
+      "expo-web-browser",
+      "expo-image",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 180,
+          "resizeMode": "contain",
+          "backgroundColor": "#09090b"
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Scan the QR codes Playarr shows to connect and pair devices.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-video",
+        {
+          "supportsPictureInPicture": true,
+          "supportsBackgroundPlayback": true
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ]
+    ],
+    "icon": "./assets/icon.png",
+    "experiments": {
+      "typedRoutes": true
+    }
   }
 }

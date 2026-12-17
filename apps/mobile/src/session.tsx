@@ -1,0 +1,185 @@
+// The app's connection to Playarr: which server, the device token, and who
+// is signed in. The server's address and the token are kept in secure
+// storage (Keychain on iOS, Keystore-backed on Android), and @playarr/core is
+// configured from them so every request goes to that server, signed.
+import {createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState} from "react";
+import {Platform} from "react-native";
+import * as SecureStore from "expo-secure-store";
+import * as Device from "expo-device";
+import {useQueryClient} from "@tanstack/react-query";
+import {ApiError, apiFetch, authHeaders, configureCore, type PlexUser, plexApi} from "@playarr/core";
+
+export interface Server {
+    /** Address without a trailing slash or /api, such as http://192.168.1.10:3698. */
+    url: string;
+    name?: string;
+    version?: string;
+}
+
+export type SessionState =
+    | { status: "loading" }
+    | { status: "no-server" }
+    | { status: "signed-out"; server: Server }
+    | { status: "signed-in"; server: Server; user: PlexUser };
+
+interface Session {
+    state: SessionState;
+    /** Use this server from now on (after checking it); signs out of the previous one. */
+    chooseServer: (server: Server) => Promise<void>;
+    /** Keep a device token the server issued, and load who it belongs to. */
+    signIn: (token: string) => Promise<void>;
+    /** End this device's sign-in on the server and forget the token. */
+    signOut: () => Promise<void>;
+    /** Forget the server too, to connect to another one. */
+    forgetServer: () => Promise<void>;
+    /** Reload the signed-in user, after switching profiles for example. */
+    refreshUser: () => Promise<void>;
+}
+
+const KEY_SERVER = "playarr.server";
+const KEY_TOKEN = "playarr.token";
+const KEY_INSTALL = "playarr.install";
+
+/** The name this device shows in Playarr's Devices list. */
+export function deviceName(): string {
+    return Device.deviceName || Device.modelName || (Platform.OS === "ios" ? "iPhone" : "Android phone");
+}
+
+/** The platform this device reports to Playarr. */
+export const devicePlatform = Platform.OS === "ios" ? "ios" : Platform.OS === "android" ? "android" : "web";
+
+let token: string | null = null;
+
+function configure(server: Server | null, installId: string) {
+    configureCore({
+        baseUrl: server ? `${server.url}/api` : "/api",
+        token: () => token,
+        credentials: "omit",
+        sessionId: installId,
+        // There is no page unload in an app: a plain request that isn't waited for.
+        beacon: (url, body) => {
+            void fetch(url, {
+                method: "POST",
+                body,
+                headers: {"Content-Type": "application/json", ...authHeaders()},
+            }).catch(() => {});
+        },
+    });
+}
+
+function randomId(): string {
+    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, ch => {
+        const r = Math.random() * 16 | 0;
+        return (ch === "x" ? r : (r & 0x3) | 0x8).toString(16);
+    });
+}
+
+const SessionContext = createContext<Session | null>(null);
+
+export function SessionProvider({children}: { children: ReactNode }) {
+    const queryClient = useQueryClient();
+    const [state, setState] = useState<SessionState>({status: "loading"});
+    const [installId, setInstallId] = useState("");
+
+    const loadUser = useCallback(async (server: Server) => {
+        try {
+            const user = await plexApi.getUser();
+            setState({status: "signed-in", server, user});
+        } catch (err) {
+            if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+                token = null;
+                await SecureStore.deleteItemAsync(KEY_TOKEN);
+            }
+            // Offline or the server is down: still show it as the chosen server.
+            setState({status: "signed-out", server});
+        }
+    }, []);
+
+    useEffect(() => {
+        void (async () => {
+            let id = await SecureStore.getItemAsync(KEY_INSTALL);
+            if (!id) {
+                id = randomId();
+                await SecureStore.setItemAsync(KEY_INSTALL, id);
+            }
+            setInstallId(id);
+            const saved = await SecureStore.getItemAsync(KEY_SERVER);
+            const server: Server | null = saved ? JSON.parse(saved) : null;
+            token = await SecureStore.getItemAsync(KEY_TOKEN);
+            configure(server, id);
+            if (!server) setState({status: "no-server"});
+            else if (!token) setState({status: "signed-out", server});
+            else await loadUser(server);
+        })();
+    }, [loadUser]);
+
+    const signOut = useCallback(async () => {
+        if (token) await apiFetch("/auth/logout", {method: "POST"}).catch(() => {});
+        token = null;
+        await SecureStore.deleteItemAsync(KEY_TOKEN);
+        queryClient.clear();
+        setState(s => (s.status === "signed-in" ? {status: "signed-out", server: s.server} : s));
+    }, [queryClient]);
+
+    const chooseServer = useCallback(async (server: Server) => {
+        if (token) await signOut();
+        await SecureStore.setItemAsync(KEY_SERVER, JSON.stringify(server));
+        configure(server, installId);
+        queryClient.clear();
+        setState({status: "signed-out", server});
+    }, [installId, queryClient, signOut]);
+
+    const signIn = useCallback(async (newToken: string) => {
+        if (state.status === "loading" || state.status === "no-server") return;
+        token = newToken;
+        await SecureStore.setItemAsync(KEY_TOKEN, newToken);
+        queryClient.clear();
+        await loadUser(state.server);
+    }, [loadUser, queryClient, state]);
+
+    const forgetServer = useCallback(async () => {
+        await signOut();
+        await SecureStore.deleteItemAsync(KEY_SERVER);
+        configure(null, installId);
+        setState({status: "no-server"});
+    }, [installId, signOut]);
+
+    const refreshUser = useCallback(async () => {
+        if (state.status === "signed-in" || state.status === "signed-out") {
+            queryClient.clear();
+            await loadUser(state.server);
+        }
+    }, [loadUser, queryClient, state]);
+
+    const value = useMemo(
+        () => ({state, chooseServer, signIn, signOut, forgetServer, refreshUser}),
+        [state, chooseServer, signIn, signOut, forgetServer, refreshUser],
+    );
+    return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
+}
+
+export function useSession(): Session {
+    const s = useContext(SessionContext);
+    if (!s) throw new Error("useSession outside SessionProvider");
+    return s;
+}
+
+/** The signed-in user; only for screens behind the sign-in. */
+export function useUser(): PlexUser {
+    const {state} = useSession();
+    if (state.status !== "signed-in") throw new Error("useUser while signed out");
+    return state.user;
+}
+
+/** Whether the signed-in user may do something, like the web's useAuth().can(). */
+export function useCan() {
+    const {state} = useSession();
+    return (permission: string) =>
+        state.status === "signed-in" &&
+        (!!state.user.isAdmin || (state.user.permissions as string[] | undefined)?.includes(permission) === true);
+}
+
+/** The headers an image request needs (artwork is behind the sign-in). */
+export function imageHeaders(): Record<string, string> {
+    return authHeaders();
+}
