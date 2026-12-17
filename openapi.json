@@ -617,6 +617,30 @@
         }
       }
     },
+    "/media/transcode-master/{session}": {
+      "get": {
+        "tags": ["Media"],
+        "operationId": "getTranscodeMaster",
+        "summary": "Get the master playlist of a transcode session",
+        "description": "The master playlist `/media/{id}/stream` returned in `playlist`, for the viewer who started the session. Only the master names the WebVTT subtitles, and players such as the Android app load a playlist by address. Kept for 12 hours.",
+        "parameters": [
+          {
+            "name": "session",
+            "in": "path",
+            "required": true,
+            "description": "The `session` of the stream",
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HLS master playlist",
+            "content": { "application/vnd.apple.mpegurl": { "schema": { "type": "string" } } }
+          },
+          "404": { "description": "No such session for this viewer" }
+        }
+      }
+    },
     "/hubs/continue-watching": {
       "get": {
         "tags": ["Hubs"],
@@ -14425,6 +14449,16 @@
           "part": {
             "type": "object",
             "description": "Plex Part object with file path, size, streams"
+          },
+          "playlist": {
+            "type": "string",
+            "nullable": true,
+            "description": "The master playlist, when it names text subtitles (with text_subtitles)"
+          },
+          "master": {
+            "type": "string",
+            "nullable": true,
+            "description": "Where the same master playlist can be loaded from (`/media/transcode-master/{session}`), for players that load a playlist by address"
           }
         },
         "required": ["url", "type", "media", "part"]

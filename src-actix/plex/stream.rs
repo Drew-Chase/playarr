@@ -5,7 +5,11 @@
 //! audio and subtitle track per account, so with the admin token a viewer
 //! would hear and see the owner's choices.
 
+use std::sync::LazyLock;
+use std::time::{Duration, Instant};
+
 use actix_web::{HttpRequest, HttpResponse, Responder, get, web};
+use dashmap::DashMap;
 use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
@@ -251,7 +255,7 @@ pub async fn get_stream_url(
         ("hasMDE", "1".into()),
         ("location", "lan".into()),
         ("session", session.clone()),
-        ("X-Plex-Token", token),
+        ("X-Plex-Token", token.clone()),
         // Each browser tab is a client of its own, so two of them don't end
         // each other's sessions.
         ("X-Plex-Client-Identifier", plex.playback_client_id(&req)),
@@ -308,12 +312,15 @@ pub async fn get_stream_url(
     }
 
     let playlist = start_session(&plex, &params).await?;
+    let master = (subtitles == Subtitles::Text).then(|| keep_master(&session, &playlist, &token));
     let url = stream_url(&playlist)
         .ok_or_else(|| color_eyre::eyre::eyre!("No session URL in m3u8 response"))?;
     Ok(HttpResponse::Ok().json(serde_json::json!({
         "url": url,
         // Only the master playlist names the subtitles
         "playlist": (subtitles == Subtitles::Text).then_some(&playlist),
+        // The same, at an address, for players that load a playlist by URL
+        "master": master,
         "subtitles": subtitles.name(),
         "type": kind,
         "session": session,
@@ -322,10 +329,62 @@ pub async fn get_stream_url(
     })))
 }
 
+/// Master playlists of sessions with text subtitles. A player that can only
+/// load a playlist from an address (the Android app) gets it here, since only
+/// the master names the subtitles. Each is kept for the viewer who started it.
+static MASTERS: LazyLock<DashMap<String, Master>> = LazyLock::new(DashMap::new);
+/// Longer than anyone watches one title.
+const MASTER_TTL: Duration = Duration::from_secs(12 * 60 * 60);
+
+struct Master {
+    playlist: String,
+    token: String,
+    at: Instant,
+}
+
+/// Keep a master playlist and return the address it can be loaded from.
+fn keep_master(session: &str, playlist: &str, token: &str) -> String {
+    MASTERS.retain(|_, m| m.at.elapsed() < MASTER_TTL);
+    MASTERS.insert(
+        session.to_string(),
+        Master { playlist: playlist.to_string(), token: token.to_string(), at: Instant::now() },
+    );
+    format!("/api/media/transcode-master/{session}")
+}
+
+/// The master playlist of a session, when this viewer started it.
+fn master_for(session: &str, token: &str) -> Option<String> {
+    MASTERS
+        .get(session)
+        .filter(|m| !token.is_empty() && m.token == token && m.at.elapsed() < MASTER_TTL)
+        .map(|m| m.playlist.clone())
+}
+
+/// The master playlist of a session, for the viewer who started it.
+#[get("/transcode-master/{session}")]
+pub async fn get_master(req: HttpRequest, path: web::Path<String>) -> Result<impl Responder> {
+    let token = PlexClient::user_token_from_request(&req).unwrap_or_default();
+    let playlist = master_for(&path, &token).ok_or_else(|| Error::NotFound("No such stream".to_string()))?;
+    Ok(HttpResponse::Ok()
+        .content_type("application/vnd.apple.mpegurl")
+        .insert_header(("Cache-Control", "no-store"))
+        .body(playlist))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_master_playlist_is_only_given_to_the_viewer_who_started_it() {
+        let url = keep_master("s-1", "#EXTM3U\n", "viewer");
+        assert_eq!(url, "/api/media/transcode-master/s-1");
+        assert_eq!(master_for("s-1", "viewer").as_deref(), Some("#EXTM3U\n"));
+        assert_eq!(master_for("s-1", "someone else"), None);
+        assert_eq!(master_for("s-1", ""), None);
+        assert_eq!(master_for("s-2", "viewer"), None);
+    }
 
     #[test]
     fn versions_are_found_by_id_and_fall_back_to_the_first() {

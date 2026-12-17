@@ -340,6 +340,8 @@ export interface StreamInfo {
     subtitles?: "text" | "burned" | "picture" | null;
     /** The master playlist, when it names text subtitles. */
     playlist?: string | null;
+    /** Where the same master playlist can be loaded from, for players that need an address. */
+    master?: string | null;
     media: PlexMedia;
     part: PlexPart;
 }

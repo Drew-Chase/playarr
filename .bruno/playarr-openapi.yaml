@@ -923,6 +923,22 @@ paths:
           description: ''
           required: true
           example: ''
+  /api/media/transcode-master/:session:
+    get:
+      summary: Get the master playlist of a transcode session
+      operationId: Get the master playlist of a transcode session
+      description: 'The master playlist /media/{id}/stream returned in playlist, for the viewer who started the session.'
+      tags:
+        - media
+      responses:
+        '200':
+          description: ''
+      parameters:
+        - name: session
+          in: path
+          description: ''
+          required: true
+          example: ''
   /api/media/transcode/:path:
     get:
       summary: Proxy HLS transcode segments from Plex

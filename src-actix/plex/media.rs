@@ -743,6 +743,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
             .service(get_image)
             .service(stream_proxy)
             .service(transcode_ping)
+            .service(super::stream::get_master)
             .service(transcode_proxy)
             .service(super::stream::get_stream_url)
             .service(get_bif)

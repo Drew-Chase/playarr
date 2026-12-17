@@ -1,0 +1,19 @@
+info:
+  name: Get the master playlist of a transcode session
+  type: http
+  seq: 1
+
+http:
+  method: GET
+  url: "{{baseUrl}}/media/transcode-master/:session"
+  params:
+    - name: session
+      value: ""
+      type: path
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
