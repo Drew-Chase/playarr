@@ -4,7 +4,7 @@ import {useDisclosure} from "@heroui/react";
 import {toast} from "sonner";
 import {useAuth} from "./AuthProvider.tsx";
 import {useWatchParty, type ClientStatus} from "../hooks/useWatchParty.ts";
-import {api} from "@playarr/core";
+import {api, now, type PartyPlayback} from "@playarr/core";
 import {clearPartyActivity, pushPartyActivity, type PartyActivityKind} from "../lib/partyActivity.ts";
 import type {
     WatchRoom,
@@ -18,28 +18,8 @@ import JoinPartyModal from "../components/watch-party/JoinPartyModal.tsx";
 import WatchPartyOverlay from "../components/watch-party/WatchPartyOverlay.tsx";
 import PartyActivityFeed from "../components/watch-party/PartyActivityFeed.tsx";
 
-/**
- * Latest authoritative playback state from the server. Kept in a ref (not
- * React state) because heartbeats arrive every 500ms; re-rendering the app
- * on each one is wasteful.
- */
-export interface PartyPlayback {
-    media_id: string;
-    /** Version of the media, or null for the first one. */
-    media_version: number | null;
-    position_ms: number;
-    is_paused: boolean;
-    status: WatchPartyStatus;
-    seq: number;
-    /** performance.now() when this state was received. */
-    receivedAt: number;
-}
-
-/** Expected room position (seconds) right now, accounting for elapsed playback time. */
-export function expectedPartyPosition(p: PartyPlayback): number {
-    const elapsed = p.status === "watching" ? performance.now() - p.receivedAt : 0;
-    return (p.position_ms + elapsed) / 1000;
-}
+// The playback state and the position math are shared with the apps.
+export {expectedPartyPosition, type PartyPlayback} from "@playarr/core";
 
 interface PendingMedia {
     mediaId: string;
@@ -185,7 +165,7 @@ export default function WatchPartyProvider({children}: { children: React.ReactNo
     };
 
     const setPlayback = (p: Omit<PartyPlayback, "receivedAt">) => {
-        playbackRef.current = {...p, receivedAt: performance.now()};
+        playbackRef.current = {...p, receivedAt: now()};
     };
 
     const handleWsMessage = useCallback((msg: WsMessage) => {

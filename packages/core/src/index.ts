@@ -11,3 +11,4 @@ export * from "./hooks/useDiscover.ts";
 export * from "./images.ts";
 export * from "./requests.ts";
 export * from "./server.ts";
+export * from "./watchParty.ts";
