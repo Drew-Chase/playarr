@@ -26,8 +26,10 @@ export function Input({label, description, error, onFocus, onBlur, ...props}: In
                     setFocused(false);
                     onBlur?.(e);
                 }}
-                className="bg-default-100 text-foreground text-sm px-3 h-11"
+                className={`bg-default-100 text-foreground text-sm px-3 ${props.multiline ? "py-2.5" : "h-11"}`}
                 style={{
+                    // A multiline field is HeroUI's Textarea: it starts at four lines and grows
+                    ...(props.multiline ? {minHeight: 104, textAlignVertical: "top" as const} : {}),
                     borderRadius: radius.medium,
                     borderWidth: 2,
                     borderColor: error ? colors.danger.DEFAULT : focused ? tvFocus.ringColor : "transparent",

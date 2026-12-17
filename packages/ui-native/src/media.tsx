@@ -31,12 +31,14 @@ export interface PosterCardProps {
     watched?: boolean;
     width?: number;
     onPress?: () => void;
+    /** Opens the item's menu, as right-click does on the web. */
+    onLongPress?: () => void;
 }
 
 /** A 2:3 poster with its title and year. */
-export function PosterCard({title, subtitle, detail, image, progress, watched, width = 140, onPress}: PosterCardProps) {
+export function PosterCard({title, subtitle, detail, image, progress, watched, width = 140, onPress, onLongPress}: PosterCardProps) {
     return (
-        <Focusable onPress={onPress} rounded={radius.large} accessibilityRole="button" accessibilityLabel={title} style={{width}}>
+        <Focusable onPress={onPress} onLongPress={onLongPress} rounded={radius.large} accessibilityRole="button" accessibilityLabel={title} style={{width}}>
             <View className="gap-1.5">
                 <View className="bg-content2 rounded-large overflow-hidden" style={{width: width - 6, aspectRatio: 2 / 3}}>
                     {image ? <Image source={source(image)} className="w-full h-full" resizeMode="cover"/> : (
@@ -66,12 +68,14 @@ export interface EpisodeCardProps {
     progress?: number;
     width?: number;
     onPress?: () => void;
+    /** Opens the item's menu, as right-click does on the web. */
+    onLongPress?: () => void;
 }
 
 /** A 16:9 episode still with its show, "S1 · E2" and title. */
-export function EpisodeCard({show, season, episode, title, image, progress, width = 260, onPress}: EpisodeCardProps) {
+export function EpisodeCard({show, season, episode, title, image, progress, width = 260, onPress, onLongPress}: EpisodeCardProps) {
     return (
-        <Focusable onPress={onPress} rounded={radius.large} accessibilityRole="button"
+        <Focusable onPress={onPress} onLongPress={onLongPress} rounded={radius.large} accessibilityRole="button"
                    accessibilityLabel={`${show}, season ${season} episode ${episode}, ${title}`} style={{width}}>
             <View className="gap-1.5">
                 <View className="bg-content2 rounded-large overflow-hidden" style={{width: width - 6, aspectRatio: 16 / 9}}>
