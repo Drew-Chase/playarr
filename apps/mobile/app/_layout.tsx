@@ -37,9 +37,12 @@ function Routes() {
     }, [state.status]);
     if (state.status === "loading") return null;
     const signedIn = state.status === "signed-in";
+    // Where each state starts. Named, because otherwise a guarded screen falls
+    // back to the first open route by file name, which can be scan.
+    const home = signedIn ? "(tabs)" : state.status === "signed-out" ? "sign-in" : "connect";
     return (
         <Stack screenOptions={{headerShown: false, contentStyle: {backgroundColor: colors.background}}}>
-            <Stack.Protected guard={signedIn}>
+            <Stack.Protected guard={signedIn} redirectTo={home}>
                 <Stack.Screen name="(tabs)"/>
                 <Stack.Screen name="library/[key]"/>
                 <Stack.Screen name="item/[id]"/>
@@ -51,12 +54,14 @@ function Routes() {
                 <Stack.Screen name="watchlist"/>
                 <Stack.Screen name="server"/>
                 <Stack.Screen name="party"/>
+                <Stack.Screen name="pair"/>
                 <Stack.Screen name="player/[id]" options={{animation: "fade", orientation: "landscape"}}/>
             </Stack.Protected>
-            <Stack.Protected guard={state.status === "signed-out"}>
+            <Stack.Protected guard={state.status === "signed-out"} redirectTo={home}>
                 <Stack.Screen name="sign-in"/>
             </Stack.Protected>
-            <Stack.Protected guard={state.status === "no-server"}>
+            {/* Also while signed out, so a playarr://connect link from the camera app works then too */}
+            <Stack.Protected guard={!signedIn} redirectTo={home}>
                 <Stack.Screen name="connect"/>
             </Stack.Protected>
         </Stack>

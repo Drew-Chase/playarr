@@ -28,6 +28,8 @@ interface Session {
     chooseServer: (server: Server) => Promise<void>;
     /** Keep a device token the server issued, and load who it belongs to. */
     signIn: (token: string) => Promise<void>;
+    /** Use a server and sign in to it at once, with a token it issued (a scanned connect code). */
+    connectWithToken: (server: Server, token: string) => Promise<void>;
     /** End this device's sign-in on the server and forget the token. */
     signOut: () => Promise<void>;
     /** Forget the server too, to connect to another one. */
@@ -137,6 +139,16 @@ export function SessionProvider({children}: { children: ReactNode }) {
         await loadUser(state.server);
     }, [loadUser, queryClient, state]);
 
+    const connectWithToken = useCallback(async (server: Server, newToken: string) => {
+        if (token) await signOut();
+        await SecureStore.setItemAsync(KEY_SERVER, JSON.stringify(server));
+        configure(server, installId);
+        token = newToken;
+        await SecureStore.setItemAsync(KEY_TOKEN, newToken);
+        queryClient.clear();
+        await loadUser(server);
+    }, [installId, loadUser, queryClient, signOut]);
+
     const forgetServer = useCallback(async () => {
         await signOut();
         await SecureStore.deleteItemAsync(KEY_SERVER);
@@ -152,8 +164,8 @@ export function SessionProvider({children}: { children: ReactNode }) {
     }, [loadUser, queryClient, state]);
 
     const value = useMemo(
-        () => ({state, chooseServer, signIn, signOut, forgetServer, refreshUser}),
-        [state, chooseServer, signIn, signOut, forgetServer, refreshUser],
+        () => ({state, chooseServer, signIn, connectWithToken, signOut, forgetServer, refreshUser}),
+        [state, chooseServer, signIn, connectWithToken, signOut, forgetServer, refreshUser],
     );
     return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

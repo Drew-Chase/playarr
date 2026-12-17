@@ -5,6 +5,7 @@ import {useCallback, useEffect, useRef, useState} from "react";
 import {ScrollView, Text, View} from "react-native";
 import {SafeAreaView} from "react-native-safe-area-context";
 import * as WebBrowser from "expo-web-browser";
+import {Scanner} from "../src/Scanner";
 import {api, plexApi} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Card, Icon, toast} from "@playarr/ui-native";
@@ -21,6 +22,7 @@ const PIN_LIFETIME_MS = 14 * 60 * 1000;
 
 export default function SignInScreen() {
     const {state, signIn, forgetServer} = useSession();
+    const [scanning, setScanning] = useState(false);
     const server = state.status === "signed-out" ? state.server : undefined;
     const [pin, setPin] = useState<{ id: number; code: string; at: number }>();
     const [starting, setStarting] = useState(false);
@@ -99,9 +101,12 @@ export default function SignInScreen() {
                         </View>
                     </Card>
                 ) : (
-                    <View className="flex-row">
+                    <View className="gap-3 items-start">
                         <Button color="primary" size="lg" icon="mdi:login" isLoading={starting} onPress={() => void start()}>
                             Sign in with Plex
+                        </Button>
+                        <Button variant="flat" icon="mdi:qrcode-scan" onPress={() => setScanning(true)}>
+                            Scan a code from Playarr instead
                         </Button>
                     </View>
                 )}
@@ -118,6 +123,7 @@ export default function SignInScreen() {
                     </View>
                 </View>
             </ScrollView>
+            <Scanner visible={scanning} onClose={() => setScanning(false)}/>
         </SafeAreaView>
     );
 }

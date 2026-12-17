@@ -1,11 +1,12 @@
 // More: libraries and playlists, then your account and the server.
-import type {ReactNode} from "react";
+import {type ReactNode, useState} from "react";
 import {Pressable, Text, View} from "react-native";
 import {useRouter} from "expo-router";
 import {useLibraries} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Card, Icon} from "@playarr/ui-native";
 import {Page} from "../../src/Page";
+import {Scanner} from "../../src/Scanner";
 import {useCan, useSession, useUser} from "../../src/session";
 
 function Row({icon, title, detail, onPress}: { icon: string; title: string; detail?: string; onPress: () => void }) {
@@ -30,6 +31,7 @@ function Group({title, children}: { title: string; children: ReactNode }) {
 
 export default function MoreScreen() {
     const router = useRouter();
+    const [scanning, setScanning] = useState(false);
     const user = useUser();
     const can = useCan();
     const status = can("dashboard.view"), downloads = can("activity.view");
@@ -53,6 +55,9 @@ export default function MoreScreen() {
                     <Row icon="mdi:playlist-play" title="Playlists" onPress={() => router.push("/playlists")}/>
                     <Row icon="mdi:account-group" title="Watch together" onPress={() => router.push("/party")}/>
                 </Group>
+                <Group title="Devices">
+                    <Row icon="mdi:television-play" title="Sign in a TV" onPress={() => setScanning(true)}/>
+                </Group>
                 {status || downloads ? (
                     <Group title="Server">
                         {status ? <Row icon="mdi:heart-pulse" title="Status" onPress={() => router.push({pathname: "/server", params: {tab: "status"}})}/> : null}
@@ -69,6 +74,11 @@ export default function MoreScreen() {
                 </View>
                 {server?.version ? <Text className="text-default-500 text-xs px-5">Playarr {server.version}</Text> : null}
             </View>
+            <Scanner visible={scanning} onClose={() => setScanning(false)}
+                     onTypeCode={() => {
+                         setScanning(false);
+                         router.push("/pair");
+                     }}/>
         </Page>
     );
 }

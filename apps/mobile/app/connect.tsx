@@ -1,15 +1,62 @@
-// First run: choose the Playarr server. Typing its address for now; scanning
-// the web UI's QR code and servers found on the network sit above it.
-import {useState} from "react";
-import {KeyboardAvoidingView, Platform, ScrollView, Text, View} from "react-native";
+// First run: choose the Playarr server. Scanning the web UI's "Connect an
+// app" QR code signs in at once; servers announcing themselves on the network
+// are listed next; typing the address is the fallback. A playarr://connect
+// link opened from the phone's own camera lands here with its server and code.
+import {useEffect, useRef, useState} from "react";
+import {ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View} from "react-native";
+import {useLocalSearchParams} from "expo-router";
 import {SafeAreaView} from "react-native-safe-area-context";
 import {colors} from "@playarr/theme";
-import {Button, Card, Icon, Input} from "@playarr/ui-native";
+import {cleanCode, DEVICE_CODE_LENGTH} from "@playarr/core";
+import {Button, Card, Icon, Input, toast} from "@playarr/ui-native";
 import {useSession} from "../src/session";
 import {checkServer, isInsecureRemote, normalizeAddress} from "../src/servers";
+import {type NearbyServer, useNearbyServers} from "../src/nearby";
+import {useConnectCode} from "../src/connectCode";
+import {Scanner} from "../src/Scanner";
+
+function NearbyRow({server, busy, onPress}: { server: NearbyServer; busy: boolean; onPress: () => void }) {
+    return (
+        <Pressable onPress={onPress} disabled={server.tooOld || busy} accessibilityRole="button"
+                   className="flex-row items-center gap-3 px-4 py-3 active:bg-content2" style={{opacity: server.tooOld ? 0.5 : 1}}>
+            <Icon icon="mdi:server" size={24} color={colors.primary.DEFAULT}/>
+            <View className="flex-1">
+                <Text className="text-foreground text-base" numberOfLines={1}>{server.name}</Text>
+                <Text className="text-default-500 text-xs" numberOfLines={1}>
+                    {server.tooOld ? "Too old for this app: update it first" : `${server.url.replace(/^http:\/\//, "")}${server.version ? ` · ${server.version}` : ""}`}
+                </Text>
+            </View>
+            {busy ? <ActivityIndicator color={colors.primary.DEFAULT}/> : <Icon icon="mdi:chevron-right" size={20} color={colors.default[400]}/>}
+        </Pressable>
+    );
+}
 
 export default function ConnectScreen() {
     const {chooseServer} = useSession();
+    const [scanning, setScanning] = useState(false);
+    const link = useLocalSearchParams<{ server?: string; code?: string }>();
+    const {connect: connectWithCode, busy: redeeming} = useConnectCode();
+    const {servers, scanning: looking} = useNearbyServers();
+    const [picking, setPicking] = useState<string>();
+    // A connect link opened from outside the app: sign in with it once
+    const handled = useRef(false);
+    useEffect(() => {
+        const code = cleanCode(link.code ?? "");
+        if (handled.current || !link.server || code.length !== DEVICE_CODE_LENGTH) return;
+        handled.current = true;
+        connectWithCode(link.server, code).catch(e => toast.error(e instanceof Error ? e.message : String(e)));
+    }, [link.server, link.code, connectWithCode]);
+
+    const pick = async (s: NearbyServer) => {
+        setPicking(s.url);
+        try {
+            await chooseServer(await checkServer(s.url));
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : String(err));
+        } finally {
+            setPicking(undefined);
+        }
+    };
     const [address, setAddress] = useState("");
     const [checking, setChecking] = useState(false);
     const [error, setError] = useState<string>();
@@ -41,6 +88,30 @@ export default function ConnectScreen() {
                         </Text>
                     </View>
 
+                    <Card title="Scan the QR code" description="In Playarr on your computer, open Settings, then Connect an app.">
+                        <View className="flex-row">
+                            <Button color="primary" icon="mdi:qrcode-scan" isLoading={redeeming} onPress={() => setScanning(true)}>Scan</Button>
+                        </View>
+                    </Card>
+
+                    <View className="gap-2">
+                        <View className="flex-row items-center gap-2 px-1">
+                            <Text className="flex-1 text-default-500 text-xs font-semibold uppercase">On your network</Text>
+                            {looking ? <ActivityIndicator size="small" color={colors.default[400]}/> : null}
+                        </View>
+                        <View className="bg-content1 rounded-large overflow-hidden border border-divider">
+                            {servers.length ? servers.map((s, i) => (
+                                <View key={s.url} className={i ? "border-t border-divider" : ""}>
+                                    <NearbyRow server={s} busy={picking === s.url} onPress={() => void pick(s)}/>
+                                </View>
+                            )) : (
+                                <Text className="text-default-500 text-sm px-4 py-4">
+                                    {looking ? "Looking for Playarr servers…" : "No Playarr servers found. Check that your phone is on the same Wi-Fi, or type the address."}
+                                </Text>
+                            )}
+                        </View>
+                    </View>
+
                     <Card title="Type its address" description="The address you open Playarr at in a browser.">
                         <Input
                             value={address}
@@ -60,7 +131,7 @@ export default function ConnectScreen() {
                                 : undefined}
                         />
                         <View className="flex-row">
-                            <Button color="primary" icon="mdi:arrow-right" isLoading={checking} isDisabled={!normalized}
+                            <Button variant="flat" color="primary" icon="mdi:arrow-right" isLoading={checking} isDisabled={!normalized}
                                     onPress={() => void connect()}>Connect</Button>
                         </View>
                     </Card>
