@@ -309,9 +309,14 @@ async fn stream_proxy(
 
     // Forward Range header for seeking support
     let range = req.headers().get("Range").and_then(|r| r.to_str().ok());
-    let ranged = |r: reqwest::RequestBuilder| match range {
-        Some(range) => r.header("Range", range),
-        None => r,
+    // A player may ask for the whole file from the start and read it while
+    // it plays, so the client's 30 s limit would cut playback off.
+    let ranged = |r: reqwest::RequestBuilder| {
+        let r = r.timeout(std::time::Duration::from_secs(24 * 60 * 60));
+        match range {
+            Some(range) => r.header("Range", range),
+            None => r,
+        }
     };
 
     let resp = if online_extra {
@@ -360,10 +365,15 @@ async fn stream_proxy(
             }
     }
 
-    let bytes = resp.bytes().await
-        .map_err(|e| color_eyre::eyre::eyre!("Failed to read stream data: {}", e))?;
-
-    Ok(builder.body(bytes))
+    // Chunk by chunk as Plex sends them, never the whole file in memory
+    let body = futures_util::stream::unfold(resp, |mut resp| async move {
+        match resp.chunk().await {
+            Ok(Some(bytes)) => Some((Ok::<_, std::io::Error>(bytes), resp)),
+            Ok(None) => None,
+            Err(e) => Some((Err(std::io::Error::other(e.without_url())), resp)),
+        }
+    });
+    Ok(builder.streaming(body))
 }
 
 /// An item's theme song, read with the viewer's token so it plays only for

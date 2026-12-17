@@ -76,6 +76,8 @@ impl Log for Tee {
 pub fn init(level: LevelFilter) {
     let console = pretty_env_logger::env_logger::builder()
         .filter_level(level)
+        // It logs every device it hears on the network (printers and all)
+        .filter_module("mdns_sd", LevelFilter::Warn)
         .format_timestamp(None)
         .build();
     let (file, lines) = sync_channel(WAITING);
