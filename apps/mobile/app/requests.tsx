@@ -4,13 +4,14 @@ import {useState} from "react";
 import {Image, RefreshControl, ScrollView, Text, View} from "react-native";
 import {useRouter} from "expo-router";
 import {SafeAreaView} from "react-native-safe-area-context";
+import {Header} from "../src/Header";
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {api, type DiscoverResults, requestsApi, type TitleRequest, type TmdbItem, usePlexTmdbIndex} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, HubRow, Icon, PosterCard, Tabs, toast} from "@playarr/ui-native";
-import {tmdbArt} from "../../src/media";
-import {Empty} from "../../src/Page";
-import {useCan, useUser} from "../../src/session";
+import {tmdbArt} from "../src/media";
+import {Empty} from "../src/Page";
+import {useCan, useUser} from "../src/session";
 
 const STATUS: Record<string, { text: string; color: string }> = {
     pending: {text: "Waiting for approval", color: colors.warning.DEFAULT},
@@ -97,8 +98,8 @@ export default function Requests() {
 
     return (
         <SafeAreaView edges={["top"]} className="flex-1 bg-background">
-            <View className="px-4 pt-2 pb-3 gap-3">
-                <Text className="text-foreground text-3xl font-bold">Requests</Text>
+            <Header title="Requests"/>
+            <View className="px-4 pb-3">
                 <Tabs tabs={tabs} selected={tab} onChange={setTab}/>
             </View>
             <ScrollView contentContainerClassName="pb-10 gap-2"

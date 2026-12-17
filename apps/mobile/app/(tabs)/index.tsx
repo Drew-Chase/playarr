@@ -1,5 +1,6 @@
-// Home: what you're in the middle of, what's new, and each library's latest,
-// as rows like the web's Home.
+// Home: what you're in the middle of, your watchlist, what's new, and each
+// library's latest, as rows like the web's Home. The libraries themselves are
+// the Movies and TV Shows tabs.
 import {useState} from "react";
 import {RefreshControl, ScrollView, Text, View} from "react-native";
 import {useRouter} from "expo-router";
@@ -10,6 +11,9 @@ import {colors} from "@playarr/theme";
 import {Button, EpisodeCard, HubRow, PosterCard, Skeleton} from "@playarr/ui-native";
 import {art, itemHref, posterOf, progressOf, subtitleOf} from "../../src/media";
 import {Empty} from "../../src/Page";
+import {useUser} from "../../src/session";
+import {useWatchlist} from "../../src/watchlist";
+import {entryImage, entrySubtitle, useOpenEntry} from "../../src/WatchlistGrid";
 
 /** A row of cards: episodes as stills, everything else as posters. */
 function ItemRow({title, items, onSeeAll}: { title: string; items: PlexMediaItem[] | undefined; onSeeAll?: () => void }) {
@@ -36,6 +40,19 @@ function ItemRow({title, items, onSeeAll}: { title: string; items: PlexMediaItem
                                 progress={progressOf(item)} watched={!!item.viewCount && !item.viewOffset}
                                 onPress={() => router.push(itemHref(item))}/>
                 )}/>
+    );
+}
+
+/** Your watchlist, as on the web's Home. */
+function WatchlistRow() {
+    const router = useRouter();
+    const user = useUser();
+    const open = useOpenEntry();
+    const {data} = useWatchlist();
+    if (user.isGuest || !data?.length) return null;
+    return (
+        <HubRow title="Watchlist" items={data.slice(0, 20)} keyOf={e => String(e.id)} onSeeAll={() => router.push("/watchlist")}
+                renderItem={e => <PosterCard title={e.title} subtitle={entrySubtitle(e)} image={entryImage(e)} onPress={() => open(e)}/>}/>
     );
 }
 
@@ -68,22 +85,16 @@ export default function Home() {
                         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh}
                                                         tintColor={colors.primary.DEFAULT} colors={[colors.primary.DEFAULT]}
                                                         progressBackgroundColor={colors.content1}/>}>
-                <View className="px-4 pt-2 pb-1">
+                <View className="flex-row items-center justify-between pl-4 pr-2 pt-2 pb-1">
                     <Text className="text-foreground text-3xl font-bold">Home</Text>
+                    <Button variant="light" pill icon="mdi:magnify" accessibilityLabel="Search" onPress={() => router.push("/search")}/>
                 </View>
-                {libraries.data?.length ? (
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-2 px-4 pb-2">
-                        {libraries.data.map(l => (
-                            <Button key={l.key} size="sm" variant="flat" pill icon={l.type === "show" ? "mdi:television-classic" : "mdi:movie-open"}
-                                    onPress={() => router.push({pathname: "/library/[key]", params: {key: l.key, title: l.title}})}>{l.title}</Button>
-                        ))}
-                    </ScrollView>
-                ) : null}
                 {libraries.isError ? (
                     <Empty title="Can't reach Playarr" text={(libraries.error as Error).message}/>
                 ) : (
                     <>
                         <ItemRow title="Continue watching" items={continueWatching.data}/>
+                        <WatchlistRow/>
                         <ItemRow title="Recently added" items={recent.data}/>
                         {libraries.data?.map(l => <LibraryRow key={l.key} library={l}/>)}
                     </>

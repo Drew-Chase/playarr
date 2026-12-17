@@ -46,6 +46,8 @@ export default function MoreScreen() {
                     </Group>
                 ) : null}
                 <Group title="Lists">
+                    <Row icon="mdi:movie-open-plus" title="Requests" onPress={() => router.push("/requests")}/>
+                    {user.isGuest ? null : <Row icon="mdi:bookmark-multiple" title="Watchlist" onPress={() => router.push("/watchlist")}/>}
                     <Row icon="mdi:playlist-play" title="Playlists" onPress={() => router.push("/playlists")}/>
                 </Group>
                 <View className="px-4">

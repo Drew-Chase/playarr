@@ -44,6 +44,9 @@ function Routes() {
                 <Stack.Screen name="tmdb/[type]/[id]"/>
                 <Stack.Screen name="playlists"/>
                 <Stack.Screen name="playlist/[id]"/>
+                <Stack.Screen name="search" options={{animation: "fade_from_bottom"}}/>
+                <Stack.Screen name="requests"/>
+                <Stack.Screen name="watchlist"/>
                 <Stack.Screen name="player/[id]" options={{animation: "fade", orientation: "landscape"}}/>
             </Stack.Protected>
             <Stack.Protected guard={state.status === "signed-out"}>

@@ -4,12 +4,13 @@ import {useEffect, useState} from "react";
 import {ActivityIndicator, Keyboard, ScrollView, Text, View} from "react-native";
 import {useRouter} from "expo-router";
 import {SafeAreaView} from "react-native-safe-area-context";
+import {Header} from "../src/Header";
 import {useQuery} from "@tanstack/react-query";
 import {plexApi, type PlexMediaItem, type TmdbItem, usePlexTmdbIndex, useTmdbSearch} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {HubRow, Icon, Input, PosterCard} from "@playarr/ui-native";
-import {itemHref, posterOf, progressOf, subtitleOf, tmdbArt} from "../../src/media";
-import {Empty} from "../../src/Page";
+import {itemHref, posterOf, progressOf, subtitleOf, tmdbArt} from "../src/media";
+import {Empty} from "../src/Page";
 
 function useDebounced(value: string, ms = 350) {
     const [debounced, setDebounced] = useState(value);
@@ -49,9 +50,9 @@ export default function Search() {
 
     return (
         <SafeAreaView edges={["top"]} className="flex-1 bg-background">
-            <View className="px-4 pt-2 pb-3 gap-3">
-                <Text className="text-foreground text-3xl font-bold">Search</Text>
-                <Input value={text} onChangeText={setText} placeholder="Movies, shows, episodes" autoFocus={false}
+            <Header title="Search"/>
+            <View className="px-4 pb-3">
+                <Input value={text} onChangeText={setText} placeholder="Movies, shows, episodes" autoFocus
                        autoCorrect={false} returnKeyType="search" onSubmitEditing={() => Keyboard.dismiss()}/>
             </View>
             <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerClassName="pb-10 gap-2">

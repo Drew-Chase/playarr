@@ -2,12 +2,13 @@ import {Tabs} from "expo-router";
 import {colors} from "@playarr/theme";
 import {Icon} from "@playarr/ui-native";
 
-// The web's main areas as a tab bar: Home, Search, Watchlist, Requests, More.
+// Home, the movie and TV libraries, and More. Search is at the top right of
+// each, the watchlist is a row on Home and a tab in each library, and
+// Requests is in More.
 const TABS = [
     {name: "index", title: "Home", icon: "mdi:home-variant"},
-    {name: "search", title: "Search", icon: "mdi:magnify"},
-    {name: "watchlist", title: "Watchlist", icon: "mdi:bookmark-multiple"},
-    {name: "requests", title: "Requests", icon: "mdi:movie-open-plus"},
+    {name: "movies", title: "Movies", icon: "mdi:movie-open"},
+    {name: "shows", title: "TV Shows", icon: "mdi:television-classic"},
     {name: "more", title: "More", icon: "mdi:dots-horizontal-circle-outline"},
 ] as const;
 
