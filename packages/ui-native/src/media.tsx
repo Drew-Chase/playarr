@@ -22,6 +22,8 @@ function Progress({value}: { value: number }) {
 export interface PosterCardProps {
     title: string;
     subtitle?: string;
+    /** A third line, such as "S1 · E4" under an episode's title. */
+    detail?: string;
     /** Image address; the app adds the server and token. */
     image?: ImageInput;
     /** 0 to 1. */
@@ -32,7 +34,7 @@ export interface PosterCardProps {
 }
 
 /** A 2:3 poster with its title and year. */
-export function PosterCard({title, subtitle, image, progress, watched, width = 140, onPress}: PosterCardProps) {
+export function PosterCard({title, subtitle, detail, image, progress, watched, width = 140, onPress}: PosterCardProps) {
     return (
         <Focusable onPress={onPress} rounded={radius.large} accessibilityRole="button" accessibilityLabel={title} style={{width}}>
             <View className="gap-1.5">
@@ -49,6 +51,7 @@ export function PosterCard({title, subtitle, image, progress, watched, width = 1
                 </View>
                 <Text className="text-foreground text-sm font-medium" numberOfLines={1}>{title}</Text>
                 {subtitle ? <Text className="text-default-500 text-xs" numberOfLines={1}>{subtitle}</Text> : null}
+                {detail ? <Text className="text-default-500 text-xs" numberOfLines={1}>{detail}</Text> : null}
             </View>
         </Focusable>
     );

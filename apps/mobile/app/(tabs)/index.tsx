@@ -8,14 +8,14 @@ import {SafeAreaView} from "react-native-safe-area-context";
 import {useQueryClient} from "@tanstack/react-query";
 import {type PlexLibrary, type PlexMediaItem, useContinueWatching, useLibraries, useLibraryRecent, useRecentlyAdded} from "@playarr/core";
 import {colors} from "@playarr/theme";
-import {Button, EpisodeCard, HubRow, PosterCard, Skeleton} from "@playarr/ui-native";
-import {art, itemHref, posterOf, progressOf, subtitleOf} from "../../src/media";
+import {Button, HubRow, PosterCard, Skeleton} from "@playarr/ui-native";
+import {itemHref, posterOf, progressOf, subtitleOf} from "../../src/media";
 import {Empty} from "../../src/Page";
 import {useUser} from "../../src/session";
 import {useWatchlist} from "../../src/watchlist";
 import {entryImage, entrySubtitle, useOpenEntry} from "../../src/WatchlistGrid";
 
-/** A row of cards: episodes as stills, everything else as posters. */
+/** A row of posters, as on the web: an episode shows its show's poster, then the episode's title and number. */
 function ItemRow({title, items, onSeeAll}: { title: string; items: PlexMediaItem[] | undefined; onSeeAll?: () => void }) {
     const router = useRouter();
     if (!items) {
@@ -31,15 +31,17 @@ function ItemRow({title, items, onSeeAll}: { title: string; items: PlexMediaItem
     if (!items.length) return null;
     return (
         <HubRow title={title} items={items} keyOf={i => i.ratingKey} onSeeAll={onSeeAll}
-                renderItem={item => item.type === "episode" ? (
-                    <EpisodeCard show={item.grandparentTitle ?? ""} season={item.parentIndex ?? 0} episode={item.index ?? 0}
-                                 title={item.title} image={art(item.thumb, 520, 292)} progress={progressOf(item)}
-                                 onPress={() => router.push(itemHref(item))}/>
-                ) : (
-                    <PosterCard title={item.title} subtitle={subtitleOf(item)} image={posterOf(item)}
-                                progress={progressOf(item)} watched={!!item.viewCount && !item.viewOffset}
-                                onPress={() => router.push(itemHref(item))}/>
-                )}/>
+                renderItem={item => {
+                    const episode = item.type === "episode";
+                    return (
+                        <PosterCard title={episode ? item.grandparentTitle ?? item.title : item.title}
+                                    subtitle={episode ? item.title : subtitleOf(item)}
+                                    detail={episode ? subtitleOf(item) : undefined}
+                                    image={posterOf(item)} progress={progressOf(item)}
+                                    watched={!!item.viewCount && !item.viewOffset}
+                                    onPress={() => router.push(itemHref(item))}/>
+                    );
+                }}/>
     );
 }
 
