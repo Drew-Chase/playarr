@@ -1,4 +1,4 @@
-# A pushed tag `vX.Y.Z` builds Playarr for Windows, macOS and Linux, pushes the Docker image, and publishes a GitHub
+# A pushed tag `vX.Y.Z` builds Playarr for Windows, macOS and Linux and the Android apps, pushes the Docker image, and publishes a GitHub
 # release holding the installers and archives, with an empty changelog. A tag with a `-` (such as v1.7.0-beta.1) is
 # published as a prerelease: it does not become the "latest" release and does not move the Docker `latest` tag.
 #
@@ -12,6 +12,8 @@
 #   playarr-<arch>-apple-darwin.tar.gz           macOS executable (updater)
 #   playarr-<arch>-unknown-linux-gnu.tar.gz      Linux headless executable (installer.sh on servers)
 #   playarr-desktop-<arch>-unknown-linux-gnu.tar.gz  Linux executable with the tray (installer.sh on desktops, updater)
+#   playarr-<version>-android.apk                Phone app (apps.yml)
+#   playarr-<version>-android-tv.apk             Android TV app (apps.yml)
 #   installer.sh, SHA256SUMS
 name: Release
 
@@ -212,6 +214,14 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  apps:
+    name: Apps
+    needs: version
+    uses: ./.github/workflows/apps.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+    secrets: inherit
+
   docker:
     name: Docker
     needs: [version, binaries]
@@ -249,7 +259,7 @@ jobs:
 
   release:
     name: GitHub release
-    needs: [version, binaries]
+    needs: [version, binaries, apps]
     runs-on: ubuntu-latest
     permissions:
       contents: write
