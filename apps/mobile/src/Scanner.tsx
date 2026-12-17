@@ -10,6 +10,7 @@ import {useCallback, useEffect, useRef, useState} from "react";
 import {ActivityIndicator, Linking, Modal, Text, useWindowDimensions, View} from "react-native";
 import {useRouter} from "expo-router";
 import {CameraView, useCameraPermissions} from "expo-camera";
+import * as Haptics from "expo-haptics";
 import {StatusBar} from "expo-status-bar";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {parseScannedLink} from "@playarr/core";
@@ -66,6 +67,7 @@ function Camera({onClose, onPair, onTypeCode}: { onClose: () => void; onPair: (c
         };
         try {
             const link = parseScannedLink(text);
+            void Haptics.notificationAsync(link ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Warning);
             if (!link) {
                 reject("That isn't a Playarr code. Scan the one Playarr shows on a TV or in Settings.");
             } else if (link.kind === "pair") {
