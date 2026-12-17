@@ -35,7 +35,7 @@ export function PartyBanner() {
                     </Text>
                 </View>
                 {room.media_id ? (
-                    <Button size="sm" color="primary" icon="mdi:play" onPress={() => router.push({pathname: "/player/[id]", params: {id: room.media_id}})}>
+                    <Button size="sm" color="primary" icon="mdi:play" onPress={() => router.push({pathname: "/player/[id]", params: {id: room.media_id, ...(room.media_version ? {v: String(room.media_version)} : {})}})}>
                         Watch
                     </Button>
                 ) : null}

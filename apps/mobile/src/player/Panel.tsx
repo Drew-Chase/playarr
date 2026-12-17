@@ -2,7 +2,7 @@
 // audio and subtitles side by side, or quality and speed.
 import type {ReactNode} from "react";
 import {Pressable, ScrollView, Text, View} from "react-native";
-import type {PlexStream} from "@playarr/core";
+import {type PlexMedia, type PlexStream, versionDetail, versionName} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Icon} from "@playarr/ui-native";
 
@@ -42,7 +42,7 @@ function Column({title, children}: { title: string; children: ReactNode }) {
 
 const streamTitle = (s: PlexStream) => s.extendedDisplayTitle || s.displayTitle || s.language || `Track ${s.index ?? s.id}`;
 
-export function Panel({kind, streams, onAudio, onSubtitle, quality, onQuality, speed, onSpeed, onClose}: {
+export function Panel({kind, streams, onAudio, onSubtitle, quality, onQuality, speed, onSpeed, versions = [], versionId, onVersion, onClose}: {
     kind: PanelKind;
     streams: PlexStream[];
     onAudio: (id: number) => void;
@@ -52,6 +52,10 @@ export function Panel({kind, streams, onAudio, onSubtitle, quality, onQuality, s
     onQuality: (q: Quality) => void;
     speed: number;
     onSpeed: (s: number) => void;
+    /** The files of the title; the picker shows when there is more than one. */
+    versions?: PlexMedia[];
+    versionId?: number;
+    onVersion?: (mediaId: number) => void;
     onClose: () => void;
 }) {
     const audio = streams.filter(s => s.streamType === 2);
@@ -83,6 +87,16 @@ export function Panel({kind, streams, onAudio, onSubtitle, quality, onQuality, s
                     </View>
                 ) : (
                     <ScrollView className="flex-1 px-2" showsVerticalScrollIndicator={false}>
+                        {versions.length > 1 ? (
+                            <>
+                                <Text className="text-default-500 text-xs font-semibold uppercase tracking-wider px-3 pb-1">Version</Text>
+                                {versions.map(m => (
+                                    <Row key={m.id} title={versionName(m)} note={versionDetail(m)} selected={Number(m.id) === versionId}
+                                         onPress={() => Number(m.id) !== versionId && onVersion?.(Number(m.id))}/>
+                                ))}
+                                <View className="h-4"/>
+                            </>
+                        ) : null}
                         <Text className="text-default-500 text-xs font-semibold uppercase tracking-wider px-3 pb-1">Quality</Text>
                         {QUALITIES.map(q => (
                             <Row key={q.key} title={q.title} note={q.note} selected={quality === q.key} onPress={() => quality !== q.key && onQuality(q.key)}/>

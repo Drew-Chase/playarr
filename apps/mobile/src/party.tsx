@@ -13,6 +13,8 @@ import {useSession} from "./session";
 
 interface PendingMedia {
     mediaId: string;
+    /** The version asked for; null is the first. */
+    version: number | null;
     at: number;
 }
 
@@ -31,7 +33,8 @@ interface Party {
     sendPlay: (positionMs: number) => void;
     sendPause: (positionMs: number) => void;
     sendSeek: (positionMs: number) => void;
-    sendMediaChange: (mediaId: string, title: string | undefined, durationMs: number | undefined, startMs: number) => void;
+    /** Switch the room to an item, or to another version of it (null: the first). */
+    sendMediaChange: (mediaId: string, version: number | null, title: string | undefined, durationMs: number | undefined, startMs: number) => void;
     sendBuffering: () => void;
     sendBufferingEnd: () => void;
     sendReady: (mediaId: string) => void;
@@ -183,7 +186,8 @@ export function PartyProvider({children}: { children: ReactNode }) {
             }
             case "media_change":
                 if (!acceptSeq(msg.seq)) break;
-                if (pendingMediaRef.current?.mediaId === msg.media_id) pendingMediaRef.current = null;
+                const pending = pendingMediaRef.current;
+                if (pending?.mediaId === msg.media_id && pending.version === (msg.media_version ?? null)) pendingMediaRef.current = null;
                 setPlayback({
                     media_id: msg.media_id, media_version: msg.media_version ?? null, position_ms: msg.position_ms ?? 0,
                     is_paused: true, status: "loading", seq: msg.seq ?? lastSeqRef.current,
@@ -301,10 +305,10 @@ export function PartyProvider({children}: { children: ReactNode }) {
         sendSeek: (positionMs: number) => {
             if (canControl()) send({type: "seek", position_ms: positionMs});
         },
-        sendMediaChange: (mediaId: string, title: string | undefined, durationMs: number | undefined, startMs: number) => {
+        sendMediaChange: (mediaId: string, version: number | null, title: string | undefined, durationMs: number | undefined, startMs: number) => {
             if (!canControl()) return;
-            pendingMediaRef.current = {mediaId, at: Date.now()};
-            send({type: "media_change", media_id: mediaId, media_version: null, title, duration_ms: durationMs ?? 0, position_ms: startMs});
+            pendingMediaRef.current = {mediaId, version, at: Date.now()};
+            send({type: "media_change", media_id: mediaId, media_version: version, title, duration_ms: durationMs ?? 0, position_ms: startMs});
         },
         sendBuffering: () => {
             if (syncedRef.current) send({type: "buffering"});

@@ -13,9 +13,13 @@ export type SyncState = "in_sync" | "syncing" | "waiting" | "disconnected";
 /** How long the player may wait for data before the room is told (ms). */
 const BUFFERING_AFTER_MS = 1000;
 
-export function usePartySync({player, id, item, selfId, length}: {
+export function usePartySync({player, id, version, startMs, item, selfId, length}: {
     player: VideoPlayer;
     id: string;
+    /** The version playing: null for the first, as the room counts them. */
+    version: number | null;
+    /** Where this player was opened to start, if it was told (ms). */
+    startMs?: number;
     item: PlexMediaItem | undefined;
     selfId: number;
     /** The media's length in seconds, when known. */
@@ -28,6 +32,14 @@ export function usePartySync({player, id, item, selfId, length}: {
     partyRef.current = party;
     const idRef = useRef(id);
     idRef.current = id;
+    const versionRef = useRef(version);
+    versionRef.current = version;
+    /** Whether the room's media is the item and version playing here. */
+    const isThis = (m: { media_id?: string | null; media_version?: number | null } | null | undefined) =>
+        !!m && m.media_id === idRef.current && (m.media_version ?? null) === versionRef.current;
+    /** Open what the room plays: another item, or another version of this one. */
+    const follow = (mediaId: string, mediaVersion: number | null | undefined) =>
+        router.replace({pathname: "/player/[id]", params: {id: mediaId, ...(mediaVersion ? {v: String(mediaVersion)} : {})}});
     const lengthRef = useRef(length);
     lengthRef.current = length;
 
@@ -93,23 +105,23 @@ export function usePartySync({player, id, item, selfId, length}: {
         if (!inParty) return;
         const wp = partyRef.current;
         const seed = wp.playbackRef.current;
-        if (seed && seed.media_id === idRef.current) setRemote(seed.position_ms, seed.status === "watching", seed.receivedAt);
+        if (seed && isThis(seed)) setRemote(seed.position_ms, seed.status === "watching", seed.receivedAt);
 
         // Asked the room to switch to this item and it hasn't confirmed: older
         // state must not drag the player back to the previous one
         const awaitingOwnChange = () => {
             const pending = partyRef.current.pendingMediaRef.current;
-            return !!pending && pending.mediaId === idRef.current && Date.now() - pending.at < 5000;
+            return !!pending && pending.mediaId === idRef.current && pending.version === versionRef.current && Date.now() - pending.at < 5000;
         };
-        const roomOnThis = () => partyRef.current.playbackRef.current?.media_id === idRef.current;
+        const roomOnThis = () => isThis(partyRef.current.playbackRef.current);
 
         const handle = (msg: WsMessage) => {
             switch (msg.type) {
                 case "heartbeat":
                 case "room_state":
                     bufferingIds.current = msg.buffering_user_ids;
-                    if (msg.media_id && msg.media_id !== idRef.current) {
-                        if (!awaitingOwnChange()) router.replace({pathname: "/player/[id]", params: {id: msg.media_id}});
+                    if (msg.media_id && !isThis(msg)) {
+                        if (!awaitingOwnChange()) follow(msg.media_id, msg.media_version);
                         break;
                     }
                     setRemote(msg.position_ms, !msg.is_paused);
@@ -124,7 +136,7 @@ export function usePartySync({player, id, item, selfId, length}: {
                     break;
                 case "media_change":
                     bufferingIds.current = [];
-                    if (msg.media_id === idRef.current) {
+                    if (isThis(msg)) {
                         // Our own change echoed back: hold at its start until the room starts
                         setRemote(msg.position_ms ?? 0, false);
                         applySync();
@@ -151,10 +163,9 @@ export function usePartySync({player, id, item, selfId, length}: {
     useEffect(() => {
         const wp = partyRef.current;
         if (!wp.room || !item || item.ratingKey !== id) return;
-        const roomMedia = wp.playbackRef.current?.media_id ?? wp.room.media_id;
-        if (roomMedia === id) return;
-        wp.sendMediaChange(id, item.title, item.duration, item.viewOffset ?? 0);
-    }, [item?.ratingKey, id, inParty]); // eslint-disable-line react-hooks/exhaustive-deps
+        if (isThis(wp.playbackRef.current ?? wp.room)) return;
+        wp.sendMediaChange(id, version, item.title, item.duration, startMs ?? item.viewOffset ?? 0);
+    }, [item?.ratingKey, id, version, inParty]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Loading, ready and waiting for data, as the room needs to know them
     useEffect(() => {

@@ -17,7 +17,7 @@ import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {useKeepAwake} from "expo-keep-awake";
 import {LinearGradient} from "expo-linear-gradient";
 import Animated, {FadeIn, FadeOut, ZoomIn} from "react-native-reanimated";
-import {authHeaders, plexApi, type PlexMediaItem, type StreamInfo, useAllEpisodes, useMetadata} from "@playarr/core";
+import {authHeaders, findVersion, plexApi, type PlexMediaItem, type StreamInfo, useAllEpisodes, useMetadata, versionId} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Icon, toast} from "@playarr/ui-native";
 import {useSession, useUser} from "../../src/session";
@@ -54,12 +54,15 @@ function PartyPill({people, state, onPress}: { people: number; state: SyncState;
 }
 
 export default function Player() {
-    const {id, start} = useLocalSearchParams<{ id: string; start?: string }>();
+    const {id, start, v} = useLocalSearchParams<{ id: string; start?: string; v?: string }>();
     const router = useRouter();
     const {state} = useSession();
     const user = useUser();
     const server = state.status === "signed-in" ? state.server.url : "";
     const {data: item} = useMetadata(id);
+    // The version playing, as the server and watch parties count it: null for the first
+    const version = item ? versionId(item, v) : v ? Number(v) : null;
+    const versions = item?.Media ?? [];
     const {data: episodes} = useAllEpisodes(item?.type === "episode" ? item.grandparentRatingKey ?? "" : "");
     const {width} = useWindowDimensions();
     // In landscape the camera cutout sits on a side, and the system's swipe
@@ -91,7 +94,7 @@ export default function Player() {
     const lengthNow = useCallback(() => (player.duration > 0 ? player.duration : itemLength), [player, itemLength]);
     const duration = lengthNow();
     // In a watch party the room decides when to play and where
-    const sync = usePartySync({player, id, item, selfId: user.id, length: lengthNow});
+    const sync = usePartySync({player, id, version, startMs: start != null ? Number(start) : undefined, item, selfId: user.id, length: lengthNow});
     const syncRef = useRef(sync);
     syncRef.current = sync;
 
@@ -106,7 +109,7 @@ export default function Player() {
         startedAt.current = fromMs;
         syncRef.current.onLoad();
         const original = q === "original";
-        const stream = await plexApi.getStreamUrl(id, original ? undefined : q, original, false, {textSubtitles: true});
+        const stream = await plexApi.getStreamUrl(id, original ? undefined : q, original, false, {textSubtitles: true, version});
         setInfo(stream);
         const source: VideoSource = {
             // The master playlist, when there is one, names the text subtitles
@@ -117,7 +120,7 @@ export default function Player() {
         };
         await player.replaceAsync(source);
         if (syncRef.current.mayAutoPlay()) player.play();
-    }, [id, server, player, item?.title, item?.grandparentTitle]);
+    }, [id, version, server, player, item?.title, item?.grandparentTitle]);
 
     const fail = (e: unknown) => setFailed(e instanceof Error ? e.message : String(e));
 
@@ -307,6 +310,17 @@ export default function Player() {
         setQuality(q);
         reload(q);
     };
+    // Another version opens the player again where this one is
+    const pickVersion = (mediaId: number) => {
+        setPanel(null);
+        if (!item) return;
+        const next = versionId(item, String(mediaId));
+        if (next === version) return;
+        router.replace({
+            pathname: "/player/[id]",
+            params: {id, start: String(Math.floor(player.currentTime * 1000)), ...(next ? {v: String(next)} : {})},
+        });
+    };
     const pickSpeed = (s: number) => {
         if (sync.inParty) {
             toast("The speed follows the watch party");
@@ -419,7 +433,9 @@ export default function Player() {
 
             {panel ? (
                 <Panel kind={panel} streams={info?.part?.Stream ?? []} onAudio={pickAudio} onSubtitle={pickSubtitle}
-                       quality={quality} onQuality={pickQuality} speed={speed} onSpeed={pickSpeed} onClose={() => setPanel(null)}/>
+                       quality={quality} onQuality={pickQuality} speed={speed} onSpeed={pickSpeed}
+                       versions={versions} versionId={Number(item ? findVersion(item, version)?.id : 0)} onVersion={pickVersion}
+                       onClose={() => setPanel(null)}/>
             ) : null}
 
             {failed ? (

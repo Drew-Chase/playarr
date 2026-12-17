@@ -77,7 +77,7 @@ function InParty() {
                     {room.media_id ? STATUS[room.status] ?? room.status : "Play any movie or episode and everyone here follows."}
                 </Text>
                 {room.media_id ? (
-                    <Button color="primary" icon="mdi:play" onPress={() => router.push({pathname: "/player/[id]", params: {id: room.media_id}})}>
+                    <Button color="primary" icon="mdi:play" onPress={() => router.push({pathname: "/player/[id]", params: {id: room.media_id, ...(room.media_version ? {v: String(room.media_version)} : {})}})}>
                         Watch with everyone
                     </Button>
                 ) : (
