@@ -4,7 +4,7 @@ import {useMutation, useQuery} from "@tanstack/react-query";
 import {formatDistanceToNowStrict} from "date-fns";
 import {useState} from "react";
 import {useNavigate, useSearchParams} from "react-router-dom";
-import {devicesApi, formatCode, platformIcon, platformName} from "../lib/devices.ts";
+import {devicesApi, formatCode, platformIcon, platformName} from "@playarr/core";
 import {plexApi} from "@playarr/core";
 import {useAuth} from "../providers/AuthProvider.tsx";
 

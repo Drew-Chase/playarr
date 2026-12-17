@@ -1,4 +1,4 @@
-import {api} from "@playarr/core";
+import {api} from "./api.ts";
 
 /** An app or TV signed in with a device token. */
 export interface Device {
@@ -77,8 +77,17 @@ export interface AppsSettings {
     publicUrl: string;
 }
 
+/** What an app gets for a connect code: its own device token. */
+export interface Redeemed {
+    token: string;
+    device: Device;
+}
+
 export const connectApi = {
     create: () => api.post<ConnectOffer>("/devices/connect", {}),
+    /** An app trades a code from the web UI's QR code for its device token (no sign-in needed). */
+    redeem: (code: string, name: string, platform: string) =>
+        api.post<Redeemed>("/devices/connect/redeem", {code, name, platform}),
     settings: () => api.get<AppsSettings>("/devices/apps-settings"),
     saveSettings: (s: AppsSettings) => api.put<AppsSettings>("/devices/apps-settings", s),
 };
@@ -102,4 +111,54 @@ export function isInsecureRemote(url: string): boolean {
     } catch {
         return false;
     }
+}
+
+/** The length of connect and pairing codes, without the dash. */
+export const DEVICE_CODE_LENGTH = 8;
+
+/** A code as typed or read: letters and digits only, upper case. */
+export function cleanCode(code: string): string {
+    return code.replace(/[^a-z0-9]/gi, "").toUpperCase();
+}
+
+/** What a scanned QR code asks an app to do. */
+export type ScannedLink =
+    /** The web UI's "Connect an app": sign in to `server` with `code`. */
+    | { kind: "connect"; server: string; code: string }
+    /** A TV waiting to be paired (`…/pair?code=…`), shown on `origin`. */
+    | { kind: "pair"; origin: string; code: string };
+
+/** The parameters of a query string. React Native's URL and URLSearchParams can't be relied on. */
+function queryParams(text: string): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (const part of text.split("&")) {
+        if (!part) continue;
+        const at = part.indexOf("=");
+        const [k, v] = at < 0 ? [part, ""] : [part.slice(0, at), part.slice(at + 1)];
+        try {
+            out[decodeURIComponent(k)] = decodeURIComponent(v.replace(/\+/g, " "));
+        } catch {
+            // A malformed escape: leave that parameter out.
+        }
+    }
+    return out;
+}
+
+/** Read a QR code's text as a Playarr link, or null when it is something else. */
+export function parseScannedLink(text: string): ScannedLink | null {
+    // scheme, host (web links only), path, query
+    const m = /^(playarr:\/\/|(https?):\/\/([^/?#]+))([^?#]*)\??([^#]*)/i.exec(text.trim());
+    if (!m) return null;
+    const custom = !m[2];
+    const path = m[4].replace(/\/+$/, "").toLowerCase();
+    const params = queryParams(m[5]);
+    const code = cleanCode(params.code ?? "");
+    if (code.length !== DEVICE_CODE_LENGTH) return null;
+    if (custom && path === "connect") {
+        const server = params.server?.trim();
+        return server ? {kind: "connect", server, code} : null;
+    }
+    if (custom && path === "pair") return {kind: "pair", origin: "", code};
+    if (!custom && path.endsWith("/pair")) return {kind: "pair", origin: `${m[2].toLowerCase()}://${m[3]}`, code};
+    return null;
 }

@@ -12,3 +12,4 @@ export * from "./images.ts";
 export * from "./requests.ts";
 export * from "./server.ts";
 export * from "./watchParty.ts";
+export * from "./devices.ts";

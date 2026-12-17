@@ -1,6 +1,6 @@
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
-import {connectApi, devicesApi} from "../lib/devices.ts";
+import {connectApi, devicesApi} from "@playarr/core";
 
 /** Your signed-in apps and TVs, or everyone's. */
 export function useDevices(all: boolean) {

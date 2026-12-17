@@ -64,6 +64,16 @@ export class ApiError extends Error {
     }
 }
 
+/**
+ * The message of an error response as people should read it. The server puts
+ * its error kind in front (src-actix/http_error.rs: "not found: …"), which
+ * is for logs, not for people.
+ */
+export function errorText(message: string): string {
+    const text = message.replace(/^(an unspecified internal error occurred|bad request|not found|unauthorized|forbidden|service unavailable|upstream error|too many requests): /i, "");
+    return text ? text.charAt(0).toUpperCase() + text.slice(1) : message;
+}
+
 /** Whether an error means the session is gone (not signed in, or the account is disabled). */
 export function isSignedOut(err: unknown): boolean {
     return err instanceof ApiError && (err.status === 401 || err.status === 403);
@@ -96,7 +106,7 @@ async function request<T>(path: string, options: FetchOptions = {}): Promise<T> 
         const error = await response.json().catch(() => ({
             error: `HTTP ${response.status}`,
         }));
-        throw new ApiError(error.error || `Request failed: ${response.status}`, response.status);
+        throw new ApiError(errorText(error.error || `Request failed: ${response.status}`), response.status);
     }
 
     return response.json();

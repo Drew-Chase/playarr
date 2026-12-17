@@ -3,7 +3,7 @@ import {Icon} from "@iconify-icon/react";
 import {useMutation, useQueryClient} from "@tanstack/react-query";
 import qrcode from "qrcode-generator";
 import {useEffect, useMemo, useState} from "react";
-import {type ConnectAddress, connectApi, connectLink, formatCode, isInsecureRemote} from "../../lib/devices.ts";
+import {type ConnectAddress, connectApi, connectLink, formatCode, isInsecureRemote} from "@playarr/core";
 
 /** A QR code as plain SVG squares, on white so phone cameras read it in dark mode too. */
 function QrCode({text, size = 220}: { text: string; size?: number }) {

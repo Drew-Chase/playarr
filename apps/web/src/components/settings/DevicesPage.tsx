@@ -5,7 +5,7 @@ import {useEffect, useState} from "react";
 import {useNavigate} from "react-router-dom";
 import {useAppsSettings, useDevices, useRemoveDevice, useSaveAppsSettings} from "../../hooks/useDevices.ts";
 import ConnectAppDialog from "./ConnectAppDialog.tsx";
-import {type Device, platformIcon, platformName} from "../../lib/devices.ts";
+import {type Device, platformIcon, platformName} from "@playarr/core";
 import {useAuth} from "../../providers/AuthProvider.tsx";
 import {Loading, Problem, SettingsCard, SettingsList} from "./SettingsKit.tsx";
 
