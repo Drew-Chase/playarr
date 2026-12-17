@@ -11,17 +11,10 @@ import {type DownloadItem, hostApi, type HostSample, type QueueItem, serverApi, 
 import {colors, series} from "@playarr/theme";
 import {Button, type ChartSeries, Chip, Icon, LineChart, Readout, Tabs, toast} from "@playarr/ui-native";
 import {Header} from "../src/Header";
+import {formatBytes} from "../src/media";
 import {Empty} from "../src/Page";
 import {NowPlaying} from "../src/NowPlaying";
 import {useCan} from "../src/session";
-
-function bytes(n: number): string {
-    if (!n || n < 0) return "0 B";
-    const units = ["B", "KB", "MB", "GB", "TB"];
-    const i = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
-    const v = n / 1024 ** i;
-    return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
-}
 
 const CLIENTS: Record<string, string> = {sabnzbd: "SABnzbd", nzbget: "NZBGet", qbittorrent: "qBittorrent", transmission: "Transmission"};
 
@@ -186,7 +179,7 @@ function StatusTab() {
                                 <View key={i} className="gap-1">
                                     <View className="flex-row justify-between gap-2">
                                         <Text className="text-foreground text-sm flex-1" numberOfLines={1}>{v.folders.map(f => f.label).join(", ") || "Disk"}</Text>
-                                        <Text className="text-default-500 text-xs">{bytes(v.free)} free{v.total ? ` of ${bytes(v.total)}` : ""}</Text>
+                                        <Text className="text-default-500 text-xs">{formatBytes(v.free)} free{v.total ? ` of ${formatBytes(v.total)}` : ""}</Text>
                                     </View>
                                     {v.total ? <Bar value={used} color={used > 90 ? colors.danger.DEFAULT : colors.primary.DEFAULT}/> : null}
                                 </View>
@@ -207,8 +200,8 @@ function DownloadRow({item}: { item: DownloadItem }) {
     const paused = item.status === "paused";
     const parts = [
         `${Math.round(item.progress)}%`,
-        item.size ? `${bytes(item.downloaded)} of ${bytes(item.size)}` : null,
-        paused ? "Paused" : item.speed ? `${bytes(item.speed)}/s` : item.status,
+        item.size ? `${formatBytes(item.downloaded)} of ${formatBytes(item.size)}` : null,
+        paused ? "Paused" : item.speed ? `${formatBytes(item.speed)}/s` : item.status,
         !paused && item.eta ? `${item.eta} left` : null,
     ].filter(Boolean);
     return (
@@ -262,7 +255,7 @@ function DownloadsTab() {
     ];
     const summary = d ? [
         `${d.queue.length} ${d.queue.length === 1 ? "download" : "downloads"}`,
-        d.paused ? "Paused" : d.total_speed ? `${bytes(d.total_speed)}/s` : null,
+        d.paused ? "Paused" : d.total_speed ? `${formatBytes(d.total_speed)}/s` : null,
     ].filter(Boolean).join(" · ") : null;
 
     return (
@@ -297,7 +290,7 @@ function DownloadsTab() {
                                   color={/fail/i.test(h.status) ? colors.danger.DEFAULT : colors.success.DEFAULT}/>
                             <View className="flex-1">
                                 <Text className="text-foreground text-sm" numberOfLines={1}>{h.name}</Text>
-                                <Text className="text-default-500 text-xs">{[bytes(h.size), h.client_name].join(" · ")}</Text>
+                                <Text className="text-default-500 text-xs">{[formatBytes(h.size), h.client_name].join(" · ")}</Text>
                             </View>
                         </View>
                     ))}</Divided>

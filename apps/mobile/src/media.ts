@@ -45,3 +45,12 @@ export function formatDuration(ms: number | undefined): string | undefined {
 export function itemHref(item: PlexMediaItem) {
     return {pathname: "/item/[id]", params: {id: item.ratingKey}} as const;
 }
+
+/** 1.5 GB, 820 MB… */
+export function formatBytes(n: number): string {
+    if (!n || n < 0) return "0 B";
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    const i = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
+    const v = n / 1024 ** i;
+    return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
+}

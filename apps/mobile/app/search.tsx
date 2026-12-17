@@ -2,6 +2,7 @@
 // (which can be requested). A TMDB title Plex has opens its Plex page.
 import {useEffect, useState} from "react";
 import {ActivityIndicator, Keyboard, ScrollView, Text, View} from "react-native";
+import {useItemMenu} from "../src/item/ItemMenuProvider";
 import {useRouter} from "expo-router";
 import {SafeAreaView} from "react-native-safe-area-context";
 import {Header} from "../src/Header";
@@ -25,6 +26,7 @@ const yearOf = (t: TmdbItem) => (t.release_date || t.first_air_date || "").slice
 
 export default function Search() {
     const router = useRouter();
+    const menu = useItemMenu();
     const [text, setText] = useState("");
     const query = useDebounced(text.trim());
     const plex = useQuery({
@@ -67,7 +69,8 @@ export default function Search() {
                                 <PosterCard title={item.type === "episode" ? item.title : item.title}
                                             subtitle={item.type === "episode" ? `${item.grandparentTitle} · ${subtitleOf(item)}` : subtitleOf(item)}
                                             image={posterOf(item)} progress={progressOf(item)}
-                                            onPress={() => router.push(itemHref(item))}/>
+                                            onPress={() => router.push(itemHref(item))}
+                                            onLongPress={() => menu(item)}/>
                             )}/>
                 ))}
                 {tmdbMovies.length ? (

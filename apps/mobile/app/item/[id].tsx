@@ -11,6 +11,7 @@ import {plexApi, type PlexMediaItem, useAllEpisodes, useChildren, useMetadata, u
 import {colors} from "@playarr/theme";
 import {Button, Icon, Skeleton, toast} from "@playarr/ui-native";
 import {Header} from "../../src/Header";
+import {useItemMenu} from "../../src/item/ItemMenuProvider";
 import {art, formatDuration, progressOf} from "../../src/media";
 import {Empty} from "../../src/Page";
 import {plexTitle, useOnWatchlist} from "../../src/watchlist";
@@ -40,10 +41,11 @@ function metaLine(item: PlexMediaItem): string {
 
 /** An episode in a season's list: still, number and title, length and progress. */
 function EpisodeRow({episode, onPress}: { episode: PlexMediaItem; onPress: () => void }) {
+    const menu = useItemMenu();
     const progress = progressOf(episode);
     const watched = !!episode.viewCount && !episode.viewOffset;
     return (
-        <Pressable onPress={onPress} className="flex-row gap-3 px-4 py-2 active:bg-content1" accessibilityRole="button"
+        <Pressable onPress={onPress} onLongPress={() => menu(episode)} className="flex-row gap-3 px-4 py-2 active:bg-content1" accessibilityRole="button"
                    accessibilityLabel={`Episode ${episode.index}, ${episode.title}`}>
             <View className="w-36 rounded-medium overflow-hidden bg-content2" style={{aspectRatio: 16 / 9}}>
                 {episode.thumb ? <Image source={art(episode.thumb, 320, 180)} className="w-full h-full"/> : null}
@@ -117,6 +119,7 @@ function Cast({item}: { item: PlexMediaItem }) {
 
 export default function ItemScreen() {
     const {id} = useLocalSearchParams<{ id: string }>();
+    const menu = useItemMenu();
     const router = useRouter();
     const qc = useQueryClient();
     const insets = useSafeAreaInsets();
@@ -233,7 +236,7 @@ export default function ItemScreen() {
                 {item ? <Cast item={item}/> : null}
             </ScrollView>
             <View className="absolute left-0 right-0" style={{top: insets.top}}>
-                <Header floating/>
+                <Header floating right={item ? <Button variant="flat" pill icon="mdi:dots-vertical" accessibilityLabel="More" onPress={() => menu(item)}/> : undefined}/>
             </View>
         </View>
     );

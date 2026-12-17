@@ -4,6 +4,7 @@
 // of their kind, with a switch when there is more than one.
 import {type ReactNode, useEffect, useRef, useState} from "react";
 import {ActivityIndicator, FlatList, Pressable, ScrollView, type ScrollViewInstance, Text, useWindowDimensions, View} from "react-native";
+import {useItemMenu} from "./item/ItemMenuProvider";
 import {useRouter} from "expo-router";
 import {SafeAreaView} from "react-native-safe-area-context";
 import {useInfiniteQuery} from "@tanstack/react-query";
@@ -34,6 +35,7 @@ type View_ = "library" | "watchlist";
 
 function Grid({library, sortParam}: { library: string; sortParam: string }) {
     const router = useRouter();
+    const menu = useItemMenu();
     const {width} = useWindowDimensions();
     // Three posters across a phone, more on a tablet
     const columns = Math.max(3, Math.floor((width - 16) / 150));
@@ -60,7 +62,8 @@ function Grid({library, sortParam}: { library: string; sortParam: string }) {
             renderItem={({item}) => (
                 <PosterCard width={cardWidth} title={item.title} subtitle={subtitleOf(item)} image={posterOf(item)}
                             progress={progressOf(item)} watched={!!item.viewCount && !item.viewOffset}
-                            onPress={() => router.push(itemHref(item))}/>
+                            onPress={() => router.push(itemHref(item))}
+                            onLongPress={() => menu(item)}/>
             )}
             onEndReachedThreshold={1.5}
             onEndReached={() => query.hasNextPage && !query.isFetchingNextPage && void query.fetchNextPage()}

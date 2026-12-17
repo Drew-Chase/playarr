@@ -3,6 +3,7 @@
 // the Movies and TV Shows tabs.
 import {useState} from "react";
 import {RefreshControl, ScrollView, Text, View} from "react-native";
+import {useItemMenu} from "../../src/item/ItemMenuProvider";
 import {useRouter} from "expo-router";
 import {SafeAreaView} from "react-native-safe-area-context";
 import {useQueryClient} from "@tanstack/react-query";
@@ -16,8 +17,9 @@ import {useWatchlist} from "../../src/watchlist";
 import {entryImage, entrySubtitle, useOpenEntry} from "../../src/WatchlistGrid";
 
 /** A row of posters, as on the web: an episode shows its show's poster, then the episode's title and number. */
-function ItemRow({title, items, onSeeAll}: { title: string; items: PlexMediaItem[] | undefined; onSeeAll?: () => void }) {
+function ItemRow({title, items, onSeeAll, continueWatching}: { title: string; items: PlexMediaItem[] | undefined; onSeeAll?: () => void; continueWatching?: boolean }) {
     const router = useRouter();
+    const menu = useItemMenu();
     if (!items) {
         return (
             <View className="gap-3 px-4 py-2">
@@ -39,7 +41,8 @@ function ItemRow({title, items, onSeeAll}: { title: string; items: PlexMediaItem
                                     detail={episode ? subtitleOf(item) : undefined}
                                     image={posterOf(item)} progress={progressOf(item)}
                                     watched={!!item.viewCount && !item.viewOffset}
-                                    onPress={() => router.push(itemHref(item))}/>
+                                    onPress={() => router.push(itemHref(item))}
+                                    onLongPress={() => menu(item, {inContinueWatching: continueWatching})}/>
                     );
                 }}/>
     );
@@ -95,7 +98,7 @@ export default function Home() {
                     <Empty title="Can't reach Playarr" text={(libraries.error as Error).message}/>
                 ) : (
                     <>
-                        <ItemRow title="Continue watching" items={continueWatching.data}/>
+                        <ItemRow title="Continue watching" items={continueWatching.data} continueWatching/>
                         <WatchlistRow/>
                         <ItemRow title="Recently added" items={recent.data}/>
                         {libraries.data?.map(l => <LibraryRow key={l.key} library={l}/>)}
