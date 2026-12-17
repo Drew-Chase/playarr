@@ -15,6 +15,7 @@ import {formatBytes} from "../src/media";
 import {Empty} from "../src/Page";
 import {NowPlaying} from "../src/NowPlaying";
 import {useCan} from "../src/session";
+import {Bar, Divided, Section} from "../src/server/ui";
 
 const CLIENTS: Record<string, string> = {sabnzbd: "SABnzbd", nzbget: "NZBGet", qbittorrent: "qBittorrent", transmission: "Transmission"};
 
@@ -28,29 +29,6 @@ function timeLeft(span: string): string {
     return `${Math.max(1, min)} min`;
 }
 
-function Section({title, right, children}: { title: string; right?: ReactNode; children: ReactNode }) {
-    return (
-        <View className="gap-2">
-            <View className="flex-row items-center justify-between px-5 min-h-8">
-                <Text className="text-default-500 text-xs font-semibold uppercase">{title}</Text>
-                {right}
-            </View>
-            <View className="bg-content1 rounded-large overflow-hidden mx-4 border border-divider">{children}</View>
-        </View>
-    );
-}
-
-function Bar({value, color = colors.primary.DEFAULT}: { value: number; color?: string }) {
-    return (
-        <View className="h-1.5 rounded-full bg-default-200 overflow-hidden">
-            <View className="h-full rounded-full" style={{width: `${Math.max(0, Math.min(100, value))}%`, backgroundColor: color}}/>
-        </View>
-    );
-}
-
-function Divided({children}: { children: ReactNode[] }) {
-    return <>{children.map((c, i) => <View key={i} className={i ? "border-t border-divider" : ""}>{c}</View>)}</>;
-}
 
 /* Status ────────────────────────────────────────────────────────────────── */
 

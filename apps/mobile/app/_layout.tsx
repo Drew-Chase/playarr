@@ -54,6 +54,7 @@ function Routes() {
                 <Stack.Screen name="collection/[id]"/>
                 <Stack.Screen name="person/[id]"/>
                 <Stack.Screen name="calendar"/>
+                <Stack.Screen name="status/[section]"/>
                 <Stack.Screen name="search" options={{animation: "fade_from_bottom"}}/>
                 <Stack.Screen name="requests"/>
                 <Stack.Screen name="watchlist"/>
