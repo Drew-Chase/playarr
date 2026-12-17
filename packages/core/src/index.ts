@@ -8,3 +8,4 @@ export * from "./tmdb.ts";
 export * from "./person.ts";
 export * from "./hooks/usePlex.ts";
 export * from "./hooks/useDiscover.ts";
+export * from "./images.ts";
