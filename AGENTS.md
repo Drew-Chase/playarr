@@ -378,6 +378,30 @@ When reasoning about a change or answering a question about impact, work through
   `config.toml`.
 - Never use Python for any tooling or scripts
 
+### Android emulators
+
+Test the apps on emulators that match the most common phones and TVs: Android
+15 or newer, **8 GB of RAM and 4 cores**. The ones in use are `Pixel_9_API_36`
+(phone) and `Playarr_TV` (the `tv_1080p` device), both on API 36 (Android 16).
+If either is missing, create it with the SDK in `~/Android/Sdk`:
+
+```bash
+~/Android/Sdk/cmdline-tools/latest/bin/sdkmanager "system-images;android-36;google_apis;x86_64" "system-images;android-36;android-tv;x86_64"
+~/Android/Sdk/cmdline-tools/latest/bin/avdmanager create avd -n Pixel_9_API_36 -d pixel_9 -k "system-images;android-36;google_apis;x86_64"
+~/Android/Sdk/cmdline-tools/latest/bin/avdmanager create avd -n Playarr_TV -d tv_1080p -k "system-images;android-36;android-tv;x86_64"
+```
+
+Then set `hw.ramSize = 8192M`, `hw.cpu.ncore = 4`, `hw.gpu.enabled = yes` and
+`hw.keyboard = yes` in each AVD's `config.ini`, and start it with
+`~/Android/Sdk/emulator/emulator -avd <name> -no-boot-anim -gpu host`.
+
+The apps run in an Expo dev client: `adb reverse tcp:8081 tcp:8081` and
+`adb reverse tcp:8080 tcp:8080` let the emulator reach Metro and the backend
+as `localhost`. Metro's file watcher can miss edits in this workspace; when a
+change doesn't show up (or a moved file still errors), restart Metro with
+`--clear`. The emulator's camera shows no picture, so test QR scanning on a
+real phone or through a `playarr://` link (`adb shell am start -d …`).
+
 ## Roadmap
 
 The roadmap is the GitHub user project
