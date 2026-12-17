@@ -19,7 +19,8 @@
     "nativewind": "^4.2.0",
     "react": "^19.0.0",
     "react-native": "*",
-    "react-native-css-interop": "^0.2.7"
+    "react-native-css-interop": "^0.2.7",
+    "react-native-svg": "*"
   },
   "devDependencies": {
     "@types/react": "catalog:",
@@ -27,6 +28,7 @@
     "react": "catalog:",
     "react-native": "0.88.2",
     "react-native-css-interop": "0.2.7",
+    "react-native-svg": "15.16.0",
     "typescript": "catalog:"
   }
 }

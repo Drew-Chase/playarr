@@ -63,6 +63,9 @@ export const colors = {
     danger: {DEFAULT: "#f31260", foreground: "#ffffff"} satisfies Swatch,
 } as const;
 
+/** The two lines of a chart (the web's --s1 and --s2 in dark mode). */
+export const series = ["#338ced", "#e76624"] as const;
+
 /** Corner radii in pixels: HeroUI's small, medium and large. */
 export const radius = {small: 8, medium: 12, large: 16, full: 9999} as const;
 

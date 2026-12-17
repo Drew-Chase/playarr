@@ -1,16 +1,18 @@
-// Server: how Playarr and the services it uses are doing, and what is
-// downloading. Status needs dashboard.view, Downloads activity.view; pausing
+// Server: who is watching, how Playarr, its machine and the services it uses
+// are doing, and what is downloading. Now playing and Status need
+// dashboard.view, stopping a stream streams.terminate, Downloads activity.view; pausing
 // needs downloads.manage. The server checks each of them again.
 import {type ReactNode, useState} from "react";
 import {RefreshControl, ScrollView, Text, View} from "react-native";
 import {SafeAreaView} from "react-native-safe-area-context";
 import {useLocalSearchParams} from "expo-router";
-import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
-import {type DownloadItem, hostApi, type QueueItem, serverApi, type ServiceHealth} from "@playarr/core";
-import {colors} from "@playarr/theme";
-import {Button, Chip, Icon, Tabs, toast} from "@playarr/ui-native";
+import {keepPreviousData, useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
+import {type DownloadItem, hostApi, type HostSample, type QueueItem, serverApi, type ServiceHealth} from "@playarr/core";
+import {colors, series} from "@playarr/theme";
+import {Button, type ChartSeries, Chip, Icon, LineChart, Readout, Tabs, toast} from "@playarr/ui-native";
 import {Header} from "../src/Header";
 import {Empty} from "../src/Page";
+import {NowPlaying} from "../src/NowPlaying";
 import {useCan} from "../src/session";
 
 function bytes(n: number): string {
@@ -59,6 +61,46 @@ function Divided({children}: { children: ReactNode[] }) {
 
 /* Status ────────────────────────────────────────────────────────────────── */
 
+const SPANS = [{key: "10", title: "10 min"}, {key: "60", title: "1 hour"}];
+const clock = (t: number) => new Date(t * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
+const mbps = (v: number) => `${v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2)} Mbps`;
+
+function ChartCard({title, times, lines, max, format, tick}: {
+    title: string;
+    times: number[];
+    lines: ChartSeries[];
+    max?: number;
+    format?: (v: number) => string;
+    tick?: (v: number) => string;
+}) {
+    return (
+        <View className="bg-content1 rounded-large mx-4 border border-divider p-4 gap-3">
+            <Text className="text-foreground text-base font-semibold">{title}</Text>
+            <Readout series={lines} format={format}/>
+            <LineChart times={times} series={lines} max={max} format={format} tick={tick} timeLabel={clock}
+                       label={`${title}: ${lines.map(l => l.name).join(" and ")}`}/>
+        </View>
+    );
+}
+
+/** Processor, memory and network over the chosen span, like the web's "Playarr's machine". */
+function MachineCharts({samples}: { samples: HostSample[] }) {
+    const times = samples.map(s => s.at);
+    const pair = (a: number[], b: number[], names = ["Playarr", "Whole machine"]): ChartSeries[] => [
+        {name: names[0], color: series[0], values: a},
+        {name: names[1], color: series[1], values: b},
+    ];
+    const toMbps = (b: number) => (b * 8) / 1e6;
+    return (
+        <View className="gap-3">
+            <ChartCard title="Processor" times={times} max={100} lines={pair(samples.map(s => s.process_cpu), samples.map(s => s.cpu))}/>
+            <ChartCard title="Memory" times={times} max={100} lines={pair(samples.map(s => s.process_memory), samples.map(s => s.memory))}/>
+            <ChartCard title="Network" times={times} format={mbps} tick={v => String(Math.round(v))}
+                       lines={pair(samples.map(s => toMbps(s.received)), samples.map(s => toMbps(s.sent)), ["Received", "Sent"])}/>
+        </View>
+    );
+}
+
 function serviceState(s: ServiceHealth | { enabled: boolean; reachable: boolean | null }): { text: string; color: "success" | "danger" | "default" | "warning" } {
     if ("configured" in s && !s.configured) return {text: "Not set up", color: "default"};
     if ("enabled" in s && !s.enabled) return {text: "Off", color: "default"};
@@ -83,10 +125,15 @@ function ServiceRow({icon, name, detail, state}: { icon: string; name: string; d
 
 function StatusTab() {
     const status = useQuery({queryKey: ["server", "status"], queryFn: serverApi.status, refetchInterval: 15_000});
-    const host = useQuery({queryKey: ["server", "host"], queryFn: () => hostApi.get(5), refetchInterval: 30_000});
+    const [span, setSpan] = useState("10");
+    const host = useQuery({
+        queryKey: ["server", "host", span],
+        queryFn: () => hostApi.get(Number(span)),
+        refetchInterval: span === "10" ? 5000 : 20_000,
+        placeholderData: keepPreviousData,
+    });
     const s = status.data?.services;
     const alerts = host.data?.alerts ?? [];
-    const latest = host.data?.samples.at(-1);
     return (
         <View className="gap-5">
             {alerts.length ? (
@@ -117,23 +164,22 @@ function StatusTab() {
             ) : null}
 
             {host.data ? (
-                <Section title="This machine">
-                    <View className="px-4 py-3 gap-3">
+                <View className="gap-3">
+                    <View className="px-5 gap-1">
+                        <Text className="text-default-500 text-xs font-semibold uppercase">This machine</Text>
                         <Text className="text-default-500 text-xs">
-                            {[host.data.machine.name, host.data.machine.os, status.data ? `Playarr ${status.data.version}` : null].filter(Boolean).join(" · ")}
+                            {[host.data.machine.name, host.data.machine.os, `${host.data.machine.cores} threads`,
+                                status.data ? `Playarr ${status.data.version}` : null].filter(Boolean).join(" · ")}
                         </Text>
-                        {latest ? (
-                            <View className="flex-row gap-4">
-                                <View className="flex-1 gap-1">
-                                    <Text className="text-default-500 text-xs">Processor {Math.round(latest.cpu)}%</Text>
-                                    <Bar value={latest.cpu}/>
-                                </View>
-                                <View className="flex-1 gap-1">
-                                    <Text className="text-default-500 text-xs">Memory {Math.round(latest.memory)}%</Text>
-                                    <Bar value={latest.memory}/>
-                                </View>
-                            </View>
-                        ) : null}
+                    </View>
+                    <View className="px-3"><Tabs tabs={SPANS} selected={span} onChange={setSpan}/></View>
+                    <MachineCharts samples={host.data.samples}/>
+                </View>
+            ) : null}
+
+            {host.data?.volumes.length ? (
+                <Section title="Disks">
+                    <View className="px-4 py-3 gap-3">
                         {host.data.volumes.map((v, i) => {
                             const used = v.total ? 100 - (v.free / v.total) * 100 : 0;
                             return (
@@ -267,7 +313,7 @@ export default function Server() {
     const can = useCan();
     const qc = useQueryClient();
     const tabs = [
-        ...(can("dashboard.view") ? [{key: "status", title: "Status"}] : []),
+        ...(can("dashboard.view") ? [{key: "playing", title: "Now playing"}, {key: "status", title: "Status"}] : []),
         ...(can("activity.view") ? [{key: "downloads", title: "Downloads"}] : []),
     ];
     const {tab: asked} = useLocalSearchParams<{ tab?: string }>();
@@ -277,6 +323,7 @@ export default function Server() {
         setRefreshing(true);
         await Promise.all([
             qc.invalidateQueries({queryKey: ["server"]}),
+            qc.invalidateQueries({queryKey: ["plex", "sessions"]}),
             qc.invalidateQueries({queryKey: ["downloads"]}),
             qc.invalidateQueries({queryKey: ["sonarr", "queue"]}),
             qc.invalidateQueries({queryKey: ["radarr", "queue"]}),
@@ -295,7 +342,7 @@ export default function Server() {
                         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary.DEFAULT}
                                                         colors={[colors.primary.DEFAULT]} progressBackgroundColor={colors.content1}/>}>
                 {!tabs.length ? <Empty title="Nothing to show" text="You don't have access to the server's status."/>
-                    : tab === "downloads" ? <DownloadsTab/> : <StatusTab/>}
+                    : tab === "downloads" ? <DownloadsTab/> : tab === "playing" ? <NowPlaying/> : <StatusTab/>}
             </ScrollView>
         </SafeAreaView>
     );

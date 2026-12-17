@@ -12,3 +12,4 @@ export * from "./Tabs.tsx";
 export * from "./Skeleton.tsx";
 export * from "./Toast.tsx";
 export * from "./media.tsx";
+export * from "./Chart.tsx";
