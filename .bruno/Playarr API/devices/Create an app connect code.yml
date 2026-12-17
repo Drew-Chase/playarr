@@ -1,0 +1,19 @@
+info:
+  name: Create an app connect code
+  type: http
+  seq: 8
+
+http:
+  method: POST
+  url: "{{baseUrl}}/devices/connect"
+  body:
+    type: json
+    data: |-
+      {}
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

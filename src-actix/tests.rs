@@ -96,6 +96,7 @@ macro_rules! test_app {
                 .app_data(usenet)
                 .app_data(backups)
                 .app_data(web::Data::new(crate::devices::Devices::new(crate::db::Db::open_temporary().unwrap())))
+                .app_data(web::Data::new(crate::discovery::Discovery::default()))
                 .app_data(web::Data::new(crate::headers::HeaderIndex::new(config_data.get_ref().clone(), crate::db::Db::open_temporary().unwrap())))
                 .app_data(indexers)
                 .app_data(rss)
@@ -555,6 +556,10 @@ async fn health_answers_without_a_session_or_upstreams() {
     assert_eq!(resp.status(), 200);
     let body: serde_json::Value = test::read_body_json(resp).await;
     assert_eq!(body["status"], "ok");
+    // What apps read to recognize the server and check it is new enough.
+    assert_eq!(body["product"], "playarr");
+    assert_eq!(body["apiLevel"], crate::status_endpoints::API_LEVEL);
+    assert!(body["version"].is_string() && body["name"].is_string());
 }
 
 #[actix_rt::test]
@@ -5658,6 +5663,69 @@ async fn a_tv_is_paired_by_code() {
     assert_eq!(test::call_service(&app, req).await.status(), 200);
     let req = test::TestRequest::get().uri("/api/devices").insert_header(bearer(&token)).to_request();
     assert_eq!(test::call_service(&app, req).await.status(), 401);
+}
+
+#[actix_rt::test]
+async fn an_app_is_connected_from_the_web_ui() {
+    let app = test_app!(mock_config("http://plex.invalid:32400", "admin-token"));
+
+    // Only someone signed in can hand out a code.
+    let req = test::TestRequest::post().uri("/api/devices/connect").to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 401);
+    let req = test::TestRequest::post().uri("/api/devices/connect").cookie(admin_cookie()).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let offer: Value = test::read_body_json(resp).await;
+    let code = offer["code"].as_str().unwrap().to_string();
+    assert_eq!(code.len(), 8);
+    assert!(offer["addresses"].is_array());
+
+    let redeem = |code: &str| {
+        test::TestRequest::post()
+            .uri("/api/devices/connect/redeem")
+            .set_json(json!({ "code": code, "name": "Pixel", "platform": "android" }))
+            .to_request()
+    };
+    assert_eq!(test::call_service(&app, redeem("ZZZZZZZZ")).await.status(), 404);
+
+    // Redeeming needs no sign-in, takes the code typed loosely, and signs the
+    // app in as the person who asked for it.
+    let loose = format!("{}-{}", &code[..4], &code[4..]).to_lowercase();
+    let resp = test::call_service(&app, redeem(&loose)).await;
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+    let token = body["token"].as_str().unwrap().to_string();
+    assert_eq!(body["device"]["userId"], 0);
+    assert_eq!(body["device"]["platform"], "android");
+
+    // The code works once.
+    assert_eq!(test::call_service(&app, redeem(&code)).await.status(), 404);
+
+    let req = test::TestRequest::get().uri("/api/devices").insert_header(bearer(&token)).to_request();
+    let list: Value = test::read_body_json(test::call_service(&app, req).await).await;
+    assert_eq!(list[0]["name"], "Pixel");
+}
+
+#[actix_rt::test]
+async fn connect_codes_are_rate_limited() {
+    let app = test_app!(mock_config("http://plex.invalid:32400", "admin-token"));
+    let mut statuses = Vec::new();
+    for _ in 0..12 {
+        let req = test::TestRequest::post()
+            .uri("/api/devices/connect/redeem")
+            .set_json(json!({ "code": "ZZZZZZZZ" }))
+            .to_request();
+        statuses.push(test::call_service(&app, req).await.status().as_u16());
+    }
+    assert_eq!(statuses[..10], [404; 10]);
+    assert_eq!(statuses[10..], [429; 2]);
+
+    // Five codes waiting per person.
+    for i in 0..6 {
+        let req = test::TestRequest::post().uri("/api/devices/connect").cookie(admin_cookie()).to_request();
+        let status = test::call_service(&app, req).await.status().as_u16();
+        assert_eq!(status, if i < 5 { 200 } else { 429 });
+    }
 }
 
 #[actix_rt::test]

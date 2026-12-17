@@ -13,6 +13,7 @@
 //! signed with the session key, tied to the device and good for a few hours,
 //! sent as `?playarr_token=`. Signing a device out ends its media tokens too.
 
+pub mod connect;
 pub mod pair;
 
 use std::collections::HashMap;
@@ -68,6 +69,7 @@ struct Inner {
     /// Device id → when "last seen" was last written.
     written: DashMap<String, i64>,
     pairs: pair::Pairs,
+    connects: connect::Connects,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -445,6 +447,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
     cfg.service(
         web::scope("/devices")
             .configure(pair::configure)
+            .configure(connect::configure)
             .route("", web::get().to(list))
             .route("/media-token", web::post().to(media_token))
             .route("/{id}", web::delete().to(remove)),

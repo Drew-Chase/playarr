@@ -118,7 +118,12 @@ fn is_public(path: &str) -> bool {
         "/api/health", // container liveness probe
     ];
     // A TV asking to be paired, and waiting for it (`devices/pair.rs`).
-    const PUBLIC_PATHS: &[&str] = &["/api/devices/pair", "/api/devices/pair/status"];
+    const PUBLIC_PATHS: &[&str] = &[
+        "/api/devices/pair",
+        "/api/devices/pair/status",
+        // An app trading a code from the web UI for its token (`devices/connect.rs`).
+        "/api/devices/connect/redeem",
+    ];
     PUBLIC_PREFIXES.iter().any(|p| path.starts_with(p)) || PUBLIC_PATHS.contains(&path)
 }
 

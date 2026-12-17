@@ -35,6 +35,28 @@ pub struct AppConfig {
     /// Playarr's own index of Usenet headers.
     #[serde(default)]
     pub header_index: HeaderIndexConfig,
+    /// How the phone and TV apps find this server.
+    #[serde(default)]
+    pub apps: AppsConfig,
+}
+
+/// How the phone and TV apps find this server.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppsConfig {
+    /// Announce the server on the local network (mDNS, `_playarr._tcp`) so
+    /// apps list it without typing an address.
+    #[serde(default = "default_true")]
+    pub announce: bool,
+    /// The address apps use away from home, such as
+    /// `https://playarr.example.com`; empty when there is none.
+    #[serde(default)]
+    pub public_url: String,
+}
+
+impl Default for AppsConfig {
+    fn default() -> Self {
+        Self { announce: true, public_url: String::new() }
+    }
 }
 
 /// Reading headers from newsgroups and making releases of them.

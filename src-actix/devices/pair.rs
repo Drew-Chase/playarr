@@ -39,7 +39,7 @@ const PER_ADDRESS: u32 = 10;
 const WRONG_CODES: u32 = 10;
 /// Wrong secrets before a code is thrown away.
 const WRONG_SECRETS: u32 = 5;
-const WINDOW: Duration = Duration::from_secs(10 * 60);
+pub(super) const WINDOW: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Default)]
 pub(super) struct Pairs {
@@ -67,14 +67,14 @@ impl Pairing {
     }
 }
 
-fn random_code() -> String {
+pub(super) fn random_code() -> String {
     (0..CODE_LEN)
         .map(|_| ALPHABET[rand::random_range(0..ALPHABET.len())] as char)
         .collect()
 }
 
 /// A code as typed: any case, with or without the dash or spaces.
-fn normalize(code: &str) -> String {
+pub(super) fn normalize(code: &str) -> String {
     code.chars()
         .filter(|c| c.is_ascii_alphanumeric())
         .map(|c| c.to_ascii_uppercase())
@@ -82,7 +82,7 @@ fn normalize(code: &str) -> String {
 }
 
 /// Count one more against `key` in `map`; false when over `limit` this window.
-fn within<K: std::hash::Hash + Eq>(map: &DashMap<K, (u32, Instant)>, key: K, limit: u32) -> bool {
+pub(super) fn within<K: std::hash::Hash + Eq>(map: &DashMap<K, (u32, Instant)>, key: K, limit: u32) -> bool {
     let mut entry = map.entry(key).or_insert((0, Instant::now()));
     if entry.1.elapsed() >= WINDOW {
         *entry = (0, Instant::now());
@@ -98,6 +98,11 @@ fn blocked(map: &DashMap<i64, (u32, Instant)>, user: i64) -> bool {
 }
 
 impl Pairs {
+    /// Whether a code is in use for pairing (connect codes must not clash).
+    pub(super) fn has(&self, code: &str) -> bool {
+        self.codes.contains_key(code)
+    }
+
     fn sweep(&self) {
         self.codes.retain(|_, p| !p.expired());
         self.asked.retain(|_, (_, since)| since.elapsed() < WINDOW);

@@ -56,7 +56,7 @@
         "tags": ["Status"],
         "operationId": "health",
         "summary": "Liveness probe",
-        "description": "Public, and never calls an upstream service. Used by the Docker HEALTHCHECK.",
+        "description": "Public, and never calls an upstream service. Used by the Docker HEALTHCHECK, and by the apps to check an address is a Playarr server they can use.",
         "security": [],
         "responses": {
           "200": {
@@ -65,7 +65,13 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "properties": { "status": { "type": "string", "example": "ok" } }
+                  "properties": {
+                    "status": { "type": "string", "example": "ok" },
+                    "product": { "type": "string", "example": "playarr", "description": "Always playarr; apps use it to tell Playarr from other servers" },
+                    "version": { "type": "string", "example": "2.3.0" },
+                    "apiLevel": { "type": "integer", "example": 1, "description": "Raised when the API changes in a way apps must know about" },
+                    "name": { "type": "string", "description": "The machine's name, shown in apps' server lists" }
+                  }
                 }
               }
             }
@@ -5544,6 +5550,84 @@
             }
           } } } },
           "400": { "$ref": "#/components/responses/BadRequest" }
+        }
+      }
+    },
+    "/devices/connect": {
+      "post": {
+        "tags": ["Devices"],
+        "operationId": "createConnectCode",
+        "summary": "A code for the app to sign in as you",
+        "description": "Signed in. Returns an 8-character one-time code and the addresses an app could reach this server at, for the web UI to show as a QR code (playarr://connect?server=…&code=…). Codes expire after 10 minutes and work once; at most 5 waiting per user (429).",
+        "responses": {
+          "200": { "description": "A new code", "content": { "application/json": { "schema": {
+            "type": "object",
+            "properties": {
+              "code": { "type": "string" },
+              "expiresAt": { "type": "integer", "description": "Unix ms" },
+              "addresses": { "type": "array", "items": { "type": "object", "properties": {
+                "url": { "type": "string", "example": "http://192.168.1.10:3698" },
+                "kind": { "type": "string", "enum": ["lan", "public"] }
+              } } }
+            }
+          } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "429": { "description": "Too many codes waiting", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/devices/connect/redeem": {
+      "post": {
+        "tags": ["Devices"],
+        "operationId": "redeemConnectCode",
+        "summary": "Trade a connect code for a device token (app)",
+        "description": "No session needed. The app sends the code from the QR code (dashes and case don't matter) and gets a device token for the person who made the code. The code works once. 10 wrong codes from one address in 10 minutes give 429.",
+        "security": [],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": {
+          "type": "object",
+          "properties": { "code": { "type": "string" }, "name": { "type": "string" }, "platform": { "type": "string" } },
+          "required": ["code"]
+        } } } },
+        "responses": {
+          "200": { "description": "Signed in", "content": { "application/json": { "schema": {
+            "type": "object",
+            "properties": { "token": { "type": "string", "description": "pd_…, sent as Authorization: Bearer" }, "device": { "$ref": "#/components/schemas/Device" } }
+          } } } },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "description": "Too many wrong codes", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
+    },
+    "/devices/apps-settings": {
+      "get": {
+        "tags": ["Devices"],
+        "operationId": "getAppsSettings",
+        "summary": "How apps find this server",
+        "description": "Signed in.",
+        "responses": {
+          "200": { "description": "The settings", "content": { "application/json": { "schema": { "type": "object", "properties": {
+            "announce": { "type": "boolean", "description": "Announce the server on the local network over mDNS (_playarr._tcp)" },
+            "publicUrl": { "type": "string", "description": "The address for apps away from home, or empty" }
+          } } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      },
+      "put": {
+        "tags": ["Devices"],
+        "operationId": "saveAppsSettings",
+        "summary": "Change how apps find this server",
+        "description": "Needs settings.manage. Saved to config.toml; turning the announcement off stops it at once. publicUrl must be an http(s) address.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "properties": {
+            "announce": { "type": "boolean", "description": "Announce the server on the local network over mDNS (_playarr._tcp)" },
+            "publicUrl": { "type": "string", "description": "The address for apps away from home, or empty" }
+          } } } } },
+        "responses": {
+          "200": { "description": "Saved", "content": { "application/json": { "schema": { "type": "object", "properties": {
+            "announce": { "type": "boolean", "description": "Announce the server on the local network over mDNS (_playarr._tcp)" },
+            "publicUrl": { "type": "string", "description": "The address for apps away from home, or empty" }
+          } } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
         }
       }
     },

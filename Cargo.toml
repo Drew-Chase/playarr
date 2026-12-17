@@ -68,6 +68,8 @@ fs4 = "1.1"
 lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1", "tokio1-rustls", "ring", "webpki-roots"] }
 # 0.39 and later need a newer Rust than the Docker image builds with
 sysinfo = { version = "0.38", default-features = false, features = ["system", "network"] }
+# Announcing the server on the local network for the apps (pure Rust, no async runtime)
+mdns-sd = { version = "0.23", default-features = false, features = ["logging"] }
 tray-icon = { version = "0.26", optional = true }
 tao = { version = "0.37", default-features = false, features = ["rwh_06"], optional = true }
 open = { version = "5", optional = true }

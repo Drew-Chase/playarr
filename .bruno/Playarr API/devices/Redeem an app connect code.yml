@@ -1,0 +1,23 @@
+info:
+  name: Redeem an app connect code
+  type: http
+  seq: 9
+
+http:
+  method: POST
+  url: "{{baseUrl}}/devices/connect/redeem"
+  body:
+    type: json
+    data: |-
+      {
+        "code": "{{connectCode}}",
+        "name": "Pixel 10",
+        "platform": "android"
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

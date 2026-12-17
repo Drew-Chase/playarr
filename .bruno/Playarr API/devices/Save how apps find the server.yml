@@ -1,0 +1,22 @@
+info:
+  name: Save how apps find the server
+  type: http
+  seq: 11
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/devices/apps-settings"
+  body:
+    type: json
+    data: |-
+      {
+        "announce": true,
+        "publicUrl": ""
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

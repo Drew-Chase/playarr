@@ -466,11 +466,28 @@ async fn get_status(
     }))
 }
 
-/// Liveness probe for container healthchecks. Answers without touching any
-/// upstream service, unlike `/api/status`, which pings every configured one.
+/// What apps check before they connect: bumped when the API changes in a way
+/// that an app built for the previous level would break on.
+pub const API_LEVEL: u32 = 1;
+
+/// This server's name for apps to show: the machine's host name.
+pub fn server_name() -> &'static str {
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| sysinfo::System::host_name().unwrap_or_else(|| "Playarr".into()))
+}
+
+/// Liveness probe for container healthchecks, and how apps recognize a Playarr
+/// server. Answers without touching any upstream service, unlike
+/// `/api/status`, which pings every configured one. No sign-in.
 #[get("/health")]
 async fn liveness() -> impl Responder {
-    HttpResponse::Ok().json(json!({ "status": "ok" }))
+    HttpResponse::Ok().json(json!({
+        "status": "ok",
+        "product": "playarr",
+        "version": env!("CARGO_PKG_VERSION"),
+        "apiLevel": API_LEVEL,
+        "name": server_name(),
+    }))
 }
 
 // ---------------------------------------------------------------------------

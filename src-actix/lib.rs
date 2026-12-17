@@ -42,6 +42,7 @@ mod watchlist;
 #[cfg(test)]
 mod tests;
 mod status_endpoints;
+mod discovery;
 #[cfg(feature = "tray")]
 mod tray;
 
@@ -72,7 +73,8 @@ pub fn main() -> Result<()> {
     Ok(())
 }
 
-fn port() -> u16 {
+/// The port Playarr listens on (`PLAYARR_PORT`, 8080 by default).
+pub(crate) fn port() -> u16 {
     std::env::var("PLAYARR_PORT")
         .ok()
         .and_then(|port| port.parse().ok())
@@ -113,6 +115,9 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
         )
     };
     let health_state = web::Data::new(status_endpoints::new_health_state());
+    // Apps find the server on the local network (`[apps] announce`).
+    let discovery = web::Data::new(discovery::Discovery::default());
+    discovery.apply(shared_config.read().map(|c| c.apps.announce).unwrap_or(true));
     let database = db::Db::open(&db::database_path())?;
     let usenet = web::Data::new(usenet::Usenet::new(shared_config.clone(), database.clone()));
     let indexers = web::Data::new(indexers::Indexers::new(shared_config.clone(), database.clone()));
@@ -234,6 +239,7 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
             .app_data(backups.clone())
             .app_data(header_index.clone())
             .app_data(devices.clone())
+            .app_data(discovery.clone())
             .service(
                 web::scope("api")
                     // Every /api route needs a signed session except sign-in, setup and status.
