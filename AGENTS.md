@@ -64,8 +64,10 @@ Key facts:
   `@iconify-icon/react` (`mdi:` icons).
 - **Target platform(s):** the self-hosted binary on Windows, macOS, and Linux,
   plus the Docker image (Alpine, musl, port 3698 via `PLAYARR_PORT`). The UI is
-  a web app served by the backend. Do not factor native mobile apps into
-  analysis, recommendations, or dependency choices.
+  a web app served by the backend, plus the phone app (`apps/mobile`) and the
+  TV app (`apps/android-tv`). The web, phone and TV apps should all do the
+  same things and look alike: a feature added to one needs a roadmap item for
+  the others if it isn't built there at once.
 - **Data / formats / protocols:**
   - Config is TOML at `%APPDATA%/playarr/config.toml` (Windows) or
     `~/.config/playarr/config.toml` (resolved with `dirs::config_dir()`).
