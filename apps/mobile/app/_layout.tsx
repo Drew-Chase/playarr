@@ -50,6 +50,7 @@ function Routes() {
                 <Stack.Screen name="tmdb/[type]/[id]"/>
                 <Stack.Screen name="playlists"/>
                 <Stack.Screen name="playlist/[id]"/>
+                <Stack.Screen name="collection/[id]"/>
                 <Stack.Screen name="search" options={{animation: "fade_from_bottom"}}/>
                 <Stack.Screen name="requests"/>
                 <Stack.Screen name="watchlist"/>
