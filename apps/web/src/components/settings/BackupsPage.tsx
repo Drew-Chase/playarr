@@ -5,7 +5,7 @@ import {useRef, useState} from "react";
 import {toast} from "sonner";
 import {useBackupActions, useBackups} from "../../hooks/useBackups.ts";
 import {api} from "@playarr/core";
-import {type Backup, type BackupKind, type BackupSettings, backupsApi} from "../../lib/backups.ts";
+import {type Backup, type BackupKind, type BackupSettings, backupsApi} from "@playarr/core";
 import {formatFileSize} from "../../lib/utils.ts";
 import {Loading, Problem, SettingsCard, SettingsList} from "./SettingsKit.tsx";
 import {Restarting} from "./UpdatesPage.tsx";

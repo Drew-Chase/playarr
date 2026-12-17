@@ -4,7 +4,7 @@ import {keepPreviousData, useMutation, useQuery, useQueryClient} from "@tanstack
 import {memo, useLayoutEffect, useRef, useState} from "react";
 import {useSearchParams} from "react-router-dom";
 import {toast} from "sonner";
-import {type LogEntry, type LogLevel, logsApi, type LogSource} from "../../lib/logs.ts";
+import {type LogEntry, type LogLevel, logsApi, type LogSource} from "@playarr/core";
 import {formatFileSize} from "../../lib/utils.ts";
 import {useDebounced} from "../media/RuleRow.tsx";
 import {Problem} from "./SettingsKit.tsx";

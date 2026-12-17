@@ -1,4 +1,4 @@
-import {api} from "@playarr/core";
+import {api} from "./api.ts";
 
 export type LogSource = "playarr" | "plex";
 export type LogLevel = "error" | "warn" | "info" | "debug" | "trace";

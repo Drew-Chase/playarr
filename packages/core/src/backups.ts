@@ -1,4 +1,4 @@
-import {api} from "@playarr/core";
+import {api} from "./api.ts";
 
 export type BackupKind = "manual" | "scheduled" | "uploaded" | "pre-restore";
 

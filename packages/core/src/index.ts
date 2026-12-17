@@ -23,3 +23,7 @@ export * from "./smart.ts";
 export * from "./serverSettings.ts";
 export * from "./hooks/useCalendar.ts";
 export * from "./preferences.ts";
+export * from "./logs.ts";
+export * from "./backups.ts";
+export * from "./updates.ts";
+export * from "./tasks.ts";

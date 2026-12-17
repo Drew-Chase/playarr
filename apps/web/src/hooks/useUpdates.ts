@@ -1,5 +1,5 @@
 import {useQuery} from "@tanstack/react-query";
-import {isUpdating, updatesApi} from "../lib/updates.ts";
+import {isUpdating, updatesApi} from "@playarr/core";
 import {useAuth} from "../providers/AuthProvider.tsx";
 
 const HOUR = 3_600_000;

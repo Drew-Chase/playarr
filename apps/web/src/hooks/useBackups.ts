@@ -1,6 +1,6 @@
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
-import {type BackupSettings, backupsApi} from "../lib/backups.ts";
+import {type BackupSettings, backupsApi} from "@playarr/core";
 
 const KEY = ["backups"];
 
