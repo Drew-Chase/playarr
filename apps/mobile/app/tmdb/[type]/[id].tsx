@@ -7,7 +7,7 @@ import {useLocalSearchParams, useRouter} from "expo-router";
 import {LinearGradient} from "expo-linear-gradient";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
-import {requestedMessage, requestsApi, requestTitle, type TmdbCastMember, usePlexTmdbIndex, useTmdbMovieDetail, useTmdbTvDetail} from "@playarr/core";
+import {requestedMessage, requestsApi, requestTitle, type TmdbCastMember, type TmdbTvDetail, usePlexTmdbIndex, useTmdbMovieDetail, useTmdbSeason, useTmdbTvDetail} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Icon, Skeleton, toast} from "@playarr/ui-native";
 import {Header} from "../../../src/Header";
@@ -25,6 +25,7 @@ const STATUS: Record<string, string> = {
 };
 
 function Cast({cast}: { cast: TmdbCastMember[] }) {
+    const router = useRouter();
     if (!cast.length) return null;
     return (
         <View className="gap-2">
@@ -32,19 +33,67 @@ function Cast({cast}: { cast: TmdbCastMember[] }) {
             <FlatList horizontal data={cast.slice(0, 25)} keyExtractor={c => String(c.id)} showsHorizontalScrollIndicator={false}
                       contentContainerClassName="gap-3 px-4"
                       renderItem={({item: c}) => (
-                          <View className="w-20 items-center gap-1">
+                          <Pressable className="w-20 items-center gap-1" accessibilityRole="link" accessibilityLabel={c.name}
+                                     onPress={() => router.push({pathname: "/person/[id]", params: {id: String(c.id)}})}>
                               <View className="w-20 h-20 rounded-full overflow-hidden bg-content2 items-center justify-center">
                                   {c.profile_path ? <Image source={{uri: tmdbArt(c.profile_path, "w342")}} className="w-full h-full"/>
                                       : <Icon icon="mdi:account" size={36} color={colors.default[400]}/>}
                               </View>
                               <Text className="text-foreground text-xs text-center" numberOfLines={2}>{c.name}</Text>
                               {c.character ? <Text className="text-default-500 text-[11px] text-center" numberOfLines={1}>{c.character}</Text> : null}
-                          </View>
+                          </Pressable>
                       )}/>
         </View>
     );
 }
 
+
+/** "YYYY-MM-DD" as a local date, so it doesn't shift a day in some time zones. */
+function localDate(date: string | null): Date | null {
+    if (!date) return null;
+    const [y, m, d] = date.split("-").map(Number);
+    return y && m && d ? new Date(y, m - 1, d) : null;
+}
+
+/** A show's seasons as pills and the chosen season's episodes, as on the web's TMDB season page. */
+function TmdbSeasons({show}: { show: TmdbTvDetail }) {
+    const seasons = show.seasons.filter(s => s.season_number > 0 || show.seasons.length === 1);
+    const [season, setSeason] = useState(seasons[0]?.season_number);
+    const {data, isLoading} = useTmdbSeason(String(show.id), season);
+    if (!seasons.length) return null;
+    const now = new Date();
+    return (
+        <View className="gap-3">
+            <Text className="text-foreground text-lg font-bold px-4">Seasons</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-2 px-4">
+                {seasons.map(s => (
+                    <Button key={s.id} size="sm" pill variant={s.season_number === season ? "solid" : "flat"}
+                            color={s.season_number === season ? "primary" : "default"} onPress={() => setSeason(s.season_number)}>{s.name}</Button>
+                ))}
+            </ScrollView>
+            {isLoading ? <Skeleton width={300} height={80}/> : data?.episodes.map(e => {
+                const aired = localDate(e.air_date);
+                const coming = !aired || aired > now;
+                return (
+                    <View key={e.id} className="flex-row gap-3 px-4">
+                        <View className="w-36 rounded-medium overflow-hidden bg-content2 items-center justify-center" style={{aspectRatio: 16 / 9}}>
+                            {e.still_path ? <Image source={{uri: tmdbArt(e.still_path, "w342")}} className="w-full h-full" style={{opacity: coming ? 0.4 : 1}}/>
+                                : <Icon icon="mdi:television" size={28} color={colors.default[400]}/>}
+                            {coming ? <Text className="absolute text-foreground text-xs font-semibold">Coming soon</Text> : null}
+                        </View>
+                        <View className="flex-1 gap-0.5">
+                            <Text className="text-foreground text-sm font-medium" numberOfLines={2}>{e.episode_number}. {e.name}</Text>
+                            <Text className="text-default-500 text-xs">
+                                {[aired?.toLocaleDateString(undefined, {year: "numeric", month: "short", day: "numeric"}), e.runtime ? `${e.runtime} min` : null].filter(Boolean).join(" · ")}
+                            </Text>
+                            {e.overview ? <Text className="text-default-500 text-xs" numberOfLines={2}>{e.overview}</Text> : null}
+                        </View>
+                    </View>
+                );
+            })}
+        </View>
+    );
+}
 export default function TmdbScreen() {
     const {type, id} = useLocalSearchParams<{ type: "movie" | "tv"; id: string }>();
     const router = useRouter();
@@ -136,6 +185,7 @@ export default function TmdbScreen() {
                         </>
                     )}
                 </View>
+                {tv.data ? <TmdbSeasons show={tv.data}/> : null}
                 {detail ? <Cast cast={detail.credits?.cast ?? []}/> : null}
             </ScrollView>
             <View className="absolute left-0 right-0" style={{top: insets.top}}>

@@ -7,7 +7,7 @@ import {useLocalSearchParams, useRouter} from "expo-router";
 import {LinearGradient} from "expo-linear-gradient";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {useMutation, useQueryClient} from "@tanstack/react-query";
-import {plexApi, type PlexMediaItem, useAllEpisodes, useChildren, useMetadata, useShowOnDeck} from "@playarr/core";
+import {extractTmdbId, plexApi, type PlexMediaItem, useAllEpisodes, useChildren, useMetadata, useShowOnDeck} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Icon, Skeleton, toast} from "@playarr/ui-native";
 import {Header} from "../../src/Header";
@@ -97,21 +97,28 @@ function Seasons({show, initialSeason}: { show: PlexMediaItem; initialSeason?: s
 }
 
 function Cast({item}: { item: PlexMediaItem }) {
+    const router = useRouter();
     if (!item.Role?.length) return null;
+    // Plex has no TMDB ids for people: the person page looks the name up, with this title's credits to tell namesakes apart
+    const tmdb = item.type === "movie" || item.type === "show" ? extractTmdbId(item) : undefined;
+    const person = (name: string) => router.push({
+        pathname: "/person/[id]",
+        params: {id: "lookup", name, ...(tmdb ? {tmdb: String(tmdb), type: item.type === "movie" ? "movie" : "tv"} : {})},
+    });
     return (
         <View className="gap-2">
             <Text className="text-foreground text-lg font-bold px-4">Cast</Text>
             <FlatList horizontal data={item.Role.slice(0, 30)} keyExtractor={(r, i) => `${r.id}-${i}`}
                       showsHorizontalScrollIndicator={false} contentContainerClassName="gap-3 px-4"
                       renderItem={({item: role}) => (
-                          <View className="w-20 items-center gap-1">
+                          <Pressable className="w-20 items-center gap-1" onPress={() => person(role.tag)} accessibilityRole="link" accessibilityLabel={role.tag}>
                               <View className="w-20 h-20 rounded-full overflow-hidden bg-content2 items-center justify-center">
                                   {role.thumb ? <Image source={art(role.thumb, 160, 160)} className="w-full h-full"/>
                                       : <Icon icon="mdi:account" size={36} color={colors.default[400]}/>}
                               </View>
                               <Text className="text-foreground text-xs text-center" numberOfLines={2}>{role.tag}</Text>
                               {role.role ? <Text className="text-default-500 text-[11px] text-center" numberOfLines={1}>{role.role}</Text> : null}
-                          </View>
+                          </Pressable>
                       )}/>
         </View>
     );
