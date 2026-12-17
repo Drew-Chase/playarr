@@ -70,6 +70,7 @@
                     "product": { "type": "string", "example": "playarr", "description": "Always playarr; apps use it to tell Playarr from other servers" },
                     "version": { "type": "string", "example": "2.3.0" },
                     "apiLevel": { "type": "integer", "example": 1, "description": "Raised when the API changes in a way apps must know about" },
+                    "minAppApiLevel": { "type": "integer", "example": 1, "description": "The oldest app API level this server still works with; apps below it ask to be updated" },
                     "name": { "type": "string", "description": "The machine's name, shown in apps' server lists" }
                   }
                 }

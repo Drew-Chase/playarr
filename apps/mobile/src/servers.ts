@@ -10,6 +10,8 @@ interface Health {
     product?: string;
     version?: string;
     apiLevel?: number;
+    /** The oldest app level the server still works with. */
+    minAppApiLevel?: number;
     name?: string;
 }
 
@@ -55,8 +57,13 @@ export async function checkServer(address: string, timeoutMs = 6000): Promise<Se
         clearTimeout(timer);
     }
     if (health.status !== "ok") throw new Error("That address answered, but it isn't Playarr.");
-    if (health.product !== "playarr" || (health.apiLevel ?? 0) < APP_API_LEVEL) {
-        throw new Error("This Playarr is too old for the app. Update it, then try again.");
+    if (health.product !== "playarr") throw new Error("That address answered, but it isn't Playarr.");
+    // Each side says which one to update
+    if ((health.apiLevel ?? 0) < APP_API_LEVEL) {
+        throw new Error("This Playarr is too old for the app. Update Playarr on your server, then try again.");
+    }
+    if ((health.minAppApiLevel ?? 0) > APP_API_LEVEL) {
+        throw new Error("This app is too old for your Playarr. Update the app, then try again.");
     }
     return {url, name: health.name, version: health.version};
 }

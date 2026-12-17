@@ -559,6 +559,7 @@ async fn health_answers_without_a_session_or_upstreams() {
     // What apps read to recognize the server and check it is new enough.
     assert_eq!(body["product"], "playarr");
     assert_eq!(body["apiLevel"], crate::status_endpoints::API_LEVEL);
+    assert_eq!(body["minAppApiLevel"], crate::status_endpoints::MIN_APP_API_LEVEL);
     assert!(body["version"].is_string() && body["name"].is_string());
 }
 

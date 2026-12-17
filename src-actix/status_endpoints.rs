@@ -470,6 +470,11 @@ async fn get_status(
 /// that an app built for the previous level would break on.
 pub const API_LEVEL: u32 = 1;
 
+/// The oldest app API level this server still works with. Apps built for a
+/// lower level tell people to update the app; raise it only when the server
+/// drops something those apps need.
+pub const MIN_APP_API_LEVEL: u32 = 1;
+
 /// This server's name for apps to show: the machine's host name.
 pub fn server_name() -> &'static str {
     static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -486,6 +491,7 @@ async fn liveness() -> impl Responder {
         "product": "playarr",
         "version": env!("CARGO_PKG_VERSION"),
         "apiLevel": API_LEVEL,
+        "minAppApiLevel": MIN_APP_API_LEVEL,
         "name": server_name(),
     }))
 }
