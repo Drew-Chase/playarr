@@ -22,3 +22,4 @@ export * from "./browse.ts";
 export * from "./smart.ts";
 export * from "./serverSettings.ts";
 export * from "./hooks/useCalendar.ts";
+export * from "./preferences.ts";
