@@ -14515,14 +14515,33 @@
             "type": "integer",
             "description": "Total number of active downloads"
           },
-          "items": {
+          "paused": {
+            "type": "boolean",
+            "description": "Every client that has something queued or says it is paused is paused. An idle SABnzbd, NZBGet or built-in downloader that was paused counts, so it can be resumed"
+          },
+          "queue": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/DownloadItem"
             }
+          },
+          "history": {
+            "type": "array",
+            "description": "Recently finished or failed downloads",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": { "type": "string" },
+                "status": { "type": "string" },
+                "size": { "type": "integer" },
+                "completed_at": { "type": ["string", "null"] },
+                "client_name": { "type": "string" },
+                "client_type": { "type": "string" }
+              }
+            }
           }
         },
-        "required": ["total_speed", "queue_size", "items"]
+        "required": ["total_speed", "queue_size", "paused", "queue", "history"]
       },
       "DownloadItem": {
         "type": "object",

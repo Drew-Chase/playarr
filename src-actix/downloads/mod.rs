@@ -77,8 +77,11 @@ pub async fn fetch_all(clients: &[crate::config::models::DownloadClientConfig], 
     let mut any_client = false;
     let mut all_paused = true;
 
+    // A client counts when it has something queued or says it is paused:
+    // SABnzbd, NZBGet and the built-in downloader stay paused with an empty
+    // queue, and that has to show or nobody can resume them
     if let Some(own) = playarr::fetch_downloads(usenet).await {
-        if !own.queue.is_empty() {
+        if !own.queue.is_empty() || own.paused {
             any_client = true;
             all_paused &= own.paused;
         }
@@ -98,7 +101,7 @@ pub async fn fetch_all(clients: &[crate::config::models::DownloadClientConfig], 
                 for item in &mut downloads.history {
                     item.client_name = client_cfg.name.clone();
                 }
-                if !downloads.queue.is_empty() {
+                if !downloads.queue.is_empty() || downloads.paused {
                     any_client = true;
                     if !downloads.paused {
                         all_paused = false;

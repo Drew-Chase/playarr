@@ -1447,6 +1447,38 @@ async fn nzbget_sends_credentials_as_basic_auth() {
     // Dropping the mock server verifies all three RPC calls arrived with basic auth.
 }
 
+#[actix_rt::test]
+async fn a_paused_client_with_nothing_queued_still_shows_as_paused() {
+    let sab = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api"))
+        .and(query_param("mode", "queue"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"queue": {"paused": true, "kbpersec": "0", "slots": []}})))
+        .mount(&sab).await;
+    Mock::given(method("GET"))
+        .and(path("/api"))
+        .and(query_param("mode", "history"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"history": {"slots": []}})))
+        .mount(&sab).await;
+
+    let config = mock_config("http://plex.local:32400", "token");
+    config.write().unwrap().download_clients = vec![DownloadClientConfig {
+        name: "SABnzbd".into(),
+        client_type: DownloadClientType::Sabnzbd,
+        url: sab.uri(),
+        api_key: "key".into(),
+        username: String::new(),
+        password: String::new(),
+        enabled: true,
+    }];
+    let app = test_app!(config);
+
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/downloads").to_request();
+    let body: Value = test::read_body_json(test::call_service(&app, req).await).await;
+    assert_eq!(body["queue_size"], 0);
+    assert_eq!(body["paused"], true, "an empty but paused SABnzbd must be resumable");
+}
+
 // ─── Watch Party ─────────────────────────────────────────────────────────────
 
 #[actix_rt::test]
