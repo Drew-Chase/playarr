@@ -13,3 +13,4 @@ export * from "./requests.ts";
 export * from "./server.ts";
 export * from "./watchParty.ts";
 export * from "./devices.ts";
+export * from "./versions.ts";
