@@ -1,5 +1,6 @@
-import {api} from "@playarr/core";
-import type {TmdbTvDetail} from "@playarr/core";
+// Requests for movies and shows (/api/requests), shared by the web UI and the apps.
+import {api} from "./api.ts";
+import type {TmdbTvDetail} from "./types.ts";
 
 export type RequestStatus = "pending" | "adding" | "approved" | "available" | "denied";
 

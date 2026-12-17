@@ -1,9 +1,14 @@
 // Poster and episode cards and the rows they sit in, as on the web's Home.
 import type {ReactNode} from "react";
-import {FlatList, Image, Text, View} from "react-native";
+import {FlatList, Image, type ImageURISource, Text, View} from "react-native";
 import {colors, radius} from "@playarr/theme";
 import {Focusable} from "./focus.tsx";
 import {Icon} from "./Icon.tsx";
+
+/** An image address, or an address with headers (the apps send their device token). */
+export type ImageInput = string | ImageURISource;
+
+const source = (image: ImageInput): ImageURISource => typeof image === "string" ? {uri: image} : image;
 
 /** Watch progress floating inside the artwork, a few pixels in. */
 function Progress({value}: { value: number }) {
@@ -18,7 +23,7 @@ export interface PosterCardProps {
     title: string;
     subtitle?: string;
     /** Image address; the app adds the server and token. */
-    image?: string;
+    image?: ImageInput;
     /** 0 to 1. */
     progress?: number;
     watched?: boolean;
@@ -32,7 +37,7 @@ export function PosterCard({title, subtitle, image, progress, watched, width = 1
         <Focusable onPress={onPress} rounded={radius.large} accessibilityRole="button" accessibilityLabel={title} style={{width}}>
             <View className="gap-1.5">
                 <View className="bg-content2 rounded-large overflow-hidden" style={{width: width - 6, aspectRatio: 2 / 3}}>
-                    {image ? <Image source={{uri: image}} className="w-full h-full" resizeMode="cover"/> : (
+                    {image ? <Image source={source(image)} className="w-full h-full" resizeMode="cover"/> : (
                         <View className="flex-1 items-center justify-center"><Icon icon="mdi:movie-open-outline" size={32} color={colors.default[400]}/></View>
                     )}
                     {watched ? (
@@ -54,7 +59,7 @@ export interface EpisodeCardProps {
     season: number;
     episode: number;
     title: string;
-    image?: string;
+    image?: ImageInput;
     progress?: number;
     width?: number;
     onPress?: () => void;
@@ -67,7 +72,7 @@ export function EpisodeCard({show, season, episode, title, image, progress, widt
                    accessibilityLabel={`${show}, season ${season} episode ${episode}, ${title}`} style={{width}}>
             <View className="gap-1.5">
                 <View className="bg-content2 rounded-large overflow-hidden" style={{width: width - 6, aspectRatio: 16 / 9}}>
-                    {image ? <Image source={{uri: image}} className="w-full h-full" resizeMode="cover"/> : null}
+                    {image ? <Image source={source(image)} className="w-full h-full" resizeMode="cover"/> : null}
                     <View className="absolute inset-0 items-center justify-center">
                         <View className="w-11 h-11 rounded-full bg-black/50 items-center justify-center">
                             <Icon icon="mdi:play" size={26}/>
