@@ -1,7 +1,7 @@
 import {Button, Checkbox, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Spinner} from "@heroui/react";
 import {useState} from "react";
 import {useArrFileActions, useRenamePreview} from "../../hooks/useArr.ts";
-import {ARR_NAME, type ArrService} from "../../lib/arr.ts";
+import {ARR_NAME, type ArrService} from "@playarr/core";
 import type {RadarrMovie, SonarrSeries} from "@playarr/core";
 import {EmptyState} from "../downloads/DownloadsModal.tsx";
 import {Problem} from "../settings/SettingsKit.tsx";

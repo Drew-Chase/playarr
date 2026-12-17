@@ -2,7 +2,7 @@ import {useState} from "react";
 import {Button, Checkbox, Chip, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Pagination, Spinner} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useArrBlocklist, useUnblock} from "../../hooks/useArr.ts";
-import {ARR_NAME, type ArrService, arrPoster} from "../../lib/arr.ts";
+import {ARR_NAME, type ArrService, arrPoster} from "@playarr/core";
 import type {ArrBlocklistItem} from "@playarr/core";
 
 const PAGE_SIZE = 25;

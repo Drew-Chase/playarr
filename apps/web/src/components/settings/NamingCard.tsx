@@ -2,7 +2,7 @@ import {Button, Popover, PopoverContent, PopoverTrigger} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {keepPreviousData, useQuery} from "@tanstack/react-query";
 import {useDebounce} from "../../hooks/useDebounce.ts";
-import {arrApi, type ArrService} from "../../lib/arr.ts";
+import {arrApi, type ArrService} from "@playarr/core";
 import {humanize} from "./SettingsKit.tsx";
 
 type Json = Record<string, unknown>;

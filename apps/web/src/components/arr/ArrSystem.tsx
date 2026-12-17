@@ -3,7 +3,7 @@ import {Icon} from "@iconify-icon/react";
 import {useState} from "react";
 import {useSearchParams} from "react-router-dom";
 import {useArrBackups, useArrDisks, useArrHealth, useArrLogs, useArrStatus, useArrSystemCommand, useArrTasks, useArrUpdates} from "../../hooks/useArrSystem.ts";
-import {ARR_NAME, arrApi, type ArrService} from "../../lib/arr.ts";
+import {ARR_NAME, arrApi, type ArrService} from "@playarr/core";
 import type {ArrHealthCheck, ArrLogEntry, ArrSystemStatus, ArrUpdate} from "@playarr/core";
 import {formatFileSize} from "../../lib/utils.ts";
 import {EmptyState} from "../downloads/DownloadsModal.tsx";

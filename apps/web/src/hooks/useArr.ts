@@ -1,7 +1,7 @@
 import {keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import type {BandwidthRange, WatchHistoryFilters} from "@playarr/core";
 import {toast} from "sonner";
-import {ARR_NAME, arrApi, type ArrService, type BulkEdit, type FileEdit, type HistoryFilter, type ImportMode, type QueueRemoval, type SeasonPassChange, SEARCH_COMMANDS, type WantedList} from "../lib/arr.ts";
+import {ARR_NAME, arrApi, type ArrService, type BulkEdit, type FileEdit, type HistoryFilter, type ImportMode, type QueueRemoval, type SeasonPassChange, SEARCH_COMMANDS, type WantedList} from "@playarr/core";
 import type {RadarrMovie, SonarrSeries} from "@playarr/core";
 import {type PlexActivity, plexApi} from "@playarr/core";
 

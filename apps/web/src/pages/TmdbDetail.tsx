@@ -12,7 +12,7 @@ import {useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
 import {api} from "@playarr/core";
 import {formatDuration, tmdbImage} from "../lib/utils.ts";
-import {radarrMovieUrl, sonarrSeriesUrl} from "../lib/serviceLinks.ts";
+import {radarrMovieUrl, sonarrSeriesUrl} from "@playarr/core";
 import {useRadarrMovieByTmdb, useServiceUrls, useSonarrSeriesByTmdb, useTmdbMovieDetail, useTmdbTvDetail} from "@playarr/core";
 import {usePlexByTmdb} from "../hooks/usePlexMatch.ts";
 import {useTmdbLogoById} from "../hooks/useTmdbLogo.ts";

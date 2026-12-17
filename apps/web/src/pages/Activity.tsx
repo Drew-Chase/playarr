@@ -31,7 +31,7 @@ import {HistoryList} from "../components/arr/ArrHistory.tsx";
 import {BlocklistList} from "../components/arr/ArrBlocklist.tsx";
 import ManualImportModal from "../components/arr/ManualImportModal.tsx";
 import {useServiceUrls} from "@playarr/core";
-import {ARR_NAME, type ArrService, arrPoster, type WantedList} from "../lib/arr.ts";
+import {ARR_NAME, type ArrService, arrPoster, type WantedList} from "@playarr/core";
 import {formatFileSize, formatTimestamp, plexImage} from "../lib/utils.ts";
 import {useAuth} from "../providers/AuthProvider.tsx";
 import type {ArrQueueItem, PlexNowPlaying, RadarrWantedMovie, SonarrWantedEpisode} from "@playarr/core";

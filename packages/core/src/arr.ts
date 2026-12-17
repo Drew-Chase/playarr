@@ -1,4 +1,4 @@
-import {api} from "@playarr/core";
+import {api} from "./api.ts";
 import type {
     ArrBackup,
     ArrBlocklistItem,
@@ -25,7 +25,7 @@ import type {
     RadarrWantedMovie,
     SonarrSeries,
     SonarrWantedEpisode,
-} from "@playarr/core";
+} from "./types.ts";
 
 export type ArrService = "sonarr" | "radarr";
 export type WantedList = "missing" | "cutoff";

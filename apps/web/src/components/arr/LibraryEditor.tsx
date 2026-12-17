@@ -5,7 +5,7 @@ import {useMemo, useState} from "react";
 import {useSearchParams} from "react-router-dom";
 import {useArrBulk, useArrTags} from "../../hooks/useArr.ts";
 import {useRadarrMovies, useRadarrProfiles, useRadarrRootFolders, useSonarrProfiles, useSonarrRootFolders, useSonarrSeries} from "@playarr/core";
-import {ARR_NAME, type ArrService, type BulkEdit} from "../../lib/arr.ts";
+import {ARR_NAME, type ArrService, type BulkEdit} from "@playarr/core";
 import type {ArrTag, RadarrMovie, SonarrSeries} from "@playarr/core";
 import {formatFileSize} from "../../lib/utils.ts";
 import {EmptyState} from "../downloads/DownloadsModal.tsx";

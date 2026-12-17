@@ -14,3 +14,7 @@ export * from "./server.ts";
 export * from "./watchParty.ts";
 export * from "./devices.ts";
 export * from "./versions.ts";
+export * from "./arr.ts";
+export * from "./optimize.ts";
+export * from "./serviceLinks.ts";
+export * from "./hooks/useItemArr.ts";

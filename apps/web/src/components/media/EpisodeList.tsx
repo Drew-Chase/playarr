@@ -8,7 +8,7 @@ import {useNavigate, useLocation} from "react-router-dom";
 import {AnimatePresence, motion} from "framer-motion";
 import {useChildren} from "@playarr/core";
 import {useSonarrQueue, useSonarrEpisodes, useTmdbSeason, useServiceUrls, useSonarrSeries} from "@playarr/core";
-import {sonarrSeriesUrl} from "../../lib/serviceLinks.ts";
+import {sonarrSeriesUrl} from "@playarr/core";
 import {useDownloads} from "../../hooks/useDownloads.ts";
 import {useQueryClient} from "@tanstack/react-query";
 import {api} from "@playarr/core";

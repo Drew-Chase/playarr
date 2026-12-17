@@ -4,7 +4,7 @@ import {useMutation, useQueries, useQuery, useQueryClient} from "@tanstack/react
 import {useState} from "react";
 import {Link} from "react-router-dom";
 import {toast} from "sonner";
-import {optimizeApi, type OptimizedVersion, type QueuedConversion} from "../../lib/optimize.ts";
+import {optimizeApi, type OptimizedVersion, type QueuedConversion} from "@playarr/core";
 import {formatFileSize, plexThumb} from "../../lib/utils.ts";
 import {Loading, Problem, SettingsCard} from "../settings/SettingsKit.tsx";
 

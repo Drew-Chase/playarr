@@ -1,4 +1,4 @@
-import type {ServiceUrls} from "@playarr/core";
+import type {ServiceUrls} from "./types.ts";
 
 /** Links that open an item in an external service, when that service is configured. */
 export function plexWebUrl(urls: ServiceUrls | undefined, ratingKey: string): string | undefined {

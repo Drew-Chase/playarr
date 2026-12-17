@@ -8,7 +8,7 @@ import {useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
 import {api} from "@playarr/core";
 import {tmdbImage} from "../lib/utils.ts";
-import {sonarrSeriesUrl} from "../lib/serviceLinks.ts";
+import {sonarrSeriesUrl} from "@playarr/core";
 import {useServiceUrls, useSonarrSeriesByTmdb, useTmdbSeason, useTmdbTvDetail} from "@playarr/core";
 import EpisodeList from "../components/media/EpisodeList.tsx";
 import RequestAction from "../components/requests/RequestAction.tsx";

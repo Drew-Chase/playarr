@@ -1,7 +1,7 @@
 import {keepPreviousData, useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
 import {api} from "@playarr/core";
-import {ARR_NAME, arrApi, type ArrService} from "../lib/arr.ts";
+import {ARR_NAME, arrApi, type ArrService} from "@playarr/core";
 import {useAuth} from "../providers/AuthProvider.tsx";
 
 const message = (err: unknown) => err instanceof Error ? err.message : String(err);

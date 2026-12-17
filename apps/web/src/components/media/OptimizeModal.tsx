@@ -3,7 +3,7 @@ import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {useState} from "react";
 import {useNavigate} from "react-router-dom";
 import {toast} from "sonner";
-import {DEVICES, optimizeApi, type Preset, QUALITIES} from "../../lib/optimize.ts";
+import {DEVICES, optimizeApi, type Preset, QUALITIES} from "@playarr/core";
 
 /** Have Plex make smaller or more compatible copies of an item, or of a whole library, ahead of time. */
 export default function OptimizeModal({title, source, section, many, onClose}: {

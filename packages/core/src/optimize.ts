@@ -1,4 +1,4 @@
-import {api} from "@playarr/core";
+import {api} from "./api.ts";
 
 export interface OptimizedVersion {
     id: string;

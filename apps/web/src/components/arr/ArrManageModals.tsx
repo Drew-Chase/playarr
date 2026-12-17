@@ -3,7 +3,7 @@ import {Button, Checkbox, Chip, Input, Modal, ModalBody, ModalContent, ModalFoot
 import {Icon} from "@iconify-icon/react";
 import {useArrMediaEdits, useArrTags} from "../../hooks/useArr.ts";
 import {useRadarrProfiles, useRadarrRootFolders, useSonarrProfiles, useSonarrRootFolders} from "@playarr/core";
-import {ARR_NAME, type ArrService, arrPoster} from "../../lib/arr.ts";
+import {ARR_NAME, type ArrService, arrPoster} from "@playarr/core";
 import {formatFileSize} from "../../lib/utils.ts";
 import type {RadarrMovie, RootFolder, SonarrSeries} from "@playarr/core";
 
