@@ -2,8 +2,8 @@
 // sorts, and a Watchlist tab with the movies or shows you've saved, as on the
 // web's library page. The Movies and TV Shows tabs show it for every library
 // of their kind, with a switch when there is more than one.
-import {useEffect, useState} from "react";
-import {ActivityIndicator, FlatList, Pressable, ScrollView, Text, useWindowDimensions, View} from "react-native";
+import {type ReactNode, useEffect, useRef, useState} from "react";
+import {ActivityIndicator, FlatList, Pressable, ScrollView, type ScrollViewInstance, Text, useWindowDimensions, View} from "react-native";
 import {useRouter} from "expo-router";
 import {SafeAreaView} from "react-native-safe-area-context";
 import {useInfiniteQuery} from "@tanstack/react-query";
@@ -66,6 +66,39 @@ function Grid({library, sortParam}: { library: string; sortParam: string }) {
             onEndReached={() => query.hasNextPage && !query.isFetchingNextPage && void query.fetchNextPage()}
             ListFooterComponent={query.isFetching ? <ActivityIndicator className="py-6" color={colors.primary.DEFAULT}/> : undefined}
         />
+    );
+}
+
+/**
+ * Tabs side by side that a swipe moves between, kept in step with the tab row.
+ * A page is drawn once it has been shown, so an unopened tab loads nothing.
+ */
+function Pager({pages, selected, onChange, children}: {
+    pages: string[];
+    selected: string;
+    onChange: (key: string) => void;
+    children: (key: string) => ReactNode;
+}) {
+    const {width} = useWindowDimensions();
+    const ref = useRef<ScrollViewInstance>(null);
+    const [seen, setSeen] = useState(() => new Set([selected]));
+    const index = Math.max(0, pages.indexOf(selected));
+    useEffect(() => {
+        setSeen(s => s.has(selected) ? s : new Set(s).add(selected));
+        ref.current?.scrollTo({x: index * width, animated: true});
+    }, [selected, index, width]);
+    if (pages.length < 2) return <View className="flex-1">{children(pages[0] ?? selected)}</View>;
+    return (
+        <ScrollView ref={ref} horizontal pagingEnabled showsHorizontalScrollIndicator={false} className="flex-1"
+                    contentOffset={{x: index * width, y: 0}} keyboardShouldPersistTaps="handled"
+                    onMomentumScrollEnd={e => {
+                        const key = pages[Math.round(e.nativeEvent.contentOffset.x / width)];
+                        if (key && key !== selected) onChange(key);
+                    }}>
+            {pages.map(key => (
+                <View key={key} style={{width}} className="flex-1">{seen.has(key) ? children(key) : null}</View>
+            ))}
+        </ScrollView>
     );
 }
 
@@ -135,10 +168,12 @@ export function LibraryView({libraries, title, back, loading, emptyText}: {
             ) : !library ? (
                 <Empty icon={<Icon icon="mdi:folder-off-outline" size={40} color={colors.default[400]}/>}
                        title="No library here" text={emptyText}/>
-            ) : view === "watchlist" ? (
-                <WatchlistGrid mediaType={library.type === "show" ? "tv" : "movie"}/>
             ) : (
-                <Grid key={library.key} library={library.key} sortParam={sortParam}/>
+                <Pager pages={tabs.map(t => t.key)} selected={view} onChange={k => setView(k as View_)}>
+                    {key => key === "watchlist"
+                        ? <WatchlistGrid mediaType={library.type === "show" ? "tv" : "movie"}/>
+                        : <Grid key={library.key} library={library.key} sortParam={sortParam}/>}
+                </Pager>
             )}
             <Sheet isOpen={choosing} onClose={() => setChoosing(false)} title="Sort by">
                 <View>
