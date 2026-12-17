@@ -1,22 +1,62 @@
-import {Text, View} from "react-native";
-import {Button, Card} from "@playarr/ui-native";
+// More: libraries and playlists, then your account and the server.
+import type {ReactNode} from "react";
+import {Pressable, Text, View} from "react-native";
+import {useRouter} from "expo-router";
+import {useLibraries} from "@playarr/core";
+import {colors} from "@playarr/theme";
+import {Button, Card, Icon} from "@playarr/ui-native";
 import {Page} from "../../src/Page";
 import {useSession, useUser} from "../../src/session";
 
+function Row({icon, title, detail, onPress}: { icon: string; title: string; detail?: string; onPress: () => void }) {
+    return (
+        <Pressable onPress={onPress} accessibilityRole="button" className="flex-row items-center gap-3 px-4 py-3 active:bg-content2">
+            <Icon icon={icon} size={22} color={colors.default[500]}/>
+            <Text className="flex-1 text-foreground text-base">{title}</Text>
+            {detail ? <Text className="text-default-500 text-sm">{detail}</Text> : null}
+            <Icon icon="mdi:chevron-right" size={20} color={colors.default[400]}/>
+        </Pressable>
+    );
+}
+
+function Group({title, children}: { title: string; children: ReactNode }) {
+    return (
+        <View className="gap-1">
+            <Text className="text-default-500 text-xs font-semibold uppercase px-5">{title}</Text>
+            <View className="bg-content1 rounded-large overflow-hidden mx-4 border border-divider">{children}</View>
+        </View>
+    );
+}
+
 export default function MoreScreen() {
+    const router = useRouter();
     const user = useUser();
+    const {data: libraries} = useLibraries();
     const {state, signOut, forgetServer} = useSession();
     const server = state.status === "signed-in" ? state.server : null;
     return (
         <Page title="More">
-            <View className="gap-4 px-4">
-                <Card title={user.title} description={server ? `${server.name ?? "Playarr"} · ${server.url}` : undefined}>
-                    <View className="flex-row flex-wrap gap-2">
-                        <Button variant="flat" icon="mdi:logout" onPress={() => void signOut()}>Sign out</Button>
-                        <Button variant="flat" icon="mdi:server-network" onPress={() => void forgetServer()}>Switch server</Button>
-                    </View>
-                </Card>
-                {server?.version ? <Text className="text-default-500 text-xs px-1">Playarr {server.version}</Text> : null}
+            <View className="gap-5">
+                {libraries?.length ? (
+                    <Group title="Libraries">
+                        {libraries.map(l => (
+                            <Row key={l.key} icon={l.type === "show" ? "mdi:television-classic" : "mdi:movie-open"} title={l.title}
+                                 onPress={() => router.push({pathname: "/library/[key]", params: {key: l.key, title: l.title}})}/>
+                        ))}
+                    </Group>
+                ) : null}
+                <Group title="Lists">
+                    <Row icon="mdi:playlist-play" title="Playlists" onPress={() => router.push("/playlists")}/>
+                </Group>
+                <View className="px-4">
+                    <Card title={user.title} description={server ? `${server.name ?? "Playarr"} · ${server.url}` : undefined}>
+                        <View className="flex-row flex-wrap gap-2">
+                            <Button variant="flat" icon="mdi:logout" onPress={() => void signOut()}>Sign out</Button>
+                            <Button variant="flat" icon="mdi:server-network" onPress={() => void forgetServer()}>Switch server</Button>
+                        </View>
+                    </Card>
+                </View>
+                {server?.version ? <Text className="text-default-500 text-xs px-5">Playarr {server.version}</Text> : null}
             </View>
         </Page>
     );

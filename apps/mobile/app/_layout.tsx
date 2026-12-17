@@ -39,6 +39,12 @@ function Routes() {
         <Stack screenOptions={{headerShown: false, contentStyle: {backgroundColor: colors.background}}}>
             <Stack.Protected guard={signedIn}>
                 <Stack.Screen name="(tabs)"/>
+                <Stack.Screen name="library/[key]"/>
+                <Stack.Screen name="item/[id]"/>
+                <Stack.Screen name="tmdb/[type]/[id]"/>
+                <Stack.Screen name="playlists"/>
+                <Stack.Screen name="playlist/[id]"/>
+                <Stack.Screen name="player/[id]" options={{animation: "fade", orientation: "landscape"}}/>
             </Stack.Protected>
             <Stack.Protected guard={state.status === "signed-out"}>
                 <Stack.Screen name="sign-in"/>
