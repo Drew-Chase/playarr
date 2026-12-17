@@ -10,6 +10,8 @@ import {QueryClient, QueryClientProvider} from "@tanstack/react-query";
 import {colors} from "@playarr/theme";
 import {Toaster} from "@playarr/ui-native";
 import {SessionProvider, useSession} from "../src/session";
+import {PartyProvider} from "../src/party";
+import {PartyBanner} from "../src/PartyBanner";
 
 void SplashScreen.preventAutoHideAsync();
 
@@ -48,6 +50,7 @@ function Routes() {
                 <Stack.Screen name="requests"/>
                 <Stack.Screen name="watchlist"/>
                 <Stack.Screen name="server"/>
+                <Stack.Screen name="party"/>
                 <Stack.Screen name="player/[id]" options={{animation: "fade", orientation: "landscape"}}/>
             </Stack.Protected>
             <Stack.Protected guard={state.status === "signed-out"}>
@@ -68,8 +71,11 @@ export default function RootLayout() {
                     <ThemeProvider value={theme}>
                         <SessionProvider>
                             <StatusBar style="light"/>
-                            <Routes/>
-                            <Toaster/>
+                            <PartyProvider>
+                                <Routes/>
+                                <PartyBanner/>
+                                <Toaster/>
+                            </PartyProvider>
                         </SessionProvider>
                     </ThemeProvider>
                 </SafeAreaProvider>

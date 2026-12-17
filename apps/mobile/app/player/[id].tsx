@@ -23,6 +23,7 @@ import {Button, Icon, toast} from "@playarr/ui-native";
 import {useSession, useUser} from "../../src/session";
 import {MarkerButtons, Timeline} from "../../src/player/Clocked";
 import {Panel, type PanelKind, QUALITIES, type Quality} from "../../src/player/Panel";
+import {type SyncState, usePartySync} from "../../src/player/usePartySync";
 
 /** How often Plex hears where playback is, as the web player does. */
 const REPORT_MS = 10_000;
@@ -30,6 +31,27 @@ const REPORT_MS = 10_000;
 const HIDE_MS = 4_000;
 /** How far a double tap or the skip buttons jump. */
 const JUMP_S = 10;
+
+const SYNC: Record<SyncState, { text: string; color: string }> = {
+    in_sync: {text: "In sync", color: colors.primary.DEFAULT},
+    syncing: {text: "Syncing", color: colors.warning.DEFAULT},
+    waiting: {text: "Waiting for others", color: colors.warning.DEFAULT},
+    disconnected: {text: "Reconnecting", color: colors.danger.DEFAULT},
+};
+
+/** Who's watching along and whether this player is with them. */
+function PartyPill({people, state, onPress}: { people: number; state: SyncState; onPress: () => void }) {
+    const s = SYNC[state];
+    return (
+        <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`Watch party, ${people} watching, ${s.text}`}
+                   className="flex-row items-center gap-1.5 rounded-full bg-black/50 px-3 py-1.5 mr-1">
+            <Icon icon="mdi:account-group" size={16} color="white"/>
+            <Text className="text-white text-xs font-semibold">{people}</Text>
+            <View className="w-2 h-2 rounded-full" style={{backgroundColor: s.color}}/>
+            <Text className="text-white/80 text-xs">{s.text}</Text>
+        </Pressable>
+    );
+}
 
 export default function Player() {
     const {id, start} = useLocalSearchParams<{ id: string; start?: string }>();
@@ -68,6 +90,10 @@ export default function Player() {
     const itemLength = (item?.duration ?? 0) / 1000;
     const lengthNow = useCallback(() => (player.duration > 0 ? player.duration : itemLength), [player, itemLength]);
     const duration = lengthNow();
+    // In a watch party the room decides when to play and where
+    const sync = usePartySync({player, id, item, selfId: user.id, length: lengthNow});
+    const syncRef = useRef(sync);
+    syncRef.current = sync;
 
     // Landscape while playing, back to the phone's own way on leaving
     useEffect(() => {
@@ -78,6 +104,7 @@ export default function Player() {
     /** Start the stream at a quality, from a point in milliseconds. */
     const load = useCallback(async (q: Quality, fromMs: number) => {
         startedAt.current = fromMs;
+        syncRef.current.onLoad();
         const original = q === "original";
         const stream = await plexApi.getStreamUrl(id, original ? undefined : q, original, false, {textSubtitles: true});
         setInfo(stream);
@@ -89,7 +116,7 @@ export default function Player() {
             metadata: {title: item?.title, artist: item?.grandparentTitle},
         };
         await player.replaceAsync(source);
-        player.play();
+        if (syncRef.current.mayAutoPlay()) player.play();
     }, [id, server, player, item?.title, item?.grandparentTitle]);
 
     const fail = (e: unknown) => setFailed(e instanceof Error ? e.message : String(e));
@@ -103,7 +130,7 @@ export default function Player() {
     // Start once the item is known (for its resume point)
     useEffect(() => {
         if (!item || !server) return;
-        const from = start != null ? Number(start) : (item.viewOffset ?? 0);
+        const from = syncRef.current.startMs(start != null ? Number(start) : (item.viewOffset ?? 0));
         load("original", from).catch(() => {
             setQuality("1080p");
             return load("1080p", from);
@@ -204,6 +231,8 @@ export default function Player() {
         const sub = player.addListener("playToEnd", () => {
             const length = lengthNow();
             if (!length || player.currentTime < length - 5) return;
+            // In a watch party everyone moves on together, with Next episode
+            if (syncRef.current.inParty) return;
             if (next) playNext();
             else router.back();
         });
@@ -230,7 +259,9 @@ export default function Player() {
     }, [panel]);
 
     const seekTo = useCallback((seconds: number) => {
-        player.currentTime = Math.min(Math.max(0, seconds), Math.max(0, lengthNow() - 1));
+        const to = Math.min(Math.max(0, seconds), Math.max(0, lengthNow() - 1));
+        player.currentTime = to;
+        syncRef.current.seeked(to);
     }, [player, lengthNow]);
 
     // A double tap on the left or right third jumps back or ahead; more taps
@@ -277,6 +308,10 @@ export default function Player() {
         reload(q);
     };
     const pickSpeed = (s: number) => {
+        if (sync.inParty) {
+            toast("The speed follows the watch party");
+            return;
+        }
         setSpeed(s);
         player.playbackRate = s;
     };
@@ -324,6 +359,7 @@ export default function Player() {
                                 {item?.type === "episode" ? <Text className="text-default-300 text-xs" numberOfLines={1}>{item.grandparentTitle} · S{item.parentIndex} E{item.index}</Text> : null}
                                 <Text className="text-white text-base font-semibold" numberOfLines={1}>{item?.title}</Text>
                             </View>
+                            {sync.inParty ? <PartyPill people={sync.people} state={sync.syncState} onPress={() => router.push("/party")}/> : null}
                             {converting ? <Text className="text-default-400 text-xs mr-1">Converting to {converting}</Text> : null}
                             <Button variant="light" pill icon="mdi:subtitles-outline" accessibilityLabel="Audio and subtitles"
                                     isDisabled={!info} onPress={() => setPanel("tracks")}/>
@@ -345,7 +381,10 @@ export default function Player() {
                                     <Pressable accessibilityLabel={isPlaying ? "Pause" : "Play"}
                                                className="w-20 h-20 rounded-full bg-white/15 items-center justify-center active:bg-white/25"
                                                onPress={() => {
-                                                   if (isPlaying) player.pause();
+                                                   if (sync.inParty) {
+                                                       if (isPlaying) sync.pause();
+                                                       else sync.play();
+                                                   } else if (isPlaying) player.pause();
                                                    else player.play();
                                                    keepShown();
                                                }}>
