@@ -4,7 +4,7 @@
 // link opened from the phone's own camera lands here with its server and code.
 import {useEffect, useRef, useState} from "react";
 import {ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View} from "react-native";
-import {useLocalSearchParams} from "expo-router";
+import {router, useLocalSearchParams} from "expo-router";
 import {SafeAreaView} from "react-native-safe-area-context";
 import {colors} from "@playarr/theme";
 import {cleanCode, DEVICE_CODE_LENGTH} from "@playarr/core";
@@ -32,7 +32,7 @@ function NearbyRow({server, busy, onPress}: { server: NearbyServer; busy: boolea
 }
 
 export default function ConnectScreen() {
-    const {chooseServer} = useSession();
+    const {chooseServer, state} = useSession();
     const [scanning, setScanning] = useState(false);
     const link = useLocalSearchParams<{ server?: string; code?: string }>();
     const {connect: connectWithCode, busy: redeeming} = useConnectCode();
@@ -47,10 +47,19 @@ export default function ConnectScreen() {
         connectWithCode(link.server, code).catch(e => toast.error(e instanceof Error ? e.message : String(e)));
     }, [link.server, link.code, connectWithCode]);
 
+    // This screen stays open to signed-out people (for connect links), so the guards
+    // don't move on by themselves once a server is chosen. Go on once the session
+    // says so, so the sign-in guard already lets the screen in
+    const [chosen, setChosen] = useState(false);
+    useEffect(() => {
+        if (chosen && state.status === "signed-out") router.replace("/sign-in");
+    }, [chosen, state.status]);
+    const toSignIn = () => setChosen(true);
     const pick = async (s: NearbyServer) => {
         setPicking(s.url);
         try {
             await chooseServer(await checkServer(s.url));
+            toSignIn();
         } catch (err) {
             toast.error(err instanceof Error ? err.message : String(err));
         } finally {
@@ -67,6 +76,7 @@ export default function ConnectScreen() {
         setError(undefined);
         try {
             await chooseServer(await checkServer(address));
+            toSignIn();
         } catch (err) {
             setError(err instanceof Error ? err.message : String(err));
         } finally {
