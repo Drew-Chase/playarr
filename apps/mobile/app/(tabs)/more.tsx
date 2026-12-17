@@ -6,7 +6,7 @@ import {useLibraries} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Card, Icon} from "@playarr/ui-native";
 import {Page} from "../../src/Page";
-import {useSession, useUser} from "../../src/session";
+import {useCan, useSession, useUser} from "../../src/session";
 
 function Row({icon, title, detail, onPress}: { icon: string; title: string; detail?: string; onPress: () => void }) {
     return (
@@ -31,6 +31,8 @@ function Group({title, children}: { title: string; children: ReactNode }) {
 export default function MoreScreen() {
     const router = useRouter();
     const user = useUser();
+    const can = useCan();
+    const status = can("dashboard.view"), downloads = can("activity.view");
     const {data: libraries} = useLibraries();
     const {state, signOut, forgetServer} = useSession();
     const server = state.status === "signed-in" ? state.server : null;
@@ -50,6 +52,12 @@ export default function MoreScreen() {
                     {user.isGuest ? null : <Row icon="mdi:bookmark-multiple" title="Watchlist" onPress={() => router.push("/watchlist")}/>}
                     <Row icon="mdi:playlist-play" title="Playlists" onPress={() => router.push("/playlists")}/>
                 </Group>
+                {status || downloads ? (
+                    <Group title="Server">
+                        {status ? <Row icon="mdi:heart-pulse" title="Status" onPress={() => router.push({pathname: "/server", params: {tab: "status"}})}/> : null}
+                        {downloads ? <Row icon="mdi:download" title="Downloads" onPress={() => router.push({pathname: "/server", params: {tab: "downloads"}})}/> : null}
+                    </Group>
+                ) : null}
                 <View className="px-4">
                     <Card title={user.title} description={server ? `${server.name ?? "Playarr"} · ${server.url}` : undefined}>
                         <View className="flex-row flex-wrap gap-2">

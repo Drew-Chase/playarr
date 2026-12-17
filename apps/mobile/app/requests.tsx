@@ -6,7 +6,7 @@ import {useRouter} from "expo-router";
 import {SafeAreaView} from "react-native-safe-area-context";
 import {Header} from "../src/Header";
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
-import {api, type DiscoverResults, requestsApi, type TitleRequest, type TmdbItem, usePlexTmdbIndex} from "@playarr/core";
+import {api, type DiscoverResults, requestsApi, type TitleRequest, type TmdbGenreGroup, type TmdbItem, usePlexTmdbIndex} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, HubRow, Icon, PosterCard, Tabs, toast} from "@playarr/ui-native";
 import {tmdbArt} from "../src/media";
@@ -21,23 +21,37 @@ const STATUS: Record<string, { text: string; color: string }> = {
     denied: {text: "Denied", color: colors.danger.DEFAULT},
 };
 
-function DiscoverRow({title, path}: { title: string; path: string }) {
+type Found = { item: TmdbItem; type: "movie" | "tv" };
+
+/** A row of TMDB titles, leaving out the ones already in a library. */
+function TitleRow({title, items}: { title: string; items: Found[] }) {
     const router = useRouter();
     const {data: index} = usePlexTmdbIndex();
-    const {data} = useQuery({queryKey: ["discover", path], queryFn: () => api.get<DiscoverResults>(path), staleTime: 10 * 60_000});
-    const items: { item: TmdbItem; type: "movie" | "tv" }[] = [
-        ...(data?.movies ?? []).map(item => ({item, type: "movie" as const})),
-        ...(data?.tv ?? []).map(item => ({item, type: "tv" as const})),
-    ].filter(({item, type}) => !index?.[type]?.[String(item.id)]);
-    if (!items.length) return null;
+    const missing = items.filter(({item, type}) => !index?.[type]?.[String(item.id)]);
+    if (!missing.length) return null;
     return (
-        <HubRow title={title} items={items} keyOf={({item, type}) => `${type}${item.id}`}
+        <HubRow title={title} items={missing} keyOf={({item, type}) => `${type}${item.id}`}
                 renderItem={({item, type}) => (
                     <PosterCard title={item.title ?? item.name ?? ""} subtitle={(item.release_date || item.first_air_date || "").slice(0, 4)}
                                 image={tmdbArt(item.poster_path)}
                                 onPress={() => router.push({pathname: "/tmdb/[type]/[id]", params: {type, id: String(item.id)}})}/>
                 )}/>
     );
+}
+
+function DiscoverRow({title, path}: { title: string; path: string }) {
+    const {data} = useQuery({queryKey: ["discover", path], queryFn: () => api.get<DiscoverResults>(path), staleTime: 10 * 60_000});
+    const items: Found[] = [
+        ...(data?.movies ?? []).map(item => ({item, type: "movie" as const})),
+        ...(data?.tv ?? []).map(item => ({item, type: "tv" as const})),
+    ];
+    return <TitleRow title={title} items={items}/>;
+}
+
+/** Popular movies in a few genres, one row each, as on the web's Home. */
+function GenreRows() {
+    const {data} = useQuery({queryKey: ["discover", "/discover/by-genre"], queryFn: () => api.get<TmdbGenreGroup[]>("/discover/by-genre"), staleTime: 30 * 60_000});
+    return <>{(data ?? []).map(g => <TitleRow key={g.genre_id} title={g.genre} items={g.items.map(item => ({item, type: "movie" as const}))}/>)}</>;
 }
 
 function RequestRow({request, manage}: { request: TitleRequest; manage?: boolean }) {
@@ -110,6 +124,7 @@ export default function Requests() {
                         <DiscoverRow title="Trending" path="/discover/trending"/>
                         <DiscoverRow title="Coming soon" path="/discover/upcoming"/>
                         <DiscoverRow title="Just released" path="/discover/recent"/>
+                        <GenreRows/>
                         <Text className="text-default-500 text-xs px-4">Only titles that aren't in your libraries. Search finds anything else.</Text>
                     </>
                 ) : null}
