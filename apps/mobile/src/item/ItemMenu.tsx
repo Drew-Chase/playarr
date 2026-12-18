@@ -14,6 +14,7 @@ import {art, subtitleOf} from "../media";
 import {useCan, useUser} from "../session";
 import {plexTitle, useOnWatchlist} from "../watchlist";
 import {usePlayActions} from "../player/queue";
+import {useOpenIndexerSearch} from "../server/downloader/link";
 import {
     AdvancedSheet, ArrDeleteSheet, ArrEditSheet, CollectionSheet, DeleteSheet, EditSheet, FilesSheet, HistorySheet, InfoSheet,
     MatchSheet, OptimizeSheet, PlaylistSheet, ReleasesSheet, RenameSheet, SubtitlesSheet, VersionsSheet,
@@ -95,6 +96,7 @@ function Menu({item, onClose, onDialog, inContinueWatching}: {
     const {data: urls} = useServiceUrls();
     const plexUrl = plexWebUrl(urls, item.ratingKey);
     const playback = usePlayActions(item);
+    const openIndexerSearch = useOpenIndexerSearch();
     const playable = ["movie", "episode", "show", "season"].includes(item.type);
 
     const isTitle = item.type === "movie" || item.type === "show";
@@ -152,6 +154,10 @@ function Menu({item, onClose, onDialog, inContinueWatching}: {
                 void playback.shuffle?.();
             }),
         ]],
+        ["Indexers", [can("indexers.search") && action("indexer-search", "Search indexers", "mdi:database-search-outline", () => {
+            onClose();
+            openIndexerSearch(item);
+        })]],
         [service, (arr || isLoading) && [
             manages && (search || isLoading) && action("auto-search", "Auto search", "mdi:magnify",
                 () => run(async () => {
