@@ -32,6 +32,23 @@ export interface PartyLink {
 /** How long the player may wait for data before the room is told (ms). */
 const BUFFERING_AFTER_MS = 1000;
 
+/**
+ * Data held past the playhead that means the player isn't starved (seconds).
+ * ExoPlayer starts again after rebuffering with 5 s in hand, so more than
+ * that is enough.
+ */
+const AHEAD_S = 6;
+
+/**
+ * Whether the player is really waiting for data. expo-video can leave its
+ * status at "loading" while it is paused with plenty buffered (after a jump
+ * made while paused, say): trusting that alone, two people in a party each
+ * waited for the other for good.
+ */
+export function starved(player: VideoPlayer): boolean {
+    return player.status === "loading" && !(player.bufferedPosition - player.currentTime >= AHEAD_S);
+}
+
 export interface PartySync {
     inParty: boolean;
     isHost: boolean;
@@ -93,6 +110,8 @@ export function usePartySync({party, player, id, version, versionNamed, startMs,
     /** A jump made to follow the room, which isn't buffering to report. */
     const syncSeekUntil = useRef(0);
     const bufferingIds = useRef<number[]>([]);
+    /** What this player installed in playerStatusRef, so unmounting removes only its own. */
+    const statusRef = useRef<(() => ClientStatus) | null>(null);
     const [syncState, setSyncState] = useState<SyncState>("syncing");
     const syncStateRef = useRef(syncState);
     const showState = (s: SyncState) => {
@@ -108,7 +127,11 @@ export function usePartySync({party, player, id, version, versionNamed, startMs,
 
     const applySync = useCallback(() => {
         const othersBuffering = bufferingIds.current.some(u => u !== selfId);
-        if (othersBuffering) {
+        // Loaded here, but the room still waits for someone else to load
+        // (often a person who hasn't opened the player yet): say so, as the
+        // web's "Waiting for everyone to load" does, rather than "In sync"
+        const othersLoading = loaded.current && partyRef.current?.playbackRef.current?.status === "loading";
+        if (othersBuffering || othersLoading) {
             if (player.playing) player.pause();
             showState("waiting");
             return;
@@ -121,7 +144,7 @@ export function usePartySync({party, player, id, version, versionNamed, startMs,
 
         // Still fetching data (often after a jump): another jump would only
         // start the wait over. If it lasts, the room hears we're buffering.
-        if (player.status === "loading" && loaded.current) {
+        if (starved(player) && loaded.current) {
             if (!r.playing && player.playing) player.pause();
             showState("syncing");
             return;
@@ -196,7 +219,9 @@ export function usePartySync({party, player, id, version, versionNamed, startMs,
         wp.onPlayerEvent.current = handle;
         // Report this player's state in keepalive pings so the server can
         // recover a lost ready, buffering or buffering_end
-        wp.playerStatusRef.current = () => ({media_id: idRef.current, buffering: buffering.current, loaded: loaded.current});
+        const status = () => ({media_id: idRef.current, buffering: buffering.current, loaded: loaded.current});
+        wp.playerStatusRef.current = status;
+        statusRef.current = status;
         return () => {
             if (wp.onPlayerEvent.current === handle) wp.onPlayerEvent.current = null;
         };
@@ -253,7 +278,7 @@ export function usePartySync({party, player, id, version, versionNamed, startMs,
                     const wait = Math.max(BUFFERING_AFTER_MS, syncSeekUntil.current - Date.now());
                     bufferingTimer.current = setTimeout(() => {
                         bufferingTimer.current = null;
-                        if (buffering.current || player.status !== "loading") return;
+                        if (buffering.current || !starved(player)) return;
                         buffering.current = true;
                         partyRef.current?.sendBuffering();
                     }, wait);
@@ -281,6 +306,11 @@ export function usePartySync({party, player, id, version, versionNamed, startMs,
     useEffect(() => {
         const sub = player.addListener("timeUpdate", e => {
             lastTime.current = e.currentTime;
+            // Data came back without a "readyToPlay": the room stops waiting on this player
+            if (buffering.current && !starved(player)) {
+                buffering.current = false;
+                partyRef.current?.sendBufferingEnd();
+            }
         });
         return () => sub.remove();
     }, [player]);
@@ -288,10 +318,20 @@ export function usePartySync({party, player, id, version, versionNamed, startMs,
         const wp = partyRef.current;
         if (!wp) return;
         const p = wp.playbackRef.current;
-        if (wp.room && p?.media_id === idRef.current && p.status === "watching" && lastTime.current > 0) {
+        // Gone while waiting for data: nobody should wait for this player now.
+        // Pings stop carrying its state, so the server would never hear it.
+        const wasBuffering = buffering.current;
+        if (wp.room && wasBuffering) {
+            buffering.current = false;
+            wp.sendBufferingEnd();
+        }
+        // The room waiting on this player resumes at that buffering_end: the pause comes after it
+        const playing = p?.status === "watching" || (wasBuffering && p?.status === "buffering");
+        if (wp.room && p?.media_id === idRef.current && playing && lastTime.current > 0) {
             wp.sendPause(Math.floor(lastTime.current * 1000));
         }
-        wp.playerStatusRef.current = null;
+        // Not the reporter of a player that replaced this one and mounted first
+        if (wp.playerStatusRef.current === statusRef.current) wp.playerStatusRef.current = null;
     }, []);
 
     return {

@@ -9,7 +9,7 @@ import {
     errorText, findVersion, plexApi, type PlexMediaItem, type PlexStream, type StreamInfo, useIntroDb, useMetadata, versionId,
 } from "@playarr/core";
 import {creditsStart, skipSegments, type SkipSegment} from "./markers";
-import {usePartySync, type PartyLink, type PartySync} from "./partySync";
+import {starved, usePartySync, type PartyLink, type PartySync} from "./partySync";
 import {capQuality, deviceProfile, type DeviceProfile, FALLBACK_QUALITY, playDecision, type PlayDecision, qualitiesFor, type Quality, QUALITIES, startQuality} from "./profile";
 import {type Progress, useProgress} from "./progress";
 import type {Queue} from "./queue";
@@ -21,8 +21,37 @@ import {type Neighbours, useNeighbours} from "./upNext";
 const PING_MS = 30_000;
 /** Failed streams tried again by themselves before the viewer is asked. */
 const MAX_RETRIES = 3;
-/** Failures further apart than this start the count again (ms). */
-const RETRY_WINDOW_MS = 60_000;
+/**
+ * A transcode that has played, then waits for data this long without moving,
+ * counts as failed and is asked for again (ms): a transcode Plex dropped after
+ * a seek, or a connection that came back, otherwise leave the player loading
+ * for good.
+ */
+const STALL_MS = 15_000;
+/**
+ * The same for a transcode still starting (ms). Plex can take long to make the
+ * first segment (tone mapping, burned-in subtitles, a slow server), and each
+ * retry starts that over, so only a start that clearly never comes counts.
+ */
+const START_STALL_MS = 60_000;
+/**
+ * Asking the server for a stream fails after this long (ms). Fetch has no
+ * limit of its own, so a server that takes the connection and never answers
+ * would leave the player loading, with no new try, for good.
+ */
+const REQUEST_MS = 45_000;
+
+/** The promise, or a failure once `ms` pass first. */
+function within<T>(promise: Promise<T>, ms: number): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("The server didn't answer. Check the connection to it.")), ms);
+        promise.then(
+            v => { clearTimeout(timer); resolve(v); },
+            e => { clearTimeout(timer); reject(e); },
+        );
+    });
+}
+
 /** The last ending this close to the length counts as the end (seconds). */
 const END_SLACK_S = 5;
 
@@ -247,6 +276,8 @@ export function usePlayback(player: VideoPlayer, options: PlaybackOptions): Play
             readyAt.current ??= e.currentTime;
             if (e.currentTime - readyAt.current > 3) {
                 ready.current = true;
+                // It plays again: failures before this don't add up with later ones
+                failures.current = [];
                 if (qualityRef.current === "original" && infoRef.current?.type !== "hls") originalPlayed.current = true;
             }
         });
@@ -267,11 +298,11 @@ export function usePlayback(player: VideoPlayer, options: PlaybackOptions): Play
         readyAt.current = null;
         pendingStart.current = fromMs;
         try {
-            const stream = await requestStream(id, q, decisionRef.current, version);
+            const stream = await within(requestStream(id, q, decisionRef.current, version), REQUEST_MS);
             if (n !== loads.current) return;
             setInfo(stream);
             setInfoQuality(q);
-            const source = await streamSource(server, stream, item);
+            const source = await within(streamSource(server, stream, item), REQUEST_MS);
             if (n !== loads.current) return;
             playWhenReady.current = syncRef.current.mayAutoPlay();
             // From here the player's events are the new stream's: until now
@@ -298,21 +329,23 @@ export function usePlayback(player: VideoPlayer, options: PlaybackOptions): Play
      * transcode; a transcode (a dropped connection, a session Plex ended) is
      * asked for again, a few times, before the viewer is told.
      */
-    const onFailure = useCallback((message: string) => {
+    const onFailure = useCallback((message: string, stalled = false) => {
         if (!alive.current) return;
         const from = here();
         // Until the stream is back, this is where the viewer is: a report or a
         // reload while waiting mustn't take a failed player's position (often 0)
         pendingStart.current = from;
-        if (qualityRef.current === "original" && !ready.current && !originalPlayed.current) {
+        // A stall is the connection or the transcoder, not this device's
+        // decoder, so it never gives up on the original
+        if (!stalled && qualityRef.current === "original" && !ready.current && !originalPlayed.current) {
             const fallback = capQuality(FALLBACK_QUALITY, maxHeightRef.current);
             setQuality(fallback);
             qualityRef.current = fallback;
             void load(fallback, from);
             return;
         }
-        const at = Date.now();
-        failures.current = [...failures.current.filter(t => at - t < RETRY_WINDOW_MS), at];
+        // Counted since it last played (the timeUpdate listener clears them)
+        failures.current = [...failures.current, Date.now()];
         if (failures.current.length > MAX_RETRIES) {
             failures.current = [];
             setFailed(message);
@@ -339,6 +372,35 @@ export function usePlayback(player: VideoPlayer, options: PlaybackOptions): Play
             loads.current++;
         };
     }, []);
+
+    // Stuck loading: ExoPlayer can wait on a segment that never comes (the
+    // network came back, Plex ended the transcode after a seek) without an
+    // error, and in a watch party everyone else waits with it. It counts as a
+    // failure, so it is tried again and the viewer is told if that fails too.
+    // Only transcodes (HLS): on Android a rebuffer reports nothing buffered,
+    // so a direct-play file over a slow link would look stuck while data still
+    // arrives; ExoPlayer reports a file that really fails as an error.
+    useEffect(() => {
+        let since: number | null = null;
+        let at = -1;
+        const timer = setInterval(() => {
+            const t = player.currentTime;
+            const waiting = starved(player) && infoRef.current?.type === "hls"
+                && sourceLoad.current === loads.current && !retryTimer.current;
+            if (!waiting || t !== at) {
+                since = waiting ? Date.now() : null;
+                at = t;
+                return;
+            }
+            // Not played since this load: still starting, which may be slow
+            const limit = readyAt.current == null ? START_STALL_MS : STALL_MS;
+            if (since != null && Date.now() - since > limit) {
+                since = null;
+                onFailureRef.current("The video stopped loading. Check the connection to the server.", true);
+            }
+        }, 1000);
+        return () => clearInterval(timer);
+    }, [player]);
 
     /** Load again where we are, for a new quality or new tracks. */
     const reload = useCallback((q: Quality) => {
