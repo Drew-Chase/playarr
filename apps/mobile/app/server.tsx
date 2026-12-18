@@ -11,10 +11,9 @@ import {type DownloadItem, hostApi, type HostSample, type QueueItem, serverApi, 
 import {colors, series} from "@playarr/theme";
 import {Button, type ChartSeries, Chip, Icon, LineChart, Readout, Tabs, toast} from "@playarr/ui-native";
 import {Header} from "../src/Header";
-import {formatBytes} from "../src/media";
+import {formatBytes, useCan} from "@playarr/app-native";
 import {Empty} from "../src/Page";
 import {NowPlaying} from "../src/NowPlaying";
-import {useCan} from "../src/session";
 import {Bar, Divided, Section} from "../src/server/ui";
 
 const CLIENTS: Record<string, string> = {sabnzbd: "SABnzbd", nzbget: "NZBGet", qbittorrent: "qBittorrent", transmission: "Transmission"};

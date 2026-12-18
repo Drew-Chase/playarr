@@ -9,7 +9,7 @@ import {connectApi, type Device, devicesApi, platformIcon, platformName} from "@
 import {colors} from "@playarr/theme";
 import {Button, Chip, Icon, Input, toast} from "@playarr/ui-native";
 import {Scanner} from "../../Scanner";
-import {useCan, useSession} from "../../session";
+import {useCan, useSession} from "@playarr/app-native";
 import {ago, Divided, Section} from "../../server/ui";
 import {errorText, Loading, Note, Screen, SwitchRow} from "./kit";
 

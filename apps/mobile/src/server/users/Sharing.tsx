@@ -7,7 +7,8 @@ import {colors} from "@playarr/theme";
 import {Button, Icon, Input, Sheet, Tabs} from "@playarr/ui-native";
 import {Divided, Line, Section} from "../ui";
 import {Body, Check, Choices, Toggle} from "./kit";
-import {confirm, useCancelInvite, useInviteUser, useStopSharing, useUpdateShare} from "./hooks";
+import {confirm} from "./confirm";
+import {useCancelInvite, useInviteUser, useStopSharing, useUpdateShare} from "@playarr/app-native";
 
 const LIBRARY_ICON: Record<string, string> = {movie: "mdi:movie-outline", show: "mdi:television"};
 

@@ -13,10 +13,8 @@ import {Button, Icon, ScrollRow, type ScrollRowHandle, Skeleton, toast} from "@p
 import {Header} from "../../src/Header";
 import {useItemMenu} from "../../src/item/ItemMenuProvider";
 import {neighbours, SwipeBetween} from "../../src/item/SwipeBetween";
-import {art, formatDuration, progressOf} from "../../src/media";
+import {art, formatDuration, plexTitle, progressOf, useOnWatchlist, useParty} from "@playarr/app-native";
 import {Empty} from "../../src/Page";
-import {useParty} from "../../src/party";
-import {plexTitle, useOnWatchlist} from "../../src/watchlist";
 
 /** "1:02:03" or "12:34". */
 function clock(ms: number): string {

@@ -14,9 +14,8 @@ import {colors, radius} from "@playarr/theme";
 import {Button, HubRow, Icon, Input, PosterCard, ScrollRow, Tabs, toast} from "@playarr/ui-native";
 import {useItemMenu} from "../item/ItemMenuProvider";
 import {MatchSheet} from "../item/dialogs";
-import {art, formatBytes, formatDuration, itemHref, posterOf, progressOf, subtitleOf} from "../media";
+import {art, formatBytes, formatDuration, itemHref, posterOf, progressOf, subtitleOf, useCan} from "@playarr/app-native";
 import {Empty} from "../Page";
-import {useCan} from "../session";
 
 const Loading = () => <ActivityIndicator className="py-16" color={colors.primary.DEFAULT}/>;
 

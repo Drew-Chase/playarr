@@ -1,19 +1,11 @@
 // The Users group's data: the same queries and cache keys as the web's
-// hooks/useUsers.ts, with toasts from @playarr/ui-native.
+// hooks/useUsers.ts, with toasts from @playarr/ui-native. Each app asks
+// before a change in its own way (the phone's confirm in src/server/users).
 import {useInfiniteQuery, useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
-import {Alert} from "react-native";
 import {type RoleInput, type ShareRestrictions, sharesApi, type UserUpdate, usersApi} from "@playarr/core";
 import {toast} from "@playarr/ui-native";
 
 const errorText = (e: unknown) => e instanceof Error ? e.message : String(e);
-
-/** Ask before doing something that can't be taken back or that changes who may do what. */
-export function confirm(title: string, message: string, action: string, onConfirm: () => void) {
-    Alert.alert(title, message, [
-        {text: "Cancel", style: "cancel"},
-        {text: action, style: "destructive", onPress: onConfirm},
-    ]);
-}
 
 export const useUsers = () => useQuery({queryKey: ["users", "list"], queryFn: usersApi.list});
 export const useRoles = () => useQuery({queryKey: ["users", "roles"], queryFn: usersApi.roles});

@@ -7,17 +7,9 @@ import {colors} from "@playarr/theme";
 import {Button, Card, Icon} from "@playarr/ui-native";
 import {Page} from "../../src/Page";
 import {Scanner} from "../../src/Scanner";
-import {useCan, useSession, useUser} from "../../src/session";
-import type {AppSection} from "../../src/sections";
+import {type AppSection, groupSections, sectionAllowed, useCan, useSession, useUser} from "@playarr/app-native";
 import {SERVER_SECTIONS} from "../../src/server/sections";
 import {SETTINGS_SECTIONS} from "../../src/settings/sections";
-
-/** Sections by their group, in the order the groups first appear. */
-function groups(sections: AppSection[]): [string, AppSection[]][] {
-    const out = new Map<string, AppSection[]>();
-    for (const s of sections) out.set(s.group, [...out.get(s.group) ?? [], s]);
-    return [...out];
-}
 
 function Row({icon, title, detail, onPress}: { icon: string; title: string; detail?: string; onPress: () => void }) {
     return (
@@ -45,7 +37,7 @@ export default function MoreScreen() {
     const user = useUser();
     const can = useCan();
     const status = can("dashboard.view"), downloads = can("activity.view");
-    const allowed = (s: AppSection) => s.permission === null || can(s.permission);
+    const allowed = (s: AppSection) => sectionAllowed(s, can);
     const {data: libraries} = useLibraries();
     const {state, signOut, forgetServer} = useSession();
     const server = state.status === "signed-in" ? state.server : null;
@@ -75,13 +67,13 @@ export default function MoreScreen() {
                         {downloads ? <Row icon="mdi:download" title="Downloads" onPress={() => router.push({pathname: "/server", params: {tab: "downloads"}})}/> : null}
                     </Group>
                 ) : null}
-                {groups(SERVER_SECTIONS.filter(allowed)).map(([group, list]) => (
+                {groupSections(SERVER_SECTIONS.filter(allowed)).map(([group, list]) => (
                     <Group key={`server-${group}`} title={group}>
                         {list.map(s => <Row key={s.key} icon={s.icon} title={s.title}
                                             onPress={() => router.push({pathname: "/status/[section]", params: {section: s.key}})}/>)}
                     </Group>
                 ))}
-                {groups(SETTINGS_SECTIONS.filter(allowed)).map(([group, list]) => (
+                {groupSections(SETTINGS_SECTIONS.filter(allowed)).map(([group, list]) => (
                     <Group key={`settings-${group}`} title={group}>
                         {list.map(s => <Row key={s.key} icon={s.icon} title={s.title}
                                             onPress={() => router.push({pathname: "/settings/[section]", params: {section: s.key}})}/>)}

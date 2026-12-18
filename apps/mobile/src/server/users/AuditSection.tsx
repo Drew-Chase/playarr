@@ -3,7 +3,7 @@ import {ActivityIndicator, FlatList, RefreshControl, Text, View} from "react-nat
 import {colors} from "@playarr/theme";
 import {Icon} from "@playarr/ui-native";
 import {Empty} from "../../Page";
-import {useAuditLog} from "./hooks";
+import {useAuditLog} from "@playarr/app-native";
 import {Retry} from "./kit";
 
 export function AuditSection() {

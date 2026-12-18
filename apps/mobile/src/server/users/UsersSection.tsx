@@ -6,11 +6,10 @@ import type {Permission, PlayarrUser, PlexShare, RolesResponse, ShareLibrary} fr
 import {colors} from "@playarr/theme";
 import {Button, Chip, Icon, Input, Sheet} from "@playarr/ui-native";
 import {Empty} from "../../Page";
-import {useUser} from "../../session";
+import {useRoles, useSetDefaultRole, useShares, useSyncUsers, useUpdateUser, useUser, useUsers} from "@playarr/app-native";
 import {Divided, Line, Section} from "../ui";
 import {Avatar, Body, GroupTitle, groups, Retry, Toggle} from "./kit";
 import {InviteSheet, PendingInvites, ShareSheet} from "./Sharing";
-import {useRoles, useSetDefaultRole, useShares, useSyncUsers, useUpdateUser, useUsers} from "./hooks";
 
 const KIND: Record<PlayarrUser["kind"], { label: string; icon: string }> = {
     owner: {label: "Owner", icon: "mdi:crown-outline"},

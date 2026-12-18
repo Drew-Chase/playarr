@@ -10,7 +10,7 @@ import {useQuery} from "@tanstack/react-query";
 import {plexApi, type PlexMediaItem, type TmdbItem, usePlexTmdbIndex, useTmdbSearch} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {HubRow, Icon, Input, PosterCard} from "@playarr/ui-native";
-import {itemHref, posterOf, progressOf, subtitleOf, tmdbArt} from "../src/media";
+import {itemHref, posterOf, progressOf, subtitleOf, tmdbArt} from "@playarr/app-native";
 import {Empty} from "../src/Page";
 
 function useDebounced(value: string, ms = 350) {

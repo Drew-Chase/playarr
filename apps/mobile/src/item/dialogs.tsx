@@ -12,7 +12,7 @@ import {
 } from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Chip, Icon, Input, Sheet, toast} from "@playarr/ui-native";
-import {art, formatBytes} from "../media";
+import {art, formatBytes} from "@playarr/app-native";
 
 const err = (e: unknown) => toast.error(e instanceof Error ? e.message : String(e));
 

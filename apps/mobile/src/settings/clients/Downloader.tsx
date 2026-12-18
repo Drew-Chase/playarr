@@ -13,9 +13,8 @@ import {
 import {colors} from "@playarr/theme";
 import {Bar} from "../../server/ui";
 import {Button, Chip, Icon, Input, toast} from "@playarr/ui-native";
-import {formatBytes} from "../../media";
+import {formatBytes, useSession} from "@playarr/app-native";
 import {Empty} from "../../Page";
-import {useSession} from "../../session";
 import {
     ApiKey, Choice, confirmRemove, Divided, Editor, errorText, Fact, Fields, Line, Loading, Note, NumberInput, type Option, Pills, Problem,
     randomId, SaveBar, Screen, SecretInput, Section, TestButton, Toggle, useDraft,

@@ -1,7 +1,7 @@
 // Settings sections: the services Playarr talks to for downloads and news,
 // in the web's order and with its keys and permissions (apps/web/src/pages/
 // Server.tsx, group "Settings"). Listed in src/settings/sections.ts.
-import type {AppSection} from "../sections";
+import type {AppSection} from "@playarr/app-native";
 import DownloadClients from "./clients/DownloadClients";
 import DownloaderSettings from "./clients/Downloader";
 import Indexers from "./clients/Indexers";

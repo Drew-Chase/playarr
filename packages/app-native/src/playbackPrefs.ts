@@ -1,11 +1,12 @@
-// The phone's player options, kept on this device in secure storage (the web
+// The player options of an app, kept on the device in secure storage (the web
 // keeps its own in the browser). Read by Settings › Playback and by the player.
+// The phone lists them under "This phone", the TV under "This TV".
 import {useEffect, useSyncExternalStore} from "react";
 import * as SecureStore from "expo-secure-store";
-import {QUALITIES, type Quality} from "../../player/Panel";
+import {QUALITIES, type Quality} from "@playarr/player-native";
 
 export interface PlaybackPrefs {
-    /** The quality a video starts in; the player still falls back when the phone can't play it. */
+    /** The quality a video starts in; the player still falls back when the device can't play it. */
     quality: Quality;
     /** Skip an intro after a short countdown. */
     autoSkipIntro: boolean;

@@ -10,7 +10,7 @@ import {Button, Icon, toast} from "@playarr/ui-native";
 import {Empty} from "../../Page";
 import {type PushStatus, usePush} from "../../push";
 import {Divided, Section} from "../../server/ui";
-import {useUser} from "../../session";
+import {useUser} from "@playarr/app-native";
 import {errorText, Loading, Note, Screen, SwitchRow} from "./kit";
 
 const QUERY_KEY = ["push-preferences"];

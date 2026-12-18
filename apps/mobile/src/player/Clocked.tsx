@@ -8,7 +8,7 @@ import type {PlexMediaItem} from "@playarr/core";
 import {AUTO_SKIP_S, clock, type SkipKind, type SkipSegment, UP_NEXT_S, useClock, useSkip, useUpNext} from "@playarr/player-native";
 import {colors} from "@playarr/theme";
 import {Button, Icon} from "@playarr/ui-native";
-import {art} from "../media";
+import {art} from "@playarr/app-native";
 import {SeekBar} from "./SeekBar";
 
 const numbers = {fontVariant: ["tabular-nums" as const]};

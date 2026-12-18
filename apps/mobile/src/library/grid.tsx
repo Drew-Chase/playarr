@@ -11,13 +11,11 @@ import {DEFAULT_SORT, itemTypesFor, type LibraryView, type PlexLibrary, type Sma
 import {colors} from "@playarr/theme";
 import {Button, Icon, PosterCard, ScrollRow, Sheet, Skeleton} from "@playarr/ui-native";
 import {useItemMenu} from "../item/ItemMenuProvider";
-import {itemHref, posterOf, progressOf, subtitleOf} from "../media";
+import {fromQuery, itemHref, posterOf, progressOf, subtitleOf, toQuery, useCan, useLibraryBrowse, useUser} from "@playarr/app-native";
 import {Empty} from "../Page";
-import {useCan, useUser} from "../session";
 import {ActiveFilters, FilterSheet, useFilterCatalog} from "./filters";
 import {SelectionBar, SelectMark, useSelection} from "./selection";
 import {SmartListSheet, type SmartKind} from "./smart";
-import {fromQuery, toQuery, useLibraryBrowse} from "./view";
 import {ScrollView as SideScroll} from "react-native-gesture-handler";
 import {useCurrentView, ViewsSheet} from "./views";
 

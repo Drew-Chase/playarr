@@ -2,30 +2,22 @@
 // web's ItemMenu (apps/web/src/components/media/ItemMenu.tsx): the same
 // sections, the same permission checks. It opens from ⋮ on the details page
 // and from a long press on a card; each option either acts at once or opens
-// one of the sheets in ./dialogs.
+// one of the sheets in ./dialogs. Which options apply is useItemActions in
+// @playarr/app-native, shared with the TV.
 import {useState} from "react";
-import {Image, Linking, Pressable, ScrollView, Text, useWindowDimensions, View} from "react-native";
+import {Image, Pressable, ScrollView, Text, useWindowDimensions, View} from "react-native";
 import {useRouter} from "expo-router";
-import {useMutation, useQueryClient} from "@tanstack/react-query";
-import {ARR_NAME, plexApi, type PlexMediaItem, plexWebUrl, useItemArr, useMetadata, useServiceUrls} from "@playarr/core";
+import {type PlexMediaItem, useItemArr, useMetadata} from "@playarr/core";
 import {colors} from "@playarr/theme";
-import {Icon, Sheet, toast} from "@playarr/ui-native";
-import {art, subtitleOf} from "../media";
-import {useCan, useUser} from "../session";
-import {plexTitle, useOnWatchlist} from "../watchlist";
-import {usePlayActions} from "../player/queue";
+import {Icon, Sheet} from "@playarr/ui-native";
+import {art, type ItemDialog, subtitleOf, useCan, useItemActions} from "@playarr/app-native";
 import {useOpenIndexerSearch} from "../server/downloader/link";
 import {
     AdvancedSheet, ArrDeleteSheet, ArrEditSheet, CollectionSheet, DeleteSheet, EditSheet, FilesSheet, HistorySheet, InfoSheet,
     MatchSheet, OptimizeSheet, PlaylistSheet, ReleasesSheet, RenameSheet, SubtitlesSheet, VersionsSheet,
 } from "./dialogs";
 
-type Dialog = "playlist" | "collection" | "subtitles" | "edit" | "match" | "versions" | "advanced" | "info" | "optimize" | "delete"
-    | "releases" | "history" | "files" | "rename" | "arr-edit" | "arr-delete";
-
-type Action = { key: string; label: string; icon: string; run: () => void; detail?: string; danger?: boolean };
-
-const errorText = (e: unknown) => e instanceof Error ? e.message : String(e);
+type Dialog = ItemDialog;
 
 /**
  * The menu for one item. Lists don't always carry everything the menu needs
@@ -86,135 +78,13 @@ function DialogFor({dialog, item, onClose, onDeleted}: { dialog: Dialog; item: P
 function Menu({item, onClose, onDialog, inContinueWatching}: {
     item: PlexMediaItem; onClose: () => void; onDialog: (d: Dialog) => void; inContinueWatching?: boolean;
 }) {
-    const qc = useQueryClient();
-    const can = useCan();
-    const user = useUser();
+    const router = useRouter();
     const {height} = useWindowDimensions();
-    const isGuest = !!user.isGuest;
-    const watchlist = useOnWatchlist(plexTitle(item));
-    const {arr, search, autoSearch, url, isLoading} = useItemArr(item);
-    const {data: urls} = useServiceUrls();
-    const plexUrl = plexWebUrl(urls, item.ratingKey);
-    const playback = usePlayActions(item);
     const openIndexerSearch = useOpenIndexerSearch();
-    const playable = ["movie", "episode", "show", "season"].includes(item.type);
-
-    const isTitle = item.type === "movie" || item.type === "show";
-    const isCollection = (item.type as string) === "collection";
-    const inProgress = (item.viewOffset ?? 0) > 0;
-    const isWatched = item.type === "show" || item.type === "season"
-        ? !!item.leafCount && (item as PlexMediaItem & { viewedLeafCount?: number }).viewedLeafCount === item.leafCount
-        : !!item.viewCount;
-    const manages = can("arr.manage");
-    const maintains = can("metadata.edit");
-    const service = ARR_NAME[arr?.svc ?? (item.type === "movie" ? "radarr" : "sonarr")];
-
-    const run = (job: () => Promise<unknown>, done?: string) => {
-        onClose();
-        job().then(() => {
-            if (done) toast.success(done);
-            void qc.invalidateQueries({queryKey: ["plex"]});
-        }, e => toast.error(errorText(e)));
-    };
-    // Home's row merges Plex's Continue Watching and On Deck, so drop it from
-    // both at once and put it back if Plex says no.
-    const removeFromContinueWatching = useMutation({
-        mutationFn: () => plexApi.removeFromContinueWatching(item.ratingKey),
-        onMutate: () => {
-            const keys = [["plex", "continueWatching"], ["plex", "onDeck"]];
-            const before = keys.map(key => qc.getQueryData<PlexMediaItem[]>(key));
-            keys.forEach(key => qc.setQueryData<PlexMediaItem[]>(key, list => list?.filter(i => i.ratingKey !== item.ratingKey)));
-            return () => keys.forEach((key, i) => qc.setQueryData(key, before[i]));
-        },
-        onError: (_e, _v, undo) => {
-            undo?.();
-            toast.error("Couldn't remove it from Continue Watching");
-        },
+    const sections = useItemActions(item, {
+        onClose, onDialog, inContinueWatching, openIndexerSearch,
+        openPlayer: first => router.push({pathname: "/player/[id]", params: {id: first.ratingKey}}),
     });
-
-    const action = (key: string, label: string, icon: string, go: () => void, more: Partial<Action> = {}): Action => ({key, label, icon, run: go, ...more});
-    const dialog = (key: Dialog, label: string, icon: string, more: Partial<Action> = {}) => action(key, label, icon, () => onDialog(key), more);
-    const open = (to: string) => () => {
-        onClose();
-        void Linking.openURL(to);
-    };
-
-    const sections = ([
-        ["Playback", playable && [
-            action("play-next", "Play next", "mdi:playlist-play", () => {
-                onClose();
-                void playback.playNext();
-            }),
-            action("add-to-queue", "Add to queue", "mdi:playlist-plus", () => {
-                onClose();
-                void playback.addToQueue();
-            }),
-            playback.shuffle && action("shuffle", "Shuffle & play", "mdi:shuffle-variant", () => {
-                onClose();
-                void playback.shuffle?.();
-            }),
-        ]],
-        ["Indexers", [can("indexers.search") && action("indexer-search", "Search indexers", "mdi:database-search-outline", () => {
-            onClose();
-            openIndexerSearch(item);
-        })]],
-        [service, (arr || isLoading) && [
-            manages && (search || isLoading) && action("auto-search", "Auto search", "mdi:magnify",
-                () => run(async () => {
-                    const name = await autoSearch();
-                    if (name) toast.success(`Searching for ${name}`);
-                })),
-            manages && (search || isLoading) && dialog("releases", "Manual search", "mdi:text-search"),
-            can("activity.view") && dialog("history", "History", "mdi:history"),
-            manages && isTitle && dialog("files", "Manage files", "mdi:file-multiple-outline"),
-            manages && isTitle && dialog("rename", "Rename files", "mdi:rename-outline"),
-            manages && isTitle && dialog("arr-edit", `Edit in ${service}`, "mdi:cog-outline"),
-            manages && isTitle && dialog("arr-delete", `Delete from ${service}`, "mdi:trash-can-outline", {danger: true}),
-            url && action("open-service", `Open in ${service}`, "mdi:open-in-new", open(url)),
-        ]],
-        ["Library", !isGuest && [
-            isTitle && watchlist.available && action("watchlist", watchlist.onList ? "Remove from watchlist" : "Add to watchlist",
-                watchlist.onList ? "mdi:bookmark-check" : "mdi:bookmark-plus-outline", () => {
-                    onClose();
-                    watchlist.toggle();
-                }),
-            dialog("playlist", "Add to playlist", "mdi:playlist-plus"),
-            can("collections.manage") && isTitle && dialog("collection", "Collections", "mdi:folder-multiple-image"),
-            can("subtitles.add") && !isCollection && item.type !== "show" && item.type !== "season"
-                && dialog("subtitles", "Add subtitles", "mdi:subtitles-outline"),
-            maintains && dialog("edit", "Edit details", "mdi:pencil"),
-            maintains && isTitle && dialog("match", "Fix match", "mdi:link-variant"),
-            ((maintains && item.type !== "season") || (can("media.delete") && (item.Media?.length ?? 0) > 1)) && (item.Media?.length ?? 0) > 0
-                && dialog("versions", "Versions", "mdi:layers-triple-outline"),
-            maintains && isTitle && dialog("advanced", "Advanced settings", "mdi:tune-variant"),
-        ]],
-        ["Plex", !isGuest && [
-            // Partly watched counts too: marking it watched clears the resume point
-            (isCollection || !isWatched || inProgress) && action("mark-watched", "Mark watched", "mdi:eye",
-                () => run(() => plexApi.scrobble(item.ratingKey), "Marked watched"), inProgress ? {detail: "Clears where you stopped"} : {}),
-            (isCollection || isWatched) && action("mark-unwatched", "Mark unwatched", "mdi:eye-off",
-                () => run(() => plexApi.unscrobble(item.ratingKey), "Marked unwatched")),
-            inContinueWatching && action("remove-cw", "Remove from Continue Watching", "mdi:close-circle-outline", () => {
-                onClose();
-                removeFromContinueWatching.mutate();
-            }, {detail: "Keeps where you stopped"}),
-            plexUrl && action("open-plex", "Open in Plex", "mdi:open-in-new", open(plexUrl)),
-        ]],
-        ["Manage", [
-            (item.type === "movie" || item.type === "episode") && dialog("info", "Media info", "mdi:information-outline", {detail: "Files, video, audio and subtitles"}),
-            maintains && action("refresh", "Refresh metadata", "mdi:refresh",
-                () => run(() => plexApi.refreshItem(item.ratingKey, false), `Refreshing ${item.title}`), {detail: "Fill in missing details and artwork"}),
-            maintains && action("refresh-all", "Refresh all metadata", "mdi:database-refresh-outline",
-                () => run(() => plexApi.refreshItem(item.ratingKey, true), `Refreshing ${item.title}`), {detail: "Replace all details that aren't locked"}),
-            maintains && action("analyze", "Analyze media", "mdi:chart-timeline-variant",
-                () => run(() => plexApi.analyzeItem(item.ratingKey), `Analyzing ${item.title}`), {detail: "Read the files' streams and bitrate"}),
-            ["movie", "show", "season", "episode"].includes(item.type) && can("libraries.manage")
-                && dialog("optimize", "Optimize", "mdi:movie-cog-outline", {detail: "Have Plex convert it ahead of time"}),
-            can("media.delete") && dialog("delete", "Delete from disk", "mdi:delete-forever-outline", {danger: true}),
-        ]],
-    ] as [string, (Action | false | "" | undefined | null)[] | false | undefined][])
-        .map(([title, list]) => ({title, actions: (list || []).filter((a): a is Action => !!a)}))
-        .filter(s => s.actions.length > 0);
 
     const sub = item.type === "episode" ? item.grandparentTitle : subtitleOf(item) ?? (item.year ? String(item.year) : undefined);
     return (

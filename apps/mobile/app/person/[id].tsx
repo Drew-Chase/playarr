@@ -15,7 +15,7 @@ import {
 import {colors} from "@playarr/theme";
 import {Chip, HubRow, Icon, PosterCard, Tabs} from "@playarr/ui-native";
 import {Header} from "../../src/Header";
-import {tmdbArt} from "../../src/media";
+import {tmdbArt} from "@playarr/app-native";
 import {Empty} from "../../src/Page";
 
 const key = (c: MergedCredit) => `${c.media_type}-${c.id}`;

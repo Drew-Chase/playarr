@@ -13,7 +13,7 @@ export const LANGUAGES = Object.entries(NAMES)
     .map(([value, label]) => ({value, label}))
     .sort((a, b) => a.label.localeCompare(b.label));
 
-/** The first of these codes that can be chosen, or else the phone's language, or English. */
+/** The first of these codes that can be chosen, or else the device's language, or English. */
 export function knownLanguage(...codes: (string | null | undefined)[]): string {
     let device: string | undefined;
     try {

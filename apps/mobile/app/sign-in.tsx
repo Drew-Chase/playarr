@@ -9,7 +9,8 @@ import {Scanner} from "../src/Scanner";
 import {api, plexApi} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Card, Icon, toast} from "@playarr/ui-native";
-import {devicePlatform, deviceName, useSession} from "../src/session";
+import {deviceName, devicePlatform} from "../src/device";
+import {useSession} from "@playarr/app-native";
 
 interface Claim {
     claimed: boolean;

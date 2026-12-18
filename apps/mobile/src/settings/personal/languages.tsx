@@ -4,7 +4,7 @@ import {Text, View} from "react-native";
 import {type LanguagePrefs, usePreferences, useSavePreference} from "@playarr/core";
 import {Button, toast} from "@playarr/ui-native";
 import {Section, Divided} from "../../server/ui";
-import {knownLanguage, LANGUAGES} from "./languageList";
+import {knownLanguage, LANGUAGES} from "@playarr/app-native";
 import {Loading, type Choice, Note, PickerRow, Screen, SwitchRow} from "./kit";
 
 const MODES: { value: LanguagePrefs["mode"]; label: string; help: string }[] = [

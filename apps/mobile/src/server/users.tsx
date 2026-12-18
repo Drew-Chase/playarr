@@ -1,5 +1,5 @@
 // Server sections: users, roles and the audit log. Listed in src/server/sections.ts.
-import type {AppSection} from "../sections";
+import type {AppSection} from "@playarr/app-native";
 import {AuditSection} from "./users/AuditSection";
 import {RolesSection} from "./users/RolesSection";
 import {UsersSection} from "./users/UsersSection";

@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // DOM for the types of fetch in @playarr/core, which React Native has too;
+    // NativeWind's for the className props of @playarr/ui-native
+    "lib": ["ES2020", "DOM"],
+    "types": ["nativewind/types"]
+  },
+  "include": ["src"]
+}

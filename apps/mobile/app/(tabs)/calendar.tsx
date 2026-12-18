@@ -12,7 +12,7 @@ import {colors} from "@playarr/theme";
 import {Button, Icon, Sheet, toast} from "@playarr/ui-native";
 import {Empty} from "../../src/Page";
 import {SwipeBetween} from "../../src/item/SwipeBetween";
-import {useSession, useUser} from "../../src/session";
+import {useSession, useUser} from "@playarr/app-native";
 
 /** The web's legend (CalendarEventBar): each entry shows or hides some statuses. */
 const LEGEND: { label: string; statuses: CalendarEventStatus[]; color: string }[] = [

@@ -7,7 +7,7 @@ import Animated, {FadeInDown, FadeOutDown} from "react-native-reanimated";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {colors} from "@playarr/theme";
 import {Button, Icon} from "@playarr/ui-native";
-import {useParty} from "./party";
+import {useParty} from "@playarr/app-native";
 
 const TAB_BAR = 56;
 

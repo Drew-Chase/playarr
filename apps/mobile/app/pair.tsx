@@ -13,7 +13,7 @@ import {colors} from "@playarr/theme";
 import {Button, Icon, Input} from "@playarr/ui-native";
 import {Header} from "../src/Header";
 import {Scanner} from "../src/Scanner";
-import {useSession, useUser} from "../src/session";
+import {useSession, useUser} from "@playarr/app-native";
 
 function Detail({icon, children}: { icon: string; children: ReactNode }) {
     return (

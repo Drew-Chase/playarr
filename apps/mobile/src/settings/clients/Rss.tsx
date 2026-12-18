@@ -9,9 +9,8 @@ import {
 } from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Chip, Input, toast} from "@playarr/ui-native";
-import {formatBytes} from "../../media";
+import {formatBytes, useCan} from "@playarr/app-native";
 import {Empty} from "../../Page";
-import {useCan} from "../../session";
 import {ago} from "../../server/ui";
 import {
     Choice, confirmRemove, Divided, Editor, errorText, Fields, Line, Loading, Note, NumberInput, type Option, Pills, Problem, randomId, Screen, Section,

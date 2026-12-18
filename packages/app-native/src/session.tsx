@@ -2,12 +2,11 @@
 // is signed in. The server's address and the token are kept in secure
 // storage (Keychain on iOS, Keystore-backed on Android), and @playarr/core is
 // configured from them so every request goes to that server, signed.
+// Shared by the phone and the TV: each app says what device it is.
 import {createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState} from "react";
-import {Platform} from "react-native";
 import * as SecureStore from "expo-secure-store";
-import * as Device from "expo-device";
 import {useQueryClient} from "@tanstack/react-query";
-import {ApiError, apiFetch, authHeaders, configureCore, type PlexUser, plexApi, pushApi} from "@playarr/core";
+import {ApiError, apiFetch, authHeaders, configureCore, type PlexUser, plexApi} from "@playarr/core";
 
 export interface Server {
     /** Address without a trailing slash or /api, such as http://192.168.1.10:3698. */
@@ -22,8 +21,20 @@ export type SessionState =
     | { status: "signed-out"; server: Server }
     | { status: "signed-in"; server: Server; user: PlexUser };
 
+/** What this device tells Playarr about itself, and how messages name it. */
+export interface DeviceInfo {
+    /** The name it shows in Playarr's Devices list. */
+    name: string;
+    /** The platform it reports: "android", "ios", "android-tv"… */
+    platform: string;
+    /** How messages name it, as in "Check that your phone is on the same network". */
+    noun: string;
+}
+
 interface Session {
     state: SessionState;
+    /** The device this app runs on, as the app described it. */
+    device: DeviceInfo;
     /** Use this server from now on (after checking it); signs out of the previous one. */
     chooseServer: (server: Server) => Promise<void>;
     /** Keep a device token the server issued, and load who it belongs to. */
@@ -41,14 +52,6 @@ interface Session {
 const KEY_SERVER = "playarr.server";
 const KEY_TOKEN = "playarr.token";
 const KEY_INSTALL = "playarr.install";
-
-/** The name this device shows in Playarr's Devices list. */
-export function deviceName(): string {
-    return Device.deviceName || Device.modelName || (Platform.OS === "ios" ? "iPhone" : "Android phone");
-}
-
-/** The platform this device reports to Playarr. */
-export const devicePlatform = Platform.OS === "ios" ? "ios" : Platform.OS === "android" ? "android" : "web";
 
 let token: string | null = null;
 
@@ -78,7 +81,16 @@ function randomId(): string {
 
 const SessionContext = createContext<Session | null>(null);
 
-export function SessionProvider({children}: { children: ReactNode }) {
+/**
+ * The session for the app. `device` should be a constant (it is part of the
+ * context value); `beforeSignOut` runs while the device is still signed in,
+ * such as dropping its push token.
+ */
+export function SessionProvider({children, device, beforeSignOut}: {
+    children: ReactNode;
+    device: DeviceInfo;
+    beforeSignOut?: () => Promise<unknown>;
+}) {
     const queryClient = useQueryClient();
     const [state, setState] = useState<SessionState>({status: "loading"});
     const [installId, setInstallId] = useState("");
@@ -117,15 +129,15 @@ export function SessionProvider({children}: { children: ReactNode }) {
 
     const signOut = useCallback(async () => {
         if (token) {
-            // Signing the device out drops its push token too; this covers a logout that fails.
-            await pushApi.unregister().catch(() => {});
+            // The app's own sign-out work (the phone drops its push token); logging out does that too, this covers a logout that fails.
+            await beforeSignOut?.().catch(() => {});
             await apiFetch("/auth/logout", {method: "POST"}).catch(() => {});
         }
         token = null;
         await SecureStore.deleteItemAsync(KEY_TOKEN);
         queryClient.clear();
         setState(s => (s.status === "signed-in" ? {status: "signed-out", server: s.server} : s));
-    }, [queryClient]);
+    }, [beforeSignOut, queryClient]);
 
     const chooseServer = useCallback(async (server: Server) => {
         if (token) await signOut();
@@ -168,8 +180,8 @@ export function SessionProvider({children}: { children: ReactNode }) {
     }, [loadUser, queryClient, state]);
 
     const value = useMemo(
-        () => ({state, chooseServer, signIn, connectWithToken, signOut, forgetServer, refreshUser}),
-        [state, chooseServer, signIn, connectWithToken, signOut, forgetServer, refreshUser],
+        () => ({state, device, chooseServer, signIn, connectWithToken, signOut, forgetServer, refreshUser}),
+        [state, device, chooseServer, signIn, connectWithToken, signOut, forgetServer, refreshUser],
     );
     return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

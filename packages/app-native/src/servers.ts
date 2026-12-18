@@ -32,8 +32,11 @@ export function normalizeAddress(input: string): string | null {
     }
 }
 
-/** Ask an address whether it is a Playarr server this app can use. Throws a message to show. */
-export async function checkServer(address: string, timeoutMs = 6000): Promise<Server> {
+/**
+ * Ask an address whether it is a Playarr server this app can use. Throws a
+ * message to show, naming this device as `noun` ("your phone", "this TV").
+ */
+export async function checkServer(address: string, timeoutMs = 6000, noun = "this device"): Promise<Server> {
     const url = normalizeAddress(address);
     if (!url) throw new Error("That doesn't look like an address.");
     const abort = new AbortController();
@@ -47,10 +50,10 @@ export async function checkServer(address: string, timeoutMs = 6000): Promise<Se
         });
     } catch (err) {
         if (err instanceof Error && err.name === "AbortError") {
-            throw new Error("No answer from that address. Check it, and that your phone is on the same network.");
+            throw new Error(`No answer from that address. Check it, and that ${noun} is on the same network.`);
         }
         if (err instanceof TypeError) {
-            throw new Error("Can't reach that address. Check it, and that your phone is on the same network.");
+            throw new Error(`Can't reach that address. Check it, and that ${noun} is on the same network.`);
         }
         throw err;
     } finally {

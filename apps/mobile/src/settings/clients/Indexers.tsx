@@ -9,7 +9,7 @@ import {type Indexer, type IndexerApp, type IndexerCaps, indexerApi, type Indexe
 import {colors} from "@playarr/theme";
 import {Button, Chip, Input, toast} from "@playarr/ui-native";
 import {Empty} from "../../Page";
-import {useSession} from "../../session";
+import {useSession} from "@playarr/app-native";
 import {ago} from "../../server/ui";
 import {
     ApiKey, confirmRemove, Divided, Editor, errorText, Fact, Fields, Line, Loading, Note, NumberInput, Pills, randomId, SaveBar, Screen,

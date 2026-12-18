@@ -7,20 +7,23 @@ import {DarkTheme, ThemeProvider} from "@react-navigation/native";
 import {GestureHandlerRootView} from "react-native-gesture-handler";
 import {SafeAreaProvider} from "react-native-safe-area-context";
 import {QueryClient, QueryClientProvider} from "@tanstack/react-query";
+import {pushApi} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Toaster} from "@playarr/ui-native";
-import {SessionProvider, useSession} from "../src/session";
-import {PartyProvider} from "../src/party";
+import {PartyProvider, QueueProvider, SessionProvider, useSession} from "@playarr/app-native";
 import {ItemMenuProvider} from "../src/item/ItemMenuProvider";
-import {QueueProvider} from "../src/player/queue";
 import {PartyBanner} from "../src/PartyBanner";
 import {TabBar} from "../src/TabBar";
 import {View} from "react-native";
 import {PushProvider, setupNotifications, useNotificationLinks} from "../src/push";
+import {phoneDevice} from "../src/device";
 
 void SplashScreen.preventAutoHideAsync();
 // Android's notification channels and the foreground banner, before any push can arrive.
 void setupNotifications();
+
+/** Signing the phone out drops its push token too. */
+const unregisterPush = () => pushApi.unregister();
 
 const queryClient = new QueryClient({defaultOptions: {queries: {staleTime: 30_000, retry: 1}}});
 
@@ -92,7 +95,7 @@ export default function RootLayout() {
             <QueryClientProvider client={queryClient}>
                 <SafeAreaProvider>
                     <ThemeProvider value={theme}>
-                        <SessionProvider>
+                        <SessionProvider device={phoneDevice} beforeSignOut={unregisterPush}>
                             <StatusBar style="light"/>
                             <PushProvider>
                                 <PartyProvider>

@@ -1,27 +1,25 @@
 // Home, like the web's: a carousel of what you're in the middle of and what's
 // new, then the Home rows in the order each person chose (Customize Home here,
 // or Home & navigation on the web: the same preference on the server), with
-// the Discover rows under their own heading.
+// the Discover rows under their own heading. The data and the order are
+// useHomeData and homeLayout in @playarr/app-native; the rows are drawn here.
 import {Fragment, type ReactNode, useMemo, useState} from "react";
 import {FlatList, Image, Pressable, RefreshControl, ScrollView, Text, useWindowDimensions, View} from "react-native";
 import {useRouter} from "expo-router";
 import {LinearGradient} from "expo-linear-gradient";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
-import {useQuery, useQueryClient} from "@tanstack/react-query";
+import {useQueryClient} from "@tanstack/react-query";
 import {
-    api, type DiscoverResults, HOME_ROWS, homeRows, type PlexCollection, type PlexLibrary, type PlexMediaItem, type TmdbGenreGroup,
-    type TmdbItem, useCollectionItems, useContinueWatching, useLibraries, useLibraryByGenre, useLibraryCollections, useLibraryGenres, useOnDeck,
-    usePlaylists, usePreferences, useRadarrMovies, useRecentlyAdded, useRecentlyAired, useRecentlyReleasedMovies, useRecommendations,
+    type PlexCollection, type PlexLibrary, type PlexMediaItem, type TmdbItem, useCollectionItems, useLibraryByGenre, useLibraryCollections,
+    useLibraryGenres, usePlaylists, usePreferences,
 } from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, HubRow, Icon, PosterCard, Sheet, Skeleton} from "@playarr/ui-native";
 import {HomeRowsList, useHomeRows} from "../../src/settings/personal/customize";
 import {useItemMenu} from "../../src/item/ItemMenuProvider";
-import {art, itemHref, posterOf, progressOf, subtitleOf, tmdbArt} from "../../src/media";
+import {art, homeLayout, itemHref, posterOf, progressOf, subtitleOf, tmdbArt, useHomeData, useUser, useWatchlist} from "@playarr/app-native";
 import {Empty} from "../../src/Page";
 import {PartiesRow} from "../../src/PartiesRow";
-import {useUser} from "../../src/session";
-import {useWatchlist} from "../../src/watchlist";
 import {entryImage, entrySubtitle, useOpenEntry} from "../../src/WatchlistGrid";
 
 function RowSkeleton() {
@@ -210,32 +208,10 @@ export default function Home() {
     const [refreshing, setRefreshing] = useState(false);
     const [customizing, setCustomizing] = useState(false);
     const {home: prefs} = usePreferences();
-    const libraries = useLibraries();
-    const continueWatching = useContinueWatching();
-    const onDeck = useOnDeck();
-    const recent = useRecentlyAdded();
-    const aired = useRecentlyAired();
-    const released = useRecentlyReleasedMovies();
-    const recommendations = useRecommendations();
-    const radarr = useRadarrMovies();
-    const discoverRecent = useQuery({queryKey: ["discover", "recent"], queryFn: () => api.get<DiscoverResults>("/discover/recent")});
-    const trending = useQuery({queryKey: ["discover", "trending"], queryFn: () => api.get<DiscoverResults>("/discover/trending")});
-    const upcoming = useQuery({queryKey: ["discover", "upcoming"], queryFn: () => api.get<DiscoverResults>("/discover/upcoming")});
-    const discoverGenres = useQuery({queryKey: ["discover", "byGenre"], queryFn: () => api.get<TmdbGenreGroup[]>("/discover/by-genre"), staleTime: 60_000});
-
-    // Continue watching and On deck together, without repeats (guests have neither)
-    const watching = useMemo(() => {
-        if (user.isGuest || (!continueWatching.data && !onDeck.data)) return undefined;
-        const seen = new Set<string>();
-        return [...continueWatching.data ?? [], ...onDeck.data ?? []].filter(i => !seen.has(i.ratingKey) && !!seen.add(i.ratingKey));
-    }, [user.isGuest, continueWatching.data, onDeck.data]);
-    const featured = useMemo(() => {
-        const seen = new Set<string>();
-        return [...(user.isGuest ? [] : watching ?? []), ...recent.data ?? []]
-            .filter(i => !seen.has(i.ratingKey) && !!seen.add(i.ratingKey)).slice(0, 5);
-    }, [user.isGuest, watching, recent.data]);
-    const owned = useMemo(() => new Set(radarr.data?.filter(m => m.hasFile).map(m => m.tmdbId)), [radarr.data]);
-    const videoLibraries = libraries.data?.filter(l => l.type === "movie" || l.type === "show") ?? [];
+    const {
+        libraries, continueWatching, recent, aired, released, recommendations, discoverRecent, trending, upcoming, discoverGenres,
+        watching, featured, owned, videoLibraries,
+    } = useHomeData();
 
     const rows: Record<string, ReactNode> = {
         "continue-watching": user.isGuest ? null
@@ -264,7 +240,6 @@ export default function Home() {
         setRefreshing(false);
     };
 
-    let discoverHeading = false;
     return (
         <View className="flex-1 bg-background">
             <ScrollView contentContainerClassName="pb-10 gap-2"
@@ -279,16 +254,12 @@ export default function Home() {
                         {featured.length ? <Hero items={featured}/> : <View style={{height: insets.top + 56}}/>}
                         {/* Parties to join come first, above Continue Watching, whatever order the rows are in */}
                         <PartiesRow/>
-                        {homeRows(prefs).map(id => {
-                            const heading = HOME_ROWS.find(r => r.id === id)?.discover && !discoverHeading;
-                            if (heading) discoverHeading = true;
-                            return (
-                                <Fragment key={id}>
-                                    {heading ? <Text className="text-foreground text-2xl font-black px-4 pt-6">Discover</Text> : null}
-                                    {rows[id]}
-                                </Fragment>
-                            );
-                        })}
+                        {homeLayout(prefs).map(({id, discoverHeading}) => (
+                            <Fragment key={id}>
+                                {discoverHeading ? <Text className="text-foreground text-2xl font-black px-4 pt-6">Discover</Text> : null}
+                                {rows[id]}
+                            </Fragment>
+                        ))}
                         <View className="items-center pt-6">
                             <Pressable onPress={() => setCustomizing(true)} accessibilityRole="button"
                                        className="flex-row items-center gap-2 h-9 px-4 rounded-full bg-default-100">

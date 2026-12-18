@@ -1,7 +1,9 @@
 // Metro in the pnpm workspace. Expo's defaults already watch the workspace
-// root and resolve its packages. The shared kit sits in packages/ui-native
-// with its own node_modules, so packages that must exist once (React, React
-// Native, NativeWind's runtime) are always resolved from this app.
+// root and resolve its packages. The shared packages (packages/ui-native,
+// player-native, app-native) have their own node_modules, so packages that
+// must exist once (React, React Native, NativeWind's runtime, every native
+// module they import) are always resolved from this app. A native module
+// imported from a shared package and missing here loads a second copy, which crashes.
 // NativeWind turns global.css and the Tailwind classes into styles.
 const path = require("path");
 const {getDefaultConfig} = require("expo/metro-config");
@@ -20,6 +22,10 @@ const SINGLETONS = [
     "nativewind",
     "@expo/vector-icons",
     "@tanstack/react-query",
+    "react-native-svg",
+    "expo-video",
+    "expo-secure-store",
+    "react-native-zeroconf",
 ];
 const fromApp = path.join(__dirname, "index.ts");
 const upstream = config.resolver.resolveRequest;

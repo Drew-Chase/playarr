@@ -12,7 +12,7 @@ import {colors} from "@playarr/theme";
 import {Button, Chip, Icon, Input, Tabs} from "@playarr/ui-native";
 import {Empty} from "../../Page";
 import {Check, type Choice, Choose, Loading, Pager, Poster, ScrollSheet, SelectionBar, Toggle, useDebounced} from "./common";
-import {errText, useArrLookup, useImportFolders, useUnmappedFolders} from "./hooks";
+import {errText, useArrLookup, useImportFolders, useUnmappedFolders} from "@playarr/app-native";
 
 const PAGE = 25;
 

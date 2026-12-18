@@ -9,7 +9,7 @@ import {type ArrService, useServiceUrls} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Icon, Input, Sheet, Tabs} from "@playarr/ui-native";
 import {Empty} from "../../Page";
-import {useCan} from "../../session";
+import {useCan} from "@playarr/app-native";
 
 export type Source = "all" | ArrService;
 

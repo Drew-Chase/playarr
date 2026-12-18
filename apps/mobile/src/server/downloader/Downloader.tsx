@@ -13,13 +13,10 @@ import {
 } from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Chip, Icon, Input, LineChart, Sheet, Tabs} from "@playarr/ui-native";
-import {formatBytes} from "../../media";
+import {count, errorText, formatBytes, formatSpeed, type Option, TONE, toneOf, useCan, useUsenetAction} from "@playarr/app-native";
 import {Empty} from "../../Page";
-import {useCan} from "../../session";
 import {ago, Bar, Divided, Line, Section} from "../ui";
-import {
-    count, errorText, formatSpeed, Loading, Notice, type Option, OptionsSheet, ReleaseTitle, Screen, Tile, Tiles, TONE, toneOf, ToneTile, useUsenetAction,
-} from "./shared";
+import {Loading, Notice, OptionsSheet, ReleaseTitle, Screen, Tile, Tiles, ToneTile} from "./shared";
 
 
 /* Speed limit ───────────────────────────────────────────────────────────── */

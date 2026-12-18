@@ -1,7 +1,7 @@
 // Settings sections: services. Listed in src/settings/sections.ts. The same
 // keys and permissions as the web's Settings group (apps/web/src/pages/Server.tsx);
 // the server checks them again.
-import type {AppSection} from "../sections";
+import type {AppSection} from "@playarr/app-native";
 import {ArrSection} from "./services/arr";
 import {LibrariesSection} from "./services/libraries";
 import {PlexSection} from "./services/plex";

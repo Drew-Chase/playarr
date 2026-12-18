@@ -1,7 +1,7 @@
 // Server sections: Playarr's own downloader and indexers, in the Downloads
 // group as on the web (apps/web/src/pages/Server.tsx), with the same keys and
 // permissions. Listed in src/server/sections.ts; each screen is in ./downloader/.
-import type {AppSection} from "../sections";
+import type {AppSection} from "@playarr/app-native";
 import {Downloader} from "./downloader/Downloader";
 import {HeaderIndex} from "./downloader/HeaderIndex";
 import {IndexerSearch} from "./downloader/IndexerSearch";

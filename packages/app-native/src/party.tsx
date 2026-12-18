@@ -1,4 +1,4 @@
-// Watch Together: the room this phone is in, its socket and the latest room
+// Watch Together: the room this device is in, its socket and the latest room
 // state, like the web's WatchPartyProvider. The player subscribes through
 // `onPlayerEvent` and reports its state through `playerStatusRef`; screens
 // read `room` and call the actions.
@@ -43,7 +43,7 @@ interface Party {
     onPlayerEvent: MutableRefObject<((msg: WsMessage) => void) | null>;
     /** The room's latest playback state; updated every 500 ms without re-rendering. */
     playbackRef: MutableRefObject<PartyPlayback | null>;
-    /** Media this phone asked the room to switch to and hasn't seen confirmed yet. */
+    /** Media this device asked the room to switch to and hasn't seen confirmed yet. */
     pendingMediaRef: MutableRefObject<PendingMedia | null>;
     /** The player installs a function reporting its state for keepalive pings. */
     playerStatusRef: MutableRefObject<(() => ClientStatus) | null>;

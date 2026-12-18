@@ -13,11 +13,10 @@ import {
 } from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Chip, Icon, Input, Tabs, toast} from "@playarr/ui-native";
-import {formatBytes} from "../../media";
+import {errorText, formatBytes, type Option, useCan} from "@playarr/app-native";
 import {Empty} from "../../Page";
-import {useCan} from "../../session";
 import {ago} from "../ui";
-import {errorText, Loading, type Option, OptionsSheet} from "./shared";
+import {Loading, OptionsSheet} from "./shared";
 
 const LANGUAGES: [RegExp, string][] = [
     [/\bmulti\b/i, "Multi"], [/\b(german|deutsch)\b/i, "German"], [/\b(french|vff|vfq|truefrench)\b/i, "French"],

@@ -4,14 +4,14 @@ import {useLocalSearchParams} from "expo-router";
 import {SafeAreaView} from "react-native-safe-area-context";
 import {Header} from "../../src/Header";
 import {Empty} from "../../src/Page";
-import {useCan} from "../../src/session";
+import {sectionAllowed, useCan} from "@playarr/app-native";
 import {SETTINGS_SECTIONS} from "../../src/settings/sections";
 
 export default function SectionScreen() {
     const {section} = useLocalSearchParams<{ section: string }>();
     const can = useCan();
     const meta = SETTINGS_SECTIONS.find(s => s.key === section);
-    const allowed = !!meta && (meta.permission === null || can(meta.permission));
+    const allowed = !!meta && sectionAllowed(meta, can);
     return (
         <SafeAreaView edges={["top"]} className="flex-1 bg-background">
             <Header title={meta?.title ?? "Settings"}/>

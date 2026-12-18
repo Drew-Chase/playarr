@@ -3,17 +3,16 @@
 // what's playing (the frame where the party is, every few seconds, over the
 // title's art), a live or paused badge, who's in it and its host; tapping
 // joins and opens the player at the room's position. Hidden when there are none.
+// The list and joining are useJoinableRooms in @playarr/app-native.
 import {useState} from "react";
 import {ActivityIndicator, Image, Pressable, Text, View} from "react-native";
 import {useRouter} from "expo-router";
 import {LinearGradient} from "expo-linear-gradient";
 import Animated, {FadeIn} from "react-native-reanimated";
-import {authHeaders, partyHostName, partyStatusLabel, useJoinableParties, useMetadata, usePartyFrame, type WatchRoom} from "@playarr/core";
+import {authHeaders, partyHostName, partyStatusLabel, useMetadata, usePartyFrame, type WatchRoom} from "@playarr/core";
 import {colors} from "@playarr/theme";
-import {HubRow, Icon, toast} from "@playarr/ui-native";
-import {art} from "./media";
-import {useParty} from "./party";
-import {useUser} from "./session";
+import {HubRow, Icon} from "@playarr/ui-native";
+import {art, useJoinableRooms} from "@playarr/app-native";
 
 const WIDTH = 280, HEIGHT = 158;
 /** Frames that may fail (a busy Plex) before a card settles for the title's art. */
@@ -112,30 +111,17 @@ function PartyCard({room, fetchedAt, mine, busy, onPress}: { room: WatchRoom; fe
 
 export function PartiesRow() {
     const router = useRouter();
-    const party = useParty();
-    const user = useUser();
-    const {data: rooms, dataUpdatedAt} = useJoinableParties(party.room?.id);
-    const [joining, setJoining] = useState<string | null>(null);
-    if (!rooms?.length) return null;
-
-    const join = async (room: WatchRoom) => {
-        setJoining(room.id);
-        try {
-            await party.join(room.id);
-            if (room.media_id) {
-                router.push({pathname: "/player/[id]", params: {id: room.media_id, ...(room.media_version ? {v: String(room.media_version)} : {})}});
-            } else {
-                router.push("/party");
-            }
-        } catch {
-            toast.error("Couldn't join the watch party");
-        } finally {
-            setJoining(null);
+    const {rooms, fetchedAt, joining, join, isMine} = useJoinableRooms(room => {
+        if (room.media_id) {
+            router.push({pathname: "/player/[id]", params: {id: room.media_id, ...(room.media_version ? {v: String(room.media_version)} : {})}});
+        } else {
+            router.push("/party");
         }
-    };
+    });
+    if (!rooms?.length) return null;
 
     return (
         <HubRow title="Watch Together" items={rooms} keyOf={r => r.id} onSeeAll={() => router.push("/party")}
-                renderItem={r => <PartyCard room={r} fetchedAt={dataUpdatedAt} mine={r.host_user_id === user.id} busy={joining === r.id} onPress={() => void join(r)}/>}/>
+                renderItem={r => <PartyCard room={r} fetchedAt={fetchedAt} mine={isMine(r)} busy={joining === r.id} onPress={() => void join(r)}/>}/>
     );
 }

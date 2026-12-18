@@ -8,9 +8,8 @@ import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {plexApi, type PlexNowPlaying, type PlexStreamInfo} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Chip, Icon, toast} from "@playarr/ui-native";
-import {art} from "./media";
+import {art, useCan} from "@playarr/app-native";
 import {Empty} from "./Page";
-import {useCan} from "./session";
 
 const DECISION: Record<string, { label: string; icon: string; color: string }> = {
     directplay: {label: "Direct Play", icon: "mdi:play-circle-outline", color: colors.success.DEFAULT},

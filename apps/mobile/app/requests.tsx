@@ -9,9 +9,8 @@ import {useInfiniteQuery, useMutation, useQuery, useQueryClient} from "@tanstack
 import {api, type DiscoverResults, requestsApi, type TitleRequest, type TmdbGenreGroup, type TmdbItem, usePlexTmdbIndex} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, HubRow, Icon, Input, PosterCard, Sheet, Tabs, toast} from "@playarr/ui-native";
-import {tmdbArt} from "../src/media";
+import {tmdbArt, useCan, useUser} from "@playarr/app-native";
 import {Empty} from "../src/Page";
-import {useCan, useUser} from "../src/session";
 
 const STATUS: Record<string, { text: string; color: string }> = {
     pending: {text: "Waiting for approval", color: colors.warning.DEFAULT},

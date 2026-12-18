@@ -8,11 +8,10 @@ import {keepPreviousData, useMutation, useQuery, useQueryClient} from "@tanstack
 import {categoryName, type HeaderGroup, headerIndexApi, type HeaderIndexSettings, type HeaderRelease, type PlayarrTask, tasksApi} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Chip, Input, Tabs, toast} from "@playarr/ui-native";
-import {formatBytes} from "../../media";
+import {count, errorText, formatBytes, useCan} from "@playarr/app-native";
 import {Empty} from "../../Page";
-import {useCan} from "../../session";
 import {ago, Divided, Line, Section} from "../ui";
-import {ChoiceRow, count, errorText, Loading, Notice, OptionsSheet, Screen, Tile, Tiles} from "./shared";
+import {ChoiceRow, Loading, Notice, OptionsSheet, Screen, Tile, Tiles} from "./shared";
 
 const KEY = ["header-index"];
 

@@ -7,10 +7,8 @@ import {useRouter} from "expo-router";
 import type {WatchlistEntry} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Icon, PosterCard} from "@playarr/ui-native";
-import {art, tmdbArt} from "./media";
+import {art, tmdbArt, useUser, useWatchlist} from "@playarr/app-native";
 import {Empty} from "./Page";
-import {useUser} from "./session";
-import {useWatchlist} from "./watchlist";
 
 /** Where an entry opens: its Plex page, or its TMDB page when Plex lacks it. */
 export function useOpenEntry() {

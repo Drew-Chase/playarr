@@ -9,10 +9,7 @@ import {SafeAreaView} from "react-native-safe-area-context";
 import {colors} from "@playarr/theme";
 import {cleanCode, DEVICE_CODE_LENGTH} from "@playarr/core";
 import {Button, Card, Icon, Input, toast} from "@playarr/ui-native";
-import {useSession} from "../src/session";
-import {checkServer, isInsecureRemote, normalizeAddress} from "../src/servers";
-import {type NearbyServer, useNearbyServers} from "../src/nearby";
-import {useConnectCode} from "../src/connectCode";
+import {checkServer, isInsecureRemote, type NearbyServer, normalizeAddress, useConnectCode, useNearbyServers, useSession} from "@playarr/app-native";
 import {Scanner} from "../src/Scanner";
 
 function NearbyRow({server, busy, onPress}: { server: NearbyServer; busy: boolean; onPress: () => void }) {
@@ -32,7 +29,7 @@ function NearbyRow({server, busy, onPress}: { server: NearbyServer; busy: boolea
 }
 
 export default function ConnectScreen() {
-    const {chooseServer, state} = useSession();
+    const {chooseServer, state, device} = useSession();
     const [scanning, setScanning] = useState(false);
     const link = useLocalSearchParams<{ server?: string; code?: string }>();
     const {connect: connectWithCode, busy: redeeming} = useConnectCode();
@@ -58,7 +55,7 @@ export default function ConnectScreen() {
     const pick = async (s: NearbyServer) => {
         setPicking(s.url);
         try {
-            await chooseServer(await checkServer(s.url));
+            await chooseServer(await checkServer(s.url, undefined, device.noun));
             toSignIn();
         } catch (err) {
             toast.error(err instanceof Error ? err.message : String(err));
@@ -75,7 +72,7 @@ export default function ConnectScreen() {
         setChecking(true);
         setError(undefined);
         try {
-            await chooseServer(await checkServer(address));
+            await chooseServer(await checkServer(address, undefined, device.noun));
             toSignIn();
         } catch (err) {
             setError(err instanceof Error ? err.message : String(err));

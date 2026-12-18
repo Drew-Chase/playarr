@@ -1,7 +1,7 @@
 // Server sections: Sonarr and Radarr in the Downloads group, with the web's
 // keys and permissions (apps/web/src/pages/Server.tsx). Listed in
 // src/server/sections.ts; the screens live in src/server/arr/.
-import type {AppSection} from "../sections";
+import type {AppSection} from "@playarr/app-native";
 import {Blocklist, Cutoff, History, Missing, Queue} from "./arr/activity";
 import {RadarrCollections} from "./arr/collections";
 import {LibraryEditor} from "./arr/editor";

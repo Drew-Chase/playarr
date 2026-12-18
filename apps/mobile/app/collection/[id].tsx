@@ -7,7 +7,7 @@ import {useCollectionItems, useMetadata} from "@playarr/core";
 import {Button, PosterCard} from "@playarr/ui-native";
 import {Header} from "../../src/Header";
 import {useItemMenu} from "../../src/item/ItemMenuProvider";
-import {itemHref, posterOf, progressOf, subtitleOf} from "../../src/media";
+import {itemHref, posterOf, progressOf, subtitleOf} from "@playarr/app-native";
 import {Empty} from "../../src/Page";
 
 export default function Collection() {

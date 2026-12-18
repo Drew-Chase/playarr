@@ -7,7 +7,8 @@ import {colors} from "@playarr/theme";
 import {Button, Chip, Icon, Input, Sheet} from "@playarr/ui-native";
 import {Divided, Section} from "../ui";
 import {Body, GroupTitle, groups, Retry, Toggle} from "./kit";
-import {confirm, useDeleteRole, useRoles, useSaveRole, useSetDefaultRole} from "./hooks";
+import {confirm} from "./confirm";
+import {useDeleteRole, useRoles, useSaveRole, useSetDefaultRole} from "@playarr/app-native";
 
 type Draft = Partial<PlayarrRole> & { copyOf?: string };
 

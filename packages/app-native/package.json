@@ -1,0 +1,42 @@
+{
+  "name": "@playarr/app-native",
+  "private": true,
+  "version": "2.3.0",
+  "license": "GPL-3.0-or-later",
+  "description": "What Playarr's phone and TV apps share that draws no screen: the session and server choice, watch party, queue, Home data, item actions, the Server area's queries and helpers",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@playarr/core": "workspace:*",
+    "@playarr/player-native": "workspace:*",
+    "@playarr/theme": "workspace:*",
+    "@playarr/ui-native": "workspace:*"
+  },
+  "peerDependencies": {
+    "@tanstack/react-query": "^5.0.0",
+    "expo-secure-store": "*",
+    "expo-video": "*",
+    "react": "^19.0.0",
+    "react-native": "*",
+    "react-native-zeroconf": "*"
+  },
+  "devDependencies": {
+    "@expo/dom-webview": "~58.0.2",
+    "@tanstack/react-query": "catalog:",
+    "@types/react": "catalog:",
+    "expo": "~58.1.4",
+    "expo-secure-store": "~58.0.4",
+    "expo-video": "~58.0.14",
+    "nativewind": "4.2.7",
+    "react": "catalog:",
+    "react-native": "0.88.2",
+    "react-native-css-interop": "0.2.7",
+    "react-native-zeroconf": "0.17.7",
+    "typescript": "catalog:"
+  }
+}

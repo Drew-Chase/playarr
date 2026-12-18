@@ -1,14 +1,15 @@
 // Push on this phone: while someone is signed in (and push is on here), ask
 // for permission to notify, get the Expo push token and register it with the
 // server, again whenever the token changes. Signing out ends it on the server
-// (session.tsx). Settings reads the state to say why a phone gets no pushes.
+// (SessionProvider's beforeSignOut in app/_layout.tsx). Settings reads the
+// state to say why a phone gets no pushes.
 import {createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState} from "react";
 import {AppState, Platform} from "react-native";
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
 import {pushApi} from "@playarr/core";
-import {useSession} from "../session";
+import {useSession} from "@playarr/app-native";
 import {setupNotifications} from "./channels";
 
 export type PushStatus =

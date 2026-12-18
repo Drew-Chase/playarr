@@ -5,7 +5,7 @@ import * as SecureStore from "expo-secure-store";
 import {FITS, type Fit, QUALITIES, type Quality} from "../../player/Panel";
 import {Section, Divided} from "../../server/ui";
 import {type Choice, Note, PickerRow, Screen, SwitchRow} from "./kit";
-import {savePlaybackPrefs, usePlaybackPrefs} from "./playbackPrefs";
+import {savePlaybackPrefs, usePlaybackPrefs} from "@playarr/app-native";
 
 /** Where the picture fit is kept; the player reads it when it opens. */
 const FIT_KEY = "playarr.player.fit";

@@ -1,7 +1,7 @@
 // Settings sections: personal. Listed in src/settings/sections.ts. Each is
 // about the person signed in: what they see, how videos start, and which
 // apps are signed in. Same keys as the web's "Your account" and "This browser".
-import type {AppSection} from "../sections";
+import type {AppSection} from "@playarr/app-native";
 import Customize from "./personal/customize";
 import Devices from "./personal/devices";
 import Languages from "./personal/languages";

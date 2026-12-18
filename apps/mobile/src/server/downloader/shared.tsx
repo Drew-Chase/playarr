@@ -1,17 +1,13 @@
-// What the Downloads screens share: the scrolling screen, a spinner, a tile
-// of one figure, a single-choice sheet, the phone's version of the web's
-// useUsenetAction (toast on failure, refresh the queue), and formatting.
+// What the Downloads screens share on the phone: the scrolling screen, a
+// spinner, a tile of one figure, a single-choice sheet and the status tiles.
+// The parts that draw nothing (useUsenetAction, formatting, the tones) are in
+// @playarr/app-native, shared with the TV.
 import type {ReactNode} from "react";
 import {ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, useWindowDimensions, View} from "react-native";
-import {useMutation, useQueryClient} from "@tanstack/react-query";
 import {parseReleaseName} from "@playarr/core";
 import {colors} from "@playarr/theme";
-import {Icon, Sheet, toast} from "@playarr/ui-native";
-import {formatBytes} from "../../media";
-
-export const errorText = (e: unknown) => e instanceof Error ? e.message : String(e);
-export const formatSpeed = (bytes: number) => `${formatBytes(bytes)}/s`;
-export const count = (n: number) => n.toLocaleString();
+import {Icon, Sheet} from "@playarr/ui-native";
+import {type Option, type Tone, TONE} from "@playarr/app-native";
 
 export function Screen({children, refreshing, onRefresh}: { children: ReactNode; refreshing?: boolean; onRefresh?: () => void }) {
     return (
@@ -52,14 +48,6 @@ export function Notice({text, icon = "mdi:alert-outline", tone = "warning"}: { t
             <Text className="flex-1 text-foreground text-sm">{text}</Text>
         </View>
     );
-}
-
-export interface Option<K extends string = string> {
-    key: K;
-    label: string;
-    detail?: string;
-    icon?: string;
-    danger?: boolean;
 }
 
 /** A sheet of choices, with a check by the current one; the phone's dropdown menu. */
@@ -106,55 +94,6 @@ export function ChoiceRow({label, help, value, onPress, disabled}: { label: stri
             <Icon icon="mdi:chevron-right" size={18} color={colors.default[400]}/>
         </Pressable>
     );
-}
-
-/**
- * Run a downloader change, toast its failure and refresh the queue (and the
- * aggregated downloads list, which includes the downloader), as the web does.
- */
-export function useUsenetAction<A>(fn: (arg: A) => Promise<unknown>, success?: (arg: A) => string) {
-    const qc = useQueryClient();
-    return useMutation({
-        mutationFn: fn,
-        onSuccess: (_d, arg) => {
-            if (success) toast.success(success(arg));
-        },
-        onError: e => toast.error(errorText(e)),
-        onSettled: () => {
-            void qc.invalidateQueries({queryKey: ["usenet"]});
-            void qc.invalidateQueries({queryKey: ["downloads"]});
-        },
-    });
-}
-
-/** "Mar 4, 14:05" (or "14:05" today) for Unix seconds. */
-export function when(at: number): string {
-    const d = new Date(at * 1000);
-    const today = new Date().toDateString() === d.toDateString();
-    return d.toLocaleString(undefined, today ? {hour: "numeric", minute: "2-digit"} : {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"});
-}
-
-/* Status tones, as the web's TONE_STYLE (components/downloads/DownloadsModal.tsx) */
-
-export type Tone = "active" | "paused" | "waiting" | "processing" | "done" | "failed";
-
-export const TONE: Record<Tone, { icon: string; color: string }> = {
-    active: {icon: "mdi:arrow-down-bold", color: colors.primary.DEFAULT},
-    paused: {icon: "mdi:pause", color: "#fcd34d"},
-    waiting: {icon: "mdi:clock-outline", color: colors.default[500]},
-    processing: {icon: "mdi:cog-sync-outline", color: "#7dd3fc"},
-    done: {icon: "mdi:check-bold", color: "#6ee7b7"},
-    failed: {icon: "mdi:close-thick", color: "#fda4af"},
-};
-
-export function toneOf(status: string): Tone {
-    const s = status.toLowerCase();
-    if (/(fail|error|missing)/.test(s)) return "failed";
-    if (/(complete|success|finished)/.test(s)) return "done";
-    if (/pause|stopped/.test(s)) return "paused";
-    if (/(extract|verif|repair|check|mov|unpack|post|script|rename)/.test(s)) return "processing";
-    if (/(queue|stalled|wait|idle)/.test(s)) return "waiting";
-    return "active";
 }
 
 /** The tone's icon on a tinted tile. */

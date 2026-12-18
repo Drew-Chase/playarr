@@ -16,8 +16,7 @@ import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {parseScannedLink} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Icon, toast} from "@playarr/ui-native";
-import {useConnectCode} from "./connectCode";
-import {useSession} from "./session";
+import {useConnectCode, useSession} from "@playarr/app-native";
 
 /** How long a code that was rejected is ignored, so it isn't read again at once. */
 const RETRY_MS = 2500;

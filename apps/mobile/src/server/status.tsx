@@ -11,9 +11,8 @@ import {
 } from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Chip, Icon, Tabs, toast} from "@playarr/ui-native";
-import {art, formatBytes} from "../media";
+import {type AppSection, art, formatBytes} from "@playarr/app-native";
 import {Empty} from "../Page";
-import type {AppSection} from "../sections";
 import {ago, Bar, Divided, Line, Section} from "./ui";
 
 /** The sections, their titles, icons and who may open them, in the web's order. */

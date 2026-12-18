@@ -23,12 +23,9 @@ import {findVersion} from "@playarr/core";
 import {originalNote, type PlayTarget, type SyncState, usePlayback} from "@playarr/player-native";
 import {colors} from "@playarr/theme";
 import {Button, Icon, toast} from "@playarr/ui-native";
-import {useCan, useSession, useUser} from "../../src/session";
-import {useParty} from "../../src/party";
+import {loadPlaybackPrefs, savePlaybackPrefs, useCan, useParty, usePlaybackPrefs, useQueue, useSession, useUser} from "@playarr/app-native";
 import {SkipButton, Timeline, UpNextCard} from "../../src/player/Clocked";
 import {type Fit, FITS, Panel, type PanelKind, QUALITIES} from "../../src/player/Panel";
-import {useQueue} from "../../src/player/queue";
-import {loadPlaybackPrefs, savePlaybackPrefs, usePlaybackPrefs} from "../../src/settings/personal/playbackPrefs";
 import {SubtitlesSheet} from "../../src/item/dialogs";
 
 /** How long the controls stay up while playing. */

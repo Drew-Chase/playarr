@@ -10,8 +10,7 @@ import {type WatchPartyAccessMode, watchPartyApi, type WatchRoom} from "@playarr
 import {colors} from "@playarr/theme";
 import {Button, Chip, Icon, Input, toast} from "@playarr/ui-native";
 import {Header} from "../src/Header";
-import {useParty} from "../src/party";
-import {useUser} from "../src/session";
+import {useParty, useUser} from "@playarr/app-native";
 
 function Avatar({name, thumb, size = 36}: { name: string; thumb?: string; size?: number }) {
     return (

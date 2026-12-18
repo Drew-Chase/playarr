@@ -4,7 +4,7 @@ import {SafeAreaView} from "react-native-safe-area-context";
 import {usePlaylistItems} from "@playarr/core";
 import {Button} from "@playarr/ui-native";
 import {Header} from "../../src/Header";
-import {art, formatDuration, progressOf} from "../../src/media";
+import {art, formatDuration, progressOf} from "@playarr/app-native";
 import {Empty} from "../../src/Page";
 
 /** A playlist's items in order; Play starts the first. */

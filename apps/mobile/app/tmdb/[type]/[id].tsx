@@ -11,10 +11,8 @@ import {requestedMessage, requestsApi, requestTitle, type TmdbCastMember, type T
 import {colors} from "@playarr/theme";
 import {Button, Icon, Skeleton, toast} from "@playarr/ui-native";
 import {Header} from "../../../src/Header";
-import {tmdbArt} from "../../../src/media";
+import {tmdbArt, useCan, useOnWatchlist, useUser} from "@playarr/app-native";
 import {Empty} from "../../../src/Page";
-import {useCan, useUser} from "../../../src/session";
-import {useOnWatchlist} from "../../../src/watchlist";
 
 const STATUS: Record<string, string> = {
     pending: "Requested, waiting for approval",

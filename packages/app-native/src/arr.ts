@@ -1,5 +1,5 @@
-// Sonarr and Radarr queries and changes for the phone's Downloads sections,
-// the phone's versions of the web's hooks in apps/web/src/hooks/useArr.ts and
+// Sonarr and Radarr queries and changes for the apps' Downloads sections,
+// the apps' versions of the web's hooks in apps/web/src/hooks/useArr.ts and
 // useRadarrCollections.ts. They use the same query keys, so a change made in
 // one place refreshes every list that shows it. Toasts come from ui-native.
 import {useInfiniteQuery, useMutation, useQuery, useQueryClient} from "@tanstack/react-query";

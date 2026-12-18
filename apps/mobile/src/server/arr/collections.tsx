@@ -10,7 +10,7 @@ import {colors} from "@playarr/theme";
 import {Button, Chip, Icon, Tabs} from "@playarr/ui-native";
 import {Empty} from "../../Page";
 import {type Choice, Choose, Loading, ScrollSheet, SearchField, Toggle} from "./common";
-import {errText, useRadarrCollections, useRefreshCollections, useSearchCollection, useUpdateCollection} from "./hooks";
+import {errText, useRadarrCollections, useRefreshCollections, useSearchCollection, useUpdateCollection} from "@playarr/app-native";
 
 type Filter = "all" | "monitored" | "incomplete";
 const AVAILABILITY: Choice[] = [{key: "announced", label: "Announced"}, {key: "inCinemas", label: "In cinemas"}, {key: "released", label: "Released"}];
