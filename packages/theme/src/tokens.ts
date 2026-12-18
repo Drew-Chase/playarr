@@ -115,7 +115,7 @@ export const tv = {
         body: {size: 16, lineHeight: 24},
         meta: {size: 14, lineHeight: 20},
     },
-    /** Card widths: about 5.5 posters or 3.2 landscape cards fit beside the rail. */
+    /** Card widths: about 5.8 posters or 3.3 landscape cards fit across the safe area. */
     card: {poster: 148, landscape: 264, person: 112},
     /** Space between cards in a row, between rows, and from a row's title to its cards. */
     gap: {card: 16, row: 24, title: 8},
@@ -126,8 +126,12 @@ export const tv = {
      * each way, and the focus glow (8 dp blur) reaches about 8 past that.
      */
     rowPadding: 20,
-    /** The side rail: icons only, and open with labels. */
-    rail: {collapsed: 72, expanded: 240},
+    /**
+     * The top bar, as on the web: `height` holds its pills and buttons with
+     * room for their lift, and `top` is where a screen's content starts under
+     * it (safe.vertical + height + 12 of air).
+     */
+    nav: {height: 48, top: 87},
     /** Side panels and centred dialogs. */
     panel: {width: 400},
     dialog: {maxWidth: 560},

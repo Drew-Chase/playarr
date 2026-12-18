@@ -2,7 +2,7 @@
 // focus; the focused element gets the brand-green ring with a soft glow and
 // lifts a little, like the web's keyboard focus ring. On phones nothing is
 // focused, so nothing here changes what they draw.
-import {type ComponentRef, type ReactNode, type Ref, useEffect, useRef, useState} from "react";
+import {type ComponentRef, createContext, type ReactNode, type Ref, useContext, useEffect, useRef, useState, useSyncExternalStore} from "react";
 import {AccessibilityInfo, Animated, Pressable, type PressableProps, type StyleProp, type ViewStyle} from "react-native";
 import {radius, tvFocus} from "@playarr/theme";
 
@@ -25,6 +25,51 @@ export function focusStyle(focused: boolean, rounded: number = radius.medium): V
             transform: [{scale: tvFocus.scale}],
         }
         : {borderColor: "transparent", borderWidth: tvFocus.ringWidth, borderRadius: rounded};
+}
+
+// Modals (Dialog, SidePanel, a TV menu) are layers over the screen. The
+// view that opened one keeps Android focus in the window under it, so it
+// would keep its ring beside the one inside the modal; only the top layer
+// draws focus.
+const LayerContext = createContext(0);
+const openLayers = new Map<number, number>();
+const layerListeners = new Set<() => void>();
+let topLayer = 0;
+
+function setLayer(layer: number, delta: number) {
+    const n = (openLayers.get(layer) ?? 0) + delta;
+    if (n > 0) openLayers.set(layer, n);
+    else openLayers.delete(layer);
+    topLayer = Math.max(0, ...openLayers.keys());
+    layerListeners.forEach(fn => fn());
+}
+
+function subscribeLayers(fn: () => void) {
+    layerListeners.add(fn);
+    return () => {
+        layerListeners.delete(fn);
+    };
+}
+
+/** Wraps a modal's content (inside its Modal, so it is mounted only while open): focus rings under it hide until it closes. */
+export function FocusLayer({children}: { children?: ReactNode }) {
+    const layer = useContext(LayerContext) + 1;
+    useEffect(() => {
+        setLayer(layer, 1);
+        return () => setLayer(layer, -1);
+    }, [layer]);
+    return <LayerContext.Provider value={layer}>{children}</LayerContext.Provider>;
+}
+
+/** Whether any modal is open, for code that moves focus in the screen under it. */
+export function isModalOpen() {
+    return topLayer > 0;
+}
+
+/** Whether a modal is open over the layer this is drawn in. */
+function useCovered() {
+    const layer = useContext(LayerContext);
+    return useSyncExternalStore(subscribeLayers, () => topLayer > layer);
 }
 
 // Asked once and kept current: the lift and fade are skipped when the system asks for less motion.
@@ -64,6 +109,9 @@ export interface FocusableProps extends Omit<PressableProps, "style" | "children
  */
 export function Focusable({rounded = radius.medium, style, onFocus, onBlur, children, ...props}: FocusableProps) {
     const focus = useFocus();
+    // Under an open modal the view keeps Android focus but is drawn as not focused
+    const covered = useCovered();
+    const focused = focus.focused && !covered;
     const progress = useRef(new Animated.Value(0)).current;
     const scale = useRef(progress.interpolate({inputRange: [0, 1], outputRange: [1, tvFocus.scale]})).current;
     // The overlay is only added once something has been focused, so phones draw nothing extra.
@@ -71,9 +119,9 @@ export function Focusable({rounded = radius.medium, style, onFocus, onBlur, chil
 
     useEffect(() => {
         // Nothing to animate until the first focus (on a phone, never)
-        if (!focus.focused && !ringShown) return;
-        if (focus.focused) setRingShown(true);
-        const to = focus.focused ? 1 : 0;
+        if (!focused && !ringShown) return;
+        if (focused) setRingShown(true);
+        const to = focused ? 1 : 0;
         if (reduceMotion) {
             progress.setValue(to);
             return;
@@ -83,7 +131,7 @@ export function Focusable({rounded = radius.medium, style, onFocus, onBlur, chil
         return () => anim.stop();
         // ringShown is left out: showing the ring must not restart the animation
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [focus.focused, progress]);
+    }, [focused, progress]);
 
     return (
         <Pressable
@@ -101,7 +149,7 @@ export function Focusable({rounded = radius.medium, style, onFocus, onBlur, chil
         >
             {({pressed}) => (
                 <Animated.View style={{flexGrow: 1, transform: [{scale}]}}>
-                    {typeof children === "function" ? children({pressed, focused: focus.focused}) : children}
+                    {typeof children === "function" ? children({pressed, focused}) : children}
                     {ringShown ? (
                         <Animated.View
                             pointerEvents="none"

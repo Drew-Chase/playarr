@@ -32,6 +32,19 @@ const TV_TYPE = Platform.isTV ? {
     sub: {fontSize: tv.text.meta.size, lineHeight: tv.text.meta.lineHeight},
 } : {title: undefined, sub: undefined};
 
+/**
+ * The size classes, on phones only: NativeWind can apply a class's font size
+ * over the style prop's, which left TV card text below 14.
+ */
+const TITLE_CLASS = Platform.isTV ? "font-medium" : "text-sm font-medium";
+const SUB_CLASS = Platform.isTV ? "" : "text-xs";
+
+/** A row's title and its See all on a TV (h2 and meta), the same way. */
+const ROW_TYPE = Platform.isTV ? {
+    title: {fontSize: tv.text.h2.size, lineHeight: tv.text.h2.lineHeight},
+    link: {fontSize: tv.text.meta.size, lineHeight: tv.text.meta.lineHeight},
+} : {title: undefined, link: undefined};
+
 /** Focus callbacks the cards pass through, such as for a backdrop that follows the focused card. */
 interface CardFocusProps {
     onFocus?: () => void;
@@ -81,9 +94,9 @@ export function PosterCard({title, subtitle, detail, image, progress, watched, w
                         ) : null}
                         {progress ? <Progress value={progress}/> : null}
                     </View>
-                    <Text className="text-sm font-medium" style={[TV_TYPE.title, {color: ink(focused).title}]} numberOfLines={1}>{title}</Text>
-                    {subtitle ? <Text className="text-xs" style={[TV_TYPE.sub, {color: ink(focused).sub}]} numberOfLines={1}>{subtitle}</Text> : null}
-                    {detail ? <Text className="text-xs" style={[TV_TYPE.sub, {color: ink(focused).sub}]} numberOfLines={1}>{detail}</Text> : null}
+                    <Text className={TITLE_CLASS} style={[TV_TYPE.title, {color: ink(focused).title}]} numberOfLines={1}>{title}</Text>
+                    {subtitle ? <Text className={SUB_CLASS} style={[TV_TYPE.sub, {color: ink(focused).sub}]} numberOfLines={1}>{subtitle}</Text> : null}
+                    {detail ? <Text className={SUB_CLASS} style={[TV_TYPE.sub, {color: ink(focused).sub}]} numberOfLines={1}>{detail}</Text> : null}
                 </View>
             )}
         </Focusable>
@@ -119,8 +132,8 @@ export function EpisodeCard({show, season, episode, title, image, progress, widt
                         </View>
                         {progress ? <Progress value={progress}/> : null}
                     </View>
-                    <Text className="text-sm font-medium" style={[TV_TYPE.title, {color: ink(focused).title}]} numberOfLines={1}>{show}</Text>
-                    <Text className="text-xs" style={[TV_TYPE.sub, {color: ink(focused).sub}]} numberOfLines={1}>S{season} · E{episode} — {title}</Text>
+                    <Text className={TITLE_CLASS} style={[TV_TYPE.title, {color: ink(focused).title}]} numberOfLines={1}>{show}</Text>
+                    <Text className={SUB_CLASS} style={[TV_TYPE.sub, {color: ink(focused).sub}]} numberOfLines={1}>S{season} · E{episode} — {title}</Text>
                 </View>
             )}
         </Focusable>
@@ -198,14 +211,14 @@ export function HubRow<T>({title, items, renderItem, keyOf, onSeeAll, empty, ins
     return (
         <View className="gap-1">
             <View className="flex-row items-center justify-between" style={{paddingHorizontal: inset}}>
-                <Text className="text-foreground text-lg font-bold">{title}</Text>
+                <Text className={Platform.isTV ? "text-foreground font-bold" : "text-foreground text-lg font-bold"} style={ROW_TYPE.title}>{title}</Text>
                 {onSeeAll ? (
                     <Focusable onPress={onSeeAll} rounded={radius.full} accessibilityRole="link">
-                        <Text className="text-primary text-sm font-medium px-2 py-1">See all</Text>
+                        <Text className={Platform.isTV ? "text-primary font-medium px-2 py-1" : "text-primary text-sm font-medium px-2 py-1"} style={ROW_TYPE.link}>See all</Text>
                     </Focusable>
                 ) : null}
             </View>
-            {items.length === 0 && empty ? <Text className="text-default-500 text-sm" style={{paddingHorizontal: inset}}>{empty}</Text> : (
+            {items.length === 0 && empty ? <Text className={Platform.isTV ? "text-default-500" : "text-default-500 text-sm"} style={[ROW_TYPE.link, {paddingHorizontal: inset}]}>{empty}</Text> : (
                 <FlatList horizontal data={items} keyExtractor={keyOf} showsHorizontalScrollIndicator={false} renderScrollComponent={renderScrollComponent}
                           {...Platform.isTV ? reveal : null}
                           contentContainerClassName="gap-3"
