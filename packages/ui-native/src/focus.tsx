@@ -111,6 +111,14 @@ export interface FocusableProps extends Omit<PressableProps, "style" | "children
      * usual scale, past the screen's safe margins: 1 keeps them their size.
      */
     scale?: number;
+    /**
+     * Its content fills it (the default), for a Focusable given a size from
+     * outside (a tile, a stretched row). False for one sized by its content
+     * (a button): React Native's layout lets a filling child grow to all the
+     * room offered (a header's height, a scroller's length), and the focus
+     * ring is drawn around that, not around the button.
+     */
+    fill?: boolean;
 }
 
 /**
@@ -118,7 +126,7 @@ export interface FocusableProps extends Omit<PressableProps, "style" | "children
  * transparent border keeps for it, so focusing never moves anything, and the
  * lift and ring fade over tvFocus.durationMs.
  */
-export function Focusable({rounded = radius.medium, style, onFocus, onBlur, children, scale: lift = tvFocus.scale, ...props}: FocusableProps) {
+export function Focusable({rounded = radius.medium, style, onFocus, onBlur, children, scale: lift = tvFocus.scale, fill = true, ...props}: FocusableProps) {
     const focus = useFocus();
     // Under an open modal the view keeps Android focus but is drawn as not focused
     const covered = useCovered();
@@ -159,7 +167,7 @@ export function Focusable({rounded = radius.medium, style, onFocus, onBlur, chil
             style={[{borderColor: "transparent", borderWidth: tvFocus.ringWidth, borderRadius: rounded}, style]}
         >
             {({pressed}) => (
-                <Animated.View style={{flexGrow: 1, transform: [{scale}]}}>
+                <Animated.View style={{flexGrow: fill ? 1 : 0, transform: [{scale}]}}>
                     {typeof children === "function" ? children({pressed, focused}) : children}
                     {ringShown ? (
                         <Animated.View

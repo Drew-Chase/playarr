@@ -58,7 +58,7 @@ export function Button({
         <Focusable onPress={onPress} disabled={isDisabled || isLoading} rounded={rounded}
                    accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? children}
                    accessibilityState={{disabled: isDisabled, busy: isLoading}}
-                   hasTVPreferredFocus={hasTVPreferredFocus}
+                   hasTVPreferredFocus={hasTVPreferredFocus} fill={false}
                    style={{opacity: isDisabled ? 0.3 : 1}}>
             {({pressed}) => (
                 <View className={`flex-row items-center justify-center ${pill ? "rounded-full" : "rounded-medium"} ${s.box} ${FILL[variant][color]}`}

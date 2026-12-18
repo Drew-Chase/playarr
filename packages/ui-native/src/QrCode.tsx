@@ -12,6 +12,9 @@ import {radius} from "@playarr/theme";
 /** The blank border around the code, in modules, as the QR standard asks. */
 const QUIET = 4;
 
+/** How far, in modules, each row's rects reach into the rows above and below. */
+const OVERLAP = 0.04;
+
 /** Each row's runs of dark modules, one rect per run instead of one per module. */
 function runs(value: string): { count: number; rects: { x: number; y: number; w: number }[] } {
     const qr = qrcode(0, "M");
@@ -46,7 +49,9 @@ export function QrCode({value, size = 240, accessibilityLabel}: {
         <View style={{width: size, height: size, borderRadius: radius.medium, overflow: "hidden", backgroundColor: "#fff"}}
               accessible accessibilityRole="image" accessibilityLabel={accessibilityLabel ?? "QR code"}>
             <Svg width={size} height={size} viewBox={`0 0 ${span} ${span}`}>
-                {rects.map(q => <Rect key={`${q.x}.${q.y}`} x={q.x} y={q.y} width={q.w} height={1} fill="#000"/>)}
+                {/* Rows overlap by a sliver: at sizes that aren't a whole number of pixels per
+                    module, rows of exactly 1 leave hairline gaps that some scanners can't read past. */}
+                {rects.map(q => <Rect key={`${q.x}.${q.y}`} x={q.x} y={q.y - OVERLAP} width={q.w} height={1 + OVERLAP * 2} fill="#000"/>)}
             </Svg>
         </View>
     );

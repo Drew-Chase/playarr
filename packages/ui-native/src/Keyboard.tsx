@@ -1,7 +1,8 @@
 // An on-screen keyboard for the D-pad: a grid of letters and digits with
 // space, delete and clear, as TV apps put beside their search results. Typing
 // with arrows is slow, so the grid is short (a–z, 0–9) and results follow
-// every key; `symbols` adds a row such as ". : / -" for addresses. On a phone
+// every key; `symbols` adds a row such as ". : / -" for addresses, and `caps`
+// draws and types the letters in capitals. On a phone
 // it is a grid of buttons that also works by touch.
 //
 // Each key is drawn once and kept: typing changes `value`, and only the keys
@@ -58,7 +59,7 @@ const charAction = (ch: string) => {
     return a;
 };
 
-export function Keyboard({value, onChange, autoFocus, maxLength, symbols, width}: {
+export function Keyboard({value, onChange, autoFocus, maxLength, symbols, width, caps}: {
     value: string;
     onChange: (value: string) => void;
     /** Extra keys in a last row, such as ". : / -" for typing an address. */
@@ -68,6 +69,8 @@ export function Keyboard({value, onChange, autoFocus, maxLength, symbols, width}
     maxLength?: number;
     /** The width it may take; keys shrink to fit it (never grow past their usual size). */
     width?: number;
+    /** Letters in capitals, drawn and typed (API keys and passwords mix cases). */
+    caps?: boolean;
 }) {
     // Each key's ring takes ringWidth on both sides, outside the key
     const fit = width ? Math.floor((width - (COLUMNS - 1) * GAP) / COLUMNS) - 2 * tvFocus.ringWidth : KEY;
@@ -99,7 +102,7 @@ export function Keyboard({value, onChange, autoFocus, maxLength, symbols, width}
             {rows.map((row, r) => (
                 <View key={r} className="flex-row" style={{gap: GAP}}>
                     {row.map((ch, c) => (
-                        <Key key={ch} label={ch} size={size} action={charAction(ch)} press={press} hasTVPreferredFocus={autoFocus && r === 0 && c === 0}/>
+                        <Key key={ch} label={caps ? ch.toUpperCase() : ch} size={size} action={charAction(caps ? ch.toUpperCase() : ch)} press={press} hasTVPreferredFocus={autoFocus && r === 0 && c === 0}/>
                     ))}
                 </View>
             ))}
