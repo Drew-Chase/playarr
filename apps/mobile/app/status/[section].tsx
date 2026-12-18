@@ -1,20 +1,21 @@
-// One of the Server area's status sections (src/server/status.tsx), opened
-// from More → Server. Without the section's permission it says so.
+// One section of the Server area (src/server/sections.ts), opened from More. Without the
+// section's permission it says so; the server checks it again.
 import {useLocalSearchParams} from "expo-router";
 import {SafeAreaView} from "react-native-safe-area-context";
 import {Header} from "../../src/Header";
 import {Empty} from "../../src/Page";
-import {SECTIONS, StatusSection} from "../../src/server/status";
 import {useCan} from "../../src/session";
+import {SERVER_SECTIONS} from "../../src/server/sections";
 
-export default function StatusScreen() {
+export default function SectionScreen() {
     const {section} = useLocalSearchParams<{ section: string }>();
     const can = useCan();
-    const meta = SECTIONS.find(s => s.key === section);
+    const meta = SERVER_SECTIONS.find(s => s.key === section);
+    const allowed = !!meta && (meta.permission === null || can(meta.permission));
     return (
         <SafeAreaView edges={["top"]} className="flex-1 bg-background">
-            <Header title={meta?.title ?? "Server"}/>
-            {meta && can(meta.permission) ? <StatusSection section={meta.key}/> : <Empty title="You can't open this"/>}
+            <Header title={meta?.title ?? "the Server area"}/>
+            {meta && allowed ? <meta.Component/> : <Empty title={meta ? "You can't open this" : "Not found"}/>}
         </SafeAreaView>
     );
 }

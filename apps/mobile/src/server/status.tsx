@@ -2,7 +2,7 @@
 // tasks, optimized versions, watch history, statistics, Sonarr and Radarr,
 // updates, backups and logs. Each needs the same permission as on the web
 // (see SECTIONS); the server checks it again.
-import {type ReactNode, useMemo, useState} from "react";
+import {type ComponentType, type ReactNode, useMemo, useState} from "react";
 import {ActivityIndicator, Alert, FlatList, Image, Pressable, RefreshControl, ScrollView, Switch, Text, View} from "react-native";
 import {useInfiniteQuery, useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {
@@ -13,6 +13,7 @@ import {colors} from "@playarr/theme";
 import {Button, Chip, Icon, Tabs, toast} from "@playarr/ui-native";
 import {art, formatBytes} from "../media";
 import {Empty} from "../Page";
+import type {AppSection} from "../sections";
 import {ago, Bar, Divided, Line, Section} from "./ui";
 
 /** The sections, their titles, icons and who may open them, in the web's order. */
@@ -494,25 +495,9 @@ function Logs() {
     );
 }
 
-export function StatusSection({section}: { section: string }) {
-    switch (section) {
-        case "tasks":
-            return <Tasks/>;
-        case "optimized":
-            return <Optimized/>;
-        case "watch-history":
-            return <WatchHistory/>;
-        case "statistics":
-            return <Statistics/>;
-        case "arr-system":
-            return <ArrSystem/>;
-        case "updates":
-            return <Updates/>;
-        case "backups":
-            return <Backups/>;
-        case "logs":
-            return <Logs/>;
-        default:
-            return <Empty title="Not found"/>;
-    }
-}
+const COMPONENTS: Record<string, ComponentType> = {
+    "tasks": Tasks, "optimized": Optimized, "watch-history": WatchHistory, "statistics": Statistics,
+    "arr-system": ArrSystem, "updates": Updates, "backups": Backups, "logs": Logs,
+};
+
+export const statusSections: AppSection[] = SECTIONS.map(s => ({...s, group: "Status", Component: COMPONENTS[s.key]}));
