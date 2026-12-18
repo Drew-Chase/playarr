@@ -2,15 +2,16 @@
 // (apps/web/src/components/library): Recommended, Collections, Playlists,
 // Categories, Folders and Clean up.
 import {useMemo, useState} from "react";
-import {ActivityIndicator, FlatList, Image, Pressable, ScrollView, Text, useWindowDimensions, View} from "react-native";
+import {ActivityIndicator, FlatList, Image, Pressable, ScrollView, type ScrollViewProps, Text, useWindowDimensions, View} from "react-native";
+import {ScrollView as SideScroll} from "react-native-gesture-handler";
 import {useRouter} from "expo-router";
 import {useInfiniteQuery, useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {
     browseApi, type CleanupKind, type Folder, plexApi, type PlexLibrary, type PlexMediaItem, type PlexPlaylist, smartApi,
     useLibraryCollections, useLibraryPlaylists, versionName,
 } from "@playarr/core";
-import {colors} from "@playarr/theme";
-import {Button, HubRow, Icon, Input, PosterCard, Tabs, toast} from "@playarr/ui-native";
+import {colors, radius} from "@playarr/theme";
+import {Button, HubRow, Icon, Input, PosterCard, ScrollRow, Tabs, toast} from "@playarr/ui-native";
 import {useItemMenu} from "../item/ItemMenuProvider";
 import {MatchSheet} from "../item/dialogs";
 import {art, formatBytes, formatDuration, itemHref, posterOf, progressOf, subtitleOf} from "../media";
@@ -40,6 +41,9 @@ function useColumns() {
 /* Recommended ───────────────────────────────────────────────────────────── */
 
 /** Plex's recommendation rows for one library. */
+/** Rows inside the swiping tabs take their own swipes (see LibraryGrid's toolbar) */
+const sideScroll = (props: ScrollViewProps) => <SideScroll {...props}/>;
+
 export function RecommendedTab({library}: { library: PlexLibrary }) {
     const router = useRouter();
     const menu = useItemMenu();
@@ -53,7 +57,7 @@ export function RecommendedTab({library}: { library: PlexLibrary }) {
     return (
         <ScrollView contentContainerClassName="gap-5 pb-10">
             {hubs.map(hub => (
-                <HubRow key={hub.id} title={hub.title} items={hub.items} keyOf={i => i.ratingKey}
+                <HubRow key={hub.id} title={hub.title} items={hub.items} keyOf={i => i.ratingKey} renderScrollComponent={sideScroll}
                         renderItem={item => (
                             <PosterCard title={item.type === "episode" ? item.grandparentTitle ?? item.title : item.title}
                                         subtitle={item.type === "episode" ? item.title : subtitleOf(item)}
@@ -67,7 +71,17 @@ export function RecommendedTab({library}: { library: PlexLibrary }) {
 
 /* Collections ───────────────────────────────────────────────────────────── */
 
-export function CollectionsTab({library}: { library: PlexLibrary }) {
+/** A button over a tab's list, such as New smart collection. */
+function TabAction({icon: name, title, onPress}: { icon: string; title: string; onPress: () => void }) {
+    return (
+        <View className="flex-row justify-end px-2 pb-1">
+            <Button size="sm" pill variant="flat" color="primary" icon={name} onPress={onPress}>{title}</Button>
+        </View>
+    );
+}
+
+/** The collections of a library; with `onNewSmart` (collections.manage) a button makes a smart one. */
+export function CollectionsTab({library, onNewSmart}: { library: PlexLibrary; onNewSmart?: () => void }) {
     const router = useRouter();
     const {columns, cardWidth} = useColumns();
     const {data, isLoading, error, refetch} = useLibraryCollections(library.key);
@@ -76,6 +90,7 @@ export function CollectionsTab({library}: { library: PlexLibrary }) {
     return (
         <FlatList data={data ?? []} key={columns} numColumns={columns} keyExtractor={c => c.ratingKey}
                   columnWrapperClassName="gap-2" contentContainerClassName="gap-3 px-2 pb-10"
+                  ListHeaderComponent={onNewSmart ? <TabAction icon="mdi:auto-fix" title="New smart collection" onPress={onNewSmart}/> : undefined}
                   ListEmptyComponent={<Empty icon={icon("mdi:folder-multiple-image")} title="No collections"
                                              text="Add titles to a collection from their menu."/>}
                   renderItem={({item: c}) => (
@@ -113,9 +128,16 @@ export function PlaylistList({playlists, isLoading, emptyText}: { playlists: Ple
     );
 }
 
-export function PlaylistsTab({library}: { library: PlexLibrary }) {
+/** The playlists with titles from a library; with `onNewSmart` a button makes a smart one. */
+export function PlaylistsTab({library, onNewSmart}: { library: PlexLibrary; onNewSmart?: () => void }) {
     const {data, isLoading} = useLibraryPlaylists(library.key);
-    return <PlaylistList playlists={data ?? []} isLoading={isLoading} emptyText="Add titles to a playlist from their menu."/>;
+    return (
+        <View className="flex-1">
+            {onNewSmart ? <TabAction icon="mdi:auto-fix" title="New smart playlist" onPress={onNewSmart}/> : null}
+            <PlaylistList playlists={data ?? []} isLoading={isLoading}
+                          emptyText="Choose Select in the Library tab to pick titles and add them to a new playlist, or make a smart playlist that fills itself from rules."/>
+        </View>
+    );
 }
 
 /* Categories ────────────────────────────────────────────────────────────── */
@@ -143,6 +165,11 @@ export interface Category {
 }
 
 /** Browse by genre, year, cast and so on; a value opens the library filtered by it. */
+/** ui-native's Tabs, in a scroller that keeps its swipes inside the swiping tabs */
+function SideTabs(props: { tabs: { key: string; title: string }[]; selected: string; onChange: (key: string) => void }) {
+    return <Tabs {...props} ScrollComponent={SideScroll}/>;
+}
+
 export function CategoriesTab({library, onPick}: { library: PlexLibrary; onPick: (c: Category) => void }) {
     const categories = CATEGORIES[library.type] ?? [];
     const [field, setField] = useState(categories[0]?.field ?? "");
@@ -161,7 +188,7 @@ export function CategoriesTab({library, onPick}: { library: PlexLibrary; onPick:
     }, [values, search]);
     return (
         <View className="flex-1 gap-2">
-            <View className="px-3"><Tabs tabs={categories.map(c => ({key: c.field, title: c.title}))} selected={field} onChange={k => {
+            <View className="px-3"><SideTabs tabs={categories.map(c => ({key: c.field, title: c.title}))} selected={field} onChange={k => {
                 setField(k);
                 setSearch("");
             }}/></View>
@@ -198,7 +225,7 @@ export function FoldersTab({library}: { library: PlexLibrary }) {
     const crumbs = [{id: "", title: library.title}, ...trail];
     return (
         <View className="flex-1">
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} className="grow-0" contentContainerClassName="items-center gap-1 px-4 pb-2">
+            <ScrollRow ScrollComponent={SideScroll} contentContainerStyle={{alignItems: "center", gap: 4, paddingHorizontal: 16, paddingBottom: 8}}>
                 {crumbs.map((c, i) => (
                     <View key={c.id} className="flex-row items-center gap-1">
                         {i ? <Icon icon="mdi:chevron-right" size={16} color={colors.default[400]}/> : null}
@@ -207,7 +234,7 @@ export function FoldersTab({library}: { library: PlexLibrary }) {
                         </Pressable>
                     </View>
                 ))}
-            </ScrollView>
+            </ScrollRow>
             {isLoading ? <Loading/> : error ? <Failed error={error} onRetry={() => void refetch()}/> : (
                 <FlatList data={data ?? []} keyExtractor={e => "folder" in e ? `f${e.folder}` : e.ratingKey} contentContainerClassName="pb-10"
                           ListEmptyComponent={<Empty icon={icon("mdi:folder-open-outline")} title="This folder is empty"/>}
