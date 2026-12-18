@@ -1,6 +1,6 @@
 // Poster and episode cards and the rows they sit in, as on the web's Home.
 import type {ReactNode} from "react";
-import {FlatList, Image, type ImageURISource, Text, View} from "react-native";
+import {FlatList, type FlatListProps, Image, type ImageURISource, Text, View} from "react-native";
 import {colors, radius} from "@playarr/theme";
 import {Focusable} from "./focus.tsx";
 import {Icon} from "./Icon.tsx";
@@ -99,7 +99,7 @@ export function EpisodeCard({show, season, episode, title, image, progress, widt
  * it up with the screen's margin (16 on phones, 48 on TV). The list keeps
  * room around its cards so a focused card's ring and lift aren't clipped.
  */
-export function HubRow<T>({title, items, renderItem, keyOf, onSeeAll, empty, inset = 16}: {
+export function HubRow<T>({title, items, renderItem, keyOf, onSeeAll, empty, inset = 16, renderScrollComponent}: {
     title: string;
     items: T[];
     renderItem: (item: T) => ReactNode;
@@ -107,6 +107,8 @@ export function HubRow<T>({title, items, renderItem, keyOf, onSeeAll, empty, ins
     onSeeAll?: () => void;
     empty?: string;
     inset?: number;
+    /** A scroll view that wins swipes inside another sideways scroller, such as tabs that swipe (react-native-gesture-handler's) */
+    renderScrollComponent?: FlatListProps<T>["renderScrollComponent"];
 }) {
     return (
         <View className="gap-1">
@@ -119,7 +121,7 @@ export function HubRow<T>({title, items, renderItem, keyOf, onSeeAll, empty, ins
                 ) : null}
             </View>
             {items.length === 0 && empty ? <Text className="text-default-500 text-sm" style={{paddingHorizontal: inset}}>{empty}</Text> : (
-                <FlatList horizontal data={items} keyExtractor={keyOf} showsHorizontalScrollIndicator={false}
+                <FlatList horizontal data={items} keyExtractor={keyOf} showsHorizontalScrollIndicator={false} renderScrollComponent={renderScrollComponent}
                           contentContainerClassName="gap-3"
                           contentContainerStyle={{paddingHorizontal: inset, paddingVertical: 12}} renderItem={({item}) => <>{renderItem(item)}</>}/>
             )}

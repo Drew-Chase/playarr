@@ -9,6 +9,7 @@ export * from "./Chip.tsx";
 export * from "./Input.tsx";
 export * from "./Sheet.tsx";
 export * from "./Tabs.tsx";
+export * from "./ScrollRow.tsx";
 export * from "./Skeleton.tsx";
 export * from "./Toast.tsx";
 export * from "./media.tsx";
