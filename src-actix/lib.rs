@@ -25,6 +25,7 @@ mod http_error;
 mod introdb;
 mod notifications;
 mod plex;
+mod push;
 mod arr;
 mod radarr;
 mod requests;
@@ -157,6 +158,10 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
     let devices = web::Data::new(devices::Devices::new(database.clone()));
     devices.load().await?;
     let users = web::Data::new(users::Users::new(database, shared_config.clone()));
+    // Push notifications to the apps, through Expo's push service.
+    let push = web::Data::new(push::Push::new(users.db.clone(), users.get_ref().clone()));
+    actix_web::rt::spawn(push.get_ref().clone().run());
+    actix_web::rt::spawn(push::media::run(push.get_ref().clone(), plex_client.clone(), shared_config.clone()));
     usenet.start().await?;
 
     // Spawn download watcher: asks Sonarr/Radarr to import finished downloads promptly
@@ -240,6 +245,7 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
             .app_data(header_index.clone())
             .app_data(devices.clone())
             .app_data(discovery.clone())
+            .app_data(push.clone())
             .service(
                 web::scope("api")
                     // Every /api route needs a signed session except sign-in, setup and status.
@@ -309,6 +315,7 @@ pub async fn run(shutdown: Option<oneshot::Receiver<()>>) -> Result<()> {
                     .configure(watchlist::configure)
                     .configure(ical::configure)
                     .configure(devices::configure)
+                    .configure(push::endpoints::configure)
                     .configure(tasks::configure)
                     .configure(backup::configure)
                     .configure(headers::configure),

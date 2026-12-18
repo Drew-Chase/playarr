@@ -148,6 +148,8 @@ pub fn emit(event: Event) {
     if let Ok(mut sent) = SENT.lock() {
         sent.push(event.clone());
     }
+    // The people it concerns, on their phones
+    crate::push::forward(&event);
     if let Some(bus) = BUS.get() {
         let _ = bus.send(event);
     }
@@ -191,9 +193,11 @@ impl Notifications {
             .unwrap_or_default()
     }
 
-    /// Whether anyone wants to hear about one of these.
+    /// Whether anyone wants to hear about one of these, through a target or
+    /// a push to their phone.
     fn wanted(&self, kinds: &[Kind]) -> bool {
-        self.config.read().is_ok_and(|c| {
+        kinds.iter().any(|k| crate::push::wants(*k))
+            || self.config.read().is_ok_and(|c| {
             c.notifications
                 .iter()
                 .any(|t| t.enabled && kinds.iter().any(|k| t.events.iter().any(|e| e == k.key())))

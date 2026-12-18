@@ -143,6 +143,8 @@ struct Request {
     user_id: i64,
     #[serde(skip)]
     arr_id: Option<i64>,
+    #[serde(skip)]
+    decided_by_id: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -167,6 +169,12 @@ impl Request {
 
     /// Tell that something happened to it.
     fn tell(&self, kind: Kind, title: String, message: String) {
+        self.tell_at(kind, title, message, None);
+    }
+
+    /// Tell, with the Plex item it is once it arrived. The ids let pushes
+    /// reach the person who asked (`push/`).
+    fn tell_at(&self, kind: Kind, title: String, message: String, rating_key: Option<&str>) {
         emit(
             Event::new(kind, title, message)
                 .poster(self.poster.as_deref())
@@ -176,16 +184,20 @@ impl Request {
                     "tmdb_id": self.tmdb_id,
                     "title": self.title,
                     "year": self.year,
+                    "status": self.status,
+                    "user_id": self.user_id,
                     "requested_by": self.user.as_ref().map(|u| &u.title),
                     "decided_by": self.decided_by,
+                    "decided_by_id": self.decided_by_id,
                     "reason": self.reason,
+                    "rating_key": rating_key,
                 })),
         );
     }
 }
 
 const SELECT: &str = "SELECT r.id, r.media_type, r.tmdb_id, r.tvdb_id, r.title, r.year, r.poster, r.status, r.options,
-        r.reason, r.requested_at, r.decided_at, r.available_at, r.user_id, u.title, u.thumb, d.title, r.arr_id
+        r.reason, r.requested_at, r.decided_at, r.available_at, r.user_id, u.title, u.thumb, d.title, r.arr_id, r.decided_by
     FROM requests r LEFT JOIN users u ON u.id = r.user_id LEFT JOIN users d ON d.id = r.decided_by";
 
 fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Request> {
@@ -218,6 +230,7 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Request> {
         decided_by: r.get(16)?,
         user_id,
         arr_id: r.get(17)?,
+        decided_by_id: r.get(18)?,
     })
 }
 
@@ -1090,12 +1103,11 @@ pub async fn check_arrivals(
             } else {
                 "show"
             };
-            if find_by_tmdb(plex, &plex.token(), plex_type, tmdb_id, &r.title)
-                .await?
-                .is_none()
-            {
+            let Some(rating_key) =
+                find_by_tmdb(plex, &plex.token(), plex_type, tmdb_id, &r.title).await?
+            else {
                 continue;
-            }
+            };
             let id = r.id;
             db.write(move |c| {
                 c.execute(
@@ -1104,10 +1116,11 @@ pub async fn check_arrivals(
                 )
             })
             .await?;
-            r.tell(
+            r.tell_at(
                 Kind::RequestAvailable,
                 format!("{} is in Plex", r.label()),
                 format!("Asked for by {}", r.requester()),
+                Some(&rating_key),
             );
         }
     }

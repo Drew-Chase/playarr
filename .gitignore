@@ -97,3 +97,6 @@ claude*
 apps/*/android/
 apps/*/ios/
 apps/*/.expo/
+
+# Firebase config for Android push: each fork has its own (apps/mobile/app.config.js)
+**/google-services.json

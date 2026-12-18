@@ -1,0 +1,22 @@
+info:
+  name: Choose which pushes you get
+  type: http
+  seq: 4
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/push/preferences"
+  body:
+    type: json
+    data: |-
+      {
+        "new_episodes": true,
+        "new_movies": false
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

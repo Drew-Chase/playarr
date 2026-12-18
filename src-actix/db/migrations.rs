@@ -427,6 +427,33 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX devices_user ON devices (user_id);
     "#,
+    // 16: push notifications to the apps (push/)
+    r#"
+    -- An app's Expo push token. Signing the device out removes it.
+    CREATE TABLE push_tokens (
+        device_id  TEXT PRIMARY KEY REFERENCES devices (id) ON DELETE CASCADE,
+        -- ExponentPushToken[…]
+        token      TEXT NOT NULL UNIQUE,
+        -- android or ios
+        platform   TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+    );
+    -- Which kinds of push each person wants; a missing row is the default.
+    CREATE TABLE push_preferences (
+        user_id  INTEGER NOT NULL,
+        category TEXT NOT NULL,
+        enabled  INTEGER NOT NULL,
+        PRIMARY KEY (user_id, category)
+    ) WITHOUT ROWID;
+    -- What each person was told already, so nothing is sent twice.
+    CREATE TABLE push_sent (
+        user_id INTEGER NOT NULL,
+        key     TEXT NOT NULL,
+        sent_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, key)
+    ) WITHOUT ROWID;
+    CREATE INDEX push_sent_at ON push_sent (sent_at);
+    "#,
 ];
 
 /// How many migrations this build knows: the newest `user_version` it can open.

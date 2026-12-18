@@ -1,0 +1,22 @@
+info:
+  name: "Register this app's push token"
+  type: http
+  seq: 1
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/push/token"
+  body:
+    type: json
+    data: |-
+      {
+        "token": "ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]",
+        "platform": "android"
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
