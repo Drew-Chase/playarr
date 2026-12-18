@@ -100,6 +100,12 @@ export interface FocusableProps extends Omit<PressableProps, "style" | "children
     children?: ReactNode | ((state: FocusState) => ReactNode);
     /** The native view, such as for a TV app to move focus to it. */
     ref?: Ref<FocusableHandle>;
+    /**
+     * How much it grows when focused, in place of tvFocus.scale. Wide or tall
+     * views (a list row across the screen, a big card) grow by many dp at the
+     * usual scale, past the screen's safe margins: 1 keeps them their size.
+     */
+    scale?: number;
 }
 
 /**
@@ -107,13 +113,13 @@ export interface FocusableProps extends Omit<PressableProps, "style" | "children
  * transparent border keeps for it, so focusing never moves anything, and the
  * lift and ring fade over tvFocus.durationMs.
  */
-export function Focusable({rounded = radius.medium, style, onFocus, onBlur, children, ...props}: FocusableProps) {
+export function Focusable({rounded = radius.medium, style, onFocus, onBlur, children, scale: lift = tvFocus.scale, ...props}: FocusableProps) {
     const focus = useFocus();
     // Under an open modal the view keeps Android focus but is drawn as not focused
     const covered = useCovered();
     const focused = focus.focused && !covered;
     const progress = useRef(new Animated.Value(0)).current;
-    const scale = useRef(progress.interpolate({inputRange: [0, 1], outputRange: [1, tvFocus.scale]})).current;
+    const scale = useRef(progress.interpolate({inputRange: [0, 1], outputRange: [1, lift]})).current;
     // The overlay is only added once something has been focused, so phones draw nothing extra.
     const [ringShown, setRingShown] = useState(false);
 

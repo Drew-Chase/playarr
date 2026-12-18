@@ -1,5 +1,5 @@
-import {ActivityIndicator, Text, View} from "react-native";
-import {colors, radius} from "@playarr/theme";
+import {ActivityIndicator, Platform, Text, View} from "react-native";
+import {colors, radius, tv} from "@playarr/theme";
 import {Focusable} from "./focus.tsx";
 import {Icon} from "./Icon.tsx";
 
@@ -23,6 +23,13 @@ const SIZE: Record<Size, { box: string; text: string; icon: number }> = {
     md: {box: "h-10 px-4 gap-2", text: "text-sm", icon: 18},
     lg: {box: "h-12 px-6 gap-2", text: "text-base", icon: 20},
 };
+
+/**
+ * A small button's text-xs (12) is too small at ten feet: on a TV it uses the
+ * meta step (14), as a style rather than a class, which NativeWind could put
+ * over it.
+ */
+const TV_SMALL = Platform.isTV ? {fontSize: tv.text.meta.size, lineHeight: tv.text.meta.lineHeight} : undefined;
 
 export interface ButtonProps {
     children?: string;
@@ -59,7 +66,9 @@ export function Button({
                     {isLoading
                         ? <ActivityIndicator size="small" color={ink}/>
                         : icon ? <Icon icon={icon} size={s.icon} color={ink}/> : null}
-                    {children ? <Text className={`${s.text} font-semibold`} style={{color: ink}}>{children}</Text> : null}
+                    {children ? (
+                        <Text className={`${size === "sm" && TV_SMALL ? "" : s.text} font-semibold`} style={[size === "sm" ? TV_SMALL : undefined, {color: ink}]}>{children}</Text>
+                    ) : null}
                 </View>
             )}
         </Focusable>

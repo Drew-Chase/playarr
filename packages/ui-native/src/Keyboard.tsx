@@ -3,8 +3,13 @@
 // with arrows is slow, so the grid is short (a–z, 0–9) and results follow
 // every key; `symbols` adds a row such as ". : / -" for addresses. On a phone
 // it is a grid of buttons that also works by touch.
+//
+// Each key is drawn once and kept: typing changes `value`, and only the keys
+// themselves (not their handlers) would differ, so a burst of keys doesn't
+// wait on 40 keys drawing again after each one.
+import {memo, type RefObject, useRef} from "react";
 import {Text, View} from "react-native";
-import {colors, radius} from "@playarr/theme";
+import {colors, radius, tvFocus} from "@playarr/theme";
 import {Focusable} from "./focus.tsx";
 import {Icon} from "./Icon.tsx";
 
@@ -14,22 +19,26 @@ const COLUMNS = 6;
 const KEY = 44;
 const GAP = 6;
 
-function Key({label, icon, wide, onPress, accessibilityLabel, hasTVPreferredFocus}: {
+type Action = { type: "char"; ch: string } | { type: "space" } | { type: "delete" } | { type: "clear" };
+
+const Key = memo(function Key({label, icon, wide, size, action, press, accessibilityLabel, hasTVPreferredFocus}: {
     label?: string;
     icon?: string;
     /** How many key widths it spans. */
     wide?: number;
-    onPress: () => void;
+    size: number;
+    action: Action;
+    press: RefObject<(action: Action) => void>;
     accessibilityLabel?: string;
     hasTVPreferredFocus?: boolean;
 }) {
     const span = wide ?? 1;
     return (
-        <Focusable onPress={onPress} rounded={radius.small} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label}
+        <Focusable onPress={() => press.current(action)} rounded={radius.small} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label}
                    hasTVPreferredFocus={hasTVPreferredFocus}>
             {({focused}) => (
                 <View className="items-center justify-center rounded-small"
-                      style={{width: KEY * span + GAP * (span - 1), height: KEY, backgroundColor: focused ? colors.foreground : colors.content2}}>
+                      style={{width: size * span + (GAP + 2 * tvFocus.ringWidth) * (span - 1), height: size, backgroundColor: focused ? colors.foreground : colors.content2}}>
                     {icon
                         ? <Icon icon={icon} size={22} color={focused ? colors.background : colors.foreground}/>
                         : <Text className="text-lg font-semibold" style={{color: focused ? colors.background : colors.foreground}}>{label}</Text>}
@@ -37,9 +46,19 @@ function Key({label, icon, wide, onPress, accessibilityLabel, hasTVPreferredFocu
             )}
         </Focusable>
     );
-}
+});
 
-export function Keyboard({value, onChange, autoFocus, maxLength, symbols}: {
+const SPACE: Action = {type: "space"};
+const DELETE: Action = {type: "delete"};
+const CLEAR: Action = {type: "clear"};
+const CHARS = new Map<string, Action>();
+const charAction = (ch: string) => {
+    let a = CHARS.get(ch);
+    if (!a) CHARS.set(ch, (a = {type: "char", ch}));
+    return a;
+};
+
+export function Keyboard({value, onChange, autoFocus, maxLength, symbols, width}: {
     value: string;
     onChange: (value: string) => void;
     /** Extra keys in a last row, such as ". : / -" for typing an address. */
@@ -47,29 +66,46 @@ export function Keyboard({value, onChange, autoFocus, maxLength, symbols}: {
     /** Focus the first key when the keyboard appears. */
     autoFocus?: boolean;
     maxLength?: number;
+    /** The width it may take; keys shrink to fit it (never grow past their usual size). */
+    width?: number;
 }) {
-    const type = (ch: string) => {
-        if (maxLength === undefined || value.length < maxLength) onChange(value + ch);
+    // Each key's ring takes ringWidth on both sides, outside the key
+    const fit = width ? Math.floor((width - (COLUMNS - 1) * GAP) / COLUMNS) - 2 * tvFocus.ringWidth : KEY;
+    const size = Math.min(KEY, fit);
+    // The latest value, read when a key is pressed: two keys pressed before the screen draws again both count
+    const text = useRef(value);
+    text.current = value;
+    const press = useRef<(action: Action) => void>(() => {});
+    press.current = action => {
+        const now = text.current;
+        let next = now;
+        if (action.type === "char" || action.type === "space") {
+            if (maxLength !== undefined && now.length >= maxLength) return;
+            next = now + (action.type === "char" ? action.ch : " ");
+        } else if (action.type === "delete") next = now.slice(0, -1);
+        else next = "";
+        text.current = next;
+        onChange(next);
     };
     const rows: string[][] = [];
     for (let i = 0; i < KEYS.length; i += COLUMNS) rows.push(KEYS.slice(i, i + COLUMNS));
     return (
         <View style={{gap: GAP}}>
             <View className="flex-row" style={{gap: GAP}}>
-                <Key icon="mdi:keyboard-space" wide={2} accessibilityLabel="Space" onPress={() => type(" ")}/>
-                <Key icon="mdi:backspace-outline" wide={2} accessibilityLabel="Delete" onPress={() => onChange(value.slice(0, -1))}/>
-                <Key label="Clear" wide={2} onPress={() => onChange("")}/>
+                <Key icon="mdi:keyboard-space" wide={2} size={size} accessibilityLabel="Space" action={SPACE} press={press}/>
+                <Key icon="mdi:backspace-outline" wide={2} size={size} accessibilityLabel="Delete" action={DELETE} press={press}/>
+                <Key label="Clear" wide={2} size={size} action={CLEAR} press={press}/>
             </View>
             {rows.map((row, r) => (
                 <View key={r} className="flex-row" style={{gap: GAP}}>
                     {row.map((ch, c) => (
-                        <Key key={ch} label={ch} onPress={() => type(ch)} hasTVPreferredFocus={autoFocus && r === 0 && c === 0}/>
+                        <Key key={ch} label={ch} size={size} action={charAction(ch)} press={press} hasTVPreferredFocus={autoFocus && r === 0 && c === 0}/>
                     ))}
                 </View>
             ))}
             {symbols?.length ? (
                 <View className="flex-row" style={{gap: GAP}}>
-                    {symbols.map(ch => <Key key={ch} label={ch} onPress={() => type(ch)}/>)}
+                    {symbols.map(ch => <Key key={ch} label={ch} size={size} action={charAction(ch)} press={press}/>)}
                 </View>
             ) : null}
         </View>
