@@ -1,17 +1,53 @@
-# The native apps: type checks on every pull request and push, and Android builds of the phone app (apps/mobile) and
-# the TV app (apps/android-tv). The server's Docker image and binaries are built by release.yml, which calls this
-# workflow on a tag so the APKs are attached to the same GitHub release.
+# The native apps: type checks on every pull request and push, Android builds of the phone app (apps/mobile) and
+# the TV app (apps/android-tv), and an unsigned iOS build of the phone app. The server's Docker image and binaries are
+# built by release.yml, which calls this workflow on a tag so the APKs and the IPA are attached to the same GitHub release.
 #
-# Signing: set these repository secrets to sign release builds with your own key. Without them the APKs are signed
-# with a throwaway debug key, which is fine for trying a build but can't update an installed app signed otherwise.
+# Assets (release.yml downloads every artifact named release-*, merges them and attaches them to the release):
+#   playarr-<version>-android.apk      the phone app           (artifact release-android)
+#   playarr-<version>-android-tv.apk   the Android TV and Google TV app   (artifact release-android-tv)
+#   playarr-<version>-ios.ipa          the phone app for iPhone and iPad, UNSIGNED (artifact release-ios)
+#
+# The iOS job is allowed to fail (continue-on-error): the Android assets, the binaries and the Docker image still
+# ship if the Xcode build breaks, and the release simply has no .ipa. Nothing else depends on it.
+#
+# ---- Secrets (all optional; every step that needs one is skipped, with a warning, when it is not set) ----
+#
+# Android signing: without these the APKs are signed with a throwaway debug key, which is fine for trying a build but
+# can't update an installed app signed otherwise.
 #   ANDROID_KEYSTORE_BASE64     the .jks or .keystore file, base64 encoded (base64 -w0 release.jks)
 #   ANDROID_KEYSTORE_PASSWORD   its password
 #   ANDROID_KEY_ALIAS           the key's alias
 #   ANDROID_KEY_PASSWORD        the key's password
 #
-# Assets (release.yml merges them into the release):
-#   playarr-<version>-android.apk      the phone app
-#   playarr-<version>-android-tv.apk   the Android TV and Google TV app
+# Push notifications on Android (phone app only): FCM needs the project's google-services.json.
+#   GOOGLE_SERVICES_JSON        google-services.json from the Firebase console, base64 encoded (base64 -w0 google-services.json)
+#                               The Android job writes it to apps/mobile/google-services.json before prebuild. Without it the
+#                               job builds the app without the file and push is unavailable in that build.
+# Push notifications on iOS need nothing here: APNs goes through Expo's push service, whose credentials Expo holds
+# (set up once with `eas credentials`), and the sideloaded IPA is unsigned anyway. Free Apple IDs can't get the push entitlement,
+# so push on a sideloaded IPA works only if it is re-signed with a paid developer account.
+#
+# ---- Installing ----
+# Android: open the .apk on the device (allow installs from your browser or file manager) or `adb install`.
+# iPhone and iPad: the .ipa has no Apple signature. Sideload it with AltStore, SideStore or Sideloadly, which re-sign it
+# with your own Apple ID (free accounts: re-sign every 7 days).
+#
+# ---- Where the store uploads will go (not wired up yet, on purpose) ----
+# Google Play, in the android job after "Build the APK":
+#   1. Build a bundle too: ./gradlew app:bundleRelease (the Play Store takes an .aab, not an .apk).
+#   2. Upload it with r0adkll/upload-google-play@v1, guarded with `if: env.PLAY_SERVICE_ACCOUNT_JSON != ''`.
+#   Secrets: PLAY_SERVICE_ACCOUNT_JSON (service account key JSON from the Play Console > API access, with the Release manager
+#   role), and the ANDROID_KEYSTORE_* above (Play needs the upload key). Package name: com.drewchase.playarr.
+#   Start on the "internal" track (track: internal, status: draft until the store listing is complete).
+# App Store / TestFlight, in the ios job after the archive step:
+#   1. Sign: xcodebuild archive WITHOUT the CODE_SIGNING_* overrides, plus -allowProvisioningUpdates and the App Store Connect
+#      key flags (-authenticationKeyPath, -authenticationKeyID, -authenticationKeyIssuerID), then xcodebuild -exportArchive
+#      with an ExportOptions.plist (method app-store-connect). Or hand the project to EAS Build and run `eas submit` instead.
+#   2. Upload with xcrun altool --upload-app (or apple-actions/upload-testflight-build), guarded with
+#      `if: env.ASC_KEY_BASE64 != ''`.
+#   Secrets: ASC_KEY_BASE64 (the App Store Connect API key .p8, base64), ASC_KEY_ID, ASC_ISSUER_ID, and for manual signing
+#   APPLE_CERTIFICATE_P12_BASE64, APPLE_CERTIFICATE_PASSWORD, APPLE_PROVISIONING_PROFILE_BASE64 (or use EAS and one EXPO_TOKEN).
+#   Bundle id: com.drewchase.playarr (apps/mobile/app.json).
 name: Apps
 
 on:
@@ -79,6 +115,7 @@ jobs:
       KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
@@ -120,6 +157,34 @@ jobs:
             fs.writeFileSync("app.json", JSON.stringify(app, null, 2) + "\n");
           '
 
+      # FCM (push notifications) for the phone app. The file comes from a secret and is never committed. app.json may point
+      # android.googleServicesFile at it; when the secret is missing that reference is removed for this build, because
+      # expo prebuild fails on a file that isn't there.
+      - name: Push notifications (google-services.json)
+        if: matrix.name == 'phone'
+        working-directory: ${{ matrix.dir }}
+        shell: bash
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            echo "$GOOGLE_SERVICES_JSON" | base64 -d > google-services.json
+            node -e 'JSON.parse(require("fs").readFileSync("google-services.json", "utf8"))' \
+              || { echo "::error::GOOGLE_SERVICES_JSON is not base64 of a valid google-services.json"; exit 1; }
+            node -e '
+              const fs = require("fs");
+              const app = JSON.parse(fs.readFileSync("app.json", "utf8"));
+              app.expo.android = {...app.expo.android, googleServicesFile: "./google-services.json"};
+              fs.writeFileSync("app.json", JSON.stringify(app, null, 2) + "\n");
+            '
+          else
+            echo "::warning::No GOOGLE_SERVICES_JSON secret: this APK is built without FCM, so Android push notifications won't work"
+            node -e '
+              const fs = require("fs");
+              const app = JSON.parse(fs.readFileSync("app.json", "utf8"));
+              if (app.expo.android) delete app.expo.android.googleServicesFile;
+              fs.writeFileSync("app.json", JSON.stringify(app, null, 2) + "\n");
+            '
+          fi
+
       - name: Generate the Android project
         working-directory: ${{ matrix.dir }}
         env:
@@ -158,4 +223,102 @@ jobs:
         with:
           name: release-${{ matrix.asset }}
           path: dist/*.apk
+          if-no-files-found: error
+
+  # The phone app for iPhone and iPad, unsigned. There is no Apple signing yet, so this archives with code signing off and
+  # zips Payload/Playarr.app into an .ipa that AltStore, SideStore or Sideloadly re-sign on install.
+  # continue-on-error keeps a failure here from failing the workflow: release.yml waits for "apps" and would otherwise
+  # publish nothing at all, including the working Android APKs. A broken iOS build shows as a red job, not a blocked release.
+  # Runs on pushes, manual runs and releases, not on pull requests (macOS minutes are the slowest and dearest).
+  ios:
+    name: iOS phone (unsigned)
+    needs: typecheck
+    if: github.event_name != 'pull_request'
+    runs-on: macos-15
+    continue-on-error: true
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - run: pnpm install --frozen-lockfile
+
+      - name: Version
+        id: version
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          version="${INPUT_VERSION:-$(node -p "require('./apps/mobile/app.json').expo.version")}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # CFBundleShortVersionString takes digits and dots only, so 2.4.0-beta.1 becomes 2.4.0 inside the app (the file name
+      # keeps the full version). CFBundleVersion (ios.buildNumber) is 2.4.1 -> 20401, like Android's versionCode.
+      - name: Stamp the version
+        if: inputs.version != ''
+        working-directory: apps/mobile
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const app = JSON.parse(fs.readFileSync("app.json", "utf8"));
+            const base = process.env.VERSION.split("-")[0];
+            const [major, minor, patch] = base.split(".").map(Number);
+            app.expo.version = base;
+            app.expo.ios = {...app.expo.ios, buildNumber: String(major * 10000 + minor * 100 + patch)};
+            fs.writeFileSync("app.json", JSON.stringify(app, null, 2) + "\n");
+          '
+
+      - name: Generate the iOS project
+        working-directory: apps/mobile
+        env:
+          CI: 1
+        run: pnpm exec expo prebuild --platform ios --no-install --clean
+
+      - name: Install the pods
+        working-directory: apps/mobile/ios
+        run: pod install
+
+      - name: Archive (code signing off)
+        working-directory: apps/mobile/ios
+        shell: bash
+        run: |
+          set -o pipefail
+          workspace=$(ls -d *.xcworkspace | head -n 1)
+          scheme="${workspace%.xcworkspace}"
+          echo "Building $workspace, scheme $scheme"
+          # -quiet prints only warnings and errors, so the first compiler error stays in the log (tail -n would cut it)
+          xcodebuild archive -quiet \
+            -workspace "$workspace" \
+            -scheme "$scheme" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Playarr.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+
+      - name: Package the IPA
+        shell: bash
+        run: |
+          app=$(ls -d "$RUNNER_TEMP"/Playarr.xcarchive/Products/Applications/*.app | head -n 1)
+          [ -d "$app" ] || { echo "::error::The archive holds no .app"; exit 1; }
+          mkdir -p dist "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
+          # -y keeps symlinks (frameworks), -r recurses; an .ipa is a zip with Payload/ at the root
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/dist/playarr-${{ steps.version.outputs.version }}-ios.ipa" Payload)
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-ios
+          path: dist/*.ipa
           if-no-files-found: error
