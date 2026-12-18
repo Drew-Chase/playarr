@@ -18,6 +18,7 @@ export * from "./parties";
 export * from "./party";
 export * from "./playbackPrefs";
 export * from "./queue";
+export * from "./recentServers";
 export * from "./sections";
 export * from "./servers";
 export * from "./session";

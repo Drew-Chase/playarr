@@ -42,20 +42,26 @@ export async function checkServer(address: string, timeoutMs = 6000, noun = "thi
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), timeoutMs);
     let health: Health;
+    const ours = new WeakSet<Error>();
+    const own = (message: string) => {
+        const err = new Error(message);
+        ours.add(err);
+        return err;
+    };
     try {
         const res = await fetch(`${url}/api/health`, {signal: abort.signal});
-        if (!res.ok) throw new Error(`The server answered ${res.status}. Is this Playarr's address?`);
+        if (!res.ok) throw own(`The server answered ${res.status}. Is this Playarr's address?`);
         health = await res.json().catch(() => {
-            throw new Error("That address answered, but it isn't Playarr.");
+            throw own("That address answered, but it isn't Playarr.");
         });
     } catch (err) {
         if (err instanceof Error && err.name === "AbortError") {
             throw new Error(`No answer from that address. Check it, and that ${noun} is on the same network.`);
         }
-        if (err instanceof TypeError) {
-            throw new Error(`Can't reach that address. Check it, and that ${noun} is on the same network.`);
-        }
-        throw err;
+        // Our own messages pass through; anything else is the network failing. Expo's fetch throws a plain
+        // Error ("fetch failed: java.net.UnknownHostException …") rather than a TypeError, so match by origin
+        if (err instanceof Error && ours.has(err)) throw err;
+        throw new Error(`Can't reach that address. Check it, and that ${noun} is on the same network.`);
     } finally {
         clearTimeout(timer);
     }

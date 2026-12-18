@@ -1,7 +1,8 @@
 // An on-screen keyboard for the D-pad: a grid of letters and digits with
 // space, delete and clear, as TV apps put beside their search results. Typing
 // with arrows is slow, so the grid is short (a–z, 0–9) and results follow
-// every key. On a phone it is a grid of buttons that also works by touch.
+// every key; `symbols` adds a row such as ". : / -" for addresses. On a phone
+// it is a grid of buttons that also works by touch.
 import {Text, View} from "react-native";
 import {colors, radius} from "@playarr/theme";
 import {Focusable} from "./focus.tsx";
@@ -38,9 +39,11 @@ function Key({label, icon, wide, onPress, accessibilityLabel, hasTVPreferredFocu
     );
 }
 
-export function Keyboard({value, onChange, autoFocus, maxLength}: {
+export function Keyboard({value, onChange, autoFocus, maxLength, symbols}: {
     value: string;
     onChange: (value: string) => void;
+    /** Extra keys in a last row, such as ". : / -" for typing an address. */
+    symbols?: string[];
     /** Focus the first key when the keyboard appears. */
     autoFocus?: boolean;
     maxLength?: number;
@@ -64,6 +67,11 @@ export function Keyboard({value, onChange, autoFocus, maxLength}: {
                     ))}
                 </View>
             ))}
+            {symbols?.length ? (
+                <View className="flex-row" style={{gap: GAP}}>
+                    {symbols.map(ch => <Key key={ch} label={ch} onPress={() => type(ch)}/>)}
+                </View>
+            ) : null}
         </View>
     );
 }
