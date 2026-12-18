@@ -1,4 +1,4 @@
-// Watchlist on the TV: listed in the side rail already, built in a later phase.
+// Watchlist on the TV: built in a later phase, opened from Home and the libraries.
 import {ComingLater} from "../src/Page";
 
 export default function Screen() {

@@ -1,4 +1,4 @@
-// Playlists on the TV: listed in the side rail already, built in a later phase.
+// Playlists on the TV: built in a later phase, opened from Home.
 import {ComingLater} from "../src/Page";
 
 export default function Screen() {

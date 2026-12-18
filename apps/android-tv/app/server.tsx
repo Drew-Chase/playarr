@@ -1,4 +1,4 @@
-// Server on the TV: listed in the side rail already, built in a later phase.
+// Server on the TV: the top bar's dashboard button and the user menu open it already, built in a later phase.
 import {ComingLater} from "../src/Page";
 
 export default function Screen() {

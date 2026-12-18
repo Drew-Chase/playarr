@@ -10,6 +10,7 @@ import {radius, tv} from "@playarr/theme";
 import {PosterCard, Skeleton, toast} from "@playarr/ui-native";
 import {art, posterOf, progressOf, subtitleOf, useHomeData} from "@playarr/app-native";
 import {Hero} from "./Hero";
+import {useBarScroll} from "../nav/NavProvider";
 import {Row, Rows} from "./Rows";
 
 function Card({item}: { item: PlexMediaItem }) {
@@ -33,11 +34,14 @@ export function LiveHome() {
     // Android scrolls only until the focused button shows, which leaves the hero cut off at the top
     const scroll = useRef<ScrollViewInstance>(null);
     const toTop = () => scroll.current?.scrollTo({y: 0, animated: true});
+    const scrollTo = (y: number) => scroll.current?.scrollTo({y, animated: true});
+    // The top bar lies over the hero, and turns solid once the rows scroll under it
+    const barScroll = useBarScroll();
     const home = useHomeData();
     const top = home.featured[0];
     const loading = !top && (home.recent.isLoading || home.continueWatching.isLoading);
     return (
-        <ScrollView ref={scroll} className="flex-1 bg-background" contentContainerStyle={{gap: tv.gap.row}}>
+        <ScrollView ref={scroll} className="flex-1 bg-background" showsVerticalScrollIndicator={false} contentContainerStyle={{gap: tv.gap.row}} {...barScroll}>
             {top ? (
                 <Hero onFocus={toTop} title={top.type === "episode" ? top.grandparentTitle ?? top.title : top.title}
                       chips={[top.year ? String(top.year) : "", top.contentRating ?? ""].filter(Boolean)}
@@ -46,9 +50,9 @@ export function LiveHome() {
                       more={[{label: "Details", icon: "mdi:information-outline",
                           onPress: () => router.push({pathname: "/item/[id]", params: {id: top.ratingKey}})}]}/>
             ) : loading ? (
-                <View style={{padding: tv.safe.horizontal}}><Skeleton width={480} height={240} rounded={radius.large}/></View>
-            ) : <View style={{height: tv.safe.vertical}}/>}
-            <Rows>
+                <View style={{paddingHorizontal: tv.safe.horizontal, paddingTop: tv.nav.top}}><Skeleton width={480} height={240} rounded={radius.large}/></View>
+            ) : <View style={{height: tv.nav.top - tv.gap.row}}/>}
+            <Rows scrollTo={scrollTo}>
                 {rowOf("continue", "Continue watching", home.watching)}
                 {rowOf("recent", "Recently added", home.recent.data)}
                 {rowOf("aired", "Recently aired", home.aired.data)}
