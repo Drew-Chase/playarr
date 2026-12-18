@@ -1,12 +1,13 @@
 // Watch together: start a party, join one with its code or from the open
 // ones, and while in a party, who's in it, what's on, and the invite code to
-// share. Playback itself follows the room in the player.
-import {useState} from "react";
+// share. Playback itself follows the room in the player. A TV's invite QR
+// code is a playarr://party?code=… link: it opens here and joins with the code.
+import {useEffect, useState} from "react";
 import {Image, RefreshControl, ScrollView, Share, Text, View} from "react-native";
-import {useRouter} from "expo-router";
+import {useLocalSearchParams, useRouter} from "expo-router";
 import {SafeAreaView} from "react-native-safe-area-context";
 import {useQuery, useQueryClient} from "@tanstack/react-query";
-import {type WatchPartyAccessMode, watchPartyApi, type WatchRoom} from "@playarr/core";
+import {partyHostName, type WatchPartyAccessMode, watchPartyApi, type WatchRoom} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Chip, Icon, Input, toast} from "@playarr/ui-native";
 import {Header} from "../src/Header";
@@ -55,7 +56,7 @@ function InParty() {
                 </View>
                 <Text className="text-foreground text-2xl font-bold text-center">{room.name || "Watch party"}</Text>
                 <View className="flex-row items-center gap-2">
-                    <Text className="text-default-500 text-sm">{party.isHost ? "You're the host" : `Hosted by ${room.host_username}`}</Text>
+                    <Text className="text-default-500 text-sm">{party.isHost ? "You're the host" : `Hosted by ${partyHostName(room)}`}</Text>
                     <Chip color={party.connected ? "success" : "warning"}>{party.connected ? "Connected" : "Reconnecting"}</Chip>
                 </View>
             </View>
@@ -128,9 +129,9 @@ function InParty() {
 function RoomRow({room, onJoin, busy}: { room: WatchRoom; onJoin: () => void; busy: boolean }) {
     return (
         <View className="flex-row items-center gap-3">
-            <Avatar name={room.host_username} thumb={room.participants.find(p => p.user_id === room.host_user_id)?.thumb}/>
+            <Avatar name={partyHostName(room)} thumb={room.participants.find(p => p.user_id === room.host_user_id)?.thumb}/>
             <View className="flex-1">
-                <Text className="text-foreground text-base" numberOfLines={1}>{room.name || `${room.host_username}'s party`}</Text>
+                <Text className="text-foreground text-base" numberOfLines={1}>{room.name || `${partyHostName(room)}'s party`}</Text>
                 <Text className="text-default-500 text-xs" numberOfLines={1}>
                     {room.participants.length} watching{room.media_title ? ` · ${room.media_title}` : ""}
                 </Text>
@@ -221,6 +222,25 @@ function NotInParty() {
 
 export default function PartyScreen() {
     const party = useParty();
+    const router = useRouter();
+    // A code from a TV's invite QR joins at once. The param is cleared
+    // whatever happens, so it never joins again later (after leaving, say),
+    // and a newer link is handled the same way.
+    const {code: linked} = useLocalSearchParams<{ code?: string }>();
+    useEffect(() => {
+        const code = linked?.trim().toUpperCase();
+        if (!code) return;
+        router.setParams({code: undefined});
+        if (party.room) {
+            if (party.room.invite_code?.toUpperCase() !== code) toast.error("You're already in a watch party. Leave it to join another.");
+            return;
+        }
+        party.joinByCode(code).then(
+            () => toast.success("Joined the watch party"),
+            (e: Error) => toast.error(e.message),
+        );
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [linked]);
     return (
         <SafeAreaView edges={["top"]} className="flex-1 bg-background">
             <Header title={party.room ? "Watch party" : ""}/>

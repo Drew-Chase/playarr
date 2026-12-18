@@ -12,7 +12,9 @@ import {
 } from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Chip, Icon, Input, Sheet, toast} from "@playarr/ui-native";
-import {art, formatBytes} from "@playarr/app-native";
+import {
+    ARR_HISTORY_EVENTS, art, EDIT_FIELDS, formatBytes, OPTIMIZE_PRESETS, releaseAge, settingChoices, settingText, sortReleases, STREAM_KIND, SUBTITLE_LANGUAGES,
+} from "@playarr/app-native";
 
 const err = (e: unknown) => toast.error(e instanceof Error ? e.message : String(e));
 
@@ -195,20 +197,9 @@ export function MatchSheet({item, onClose}: { item: PlexMediaItem; onClose: () =
 
 /* Edit details ───────────────────────────────────────────────────────────── */
 
-const FIELDS: { key: string; label: string; types: string[]; multiline?: boolean }[] = [
-    {key: "title", label: "Title", types: ["movie", "show", "season", "episode", "collection"]},
-    {key: "titleSort", label: "Sort title", types: ["movie", "show", "episode", "collection"]},
-    {key: "originalTitle", label: "Original title", types: ["movie", "show"]},
-    {key: "originallyAvailableAt", label: "Release date (YYYY-MM-DD)", types: ["movie", "show", "episode"]},
-    {key: "contentRating", label: "Content rating", types: ["movie", "show", "episode"]},
-    {key: "studio", label: "Studio or network", types: ["movie", "show"]},
-    {key: "tagline", label: "Tagline", types: ["movie", "show"]},
-    {key: "summary", label: "Summary", types: ["movie", "show", "season", "episode", "collection"], multiline: true},
-];
-
 export function EditSheet({item, onClose}: { item: PlexMediaItem; onClose: () => void }) {
     const qc = useQueryClient();
-    const fields = FIELDS.filter(f => f.types.includes(item.type));
+    const fields = EDIT_FIELDS.filter(f => f.types.includes(item.type));
     const initial = Object.fromEntries(fields.map(f => [f.key, String((item as unknown as Record<string, unknown>)[f.key] ?? "")]));
     const [values, setValues] = useState(initial);
     const changed = Object.fromEntries(Object.entries(values).filter(([k, v]) => v !== initial[k]));
@@ -274,9 +265,6 @@ export function VersionsSheet({item, canEdit, canDelete, onClose}: { item: PlexM
 
 /* Subtitles ──────────────────────────────────────────────────────────────── */
 
-const LANGUAGES: [string, string][] = [["en", "English"], ["es", "Spanish"], ["fr", "French"], ["de", "German"], ["it", "Italian"],
-    ["pt", "Portuguese"], ["nl", "Dutch"], ["sv", "Swedish"], ["ja", "Japanese"], ["ko", "Korean"], ["zh", "Chinese"]];
-
 export function SubtitlesSheet({item, onClose}: { item: PlexMediaItem; onClose: () => void }) {
     const qc = useQueryClient();
     const [language, setLanguage] = useState("en");
@@ -298,7 +286,7 @@ export function SubtitlesSheet({item, onClose}: { item: PlexMediaItem; onClose: 
     return (
         <ListSheet title="Add subtitles" onClose={onClose}>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-2 pb-2">
-                {LANGUAGES.map(([code, name]) => (
+                {SUBTITLE_LANGUAGES.map(([code, name]) => (
                     <Button key={code} size="sm" pill variant={code === language ? "solid" : "flat"} color={code === language ? "primary" : "default"}
                             onPress={() => setLanguage(code)}>{name}</Button>
                 ))}
@@ -324,8 +312,6 @@ export function SubtitlesSheet({item, onClose}: { item: PlexMediaItem; onClose: 
 
 /* Media info ─────────────────────────────────────────────────────────────── */
 
-const KIND: Record<number, string> = {1: "Video", 2: "Audio", 3: "Subtitles"};
-
 export function InfoSheet({item, onClose}: { item: PlexMediaItem; onClose: () => void }) {
     return (
         <ListSheet title="Media info" onClose={onClose}>
@@ -339,7 +325,7 @@ export function InfoSheet({item, onClose}: { item: PlexMediaItem; onClose: () =>
                             <Text className="text-default-500 text-xs">{formatBytes(p.size)}{p.container ? ` · ${p.container.toUpperCase()}` : ""}</Text>
                             {(p.Stream ?? []).map(s => (
                                 <Text key={s.id} className="text-default-600 text-xs">
-                                    <Text className="text-default-500">{KIND[s.streamType] ?? "Stream"}: </Text>
+                                    <Text className="text-default-500">{STREAM_KIND[s.streamType] ?? "Stream"}: </Text>
                                     {s.extendedDisplayTitle ?? s.displayTitle}
                                 </Text>
                             ))}
@@ -352,12 +338,6 @@ export function InfoSheet({item, onClose}: { item: PlexMediaItem; onClose: () =>
 }
 
 /* Optimize ───────────────────────────────────────────────────────────────── */
-
-const PRESETS: { key: Preset; title: string; detail: string }[] = [
-    {key: "mobile", title: "Optimized for mobile", detail: "Smaller files that stream well on phones"},
-    {key: "tv", title: "Optimized for TV", detail: "Full quality for televisions"},
-    {key: "original", title: "Original quality", detail: "Same quality, in a format most players play directly"},
-];
 
 export function OptimizeSheet({item, onClose}: { item: PlexMediaItem; onClose: () => void }) {
     const [preset, setPreset] = useState<Preset>("mobile");
@@ -372,7 +352,7 @@ export function OptimizeSheet({item, onClose}: { item: PlexMediaItem; onClose: (
     return (
         <ListSheet title="Optimize" onClose={onClose}
                    actions={<Button color="primary" isLoading={create.isPending} onPress={() => create.mutate()}>Optimize</Button>}>
-            {PRESETS.map(p => (
+            {OPTIMIZE_PRESETS.map(p => (
                 <Row key={p.key} title={p.title} detail={p.detail} onPress={() => setPreset(p.key)}
                      right={<Icon icon={p.key === preset ? "mdi:radiobox-marked" : "mdi:radiobox-blank"} size={22}
                                   color={p.key === preset ? colors.primary.DEFAULT : colors.default[400]}/>}/>
@@ -420,12 +400,6 @@ export function DeleteSheet({item, onClose, onDeleted}: { item: PlexMediaItem; o
 
 export type SearchTarget = { radarrMovieId?: number; sonarrSeriesId?: number; sonarrSeasonNumber?: number; sonarrEpisodeId?: number };
 
-function ago(r: ReleaseResource): string {
-    if (r.age >= 1) return `${r.age} d`;
-    if (r.ageHours >= 1) return `${Math.round(r.ageHours)} h`;
-    return `${Math.round(r.ageMinutes)} min`;
-}
-
 export function ReleasesSheet({svc, target, title, onClose}: { svc: ArrService; target: SearchTarget; title: string; onClose: () => void }) {
     const movies = useRadarrReleases(svc === "radarr" ? target.radarrMovieId ?? null : null);
     const shows = useSonarrReleases(svc === "sonarr" ? {
@@ -437,7 +411,7 @@ export function ReleasesSheet({svc, target, title, onClose}: { svc: ArrService; 
         onSuccess: (_, r) => toast.success(`Grabbed ${r.title}`),
         onError: err,
     });
-    const releases = [...(q.data ?? [])].sort((a, b) => Number(b.approved) - Number(a.approved) || (b.customFormatScore ?? 0) - (a.customFormatScore ?? 0));
+    const releases = sortReleases(q.data);
     return (
         <ListSheet title={`Search: ${title}`} onClose={onClose}>
             {q.isLoading ? <Loading/> : q.error ? <Text className="text-danger text-sm">{(q.error as Error).message}</Text> : releases.map(r => (
@@ -445,7 +419,7 @@ export function ReleasesSheet({svc, target, title, onClose}: { svc: ArrService; 
                     <View className="flex-1 gap-1">
                         <Text className="text-foreground text-sm" numberOfLines={2}>{r.title}</Text>
                         <Text className="text-default-500 text-xs">
-                            {[r.quality?.quality?.name, formatBytes(r.size), ago(r), r.indexer,
+                            {[r.quality?.quality?.name, formatBytes(r.size), releaseAge(r), r.indexer,
                                 r.protocol === "torrent" && r.seeders != null ? `${r.seeders} seeders` : null].filter(Boolean).join(" · ")}
                         </Text>
                         {!r.approved && r.rejections?.length ? <Text className="text-warning text-xs" numberOfLines={2}>{r.rejections.join("; ")}</Text> : null}
@@ -464,19 +438,10 @@ export function HistorySheet({svc, mediaId, title, onClose}: { svc: ArrService; 
         queryKey: [svc, "history", mediaId],
         queryFn: () => arrApi.history(svc, 1, 50, "all", mediaId),
     });
-    const EVENT: Record<string, { label: string; icon: string }> = {
-        grabbed: {label: "Grabbed", icon: "mdi:download"},
-        downloadFolderImported: {label: "Imported", icon: "mdi:check"},
-        downloadFailed: {label: "Failed", icon: "mdi:alert-circle-outline"},
-        movieFileDeleted: {label: "File deleted", icon: "mdi:delete-outline"},
-        episodeFileDeleted: {label: "File deleted", icon: "mdi:delete-outline"},
-        movieFileRenamed: {label: "Renamed", icon: "mdi:rename-outline"},
-        episodeFileRenamed: {label: "Renamed", icon: "mdi:rename-outline"},
-    };
     return (
         <ListSheet title={`History: ${title}`} onClose={onClose}>
             {isLoading ? <Loading/> : error ? <Text className="text-danger text-sm">{(error as Error).message}</Text> : (data?.records ?? []).map(h => {
-                const e = EVENT[h.eventType] ?? {label: h.eventType, icon: "mdi:history"};
+                const e = ARR_HISTORY_EVENTS[h.eventType] ?? {label: h.eventType, icon: "mdi:history"};
                 return (
                     <Row key={h.id} icon={e.icon} title={e.label}
                          detail={[h.sourceTitle, h.quality?.quality?.name, new Date(h.date).toLocaleString()].filter(Boolean).join("\n")}/>
@@ -621,8 +586,6 @@ export function FilesSheet({svc, media, onClose}: { svc: ArrService; media: ArrM
 
 /* Advanced settings ──────────────────────────────────────────────────────── */
 
-const asText = (v: unknown) => v == null ? "" : typeof v === "boolean" ? (v ? "1" : "0") : String(v);
-
 export function AdvancedSheet({item, onClose}: { item: PlexMediaItem; onClose: () => void }) {
     const qc = useQueryClient();
     const {data, isLoading, error} = useQuery({queryKey: ["plex", "prefs", item.ratingKey], queryFn: () => plexApi.getItemSettings(item.ratingKey)});
@@ -641,11 +604,8 @@ export function AdvancedSheet({item, onClose}: { item: PlexMediaItem; onClose: (
         <ListSheet title="Advanced settings" onClose={onClose}
                    actions={<Button color="primary" isDisabled={!Object.keys(edits).length} isLoading={save.isPending} onPress={() => save.mutate()}>Save</Button>}>
             {isLoading ? <Loading/> : error ? <Text className="text-danger text-sm">{(error as Error).message}</Text> : (data ?? []).map(s => {
-                const value = edits[s.id] ?? asText(s.value ?? s.default);
-                const choices = s.enumValues?.split("|").map(c => {
-                    const at = c.indexOf(":");
-                    return at < 0 ? [c, c] : [c.slice(0, at), c.slice(at + 1)];
-                });
+                const value = edits[s.id] ?? settingText(s.value ?? s.default);
+                const choices = settingChoices(s.enumValues);
                 return (
                     <View key={s.id} className="py-2.5 gap-2 border-b border-divider">
                         <View className="flex-row items-center gap-3">

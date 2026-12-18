@@ -8,11 +8,11 @@ import {LinearGradient} from "expo-linear-gradient";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {extractTmdbId, type PlexMediaItem, useChildren} from "@playarr/core";
 import {colors} from "@playarr/theme";
-import {Button, Icon, ScrollRow, type ScrollRowHandle, Skeleton, toast} from "@playarr/ui-native";
+import {Button, Icon, ScrollRow, type ScrollRowHandle, Skeleton} from "@playarr/ui-native";
 import {Header} from "../../src/Header";
 import {useItemMenu} from "../../src/item/ItemMenuProvider";
 import {SwipeBetween} from "../../src/item/SwipeBetween";
-import {art, clock, formatDuration, metaLine, neighbours, progressOf, useParty, usePlexDetails} from "@playarr/app-native";
+import {art, clock, formatDuration, metaLine, neighbours, progressOf, usePlexDetails, useWatchTogether} from "@playarr/app-native";
 import {Empty} from "../../src/Page";
 
 /** An episode in a season's list: still, number and title, length and progress. */
@@ -139,46 +139,17 @@ export default function ItemScreen() {
     const router = useRouter();
     const insets = useSafeAreaInsets();
     const {width} = useWindowDimensions();
-    const {item, isLoading, error, target, resumeAt, watched, markWatched, watchlist, onDeck, seasonEpisodes, siblings} = usePlexDetails(id);
+    const {item, isLoading, error, target, resumeAt, watched, markWatched, canMarkWatched, watchlist, onDeck, seasonEpisodes, siblings} = usePlexDetails(id);
     const [expanded, setExpanded] = useState(false);
 
     useEffect(() => setExpanded(false), [id]);
-    const party = useParty();
-    const [starting, setStarting] = useState(false);
-    // The title to open once the party is connected
-    const [opening, setOpening] = useState<string | null>(null);
     const navigation = useNavigation();
-    // The player tells the room what it plays as it opens, and nothing reaches
-    // a room before its connection is up: open it once connected (or after 5 s).
     // Not over another screen opened meanwhile (a cast member's page)
-    useEffect(() => {
-        if (!opening) return;
-        const open = () => {
-            setOpening(null);
-            if (navigation.isFocused()) router.push({pathname: "/player/[id]", params: {id: opening}});
-        };
-        if (party.connected) return open();
-        const timer = setTimeout(open, 5000);
-        return () => clearTimeout(timer);
-    }, [opening, party.connected, navigation, router]);
+    const together = useWatchTogether(key => {
+        if (navigation.isFocused()) router.push({pathname: "/player/[id]", params: {id: key}});
+    });
 
     if (error) return <View className="flex-1 bg-background" style={{paddingTop: insets.top}}><Header/><Empty title="Can't load this title" text={(error as Error).message}/></View>;
-
-    // A watch party with this title, open to everyone, and the player paused
-    // on it (the room holds its first start for the host to press play).
-    // Already in one, the party switches to this title instead.
-    const watchTogether = async () => {
-        if (!item || starting || opening) return;
-        setStarting(true);
-        try {
-            if (!party.room) await party.create({accessMode: "everyone", startPaused: true});
-            setOpening(item.ratingKey);
-        } catch (e) {
-            toast.error(e instanceof Error ? e.message : "Couldn't start a watch party");
-        } finally {
-            setStarting(false);
-        }
-    };
 
     const play = (from?: "start") => target && router.push({
         pathname: "/player/[id]",
@@ -229,10 +200,12 @@ export default function ItemScreen() {
                                             accessibilityLabel={watchlist.onList ? "Remove from watchlist" : "Add to watchlist"}
                                             onPress={watchlist.toggle}/>
                                 ) : null}
-                                <Button size="lg" variant="flat" isLoading={markWatched.isPending}
-                                        icon={watched ? "mdi:eye-check" : "mdi:eye-outline"}
-                                        accessibilityLabel={watched ? "Mark unwatched" : "Mark watched"}
-                                        onPress={() => markWatched.mutate()}/>
+                                {canMarkWatched ? (
+                                    <Button size="lg" variant="flat" isLoading={markWatched.isPending}
+                                            icon={watched ? "mdi:eye-check" : "mdi:eye-outline"}
+                                            accessibilityLabel={watched ? "Mark unwatched" : "Mark watched"}
+                                            onPress={() => markWatched.mutate()}/>
+                                ) : null}
                             </View>
 
                             {item.tagline ? <Text className="text-foreground text-base italic">{item.tagline}</Text> : null}
@@ -259,7 +232,7 @@ export default function ItemScreen() {
                 <Header floating right={item ? (
                     <View className="flex-row items-center gap-2">
                         {item.type === "movie" || item.type === "episode" ? (
-                            <Button variant="flat" pill icon="mdi:account-group" accessibilityLabel="Watch together" isLoading={starting || !!opening} onPress={() => void watchTogether()}/>
+                            <Button variant="flat" pill icon="mdi:account-group" accessibilityLabel="Watch together" isLoading={together.busy} onPress={() => void together.start(item.ratingKey)}/>
                         ) : null}
                         <Button variant="flat" pill icon="mdi:dots-vertical" accessibilityLabel="More" onPress={() => menu(item)}/>
                     </View>

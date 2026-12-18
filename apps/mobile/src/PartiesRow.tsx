@@ -28,7 +28,7 @@ function Faces({room}: { room: WatchRoom }) {
                 <View key={p.user_id} className="rounded-full bg-default-200 items-center justify-center overflow-hidden border-2"
                       style={{width: 26, height: 26, marginLeft: i ? -8 : 0, borderColor: colors.background}}>
                     {p.thumb ? <Image source={{uri: p.thumb}} style={{width: 26, height: 26}}/>
-                        : <Text className="text-foreground text-[11px] font-semibold">{p.username.slice(0, 1).toUpperCase()}</Text>}
+                        : <Text className="text-foreground text-[11px] font-semibold">{(p.username || "Guest").slice(0, 1).toUpperCase()}</Text>}
                 </View>
             ))}
             {more > 0 ? (
