@@ -69,6 +69,10 @@ pub struct RoomState {
     pub seq: u64,
     #[serde(skip)]
     pub last_heartbeat_ms: u64,
+    /// The first media starts paused once everyone has loaded it, for the host
+    /// to press play (a party started from a title's page). Cleared then.
+    #[serde(skip)]
+    pub hold_first_start: bool,
     pub created_at: chrono::DateTime<chrono::Utc>,
 }
 
@@ -232,12 +236,25 @@ impl RoomManager {
             last_update_ms: now_ms(),
             seq: 0,
             last_heartbeat_ms: 0,
+            hold_first_start: false,
             created_at: chrono::Utc::now(),
         };
 
         self.rooms.insert(id, room.clone());
         self.presence.insert(id, HashMap::new());
         room
+    }
+
+    /// Hold the room's first start paused (see `RoomState::hold_first_start`).
+    pub fn hold_first_start(&self, id: &Uuid) {
+        if let Some(mut room) = self.rooms.get_mut(id) {
+            room.hold_first_start = true;
+        }
+    }
+
+    /// Whether the room is paused, as it is after a held first start.
+    pub fn is_paused(&self, id: &Uuid) -> bool {
+        self.rooms.get(id).is_some_and(|room| room.status == RoomStatus::Paused)
     }
 
     pub fn get_room(&self, id: &Uuid) -> Option<RoomState> {
@@ -455,6 +472,8 @@ impl RoomManager {
         room.position_ms = position_ms;
         room.last_update_ms = now;
         room.ready_users.clear();
+        // Someone pressed play: the first start isn't waiting for the host any more
+        room.hold_first_start = false;
         room.status = if room.buffering_users.is_empty() {
             RoomStatus::Watching
         } else {
@@ -469,6 +488,7 @@ impl RoomManager {
         room.position_ms = position_ms;
         room.last_update_ms = now_ms();
         room.status = RoomStatus::Paused;
+        room.hold_first_start = false;
         room.seq += 1;
         Some(Transition { position_ms, seq: room.seq })
     }
@@ -550,7 +570,9 @@ impl RoomManager {
         }
         room.ready_users.clear();
         room.last_update_ms = now_ms();
-        room.status = if room.buffering_users.is_empty() {
+        room.status = if std::mem::take(&mut room.hold_first_start) {
+            RoomStatus::Paused
+        } else if room.buffering_users.is_empty() {
             RoomStatus::Watching
         } else {
             RoomStatus::Buffering
@@ -634,8 +656,10 @@ impl RoomManager {
             }
     }
 
-    /// List rooms visible to a given user.
+    /// List rooms visible to a given user, each at its position now (a playing
+    /// room's `position_ms` is otherwise where it last played or seeked from).
     pub fn list_rooms_for_user(&self, user_id: i64) -> Vec<RoomState> {
+        let now = now_ms();
         self.rooms.iter().filter_map(|entry| {
             let room = entry.value();
             let visible = room.host_user_id == user_id
@@ -645,7 +669,11 @@ impl RoomManager {
                         || room.allowed_user_ids.contains(&user_id)))
                 || (room.access_mode == RoomAccessMode::ByUser
                     && room.allowed_user_ids.contains(&user_id));
-            if visible { Some(room.clone()) } else { None }
+            visible.then(|| {
+                let mut room = room.clone();
+                room.snapshot_position(now);
+                room
+            })
         }).collect()
     }
 

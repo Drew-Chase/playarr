@@ -189,6 +189,62 @@ async fn get_bif(
         .body(bytes))
 }
 
+/// How long a title's part id is remembered for its preview frames.
+const PART_TTL: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// Part ids by user, title and version, so a frame every few seconds (Home's
+/// watch party cards) costs Plex one image request, not a metadata lookup as
+/// well. Per user, because the lookup with their token is what checks they may
+/// see the title: frames are fetched with the server's own token.
+static PREVIEW_PARTS: std::sync::LazyLock<dashmap::DashMap<(i64, String, Option<u64>), (i64, std::time::Instant)>> =
+    std::sync::LazyLock::new(dashmap::DashMap::new);
+
+/// One preview frame of a title, the one nearest `offset` milliseconds in, from
+/// the same index Plex makes for the seek bar (`/bif`). 404 when the title has
+/// no preview thumbnails. Rounded to 5 s so browsers can cache frames.
+#[get("/{id}/preview/{offset}")]
+async fn get_preview(
+    req: HttpRequest,
+    plex: web::Data<PlexClient>,
+    path: web::Path<(String, u64)>,
+    query: web::Query<VersionQuery>,
+) -> Result<impl Responder> {
+    let (id, offset) = path.into_inner();
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+        return Ok(HttpResponse::NotFound().finish());
+    }
+    let (user_id, _) = PlexClient::user_from_request(&req)
+        .ok_or_else(|| crate::http_error::Error::Unauthorized("Not signed in".to_string()))?;
+    let key = (user_id, id.clone(), query.version);
+    let cached = PREVIEW_PARTS.get(&key).filter(|e| e.1.elapsed() < PART_TTL).map(|e| e.0);
+    let part_id = match cached {
+        Some(part) => part,
+        None => {
+            let user_token = PlexClient::user_token_from_request(&req).unwrap_or_default();
+            let body = plex
+                .get_json_as_user(&format!("/library/metadata/{id}"), &user_token, &[])
+                .await?;
+            let Some(part) = super::stream::version(&body["MediaContainer"]["Metadata"][0], query.version).1["Part"][0]["id"].as_i64()
+            else {
+                return Ok(HttpResponse::NotFound().finish());
+            };
+            if PREVIEW_PARTS.len() > 256 {
+                PREVIEW_PARTS.retain(|_, entry| entry.1.elapsed() < PART_TTL);
+            }
+            PREVIEW_PARTS.insert(key.clone(), (part, std::time::Instant::now()));
+            part
+        }
+    };
+    let offset = offset / 5_000 * 5_000;
+    let response = proxy_image(&plex, &format!("/library/parts/{part_id}/indexes/sd/{offset}")).await?;
+    // A replaced file gets a new part: look it up again next time rather than
+    // answering 404 until the remembered one expires
+    if cached.is_some() && response.status() == actix_web::http::StatusCode::NOT_FOUND {
+        PREVIEW_PARTS.remove(&key);
+    }
+    Ok(response)
+}
+
 #[get("/{id}/thumb")]
 async fn get_thumb(
     plex: web::Data<PlexClient>,
@@ -747,6 +803,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
             .service(transcode_proxy)
             .service(super::stream::get_stream_url)
             .service(get_bif)
+            .service(get_preview)
             .service(get_editions)
             .service(get_thumb)
             .service(get_art)

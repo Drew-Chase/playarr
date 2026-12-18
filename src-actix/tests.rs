@@ -1640,6 +1640,39 @@ mod room_state {
     }
 
     #[test]
+    fn held_first_start_waits_paused_then_later_media_plays() {
+        let (rooms, id) = room_with_two_users();
+        rooms.hold_first_start(&id);
+        rooms.change_media(&id, "42".into(), None, None, 0, 30_000).unwrap();
+        rooms.mark_ready(&id, HOST, "42");
+        let start = rooms.mark_ready(&id, GUEST, "42").unwrap();
+        assert_eq!(start.position_ms, 30_000);
+        assert!(rooms.is_paused(&id));
+
+        // Play or pause before the first start ends the hold: later media plays
+        let (rooms, id) = room_with_two_users();
+        rooms.hold_first_start(&id);
+        rooms.change_media(&id, "42".into(), None, None, 0, 0).unwrap();
+        rooms.user_play(&id, 0);
+        rooms.change_media(&id, "43".into(), None, None, 0, 0).unwrap();
+        rooms.mark_ready(&id, HOST, "43");
+        rooms.mark_ready(&id, GUEST, "43").unwrap();
+        assert_eq!(status(&rooms, &id), RoomStatus::Watching);
+        let (rooms, id) = room_with_two_users();
+        rooms.hold_first_start(&id);
+        rooms.change_media(&id, "42".into(), None, None, 0, 0).unwrap();
+        rooms.mark_ready(&id, HOST, "42");
+        let _ = rooms.mark_ready(&id, GUEST, "42").unwrap();
+        assert!(rooms.is_paused(&id));
+
+        // Only the first start is held
+        rooms.change_media(&id, "43".into(), None, None, 0, 0).unwrap();
+        rooms.mark_ready(&id, HOST, "43");
+        rooms.mark_ready(&id, GUEST, "43").unwrap();
+        assert_eq!(status(&rooms, &id), RoomStatus::Watching);
+    }
+
+    #[test]
     fn disconnect_of_last_unready_user_starts_playback() {
         let (rooms, id) = room_with_two_users();
         rooms.change_media(&id, "42".into(), None, None, 0, 0);

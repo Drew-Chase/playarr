@@ -16,6 +16,9 @@ struct CreateRoomRequest {
     access_mode: RoomAccessMode,
     #[serde(default)]
     allowed_user_ids: Vec<i64>,
+    /// Start the first media paused once everyone has loaded it, instead of playing.
+    #[serde(default)]
+    start_paused: bool,
 }
 
 #[post("/rooms")]
@@ -43,6 +46,12 @@ async fn create_room(
         body.access_mode.clone(),
         body.allowed_user_ids.clone(),
     );
+    let room = if body.start_paused {
+        rooms.hold_first_start(&room.id);
+        rooms.get_room(&room.id).unwrap_or(room)
+    } else {
+        room
+    };
 
     Ok(HttpResponse::Ok().json(room))
 }

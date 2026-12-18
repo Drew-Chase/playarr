@@ -231,6 +231,13 @@ async fn broadcast_transition(
     rooms.broadcast(room_id, &msg).await;
 }
 
+/// Everyone has loaded the new media: play, or pause where the room holds its
+/// first start for the host to press play.
+async fn broadcast_start(rooms: &RoomManager, room_id: &Uuid, t: Transition) {
+    let kind = if rooms.is_paused(room_id) { TransitionKind::Pause } else { TransitionKind::Play };
+    broadcast_transition(rooms, room_id, kind, t, 0, "", PlaybackCause::Start).await;
+}
+
 /// Broadcast a new buffering set, plus the resume if the last buffering user recovered.
 pub async fn broadcast_buffering_change(rooms: &RoomManager, room_id: &Uuid, change: BufferingChange) {
     rooms.broadcast(room_id, &WsMessage::BufferingState {
@@ -435,7 +442,7 @@ async fn handle_ws_messages(
         broadcast_buffering_change(&rooms, &room_id, change).await;
     }
     if let Some(t) = outcome.started {
-        broadcast_transition(&rooms, &room_id, TransitionKind::Play, t, 0, "", PlaybackCause::Start).await;
+        broadcast_start(&rooms, &room_id, t).await;
     }
 
     // Only announce the leave if they don't come back within the grace period.
@@ -511,7 +518,7 @@ async fn handle_client_message(
         }
         WsMessage::Ready { media_id, .. } => {
             if let Some(t) = rooms.mark_ready(room_id, user_id, &media_id) {
-                broadcast_transition(rooms, room_id, TransitionKind::Play, t, 0, "", PlaybackCause::Start).await;
+                broadcast_start(rooms, room_id, t).await;
             }
         }
         WsMessage::Ping { media_id, buffering, loaded } => {
@@ -560,6 +567,6 @@ async fn reconcile_client_status(
         && room.status == RoomStatus::Loading
         && let Some(t) = rooms.mark_ready(room_id, user_id, &media_id)
     {
-        broadcast_transition(rooms, room_id, TransitionKind::Play, t, 0, "", PlaybackCause::Start).await;
+        broadcast_start(rooms, room_id, t).await;
     }
 }
