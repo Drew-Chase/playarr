@@ -10,9 +10,9 @@ import {useMutation, useQueryClient} from "@tanstack/react-query";
 import {CALENDAR_FEED_KEY, type CalendarEvent, type CalendarEventStatus, calendarFeedApi, localDay, useCalendarEvents, useCalendarFeed} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Icon, Sheet, toast} from "@playarr/ui-native";
-import {Header} from "../src/Header";
-import {Empty} from "../src/Page";
-import {useSession, useUser} from "../src/session";
+import {Empty} from "../../src/Page";
+import {SwipeBetween} from "../../src/item/SwipeBetween";
+import {useSession, useUser} from "../../src/session";
 
 /** The web's legend (CalendarEventBar): each entry shows or hides some statuses. */
 const LEGEND: { label: string; statuses: CalendarEventStatus[]; color: string }[] = [
@@ -136,8 +136,10 @@ export default function Calendar() {
 
     return (
         <SafeAreaView edges={["top"]} className="flex-1 bg-background">
-            <Header title="Calendar" right={user.isGuest ? undefined
-                : <Button variant="light" pill icon="mdi:calendar-sync" accessibilityLabel="Subscribe" onPress={() => setSubscribing(true)}/>}/>
+            <View className="flex-row items-center justify-between pl-4 pr-2 pt-2 pb-1">
+                <Text className="text-foreground text-3xl font-bold">Calendar</Text>
+                {user.isGuest ? null : <Button variant="light" pill icon="mdi:calendar-sync" accessibilityLabel="Subscribe" onPress={() => setSubscribing(true)}/>}
+            </View>
             <View className="flex-row items-center justify-between px-2 pb-2">
                 <Button variant="light" pill icon="mdi:chevron-left" accessibilityLabel="Previous month" onPress={() => shift(-1)}/>
                 <Pressable onPress={() => {
@@ -160,6 +162,7 @@ export default function Calendar() {
                     );
                 })}
             </View>
+            <SwipeBetween fill page={`${month.getFullYear()}-${month.getMonth()}`} onPrev={() => shift(-1)} onNext={() => shift(1)}>
             {isError ? <Empty title="Can't load the calendar" text="Sonarr or Radarr didn't answer."/> : (
                 <SectionList
                     sections={sections}
@@ -181,6 +184,7 @@ export default function Calendar() {
                                  title="Nothing this month" text={hidden.size ? "Some kinds are hidden." : undefined}/>}
                 />
             )}
+            </SwipeBetween>
             {subscribing ? <SubscribeSheet onClose={() => setSubscribing(false)}/> : null}
         </SafeAreaView>
     );

@@ -13,6 +13,7 @@ export const TABS = [
     {name: "index", href: "/", title: "Home", icon: "mdi:home-variant"},
     {name: "movies", href: "/movies", title: "Movies", icon: "mdi:movie-open"},
     {name: "shows", href: "/shows", title: "TV Shows", icon: "mdi:television-classic"},
+    {name: "calendar", href: "/calendar", title: "Calendar", icon: "mdi:calendar-month"},
     {name: "more", href: "/more", title: "More", icon: "mdi:dots-horizontal-circle-outline"},
 ] as const;
 
