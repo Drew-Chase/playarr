@@ -64,6 +64,7 @@ function Routes() {
                 {/* redirectTo is a route name, not an href: a blocked screen is replaced at once instead of showing empty until a link redirect runs */}
                 {/* Placeholders open with sample titles too, so every entry of the bar can be tried; a screen that needs the server moves under signedIn when it is built */}
                 <Stack.Protected guard={home} redirectTo="connect">
+                    {/* Top-level: the bar's destinations (TOP_LEVEL in src/nav/NavProvider.tsx) */}
                     <Stack.Screen name="index"/>
                     <Stack.Screen name="search"/>
                     <Stack.Screen name="library/[key]"/>
@@ -71,13 +72,20 @@ function Routes() {
                     <Stack.Screen name="server"/>
                     <Stack.Screen name="downloads"/>
                     <Stack.Screen name="settings"/>
+                    {/* Pushed over them (no bar, Back pops it); src/ui/nav.ts (useTvNav) opens the browse ones */}
                     <Stack.Screen name="watchlist"/>
                     <Stack.Screen name="playlists"/>
                     <Stack.Screen name="requests"/>
                     <Stack.Screen name="party"/>
                     <Stack.Screen name="profiles"/>
-                    {/* Sample posters open it too, so a pushed screen (no bar, Back pops it) can be tried */}
+                    {/* Sample posters open it too, so a pushed screen can be tried without a server */}
                     <Stack.Screen name="item/[id]"/>
+                    <Stack.Screen name="season/[id]"/>
+                    <Stack.Screen name="tmdb/[type]/[id]"/>
+                    <Stack.Screen name="person/[id]"/>
+                    <Stack.Screen name="playlist/[id]"/>
+                    <Stack.Screen name="collection/[id]"/>
+                    <Stack.Screen name="player/[id]"/>
                 </Stack.Protected>
                 <Stack.Protected guard={state.status === "signed-out"} redirectTo={home ? "index" : "connect"}>
                     <Stack.Screen name="sign-in"/>

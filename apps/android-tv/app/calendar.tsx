@@ -1,6 +1,10 @@
-// Calendar on the TV: a pill in the top bar already, built in a later phase.
-import {ComingLater} from "../src/Page";
+// Calendar, a top-level screen with the bar: what Sonarr and Radarr expect,
+// by month or by week. Before signing in it shows made-up events, so the
+// screen can be tried with no server.
+import {useSession} from "@playarr/app-native";
+import {CalendarScreen} from "../src/calendar/CalendarScreen";
 
 export default function Screen() {
-    return <ComingLater title="Calendar" icon="mdi:calendar-month"/>;
+    const {state} = useSession();
+    return <CalendarScreen signedIn={state.status === "signed-in"}/>;
 }

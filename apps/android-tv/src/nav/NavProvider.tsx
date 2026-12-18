@@ -7,7 +7,7 @@
 // popping the one over it (Back from a title's page) refocuses its view too.
 import {createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState} from "react";
 import {BackHandler, type NativeScrollEvent, type NativeSyntheticEvent, View} from "react-native";
-import {router, useIsFocused} from "expo-router";
+import {router, useIsFocused, useNavigationContainerRef} from "expo-router";
 import {Dialog, isModalOpen} from "@playarr/ui-native";
 import {FocusGuide, focusNode, focusTags, type GuideHandle, useRemote} from "../tv";
 
@@ -20,6 +20,19 @@ const HISTORY = 8;
 const AFTER_MODAL_MS = 120;
 /** Long enough for the screen under a popped one to be on screen again. */
 const AFTER_POP_MS = 80;
+/**
+ * A screen shown again after a pop may not keep focus (the popped screen,
+ * fading out, can take it back, then lose it to the window's root as it
+ * goes). It is checked this often, and focus asked for again while nothing
+ * in it has it: counted in checks rather than time, as a busy device runs
+ * timers late.
+ */
+const RESUME_EVERY_MS = 150;
+/** Checks after the popped screen is gone; and at most, should it never go. */
+const RESUME_CHECKS_AFTER_GONE = 4;
+const RESUME_CHECKS_AT_MOST = 50;
+/** A Back this soon after OK waits that long for the screen OK may be opening. */
+const SELECT_GRACE_MS = 350;
 /** One empty list, so a screen without history doesn't re-render the bar. */
 const NO_TAGS: number[] = [];
 
@@ -55,6 +68,8 @@ interface NavState {
 
 interface Internal extends NavActions {
     record: (screenKey: string, tag: number) => void;
+    /** A view in a screen lost focus. */
+    release: (screenKey: string, tag: number) => void;
     /** A screen joined the Stack (on top of it). */
     mount: (screen: NavScreenInfo) => void;
     /** A screen is leaving the Stack: the one under it is in front from now on, before it is focused. */
@@ -105,6 +120,15 @@ export function NavProvider({children}: { children: ReactNode }) {
     const timers = useRef(new Set<ReturnType<typeof setTimeout>>()).current;
     /** The refocus after a pop, which a quick second Back must cancel or it takes focus back from the bar. */
     const pendingResume = useRef<ReturnType<typeof setTimeout> | null>(null);
+    /** A refocus after a pop, watched until it is sure to have stuck: the screen, and until when. */
+    const resuming = useRef<{ key: string; checks: number } | null>(null);
+    /** The view that has focus inside a screen (from its focus and blur events); null when focus is anywhere else. */
+    const holding = useRef<{ key: string; tag: number } | null>(null);
+    const navigation = useNavigationContainerRef();
+    /** When a screen was last taken off the Stack. */
+    const lastGone = useRef(0);
+    /** When OK was last pressed. */
+    const lastSelect = useRef(0);
     useEffect(() => () => timers.forEach(clearTimeout), [timers]);
 
     const actions = useMemo<Internal>(() => {
@@ -118,6 +142,7 @@ export function NavProvider({children}: { children: ReactNode }) {
             return t;
         };
         const cancelResume = () => {
+            resuming.current = null;
             if (!pendingResume.current) return;
             clearTimeout(pendingResume.current);
             timers.delete(pendingResume.current);
@@ -154,6 +179,8 @@ export function NavProvider({children}: { children: ReactNode }) {
             focusBar,
             barEnter: () => {
                 current.current.barFocused = true;
+                // Focus went to the bar on purpose: a refocus watching the screen under it must not take it back
+                resuming.current = null;
                 const s = current.current.screen;
                 setResumeTags(s ? history.get(s.key) ?? NO_TAGS : NO_TAGS);
                 setBarFocused(true);
@@ -167,16 +194,24 @@ export function NavProvider({children}: { children: ReactNode }) {
             record: (key, tag) => {
                 // Focus is in a screen, so not in the bar, whatever the bar last heard
                 if (current.current.barFocused) barLeave();
+                holding.current = {key, tag};
                 const list = (history.get(key) ?? []).filter(t => t !== tag);
                 list.unshift(tag);
                 history.set(key, list.slice(0, HISTORY));
             },
             mount: s => {
+                // Another screen opened: the one under it isn't to be refocused any more
+                if (resuming.current && resuming.current.key !== s.key) resuming.current = null;
                 if (!stack.some(x => x.key === s.key)) stack.push(s);
             },
             unmount: key => {
                 const i = stack.findIndex(x => x.key === key);
                 if (i >= 0) stack.splice(i, 1);
+                // The popped screen is gone at last (its own first focus can come late, and take focus as it
+                // goes): watch the screen under it a moment longer, then stop
+                lastGone.current = Date.now();
+                const want = resuming.current;
+                if (want && want.key !== key) want.checks = Math.min(want.checks, RESUME_CHECKS_AFTER_GONE);
             },
             forget: key => {
                 const i = stack.findIndex(x => x.key === key);
@@ -191,6 +226,7 @@ export function NavProvider({children}: { children: ReactNode }) {
                 });
             },
             setScreen: s => {
+                if (resuming.current && resuming.current.key !== s.key) resuming.current = null;
                 current.current.screen = s;
                 // The focused screen is the top one, whatever order the screens mounted in
                 const i = stack.findIndex(x => x.key === s.key);
@@ -205,7 +241,32 @@ export function NavProvider({children}: { children: ReactNode }) {
                 const origin = origins.get(key);
                 origins.delete(key);
                 cancelResume();
-                pendingResume.current = later(AFTER_POP_MS, () => (origin ? focusBar(origin) : focusTags(jump.current, history.get(key) ?? [])));
+                if (origin) {
+                    pendingResume.current = later(AFTER_POP_MS, () => focusBar(origin));
+                    return;
+                }
+                const tags = history.get(key) ?? [];
+                if (!tags.length) return;
+                // The popped screen may be gone already (it went before this screen was focused), or go later
+                const gone = Date.now() - lastGone.current < 1000;
+                resuming.current = {key, checks: gone ? RESUME_CHECKS_AFTER_GONE : RESUME_CHECKS_AT_MOST};
+                // Focus lands, but can be taken again while the popped screen fades out (a slow screen's
+                // first focus arriving late) and then lost to the window's root as it goes, with no ring
+                // anywhere: until it is gone, whenever nothing in this screen has focus, ask again
+                const ask = () => {
+                    const want = resuming.current;
+                    if (!want || want.key !== key) return;
+                    if (want.checks-- <= 0) {
+                        resuming.current = null;
+                        return;
+                    }
+                    if (holding.current?.key !== key) focusTags(jump.current, history.get(key) ?? []);
+                    pendingResume.current = later(RESUME_EVERY_MS, ask);
+                };
+                pendingResume.current = later(AFTER_POP_MS, ask);
+            },
+            release: (key, tag) => {
+                if (holding.current?.key === key && holding.current.tag === tag) holding.current = null;
             },
             isBarFocused: () => current.current.barFocused,
             down: () => {
@@ -215,8 +276,25 @@ export function NavProvider({children}: { children: ReactNode }) {
                 focusTags(jump.current, s ? history.get(s.key) ?? [] : []);
             },
             back: () => {
-                const s = current.current.screen;
-                if (!s?.topLevel) {
+                cancelResume();
+                // OK a moment ago may be opening a screen whose push hasn't been made yet (its press is handled
+                // after this Back): wait for it, then pop that screen instead of going to the bar under it
+                if (Date.now() - lastSelect.current < SELECT_GRACE_MS && !current.current.barFocused) {
+                    lastSelect.current = 0;
+                    later(SELECT_GRACE_MS, () => {
+                        if (self.back()) return;
+                        // A pushed screen, which a real Back would have let expo-router pop
+                        if (router.canGoBack()) router.back();
+                    });
+                    return true;
+                }
+                // The route really in front: a screen pushed a moment ago is in the navigation state at once,
+                // but tells this provider only once it has drawn, and a Back in between must pop it, not
+                // go to the bar of the screen under it
+                const route = (navigation.isReady() ? navigation.getCurrentRoute() : undefined) as { key: string; name: string } | undefined;
+                const pushed = !!route && !TOP_LEVEL.has(route.name);
+                const s = pushed ? stack.find(x => x.key === route.key) ?? null : current.current.screen;
+                if (pushed || !s?.topLevel) {
                     // A pushed screen: expo-router pops it. The screen under it is in front from now on, though
                     // it is focused (and its navigation state says so) only a moment later, after a second Back
                     // in a quick pair has come here
@@ -251,7 +329,7 @@ export function NavProvider({children}: { children: ReactNode }) {
     }, [actions]);
 
     // Not a focus guide under the bar: a row of cards scrolled up to the bar is nearer than any guide, and Android picks it
-    useRemote({down: actions.down});
+    useRemote({down: actions.down, select: () => (lastSelect.current = Date.now())});
 
     const state = useMemo<NavState>(() => ({
         screen, solid: !!(screen && scrolled[screen.key]), barFocused, resumeTags,
@@ -271,7 +349,8 @@ export function NavProvider({children}: { children: ReactNode }) {
                 <FocusGuide ref={jump} pointerEvents="none" style={{position: "absolute", left: 0, top: 0, width: 1, height: 1}}/>
                 <Dialog isOpen={exit} onClose={stay} title="Exit Playarr?"
                         actions={[
-                            {label: "Cancel", onPress: stay},
+                            // Cancel first: a leftover Back and OK from a quick burst mustn't quit
+                            {label: "Cancel", onPress: stay, focusFirst: true},
                             {label: "Exit", primary: true, onPress: () => BackHandler.exitApp()},
                         ]}/>
             </StateContext.Provider>
@@ -321,6 +400,9 @@ export function NavScreen({route, navigation, children}: {
             <View style={{flex: 1}} onFocusCapture={e => {
                 const tag = (e.nativeEvent as { target?: unknown }).target;
                 if (typeof tag === "number") nav.record(route.key, tag);
+            }} onBlurCapture={e => {
+                const tag = (e.nativeEvent as { target?: unknown }).target;
+                if (typeof tag === "number") nav.release(route.key, tag);
             }}>
                 {children}
             </View>

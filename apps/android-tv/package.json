@@ -11,7 +11,8 @@
     "launch": "node scripts/launch.js",
     "prebuild": "cross-env EXPO_TV=1 expo prebuild --clean --platform android",
     "web": "cross-env EXPO_TV=1 expo start --web",
-    "typecheck": "tsc --noEmit"
+    "routes": "node scripts/routes.js",
+    "typecheck": "node scripts/routes.js && tsc --noEmit"
   },
   "dependencies": {
     "@expo/metro-runtime": "~58.0.19",
