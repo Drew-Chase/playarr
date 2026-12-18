@@ -36,6 +36,7 @@ import OptimizedVersions from "../components/activity/OptimizedVersions.tsx";
 import LogsPage from "../components/settings/LogsPage.tsx";
 import BackupsPage from "../components/settings/BackupsPage.tsx";
 import DevicesPage from "../components/settings/DevicesPage.tsx";
+import PushNotificationsPage from "../components/settings/PushNotificationsPage.tsx";
 import UpdatesPage from "../components/settings/UpdatesPage.tsx";
 import {useUpdateCount} from "../hooks/useUpdates.ts";
 import WatchStats from "../components/activity/WatchStats.tsx";
@@ -47,6 +48,8 @@ type Section = {
     description: string;
     /** Needed to see the section; none means everyone. */
     permission?: Permission;
+    /** Hidden from the shared guest account. */
+    noGuests?: boolean;
 };
 
 type Group = { title: string; sections: Section[] };
@@ -159,6 +162,8 @@ const GROUPS: Group[] = [
                 description: "The audio and subtitles videos start with. Saved to your account, so it follows you to every browser"},
             {key: "devices", label: "Devices", icon: "mdi:devices",
                 description: "Apps and TVs signed in to your account. Pair a TV, or sign one out"},
+            {key: "push", label: "Push notifications", icon: "mdi:bell-ring-outline", noGuests: true,
+                description: "What the Playarr app on your phones tells you about. Saved to your account"},
         ],
     },
     {
@@ -176,9 +181,9 @@ const ACTIVITY: Record<string, ActivityTab> = {
 
 /** The sections a user may open, grouped, leaving out empty groups. */
 function useSections(): Group[] {
-    const {can} = useAuth();
+    const {can, isGuest} = useAuth();
     return GROUPS
-        .map(g => ({...g, sections: g.sections.filter(s => !s.permission || can(s.permission))}))
+        .map(g => ({...g, sections: g.sections.filter(s => (!s.permission || can(s.permission)) && !(s.noGuests && isGuest))}))
         .filter(g => g.sections.length > 0);
 }
 
@@ -228,6 +233,7 @@ function SectionContent({section}: { section: string }) {
     if (section === "logs") return <LogsPage/>;
     if (section === "backups") return <BackupsPage/>;
     if (section === "devices") return <DevicesPage/>;
+    if (section === "push") return <PushNotificationsPage/>;
     if (section === "updates") return <UpdatesPage/>;
     if (section === "rss") return <RssPage/>;
     if (section === "indexers") return <IndexersSettingsPage/>;

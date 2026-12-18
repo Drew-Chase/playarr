@@ -65,6 +65,13 @@
         }
       ],
       [
+        "expo-notifications",
+        {
+          "icon": "./assets/adaptive-icon.png",
+          "color": "#1ce783"
+        }
+      ],
+      [
         "expo-build-properties",
         {
           "android": {

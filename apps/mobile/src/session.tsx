@@ -7,7 +7,7 @@ import {Platform} from "react-native";
 import * as SecureStore from "expo-secure-store";
 import * as Device from "expo-device";
 import {useQueryClient} from "@tanstack/react-query";
-import {ApiError, apiFetch, authHeaders, configureCore, type PlexUser, plexApi} from "@playarr/core";
+import {ApiError, apiFetch, authHeaders, configureCore, type PlexUser, plexApi, pushApi} from "@playarr/core";
 
 export interface Server {
     /** Address without a trailing slash or /api, such as http://192.168.1.10:3698. */
@@ -116,7 +116,11 @@ export function SessionProvider({children}: { children: ReactNode }) {
     }, [loadUser]);
 
     const signOut = useCallback(async () => {
-        if (token) await apiFetch("/auth/logout", {method: "POST"}).catch(() => {});
+        if (token) {
+            // Signing the device out drops its push token too; this covers a logout that fails.
+            await pushApi.unregister().catch(() => {});
+            await apiFetch("/auth/logout", {method: "POST"}).catch(() => {});
+        }
         token = null;
         await SecureStore.deleteItemAsync(KEY_TOKEN);
         queryClient.clear();

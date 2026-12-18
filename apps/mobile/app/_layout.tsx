@@ -16,8 +16,11 @@ import {QueueProvider} from "../src/player/queue";
 import {PartyBanner} from "../src/PartyBanner";
 import {TabBar} from "../src/TabBar";
 import {View} from "react-native";
+import {PushProvider, setupNotifications, useNotificationLinks} from "../src/push";
 
 void SplashScreen.preventAutoHideAsync();
+// Android's notification channels and the foreground banner, before any push can arrive.
+void setupNotifications();
 
 const queryClient = new QueryClient({defaultOptions: {queries: {staleTime: 30_000, retry: 1}}});
 
@@ -39,6 +42,8 @@ function Routes() {
     useEffect(() => {
         if (state.status !== "loading") void SplashScreen.hideAsync();
     }, [state.status]);
+    // A tapped push opens its playarr:// link once someone is signed in.
+    useNotificationLinks(state.status === "signed-in");
     if (state.status === "loading") return null;
     const signedIn = state.status === "signed-in";
     // Where each state starts. Named, because otherwise a guarded screen falls
@@ -89,11 +94,13 @@ export default function RootLayout() {
                     <ThemeProvider value={theme}>
                         <SessionProvider>
                             <StatusBar style="light"/>
-                            <PartyProvider>
-                                <QueueProvider><ItemMenuProvider><Routes/></ItemMenuProvider></QueueProvider>
-                                <PartyBanner/>
-                                <Toaster/>
-                            </PartyProvider>
+                            <PushProvider>
+                                <PartyProvider>
+                                    <QueueProvider><ItemMenuProvider><Routes/></ItemMenuProvider></QueueProvider>
+                                    <PartyBanner/>
+                                    <Toaster/>
+                                </PartyProvider>
+                            </PushProvider>
                         </SessionProvider>
                     </ThemeProvider>
                 </SafeAreaProvider>
