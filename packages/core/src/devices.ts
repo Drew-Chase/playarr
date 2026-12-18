@@ -34,6 +34,44 @@ export const devicesApi = {
     mediaToken: () => api.post<{ token: string; query: string; expiresAt: number }>("/devices/media-token"),
 };
 
+/** A pairing code a TV asked for (POST /devices/pair), to show with a QR code. */
+export interface PairingStart {
+    /** Eight letters and digits; show it with formatCode. */
+    code: string;
+    /** Kept by the TV and sent with every status check; never shown. */
+    secret: string;
+    /** The page to approve it on: `<server>/pair?code=…`, for the QR code. */
+    url: string;
+    /** Unix ms. */
+    expiresAt: number;
+    /** Seconds between status checks. */
+    interval: number;
+}
+
+/** Whether a pairing was approved (POST /devices/pair/status). A 404 means the code expired or is gone. */
+export type PairingStatus =
+    | { status: "pending"; expiresAt: number }
+    | { status: "approved"; token: string; device: Device };
+
+/** What an app gets while waiting for a Plex PIN (POST /auth/pin/{id}/device). */
+export interface PlexPinClaim {
+    claimed: boolean;
+    /** Once claimed: this device's own token. */
+    token?: string;
+    device?: Device;
+}
+
+/** Signing a TV in: pairing by QR code, or a Plex PIN. None of these need a session. */
+export const pairApi = {
+    /** Ask for a pairing code, naming this device. */
+    start: (name: string, platform: string) => api.post<PairingStart>("/devices/pair", {name, platform}),
+    /** Ask whether someone approved the code; the token comes once, then the code is gone. */
+    status: (code: string, secret: string) => api.post<PairingStatus>("/devices/pair/status", {code, secret}),
+    /** Ask whether a Plex PIN was entered at plex.tv/link; once it was, this device gets its token. */
+    claimPlexPin: (id: number, name: string, platform: string) =>
+        api.post<PlexPinClaim>(`/auth/pin/${id}/device`, {name, platform}),
+};
+
 /** An icon for a device's platform. */
 export function platformIcon(platform: string): string {
     if (platform.includes("tv") || platform === "roku") return "mdi:television";
