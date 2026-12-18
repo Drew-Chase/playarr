@@ -15,6 +15,8 @@ export type PartyActivityKind =
     | "leave"
     | "disconnect"
     | "start"
+    /** Everyone has loaded a party's first title, which waits for play. */
+    | "ready"
     | "resume_after_buffering";
 
 export interface PartyActivity {

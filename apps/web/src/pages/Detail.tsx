@@ -18,6 +18,7 @@ import ResumePlaybackModal from "../components/media/ResumePlaybackModal.tsx";
 import ExtrasRow from "../components/media/ExtrasRow.tsx";
 import TrailerModal, {type TrailerSource} from "../components/media/TrailerModal.tsx";
 import WatchlistButton from "../components/media/WatchlistButton.tsx";
+import WatchTogetherButton from "../components/watch-party/WatchTogetherButton.tsx";
 import {plexTitle} from "../hooks/useWatchlist.ts";
 import {plexApi} from "@playarr/core";
 import {findVersion, playerPath} from "../lib/versions.ts";
@@ -520,6 +521,7 @@ function ActionButtons({item, progress, onDeckEpisode, plexTrailer, tmdbTrailer}
                     <span className="text-xs text-default-400 ml-2">{Math.round(effectiveProgress)}%</span>
                 </div>
             )}
+            <WatchTogetherButton item={item}/>
             {hasMenu && (
                 <ItemMenu item={item} isWatched={isWatched} onWatchedChange={setWatchedOverride} onDeleted={afterDelete}>
                     <Button

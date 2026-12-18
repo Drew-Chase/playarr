@@ -9,8 +9,6 @@ import {colors} from "@playarr/theme";
 import {Button, Icon} from "@playarr/ui-native";
 import {useParty} from "./party";
 
-/** Screens with the tab bar at the bottom, which the bar sits above. */
-const TABS = new Set(["/", "/movies", "/shows", "/more"]);
 const TAB_BAR = 56;
 
 export function PartyBanner() {
@@ -20,7 +18,8 @@ export function PartyBanner() {
     const insets = useSafeAreaInsets();
     const room = party.room;
     if (!room || pathname.startsWith("/player") || pathname === "/party") return null;
-    const bottom = insets.bottom + 10 + (TABS.has(pathname) ? TAB_BAR : 0);
+    // The tab bar is on every screen the banner shows on; sit above it
+    const bottom = insets.bottom + 10 + TAB_BAR;
     return (
         <Animated.View entering={FadeInDown} exiting={FadeOutDown} pointerEvents="box-none"
                        style={{position: "absolute", left: 12, right: 12, bottom}}>

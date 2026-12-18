@@ -47,6 +47,7 @@
     { "name": "Backups", "description": "Backups of Playarr settings and database, made by hand or on a schedule, and restoring one. Downloading, uploading and restoring are the Plex server owner only." },
     { "name": "Header index", "description": "Playarr own Usenet index: it reads the headers of chosen newsgroups from a downloader news server, puts each post together and makes a release with an NZB of every complete one. The releases are searched with the indexers as Playarr headers, so they reach Indexer search, the RSS rules and the Newznab feed for Sonarr and Radarr." },
     { "name": "Devices", "description": "Apps signed in with a device token (Authorization: Bearer pd_…) instead of the browser's cookie, media tokens for players, and pairing a TV by QR code. The token stands for the user like the cookie does: permissions and the audit log work the same." },
+    { "name": "Push", "description": "Push notifications to the phone and TV apps, sent through Expo's push service (exp.host). An app registers its Expo push token for its own device; signing the device out removes it, and tokens Expo reports as DeviceNotRegistered are dropped. Each person chooses the categories they get: new_episodes (a new episode of a show they watched in the last 60 days or have on their watchlist; one push per show however many episodes arrive; a show still getting episodes waits until none came for a few minutes, at most 30), new_releases (a watchlist title arrives in Plex), new_movies (every new movie, off by default), requests (their request was approved, denied or arrived), and for people with the permission requests_pending (requests.manage), downloads (downloads.manage), health (dashboard.view) and updates (settings.manage). The keys are stable and are the Android channel ids. Each push carries data.url, a playarr:// link (item/<ratingKey>, library/<key>, requests, status/<section>, server, home), and nothing is sent to a person twice. Any signed-in user except the shared guest account; these routes need no permission and aren't in the audit log." },
     { "name": "Indexers", "description": "Newznab indexers: settings, unified search and grabbing results. API keys never reach the browser; NZBs are fetched by Playarr." },
     { "name": "Preferences", "description": "The signed-in user's own preferences (library order, pins and hidden libraries in the navigation; Home row order and hidden rows; saved library views), stored on the server so they follow the user. Any signed-in user; nobody can read or change someone else's." }
   ],
@@ -520,6 +521,26 @@
           "206": { "description": "Part of the audio file" },
           "400": { "description": "Not a Plex id" },
           "404": { "description": "The item has no theme music" }
+        }
+      }
+    },
+    "/media/{id}/preview/{offset}": {
+      "get": {
+        "tags": ["Media"],
+        "operationId": "getPreviewFrame",
+        "summary": "One preview frame of an item",
+        "description": "The frame nearest `offset` from the index Plex makes for the seek bar (the same frames as /media/{id}/bif, one JPEG instead of the whole file), rounded down to 5 seconds so frames cache. Home's watch party cards show the frame where each party is. The item's part is looked up with the signed-in user's token, which checks they may see it, and remembered for that user for 10 minutes.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "description": "Plex rating key", "schema": { "type": "string", "pattern": "^[0-9]+$" } },
+          { "name": "offset", "in": "path", "required": true, "description": "Milliseconds into the item", "schema": { "type": "integer", "minimum": 0 } },
+          { "name": "version", "in": "query", "required": false, "description": "Id of the version (Media) whose frames to use; the first when absent", "schema": { "type": "integer" } }
+        ],
+        "responses": {
+          "200": { "description": "The frame, about 320 by 180", "content": { "image/jpeg": { "schema": { "type": "string", "format": "binary" } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "description": "Not a Plex id, or the item has no preview thumbnails" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" }
         }
       }
     },
@@ -2787,6 +2808,19 @@
       }
     },
     "/watch-party/rooms": {
+      "get": {
+        "tags": ["Watch Party"],
+        "operationId": "listRooms",
+        "summary": "Watch Together rooms this user may join",
+        "description": "Rooms open to everyone, rooms the user hosts, invite-only rooms they are in or were invited to, and rooms limited to people that include them. Each room's position_ms is where it is at the time of the response, so a playing room can be followed from there (Home's watch party cards).",
+        "responses": {
+          "200": {
+            "description": "The rooms",
+            "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/RoomState" } } } }
+          },
+          "401": { "description": "Not signed in" }
+        }
+      },
       "post": {
         "tags": ["Watch Party"],
         "operationId": "createRoom",
@@ -5575,6 +5609,82 @@
             }
           } } } },
           "400": { "$ref": "#/components/responses/BadRequest" }
+        }
+      }
+    },
+    "/push/token": {
+      "put": {
+        "tags": ["Push"],
+        "operationId": "registerPushToken",
+        "summary": "Register this app's push token",
+        "description": "Registers or replaces the Expo push token of the device making the request. Only a request carrying a device token (Authorization: Bearer pd_…) can; a browser session gets 400. A token another device had moves to this one. Not for the shared guest account (403).",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": {
+          "type": "object",
+          "required": ["token"],
+          "properties": {
+            "token": { "type": "string", "description": "ExponentPushToken[…] from expo-notifications", "example": "ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]" },
+            "platform": { "type": "string", "enum": ["android", "ios"], "default": "android" }
+          }
+        } } } },
+        "responses": {
+          "200": { "description": "Registered", "content": { "application/json": { "schema": { "type": "object", "properties": { "success": { "type": "boolean" } } } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      },
+      "delete": {
+        "tags": ["Push"],
+        "operationId": "unregisterPushToken",
+        "summary": "Stop pushes to this app",
+        "description": "Forgets the push token of the device making the request. Needs a device token.",
+        "responses": {
+          "200": { "description": "Done", "content": { "application/json": { "schema": { "type": "object", "properties": { "success": { "type": "boolean" }, "removed": { "type": "boolean", "description": "Whether it had a token" } } } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/push/preferences": {
+      "get": {
+        "tags": ["Push"],
+        "operationId": "getPushPreferences",
+        "summary": "Which pushes you get",
+        "description": "The categories the signed-in user can get (admin ones only with their permission), and whether each is on. Not for the shared guest account.",
+        "responses": {
+          "200": { "description": "Categories", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PushPreferences" } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      },
+      "put": {
+        "tags": ["Push"],
+        "operationId": "savePushPreferences",
+        "summary": "Choose which pushes you get",
+        "description": "Turns categories on or off for the signed-in user. Categories left out keep their setting; an unknown key is a 400.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": {
+          "type": "object",
+          "additionalProperties": { "type": "boolean" },
+          "example": { "new_episodes": true, "new_movies": false }
+        } } } },
+        "responses": {
+          "200": { "description": "The categories as they are now", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PushPreferences" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
+        }
+      }
+    },
+    "/push/test": {
+      "post": {
+        "tags": ["Push"],
+        "operationId": "testPush",
+        "summary": "Send a test push to your apps",
+        "description": "Queues a test push to every registered device of the signed-in user, whatever their settings. It has no Android channel and data.category \"test\".",
+        "responses": {
+          "200": { "description": "Queued", "content": { "application/json": { "schema": { "type": "object", "properties": { "devices": { "type": "integer", "description": "How many devices it goes to" } } } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" }
         }
       }
     },
@@ -14331,6 +14441,7 @@
       }
     },
     "schemas": {
+      "PushPreferences": {"type":"object","properties":{"categories":{"type":"array","items":{"type":"object","properties":{"key":{"type":"string","enum":["new_episodes","new_releases","new_movies","requests","requests_pending","downloads","health","updates"]},"label":{"type":"string"},"description":{"type":"string"},"enabled":{"type":"boolean"},"default":{"type":"boolean","description":"Whether it is on for someone who never changed it"}}}}}},
       "ShareRestriction": {"type":"object","description":"Empty lists mean no limit. Values can't contain | , = or %.","properties":{"allowedLabels":{"type":"array","maxItems":50,"items":{"type":"string","maxLength":100}},"excludedLabels":{"type":"array","maxItems":50,"items":{"type":"string","maxLength":100}},"allowedRatings":{"type":"array","maxItems":50,"items":{"type":"string","maxLength":100}},"excludedRatings":{"type":"array","maxItems":50,"items":{"type":"string","maxLength":100}}}},
       "ShareRestrictions": {"type":"object","properties":{"movies":{"$ref":"#/components/schemas/ShareRestriction"},"television":{"$ref":"#/components/schemas/ShareRestriction"}}},
       "SmartFilter": {"type":"object","required":["sectionId","itemType"],"properties":{"sectionId":{"type":"string"},"itemType":{"type":"string","enum":["movie","show","season","episode"]},"rules":{"type":"array","maxItems":30,"items":{"type":"object","properties":{"field":{"type":"string"},"op":{"type":"string","enum":["=","!=","==","!==","<=",">=",">>=","<<="]},"value":{"type":"string","maxLength":200}}}},"matchAny":{"type":"boolean"},"sort":{"type":"string","description":"Sort key with direction, like year:desc, or random"},"limit":{"type":"integer","minimum":1,"maximum":10000}}},
@@ -14608,65 +14719,65 @@
       },
       "CreateRoomRequest": {
         "type": "object",
+        "required": ["accessMode"],
         "properties": {
-          "mediaId": {
+          "name": {
             "type": "string",
-            "description": "Plex rating key of the media to watch"
+            "nullable": true,
+            "description": "The room's name; without one it is shown as the host's party"
           },
-          "hostName": {
+          "accessMode": {
             "type": "string",
-            "description": "Display name of the room host",
-            "default": "Host"
+            "enum": ["everyone", "invite_only", "by_user"],
+            "description": "Who may join: anyone signed in, people with the invite code, or the users in allowedUserIds"
+          },
+          "allowedUserIds": {
+            "type": "array",
+            "items": {"type": "integer"},
+            "description": "Plex user ids who may join a by_user room"
+          },
+          "startPaused": {
+            "type": "boolean",
+            "default": false,
+            "description": "Start the first title paused once everyone has loaded it, for the host to press play, instead of playing (a party started from a title's page)"
           }
         }
       },
       "RoomState": {
         "type": "object",
+        "required": ["id", "host_user_id", "host_username", "media_id", "position_ms", "duration_ms", "status", "access_mode", "allowed_user_ids", "participants", "episode_queue", "ready_users", "buffering_users", "last_update_ms", "seq", "created_at"],
         "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Room UUID"
-          },
-          "host_name": {
-            "type": "string",
-            "description": "Display name of the room host"
-          },
-          "media_id": {
-            "type": "string",
-            "description": "Plex rating key of the current media"
-          },
-          "media_version": {
-            "type": "integer",
-            "nullable": true,
-            "description": "Version (Plex Media id) everyone plays; null is the first one"
-          },
-          "position_ms": {
-            "type": "integer",
-            "format": "uint64",
-            "description": "Current playback position in milliseconds"
-          },
-          "is_paused": {
-            "type": "boolean",
-            "description": "Whether playback is currently paused"
-          },
-          "participants": {
-            "type": "array",
-            "items": { "type": "string" },
-            "description": "List of participant display names"
-          },
-          "episode_queue": {
-            "type": "array",
-            "items": { "type": "string" },
-            "description": "Queue of media IDs to play next"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "description": "Room creation timestamp"
-          }
-        },
-        "required": ["id", "host_name", "media_id", "position_ms", "is_paused", "participants", "episode_queue", "created_at"]
+          "id": {"type": "string", "format": "uuid", "description": "Room UUID"},
+          "name": {"type": "string", "nullable": true, "description": "The room's name; null shows as the host's party"},
+          "host_user_id": {"type": "integer", "description": "Plex user id of the host"},
+          "host_username": {"type": "string"},
+          "media_id": {"type": "string", "description": "Plex rating key of what the room plays; empty before anything has started"},
+          "media_version": {"type": "integer", "nullable": true, "description": "Version (Plex Media id) everyone plays; null is the first one"},
+          "media_title": {"type": "string", "nullable": true},
+          "position_ms": {"type": "integer", "format": "uint64", "description": "Where playback last played, paused or seeked from, in milliseconds; in GET /watch-party/rooms, where it is at the time of the response"},
+          "duration_ms": {"type": "integer", "format": "uint64"},
+          "status": {"type": "string", "enum": ["idle", "loading", "watching", "paused", "buffering"], "description": "idle: nothing started yet; loading: waiting for everyone to load new media; buffering: wants to play while someone buffers"},
+          "access_mode": {"type": "string", "enum": ["everyone", "invite_only", "by_user"]},
+          "invite_code": {"type": "string", "nullable": true, "description": "For invite_only rooms"},
+          "allowed_user_ids": {"type": "array", "items": {"type": "integer"}},
+          "participants": {"type": "array", "items": {"$ref": "#/components/schemas/WatchPartyParticipant"}},
+          "episode_queue": {"type": "array", "items": {"type": "string"}, "description": "Rating keys to play next"},
+          "ready_users": {"type": "array", "items": {"type": "integer"}, "description": "Users who have loaded new media while loading"},
+          "buffering_users": {"type": "array", "items": {"type": "integer"}},
+          "last_update_ms": {"type": "integer", "format": "uint64", "description": "Server time (Unix ms) when position_ms was taken"},
+          "seq": {"type": "integer", "format": "uint64", "description": "Bumped on every playback change so clients can drop messages that arrive out of order"},
+          "created_at": {"type": "string", "format": "date-time"}
+        }
+      },
+      "WatchPartyParticipant": {
+        "type": "object",
+        "required": ["user_id", "username", "thumb", "joined_at"],
+        "properties": {
+          "user_id": {"type": "integer", "description": "Plex user id"},
+          "username": {"type": "string"},
+          "thumb": {"type": "string", "description": "Avatar URL; may be empty"},
+          "joined_at": {"type": "string", "format": "date-time"}
+        }
       },
       "WsMessage": {
         "description": "WebSocket message format. All messages are JSON with a `type` discriminator.",

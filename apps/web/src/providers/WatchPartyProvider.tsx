@@ -237,7 +237,7 @@ export default function WatchPartyProvider({children}: { children: React.ReactNo
                 onPlayerEvent.current?.(msg);
 
                 if (msg.cause === "start") {
-                    notify("start", undefined);
+                    notify(msg.type === "pause" ? "ready" : "start", undefined);
                 } else if (msg.cause === "buffering_resolved") {
                     notify("resume_after_buffering", undefined);
                 } else if (msg.cause === "disconnect") {
@@ -335,6 +335,7 @@ export default function WatchPartyProvider({children}: { children: React.ReactNo
             name: req.name || null,
             accessMode: req.accessMode,
             allowedUserIds: req.allowedUserIds || [],
+            startPaused: !!req.startPaused,
         });
         resetSession();
         setActiveRoom(room);

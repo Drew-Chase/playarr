@@ -11,8 +11,9 @@ http:
     data: |-
       {
         "name": "",
-        "accessMode": "public",
-        "allowedUserIds": []
+        "accessMode": "everyone",
+        "allowedUserIds": [],
+        "startPaused": false
       }
   auth: inherit
 
@@ -33,8 +34,9 @@ examples:
         data: |-
           {
             "name": "Movie Night",
-            "accessMode": "public",
-            "allowedUserIds": []
+            "accessMode": "everyone",
+            "allowedUserIds": [],
+            "startPaused": false
           }
     response:
       statusText: OK

@@ -19,6 +19,7 @@ const ICONS: Record<PartyActivity["kind"], string> = {
     leave: "mdi:account-minus",
     disconnect: "mdi:lan-disconnect",
     start: "mdi:play-circle",
+    ready: "mdi:account-check",
     resume_after_buffering: "mdi:play-circle",
 };
 
@@ -42,6 +43,8 @@ function describe(a: PartyActivity): string {
             return `${name} disconnected, playback paused`;
         case "start":
             return "Everyone's ready, starting playback";
+        case "ready":
+            return "Everyone's ready. Press play to start";
         case "resume_after_buffering":
             return "Everyone caught up, resuming";
     }

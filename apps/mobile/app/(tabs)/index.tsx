@@ -19,6 +19,7 @@ import {HomeRowsList, useHomeRows} from "../../src/settings/personal/customize";
 import {useItemMenu} from "../../src/item/ItemMenuProvider";
 import {art, itemHref, posterOf, progressOf, subtitleOf, tmdbArt} from "../../src/media";
 import {Empty} from "../../src/Page";
+import {PartiesRow} from "../../src/PartiesRow";
 import {useUser} from "../../src/session";
 import {useWatchlist} from "../../src/watchlist";
 import {entryImage, entrySubtitle, useOpenEntry} from "../../src/WatchlistGrid";
@@ -276,6 +277,8 @@ export default function Home() {
                 ) : (
                     <>
                         {featured.length ? <Hero items={featured}/> : <View style={{height: insets.top + 56}}/>}
+                        {/* Parties to join come first, above Continue Watching, whatever order the rows are in */}
+                        <PartiesRow/>
                         {homeRows(prefs).map(id => {
                             const heading = HOME_ROWS.find(r => r.id === id)?.discover && !discoverHeading;
                             if (heading) discoverHeading = true;

@@ -571,6 +571,8 @@ export interface CreateWatchPartyRequest {
     name?: string;
     accessMode: WatchPartyAccessMode;
     allowedUserIds?: number[];
+    /** Start the first title paused once everyone has loaded it, for the host to press play. */
+    startPaused?: boolean;
 }
 
 export interface WsParticipantInfo {

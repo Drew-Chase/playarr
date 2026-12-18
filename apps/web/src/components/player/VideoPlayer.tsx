@@ -944,6 +944,20 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
         wp.sendMediaChange(item.ratingKey, version, item.title, item.duration, Math.floor(start * 1000));
     }, [item.ratingKey, version]); // eslint-disable-line react-hooks/exhaustive-deps
 
+    // Nothing reaches a room before its connection is up, so the switch above
+    // is lost when the player opens first (a party started from a title's
+    // page). Once connected, a room with no title yet gets this one.
+    const partyConnected = !!watchParty?.connected;
+    useEffect(() => {
+        const wp = watchPartyRef.current;
+        if (!partyConnected || !isInPartyRef.current || !wp) return;
+        // (The lost switch still left a pending note, so that can't be the test; the
+        // server ignores a switch to what the room already plays)
+        if (wp.playbackRef.current?.media_id || wp.activeRoom?.media_id) return;
+        const start = savedPositionRef.current > 0 ? savedPositionRef.current : localStartPosition();
+        wp.sendMediaChange(item.ratingKey, version, item.title, item.duration, Math.floor(start * 1000));
+    }, [partyConnected]); // eslint-disable-line react-hooks/exhaustive-deps
+
     // Watch party: detect connection loss (heartbeats arrive at least every 2s)
     useEffect(() => {
         if (!isInParty) return;

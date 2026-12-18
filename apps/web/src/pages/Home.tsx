@@ -18,6 +18,7 @@ import WhenNear from "../components/layout/WhenNear.tsx";
 import ContentRow from "../components/layout/ContentRow.tsx";
 import MediaCard from "../components/media/MediaCard.tsx";
 import HeroCarousel from "../components/media/HeroCarousel.tsx";
+import PartiesRow from "../components/watch-party/PartiesRow.tsx";
 import DiscoverCard from "../components/media/DiscoverCard.tsx";
 import ViewToggle, {type ViewMode} from "../components/layout/ViewToggle.tsx";
 import HomeEditor from "../components/home/HomeEditor.tsx";
@@ -572,6 +573,8 @@ export default function Home()
             {featured.length > 0 && <HeroCarousel items={featured}/>}
 
             <div className="-mt-32 relative z-10">
+                {/* Parties to join come first, above Continue Watching, whatever order the rows are in */}
+                <PartiesRow/>
                 {homeRows(homePrefs).map(id => {
                     const isDiscover = HOME_ROWS.find(r => r.id === id)?.discover;
                     const heading = isDiscover && !discoverHeading;

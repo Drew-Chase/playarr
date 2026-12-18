@@ -13,6 +13,7 @@ export const watchPartyApi = {
         name: req.name || null,
         accessMode: req.accessMode,
         allowedUserIds: req.allowedUserIds || [],
+        startPaused: !!req.startPaused,
     }),
     /** Closes the room for everyone; only its host may. */
     close: (roomId: string) => api.delete<unknown>(`/watch-party/rooms/${roomId}`),

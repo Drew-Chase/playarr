@@ -3,7 +3,7 @@
 // and episodes, and the cast, like the web's detail page.
 import {useEffect, useMemo, useRef, useState} from "react";
 import {FlatList, Image, Pressable, ScrollView, Text, useWindowDimensions, View} from "react-native";
-import {useLocalSearchParams, useRouter} from "expo-router";
+import {useLocalSearchParams, useNavigation, useRouter} from "expo-router";
 import {LinearGradient} from "expo-linear-gradient";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {useMutation, useQueryClient} from "@tanstack/react-query";
@@ -15,6 +15,7 @@ import {useItemMenu} from "../../src/item/ItemMenuProvider";
 import {neighbours, SwipeBetween} from "../../src/item/SwipeBetween";
 import {art, formatDuration, progressOf} from "../../src/media";
 import {Empty} from "../../src/Page";
+import {useParty} from "../../src/party";
 import {plexTitle, useOnWatchlist} from "../../src/watchlist";
 
 /** "1:02:03" or "12:34". */
@@ -197,8 +198,42 @@ export default function ItemScreen() {
     });
 
     useEffect(() => setExpanded(false), [id]);
+    const party = useParty();
+    const [starting, setStarting] = useState(false);
+    // The title to open once the party is connected
+    const [opening, setOpening] = useState<string | null>(null);
+    const navigation = useNavigation();
+    // The player tells the room what it plays as it opens, and nothing reaches
+    // a room before its connection is up: open it once connected (or after 5 s).
+    // Not over another screen opened meanwhile (a cast member's page)
+    useEffect(() => {
+        if (!opening) return;
+        const open = () => {
+            setOpening(null);
+            if (navigation.isFocused()) router.push({pathname: "/player/[id]", params: {id: opening}});
+        };
+        if (party.connected) return open();
+        const timer = setTimeout(open, 5000);
+        return () => clearTimeout(timer);
+    }, [opening, party.connected, navigation, router]);
 
     if (error) return <View className="flex-1 bg-background" style={{paddingTop: insets.top}}><Header/><Empty title="Can't load this title" text={(error as Error).message}/></View>;
+
+    // A watch party with this title, open to everyone, and the player paused
+    // on it (the room holds its first start for the host to press play).
+    // Already in one, the party switches to this title instead.
+    const watchTogether = async () => {
+        if (!item || starting || opening) return;
+        setStarting(true);
+        try {
+            if (!party.room) await party.create({accessMode: "everyone", startPaused: true});
+            setOpening(item.ratingKey);
+        } catch (e) {
+            toast.error(e instanceof Error ? e.message : "Couldn't start a watch party");
+        } finally {
+            setStarting(false);
+        }
+    };
 
     const play = (from?: "start") => target && router.push({
         pathname: "/player/[id]",
@@ -277,7 +312,14 @@ export default function ItemScreen() {
                 {item ? <Cast item={item}/> : null}
             </ScrollView>
             <View className="absolute left-0 right-0" style={{top: insets.top}}>
-                <Header floating right={item ? <Button variant="flat" pill icon="mdi:dots-vertical" accessibilityLabel="More" onPress={() => menu(item)}/> : undefined}/>
+                <Header floating right={item ? (
+                    <View className="flex-row items-center gap-2">
+                        {item.type === "movie" || item.type === "episode" ? (
+                            <Button variant="flat" pill icon="mdi:account-group" accessibilityLabel="Watch together" isLoading={starting || !!opening} onPress={() => void watchTogether()}/>
+                        ) : null}
+                        <Button variant="flat" pill icon="mdi:dots-vertical" accessibilityLabel="More" onPress={() => menu(item)}/>
+                    </View>
+                ) : undefined}/>
             </View>
         </View>
     );

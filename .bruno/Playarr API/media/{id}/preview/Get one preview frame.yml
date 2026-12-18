@@ -1,0 +1,22 @@
+info:
+  name: Get one preview frame
+  type: http
+  seq: 1
+
+http:
+  method: GET
+  url: "{{baseUrl}}/media/:id/preview/:offset"
+  params:
+    - name: id
+      value: ""
+      type: path
+    - name: offset
+      value: "600000"
+      type: path
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
