@@ -1,7 +1,7 @@
 // A Plex title: movie, show, season or episode. Artwork at the top, then
 // Play (or Resume), the watchlist and watched toggles, the summary, seasons
 // and episodes, and the cast, like the web's detail page.
-import {useEffect, useMemo, useState} from "react";
+import {useEffect, useMemo, useRef, useState} from "react";
 import {FlatList, Image, Pressable, ScrollView, Text, useWindowDimensions, View} from "react-native";
 import {useLocalSearchParams, useRouter} from "expo-router";
 import {LinearGradient} from "expo-linear-gradient";
@@ -9,9 +9,10 @@ import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {useMutation, useQueryClient} from "@tanstack/react-query";
 import {extractTmdbId, plexApi, type PlexMediaItem, useAllEpisodes, useChildren, useMetadata, useShowOnDeck} from "@playarr/core";
 import {colors} from "@playarr/theme";
-import {Button, Icon, Skeleton, toast} from "@playarr/ui-native";
+import {Button, Icon, ScrollRow, type ScrollRowHandle, Skeleton, toast} from "@playarr/ui-native";
 import {Header} from "../../src/Header";
 import {useItemMenu} from "../../src/item/ItemMenuProvider";
+import {neighbours, SwipeBetween} from "../../src/item/SwipeBetween";
 import {art, formatDuration, progressOf} from "../../src/media";
 import {Empty} from "../../src/Page";
 import {plexTitle, useOnWatchlist} from "../../src/watchlist";
@@ -69,9 +70,52 @@ function EpisodeRow({episode, onPress}: { episode: PlexMediaItem; onPress: () =>
     );
 }
 
+/** A show's seasons as pills; the chosen one stays in view. */
+function SeasonPills({seasons, selected, onSelect}: { seasons: PlexMediaItem[]; selected?: string; onSelect: (key: string) => void }) {
+    const row = useRef<ScrollRowHandle>(null);
+    const places = useRef(new Map<string, { x: number; width: number }>());
+    useEffect(() => {
+        const at = selected ? places.current.get(selected) : undefined;
+        if (at) row.current?.reveal(at.x, at.width);
+    }, [selected]);
+    if (seasons.length < 2) return null;
+    return (
+        <ScrollRow ref={row} contentContainerClassName="gap-2 px-4">
+            {seasons.map(s => (
+                <View key={s.ratingKey} onLayout={e => {
+                    places.current.set(s.ratingKey, {x: e.nativeEvent.layout.x, width: e.nativeEvent.layout.width});
+                    if (s.ratingKey === selected) row.current?.reveal(e.nativeEvent.layout.x, e.nativeEvent.layout.width, false);
+                }}>
+                    <Button size="sm" pill variant={s.ratingKey === selected ? "solid" : "flat"}
+                            color={s.ratingKey === selected ? "primary" : "default"}
+                            onPress={() => s.ratingKey !== selected && onSelect(s.ratingKey)}>{s.title}</Button>
+                </View>
+            ))}
+        </ScrollRow>
+    );
+}
+
+/** A season's episodes; a sideways swipe moves to the season before or after. */
+function SeasonEpisodes({season, episodes, seasons, onSeason}: {
+    season?: string; episodes?: PlexMediaItem[]; seasons?: PlexMediaItem[]; onSeason: (key: string) => void;
+}) {
+    const router = useRouter();
+    const {prev, next} = neighbours(seasons, season);
+    return (
+        <SwipeBetween page={season ?? ""} onPrev={prev ? () => onSeason(prev.ratingKey) : undefined}
+                      onNext={next ? () => onSeason(next.ratingKey) : undefined}>
+            <View style={{minHeight: 240}}>
+                {episodes?.map(e => (
+                    <EpisodeRow key={e.ratingKey} episode={e}
+                                onPress={() => router.push({pathname: "/item/[id]", params: {id: e.ratingKey}})}/>
+                ))}
+            </View>
+        </SwipeBetween>
+    );
+}
+
 /** A show's seasons as pills, and the chosen season's episodes. */
 function Seasons({show, initialSeason}: { show: PlexMediaItem; initialSeason?: string }) {
-    const router = useRouter();
     const {data: seasons} = useChildren(show.ratingKey);
     const [chosen, setChosen] = useState<string>();
     const season = seasons?.find(s => s.ratingKey === (chosen ?? initialSeason)) ?? seasons?.[0];
@@ -79,19 +123,9 @@ function Seasons({show, initialSeason}: { show: PlexMediaItem; initialSeason?: s
     if (!seasons?.length) return null;
     return (
         <View className="gap-2">
-            {seasons.length > 1 ? (
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-2 px-4">
-                    {seasons.map(s => (
-                        <Button key={s.ratingKey} size="sm" pill variant={s.ratingKey === season?.ratingKey ? "solid" : "flat"}
-                                color={s.ratingKey === season?.ratingKey ? "primary" : "default"}
-                                onPress={() => setChosen(s.ratingKey)}>{s.title}</Button>
-                    ))}
-                </ScrollView>
-            ) : <Text className="text-foreground text-lg font-bold px-4">{season?.title}</Text>}
-            {episodes?.map(e => (
-                <EpisodeRow key={e.ratingKey} episode={e}
-                            onPress={() => router.push({pathname: "/item/[id]", params: {id: e.ratingKey}})}/>
-            ))}
+            {seasons.length > 1 ? <SeasonPills seasons={seasons} selected={season?.ratingKey} onSelect={setChosen}/>
+                : <Text className="text-foreground text-lg font-bold px-4">{season?.title}</Text>}
+            <SeasonEpisodes season={season?.ratingKey} episodes={episodes} seasons={seasons} onSeason={setChosen}/>
         </View>
     );
 }
@@ -135,6 +169,8 @@ export default function ItemScreen() {
     const isShow = item?.type === "show";
     const {data: onDeck} = useShowOnDeck(isShow ? id : "");
     const {data: seasonEpisodes} = useChildren(item?.type === "season" ? id : "");
+    // A season's page swipes between the show's seasons
+    const {data: siblings} = useChildren(item?.type === "season" ? item.parentRatingKey ?? "" : "");
     // A show nobody has started has no On deck episode: its first unwatched one
     const {data: showEpisodes} = useAllEpisodes(isShow && onDeck === null ? id : "");
     const watchlist = useOnWatchlist(item && (item.type === "movie" || item.type === "show") ? plexTitle(item) : undefined);
@@ -233,11 +269,9 @@ export default function ItemScreen() {
 
                 {item?.type === "show" ? <Seasons show={item} initialSeason={onDeck?.parentRatingKey}/> : null}
                 {item?.type === "season" ? (
-                    <View>
-                        {seasonEpisodes?.map(e => (
-                            <EpisodeRow key={e.ratingKey} episode={e}
-                                        onPress={() => router.push({pathname: "/item/[id]", params: {id: e.ratingKey}})}/>
-                        ))}
+                    <View className="gap-2">
+                        <SeasonPills seasons={siblings ?? []} selected={id} onSelect={key => router.setParams({id: key})}/>
+                        <SeasonEpisodes season={id} episodes={seasonEpisodes} seasons={siblings} onSeason={key => router.setParams({id: key})}/>
                     </View>
                 ) : null}
                 {item ? <Cast item={item}/> : null}
