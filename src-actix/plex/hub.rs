@@ -205,6 +205,30 @@ async fn recently_released_movies(
     Ok(HttpResponse::Ok().json(all_movies))
 }
 
+/// Fields of a similar title that only a details page shows. Plex puts the
+/// whole cast on every item (about 15 KB each), and a row of cards never reads it.
+const DETAIL_ONLY_FIELDS: [&str; 6] = [
+    "Role",
+    "Writer",
+    "Producer",
+    "Director",
+    "Country",
+    "CommonSenseMedia",
+];
+
+/// Cap a row of similar titles at `limit` and drop the fields cards don't use.
+/// Plex's `/similar` ignores the container size and returns every match it has.
+fn slim_similar(items: &mut Vec<serde_json::Value>, limit: usize) {
+    items.truncate(limit);
+    for item in items.iter_mut() {
+        if let Some(fields) = item.as_object_mut() {
+            for key in DETAIL_ONLY_FIELDS {
+                fields.remove(key);
+            }
+        }
+    }
+}
+
 /// Build "Because You Watched X" recommendations from the user's watch history.
 /// Fetches similar items for up to `count` sources and returns up to `limit` items per row.
 ///
@@ -314,24 +338,26 @@ async fn recommendations(
             let container_size = container_size.clone();
             let user_token = user_token.clone();
             async move {
-                let body = plex
+                let mut body = plex
                     .get_json_as_user(
                         &format!("/library/metadata/{id}/similar"),
                         &user_token,
-                        &[("X-Plex-Container-Size", &container_size)],
+                        &[
+                            ("X-Plex-Container-Start", "0"),
+                            ("X-Plex-Container-Size", &container_size),
+                        ],
                     )
                     .await
                     .ok()?;
-                let metadata = &body["MediaContainer"]["Metadata"];
-                if let Some(arr) = metadata.as_array()
-                    && !arr.is_empty()
-                {
-                    return Some(serde_json::json!({
-                        "title": format!("Because You Watched {}", title),
-                        "items": arr
-                    }));
+                let items = body["MediaContainer"]["Metadata"].as_array_mut()?;
+                if items.is_empty() {
+                    return None;
                 }
-                None
+                slim_similar(items, items_per_row);
+                Some(serde_json::json!({
+                    "title": format!("Because You Watched {}", title),
+                    "items": std::mem::take(items)
+                }))
             }
         })
         .collect();
@@ -417,4 +443,37 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
             .service(playlist_items)
             .service(playlists),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::slim_similar;
+    use serde_json::json;
+
+    #[test]
+    fn similar_rows_are_capped_and_lose_the_cast() {
+        let mut items: Vec<_> = (0..200)
+            .map(|i| {
+                json!({
+                    "ratingKey": i.to_string(),
+                    "title": "A",
+                    "thumb": "/t",
+                    "Media": [{"videoResolution": "1080"}],
+                    "Genre": [{"tag": "Drama"}],
+                    "Role": [{"tag": "Someone"}],
+                    "Writer": [{"tag": "Someone"}],
+                    "Director": [{"tag": "Someone"}],
+                })
+            })
+            .collect();
+        slim_similar(&mut items, 20);
+        assert_eq!(items.len(), 20);
+        assert_eq!(items[19]["ratingKey"], "19");
+        for key in ["Role", "Writer", "Director"] {
+            assert!(items[0].get(key).is_none(), "{key} should be gone");
+        }
+        for key in ["ratingKey", "title", "thumb", "Media", "Genre"] {
+            assert!(items[0].get(key).is_some(), "{key} should stay");
+        }
+    }
 }

@@ -767,6 +767,39 @@
         }
       }
     },
+    "/hubs/recommendations": {
+      "get": {
+        "tags": ["Hubs"],
+        "operationId": "recommendations",
+        "summary": "Get \"Because You Watched\" rows",
+        "description": "One row of similar titles for each recent movie or show in the user's Continue Watching, On Deck and recently viewed lists. Items are trimmed for cards: they leave out Role, Writer, Producer, Director, Country and CommonSenseMedia, which the item's own metadata still has.",
+        "parameters": [
+          { "name": "count", "in": "query", "description": "Most rows to return (default 5, at most 20)", "schema": { "type": "integer" } },
+          { "name": "limit", "in": "query", "description": "Most items per row (default 20, at most 50)", "schema": { "type": "integer" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Array of rows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "title": { "type": "string" },
+                      "items": { "type": "array", "items": { "type": "object" } }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": { "$ref": "#/components/responses/ServiceUnavailable" },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
     "/search": {
       "get": {
         "tags": ["Search"],
