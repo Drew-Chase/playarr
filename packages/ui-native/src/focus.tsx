@@ -66,6 +66,11 @@ export function isModalOpen() {
     return topLayer > 0;
 }
 
+/** isModalOpen as state, for a screen that must hold still while one is open over it. */
+export function useModalOpen() {
+    return useSyncExternalStore(subscribeLayers, () => topLayer > 0);
+}
+
 /** Whether a modal is open over the layer this is drawn in. */
 function useCovered() {
     const layer = useContext(LayerContext);

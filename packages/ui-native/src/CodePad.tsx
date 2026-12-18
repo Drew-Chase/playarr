@@ -2,6 +2,7 @@
 // entered, over a key grid of digits (PINs) or letters and digits (party and
 // pairing codes). `onComplete` fires when the last box fills, so a PIN needs
 // no extra OK press.
+import {useRef} from "react";
 import {Text, View} from "react-native";
 import {colors, radius} from "@playarr/theme";
 import {Focusable} from "./focus.tsx";
@@ -51,10 +52,18 @@ export function CodePad({length, value, onChange, onComplete, keys = "digits", s
     const list = keys === "digits" ? DIGITS : ALPHANUMERIC;
     // Digits as a phone pad (three wide); the alphabet in rows of nine
     const columns = keys === "digits" ? 3 : 9;
-    const type = (ch: string) => {
-        if (value.length >= length) return;
-        const next = value + ch;
+    // What has been typed, ahead of the next render: presses quicker than
+    // React draws would each start from the same value and lose characters
+    const typed = useRef(value);
+    typed.current = value;
+    const set = (next: string) => {
+        typed.current = next;
         onChange(next);
+    };
+    const type = (ch: string) => {
+        if (typed.current.length >= length) return;
+        const next = typed.current + ch;
+        set(next);
         if (next.length === length) onComplete?.(next);
     };
     const rows: string[][] = [];
@@ -85,9 +94,9 @@ export function CodePad({length, value, onChange, onComplete, keys = "digits", s
                     </View>
                 ))}
                 <View className="flex-row justify-center" style={{gap: GAP}}>
-                    <PadKey icon="mdi:close" accessibilityLabel="Clear" onPress={() => onChange("")}/>
+                    <PadKey icon="mdi:close" accessibilityLabel="Clear" onPress={() => set("")}/>
                     {keys === "digits" ? <PadKey label="0" onPress={() => type("0")}/> : null}
-                    <PadKey icon="mdi:backspace-outline" accessibilityLabel="Delete" onPress={() => onChange(value.slice(0, -1))}/>
+                    <PadKey icon="mdi:backspace-outline" accessibilityLabel="Delete" onPress={() => set(typed.current.slice(0, -1))}/>
                 </View>
             </View>
         </View>
