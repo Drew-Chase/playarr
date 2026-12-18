@@ -8,6 +8,7 @@ import {useMutation, useQueryClient} from "@tanstack/react-query";
 import {plexApi, type PlexMediaItem, useAllEpisodes, useChildren, useMetadata, useShowOnDeck} from "@playarr/core";
 import {toast} from "@playarr/ui-native";
 import {formatDuration} from "./media";
+import {useSession} from "./session";
 import {plexTitle, useOnWatchlist} from "./watchlist";
 
 /** "1:02:03" or "12:34". */
@@ -54,6 +55,7 @@ export function neighbours<T extends { ratingKey: string }>(list: T[] | undefine
 /** Everything a Plex title's page shows and does, for `id` (a movie, show, season or episode). */
 export function usePlexDetails(id: string) {
     const qc = useQueryClient();
+    const {state} = useSession();
     const {data: item, isLoading, error} = useMetadata(id);
     const isShow = item?.type === "show";
     const {data: onDeck} = useShowOnDeck(isShow ? id : "");
@@ -89,6 +91,11 @@ export function usePlexDetails(id: string) {
         /** Where Play resumes, in ms; 0 to start from the beginning. */
         resumeAt: target?.viewOffset && target.type !== "show" ? target.viewOffset : 0,
         watched, markWatched, watchlist,
+        /**
+         * Whether Mark watched is offered: not to the shared guest account,
+         * whose watch state everyone using it shares (as in useItemActions).
+         */
+        canMarkWatched: state.status === "signed-in" && !state.user.isGuest,
         /** A show's next episode, where its seasons open; null when nobody has started it. */
         onDeck,
         /** A season's episodes (on a season's page). */

@@ -4,6 +4,7 @@
 // read `room` and call the actions.
 import {createContext, type MutableRefObject, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState} from "react";
 import {AppState} from "react-native";
+import {useQueryClient} from "@tanstack/react-query";
 import {
     authHeaders, type ClientStatus, type CreateWatchPartyRequest, now, PartySocket, type PartyPlayback, type SocketLike,
     watchPartyApi, type WatchPartyStatus, type WatchRoom, type WsMessage,
@@ -66,6 +67,18 @@ export function PartyProvider({children}: { children: ReactNode }) {
     const selfIdRef = useRef(selfId);
     selfIdRef.current = selfId;
 
+    const qc = useQueryClient();
+    /**
+     * Home's and the party screen's lists of open parties: one that ended
+     * goes from them at once (the next fetch could be 15 s away), and the
+     * rest are fetched again.
+     */
+    const refreshRooms = useCallback((endedId?: string) => {
+        const key = ["watch-party", "rooms"];
+        if (endedId) qc.setQueryData<WatchRoom[]>(key, list => list?.filter(r => r.id !== endedId));
+        void qc.invalidateQueries({queryKey: key});
+    }, [qc]);
+
     const [room, setRoom] = useState<WatchRoom | null>(null);
     const roomRef = useRef(room);
     roomRef.current = room;
@@ -120,12 +133,16 @@ export function PartyProvider({children}: { children: ReactNode }) {
     };
 
     const socketRef = useRef<PartySocket | null>(null);
+    /** The room this viewer is ending: its "room closed" is no news to them. */
+    const closingRef = useRef<string | null>(null);
     const ended = useCallback((text: string) => {
+        const id = roomRef.current?.id;
+        refreshRooms(id);
         socketRef.current?.setRoom(null);
         setRoom(null);
         reset();
-        toast(text);
-    }, [reset]);
+        if (!id || closingRef.current !== id) toast(text);
+    }, [reset, refreshRooms]);
 
     const handle = useCallback((msg: WsMessage) => {
         switch (msg.type) {
@@ -284,13 +301,21 @@ export function PartyProvider({children}: { children: ReactNode }) {
         socketRef.current?.setRoom(null);
         setRoom(null);
         reset();
-    }, [reset]);
+        refreshRooms();
+    }, [reset, refreshRooms]);
     const close = useCallback(async () => {
         const r = roomRef.current;
         if (!r) return;
-        await watchPartyApi.close(r.id);
+        closingRef.current = r.id;
+        try {
+            await watchPartyApi.close(r.id);
+        } catch (e) {
+            closingRef.current = null;
+            throw e;
+        }
         leave();
-    }, [leave]);
+        refreshRooms(r.id);
+    }, [leave, refreshRooms]);
 
     // Until the room state has arrived, only the host may steer
     const canControl = () => syncedRef.current || isHostRef.current;
