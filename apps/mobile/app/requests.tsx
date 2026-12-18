@@ -1,14 +1,14 @@
 // Requests: what's trending or coming that you could ask for, where your own
 // requests stand, and, for people who manage them, the ones waiting for a yes.
 import {useState} from "react";
-import {Image, RefreshControl, ScrollView, Text, View} from "react-native";
+import {Alert, Image, RefreshControl, ScrollView, Text, View} from "react-native";
 import {useRouter} from "expo-router";
 import {SafeAreaView} from "react-native-safe-area-context";
 import {Header} from "../src/Header";
-import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
+import {useInfiniteQuery, useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {api, type DiscoverResults, requestsApi, type TitleRequest, type TmdbGenreGroup, type TmdbItem, usePlexTmdbIndex} from "@playarr/core";
 import {colors} from "@playarr/theme";
-import {Button, HubRow, Icon, PosterCard, Tabs, toast} from "@playarr/ui-native";
+import {Button, HubRow, Icon, Input, PosterCard, Sheet, Tabs, toast} from "@playarr/ui-native";
 import {tmdbArt} from "../src/media";
 import {Empty} from "../src/Page";
 import {useCan, useUser} from "../src/session";
@@ -54,16 +54,76 @@ function GenreRows() {
     return <>{(data ?? []).map(g => <TitleRow key={g.genre_id} title={g.genre} items={g.items.map(item => ({item, type: "movie" as const}))}/>)}</>;
 }
 
-function RequestRow({request, manage}: { request: TitleRequest; manage?: boolean }) {
-    const router = useRouter();
+const when = (seconds: number) => {
+    const minutes = Math.max(0, Date.now() / 60_000 - seconds / 60);
+    if (minutes < 2) return "just now";
+    if (minutes < 60) return `${Math.round(minutes)} min ago`;
+    if (minutes < 1440) return `${Math.round(minutes / 60)} h ago`;
+    if (minutes < 1440 * 14) return `${Math.round(minutes / 1440)} days ago`;
+    return new Date(seconds * 1000).toLocaleDateString(undefined, {year: "numeric", month: "short", day: "numeric"});
+};
+
+/** Refresh what a decision changes, in Radarr and Sonarr too. */
+function useRefreshRequests() {
     const qc = useQueryClient();
-    const done = (text: string) => () => {
-        toast.success(text);
-        return qc.invalidateQueries({queryKey: ["requests"]});
+    return () => {
+        void qc.invalidateQueries({queryKey: ["requests"]});
+        void qc.invalidateQueries({queryKey: ["radarr", "movies"]});
+        void qc.invalidateQueries({queryKey: ["sonarr", "series"]});
     };
-    const approve = useMutation({mutationFn: () => requestsApi.approve(request.id), onSuccess: done(`Approved "${request.title}"`), onError: (e: Error) => toast.error(e.message)});
-    const deny = useMutation({mutationFn: () => requestsApi.deny(request.id, ""), onSuccess: done(`Denied "${request.title}"`), onError: (e: Error) => toast.error(e.message)});
+}
+
+type Decision =
+    | { kind: "approve"; request: TitleRequest }
+    | { kind: "deny"; request: TitleRequest; reason: string }
+    | { kind: "remove"; request: TitleRequest };
+
+const DONE: Record<Decision["kind"], string> = {approve: "Approved", deny: "Denied", remove: "Removed the request for"};
+
+/** Approve, deny or remove a request. */
+function useDecide(onDone?: () => void) {
+    const refresh = useRefreshRequests();
+    return useMutation({
+        mutationFn: (d: Decision) => d.kind === "approve" ? requestsApi.approve(d.request.id)
+            : d.kind === "deny" ? requestsApi.deny(d.request.id, d.reason) : requestsApi.remove(d.request.id),
+        onSuccess: (_, d) => {
+            toast.success(`${DONE[d.kind]} "${d.request.title}"`);
+            onDone?.();
+        },
+        onError: (e: Error, d) => toast.error(`That didn't work for "${d.request.title}": ${e.message}`),
+        onSettled: refresh,
+    });
+}
+
+/** Say why a request is denied; the person who asked sees it. */
+function DenySheet({request, onClose}: { request: TitleRequest; onClose: () => void }) {
+    const decide = useDecide(onClose);
+    const [reason, setReason] = useState("");
+    return (
+        <Sheet isOpen onClose={onClose} title={`Deny ${request.title}?`}
+               actions={<>
+                   <Button variant="light" onPress={onClose}>Cancel</Button>
+                   <Button color="danger" isLoading={decide.isPending} onPress={() => decide.mutate({kind: "deny", request, reason: reason.trim()})}>Deny</Button>
+               </>}>
+            <Input label="Reason" placeholder="Optional" value={reason} onChangeText={setReason} maxLength={300} multiline
+                   description={`${request.user?.title ?? "The person who asked"} will see this.`}/>
+        </Sheet>
+    );
+}
+
+function RequestRow({request, manage, onDeny}: { request: TitleRequest; manage?: boolean; onDeny?: (r: TitleRequest) => void }) {
+    const router = useRouter();
+    const decide = useDecide();
     const status = STATUS[request.status] ?? {text: request.status, color: colors.default[500]};
+    const busy = (kind: Decision["kind"]) => decide.isPending && decide.variables.kind === kind;
+    const story = manage
+        ? [request.user?.title, when(request.requestedAt), request.decidedBy && request.status !== "pending"
+            ? `${request.status === "denied" ? "denied" : "approved"} by ${request.decidedBy}` : null].filter(Boolean).join(" · ")
+        : request.status === "pending" ? `Requested ${when(request.requestedAt)}`
+            : request.status === "available" ? `Arrived ${when(request.availableAt ?? request.requestedAt)}`
+                : request.status === "denied" ? `Denied ${when(request.decidedAt ?? request.requestedAt)}`
+                    : request.status === "approved" ? "It will be here once it's out and downloaded" : null;
+    const remove = () => decide.mutate({kind: "remove", request});
     return (
         <View className="flex-row gap-3 px-4 py-2">
             <View className="w-14 rounded-small overflow-hidden bg-content2" style={{aspectRatio: 2 / 3}}>
@@ -74,19 +134,72 @@ function RequestRow({request, manage}: { request: TitleRequest; manage?: boolean
                       onPress={() => router.push({pathname: "/tmdb/[type]/[id]", params: {type: request.mediaType, id: String(request.tmdbId)}})}>
                     {request.title}{request.year ? ` (${request.year})` : ""}
                 </Text>
-                <Text className="text-xs" style={{color: status.color}}>
-                    {status.text}{manage && request.user ? ` · ${request.user.title}` : ""}
-                </Text>
-                {request.status === "denied" && request.reason ? <Text className="text-default-500 text-xs" numberOfLines={2}>{request.reason}</Text> : null}
+                <Text className="text-xs" style={{color: status.color}}>{status.text}</Text>
+                {story ? <Text className="text-default-500 text-xs" numberOfLines={2}>{story}</Text> : null}
+                {request.reason ? <Text className="text-default-500 text-xs" numberOfLines={3}>"{request.reason}"</Text> : null}
                 {manage && request.status === "pending" ? (
                     <View className="flex-row gap-2 pt-1">
-                        <Button size="sm" color="primary" icon="mdi:check" isLoading={approve.isPending} onPress={() => approve.mutate()}>Approve</Button>
-                        <Button size="sm" variant="flat" color="danger" icon="mdi:close" isLoading={deny.isPending} onPress={() => deny.mutate()}>Deny</Button>
+                        <Button size="sm" color="primary" icon="mdi:check" isLoading={busy("approve")} isDisabled={decide.isPending}
+                                onPress={() => decide.mutate({kind: "approve", request})}>Approve</Button>
+                        <Button size="sm" variant="flat" color="danger" icon="mdi:close" isDisabled={decide.isPending} onPress={() => onDeny?.(request)}>Deny</Button>
+                    </View>
+                ) : null}
+                {manage && request.status !== "pending" && request.status !== "adding" ? (
+                    <View className="flex-row pt-1">
+                        <Button size="sm" variant="light" icon="mdi:delete-outline" isLoading={busy("remove")}
+                                onPress={() => Alert.alert(`Remove the request for ${request.title}?`, "It leaves the list. The title stays wherever it was added.",
+                                    [{text: "Cancel", style: "cancel"}, {text: "Remove", style: "destructive", onPress: remove}])}>Remove from list</Button>
+                    </View>
+                ) : null}
+                {!manage && request.status === "pending" ? (
+                    <View className="flex-row pt-1">
+                        <Button size="sm" variant="flat" isLoading={busy("remove")}
+                                onPress={() => Alert.alert(`Take back your request for ${request.title}?`, "It leaves the list and won't be added.",
+                                    [{text: "Keep it", style: "cancel"}, {text: "Take back", style: "destructive", onPress: remove}])}>Take back</Button>
                     </View>
                 ) : null}
             </View>
         </View>
     );
+}
+
+const QUEUES = [{key: "pending", title: "Waiting"}, {key: "approved", title: "Approved"}, {key: "available", title: "Arrived"}, {key: "denied", title: "Denied"}];
+const NOTHING: Record<string, string> = {
+    pending: "Nothing waits for approval.", approved: "No approved titles are on their way.",
+    available: "No requested titles have arrived yet.", denied: "Nothing was denied.",
+};
+
+/** Everyone's requests in one state, for people who may approve them. */
+function Queue({status}: { status: string }) {
+    const [denying, setDenying] = useState<TitleRequest | null>(null);
+    const list = useInfiniteQuery({
+        queryKey: ["requests", "list", status],
+        queryFn: ({pageParam}) => requestsApi.list(status, pageParam),
+        initialPageParam: 0,
+        getNextPageParam: (last, all) => all.length * last.pageSize < last.total ? all.length : undefined,
+    });
+    const items = list.data?.pages.flatMap(p => p.items) ?? [];
+    return (
+        <>
+            {items.map(r => <RequestRow key={r.id} request={r} manage onDeny={setDenying}/>)}
+            {list.hasNextPage ? <View className="px-4 pt-2"><Button variant="flat" isLoading={list.isFetchingNextPage} onPress={() => void list.fetchNextPage()}>Show more</Button></View> : null}
+            {!items.length && !list.isLoading ? <Empty icon={<Icon icon="mdi:check-all" size={40} color={colors.default[400]}/>} title={NOTHING[status] ?? "Nothing here"}/> : null}
+            {denying ? <DenySheet request={denying} onClose={() => setDenying(null)}/> : null}
+        </>
+    );
+}
+
+/** How many more titles you may request, when there is a limit. */
+function Allowance() {
+    const can = useCan();
+    // The server answers only people who may request
+    const {data: quota} = useQuery({queryKey: ["requests", "quota"], queryFn: requestsApi.quota, enabled: can("arr.request")});
+    if (!quota?.days) return null;
+    const lines = ([["movies", quota.movies], ["shows", quota.shows]] as const)
+        .filter(([, a]) => a)
+        .map(([what, a]) => `${Math.max(0, a!.limit - a!.used)} of ${a!.limit} ${what} left`);
+    if (!lines.length) return null;
+    return <Text className="text-default-500 text-xs px-4">{lines.join(" · ")} for these {quota.days} days.</Text>;
 }
 
 export default function Requests() {
@@ -97,12 +210,13 @@ export default function Requests() {
     const [tab, setTab] = useState("discover");
     const [refreshing, setRefreshing] = useState(false);
     const mine = useQuery({queryKey: ["requests", "mine"], queryFn: requestsApi.mine, enabled: !user.isGuest});
-    const pending = useQuery({queryKey: ["requests", "list", "pending"], queryFn: () => requestsApi.list("pending", 1), enabled: manage});
+    const summary = useQuery({queryKey: ["requests", "summary"], queryFn: requestsApi.summary, enabled: manage});
+    const [queue, setQueue] = useState("pending");
 
     const tabs = [
         {key: "discover", title: "Discover"},
         {key: "mine", title: "Yours"},
-        ...(manage ? [{key: "approve", title: pending.data?.total ? `To approve (${pending.data.total})` : "To approve"}] : []),
+        ...(manage ? [{key: "approve", title: summary.data?.pending ? `To approve (${summary.data.pending})` : "To approve"}] : []),
     ];
     const refresh = async () => {
         setRefreshing(true);
@@ -128,14 +242,19 @@ export default function Requests() {
                         <Text className="text-default-500 text-xs px-4">Only titles that aren't in your libraries. Search finds anything else.</Text>
                     </>
                 ) : null}
+                {tab === "mine" ? <Allowance/> : null}
                 {tab === "mine" ? (
                     mine.data?.length ? mine.data.map(r => <RequestRow key={r.id} request={r}/>)
                         : mine.isLoading ? null : <Empty icon={<Icon icon="mdi:movie-open-plus" size={40} color={colors.default[400]}/>}
                                                          title="No requests yet" text="Find a movie or show in Discover or Search, then tap Request."/>
                 ) : null}
                 {tab === "approve" ? (
-                    pending.data?.items.length ? pending.data.items.map(r => <RequestRow key={r.id} request={r} manage/>)
-                        : pending.isLoading ? null : <Empty icon={<Icon icon="mdi:check-all" size={40} color={colors.default[400]}/>} title="Nothing waiting"/>
+                    <>
+                        <View className="px-4 pb-1">
+                            <Tabs tabs={QUEUES} selected={queue} onChange={setQueue}/>
+                        </View>
+                        <Queue key={queue} status={queue}/>
+                    </>
                 ) : null}
             </ScrollView>
         </SafeAreaView>
