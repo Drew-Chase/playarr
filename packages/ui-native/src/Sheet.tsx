@@ -1,14 +1,17 @@
 import type {ReactNode} from "react";
-import {Modal, Pressable, Text, View} from "react-native";
+import {Modal, Platform, Pressable, Text, View} from "react-native";
 import {Button} from "./Button.tsx";
+import {SidePanel} from "./SidePanel.tsx";
 
 /**
  * A panel that slides up from the bottom, the apps' stand-in for the web's
- * modals. Back (Android, TV remote) and tapping outside close it.
+ * modals. Back (Android, TV remote) and tapping outside close it. On a TV it
+ * is a SidePanel instead: a bottom sheet suits a thumb, not a remote.
  */
 export function Sheet({isOpen, onClose, title, children, actions}: {
     isOpen: boolean; onClose: () => void; title?: string; children?: ReactNode; actions?: ReactNode;
 }) {
+    if (Platform.isTV) return <SidePanel isOpen={isOpen} onClose={onClose} title={title} actions={actions}>{children}</SidePanel>;
     return (
         <Modal visible={isOpen} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
             <View className="flex-1 justify-end">

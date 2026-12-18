@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@playarr/theme": "workspace:*"
+    "@playarr/theme": "workspace:*",
+    "qrcode-generator": "^2.0.4"
   },
   "peerDependencies": {
     "@expo/vector-icons": "*",

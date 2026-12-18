@@ -99,6 +99,40 @@ export const weights = {regular: "400", medium: "500", semibold: "600", bold: "7
 /** How a focused element looks on a TV: a green ring and a slight lift. */
 export const tvFocus = {ringColor: colors.focus, ringWidth: 3, scale: 1.06, durationMs: 150} as const;
 
+/**
+ * Ten-foot sizes for the TV app, in dp (a 1080p TV lays out 960×540 dp, so
+ * 1 dp is 2 pixels). Text, buttons and the first card of every row start
+ * inside `safe`; backgrounds and art run to the screen's edge.
+ */
+export const tv = {
+    /** 5% overscan: the part of the picture some TVs crop. */
+    safe: {horizontal: 48, vertical: 27},
+    /** Size and line height. Nothing a viewer must read goes below `meta`. */
+    text: {
+        display: {size: 40, lineHeight: 44},
+        h1: {size: 28, lineHeight: 34},
+        h2: {size: 20, lineHeight: 26},
+        body: {size: 16, lineHeight: 24},
+        meta: {size: 14, lineHeight: 20},
+    },
+    /** Card widths: about 5.5 posters or 3.2 landscape cards fit beside the rail. */
+    card: {poster: 148, landscape: 264, person: 112},
+    /** Space between cards in a row, between rows, and from a row's title to its cards. */
+    gap: {card: 16, row: 24, title: 8},
+    /**
+     * Room kept above and below a row's cards, which a horizontal list clips
+     * to. The lift grows with the card's height: a poster card is about 300 dp
+     * tall (213 of art and three lines of text), so 1.06 lifts it about 9 dp
+     * each way, and the focus glow (8 dp blur) reaches about 8 past that.
+     */
+    rowPadding: 20,
+    /** The side rail: icons only, and open with labels. */
+    rail: {collapsed: 72, expanded: 240},
+    /** Side panels and centred dialogs. */
+    panel: {width: 400},
+    dialog: {maxWidth: 560},
+} as const;
+
 /** The options the web passes to HeroUI's Tailwind plugin. */
 export function herouiOptions() {
     const px = (n: number) => `${n}px`;
