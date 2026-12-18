@@ -3,6 +3,7 @@
 import type {ReactNode} from "react";
 import {Pressable, ScrollView, Text, View} from "react-native";
 import {type PlexMedia, type PlexMediaItem, type PlexStream, versionDetail, versionName} from "@playarr/core";
+import {QUALITIES, type Quality, SPEEDS} from "@playarr/player-native";
 import {colors} from "@playarr/theme";
 import {Button, Icon} from "@playarr/ui-native";
 
@@ -16,15 +17,8 @@ export const FITS = [
 ] as const;
 export type Fit = (typeof FITS)[number]["key"];
 
-export const QUALITIES = [
-    {key: "original", title: "Original", note: "The file as it is"},
-    {key: "1080p", title: "1080p", note: "10 Mbps"},
-    {key: "720p", title: "720p", note: "2 Mbps"},
-    {key: "480p", title: "480p", note: "1.5 Mbps"},
-] as const;
-export type Quality = (typeof QUALITIES)[number]["key"];
-
-export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+// The qualities and speeds are the shared player's; Settings › Playback reads them from here too
+export {QUALITIES, SPEEDS, type Quality};
 
 function Row({title, note, selected, onPress}: { title: string; note?: string; selected: boolean; onPress: () => void }) {
     return (
@@ -50,13 +44,17 @@ function Column({title, children}: { title: string; children: ReactNode }) {
 
 const streamTitle = (s: PlexStream) => s.extendedDisplayTitle || s.displayTitle || s.language || `Track ${s.index ?? s.id}`;
 
-export function Panel({kind, streams, onAudio, onSubtitle, onAddSubtitles, quality, onQuality, speed, onSpeed, fit, onFit, versions = [], versionId, onVersion, queue, onClose}: {
+export function Panel({kind, streams, onAudio, onSubtitle, onAddSubtitles, quality, qualities = QUALITIES, originalNote, onQuality, speed, onSpeed, fit, onFit, versions = [], versionId, onVersion, queue, onClose}: {
     kind: PanelKind;
     streams: PlexStream[];
     onAudio: (id: number) => void;
     /** null turns them off. */
     onSubtitle: (id: number | null) => void;
     quality: Quality;
+    /** The qualities this title can play in on this phone. */
+    qualities?: readonly (typeof QUALITIES)[number][];
+    /** What the file is, under Original. */
+    originalNote?: string;
     onQuality: (q: Quality) => void;
     speed: number;
     onSpeed: (s: number) => void;
@@ -144,8 +142,8 @@ export function Panel({kind, streams, onAudio, onSubtitle, onAddSubtitles, quali
                             </>
                         ) : null}
                         <Text className="text-default-500 text-xs font-semibold uppercase tracking-wider px-3 pb-1">Quality</Text>
-                        {QUALITIES.map(q => (
-                            <Row key={q.key} title={q.title} note={q.note} selected={quality === q.key} onPress={() => quality !== q.key && onQuality(q.key)}/>
+                        {qualities.map(q => (
+                            <Row key={q.key} title={q.title} note={q.key === "original" ? originalNote ?? q.note : q.note} selected={quality === q.key} onPress={() => quality !== q.key && onQuality(q.key)}/>
                         ))}
                         <Text className="text-default-500 text-xs font-semibold uppercase tracking-wider px-3 pt-4 pb-2">Speed</Text>
                         <View className="flex-row flex-wrap gap-2 px-3">

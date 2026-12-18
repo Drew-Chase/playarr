@@ -30,6 +30,8 @@ export const devicesApi = {
     pairing: (code: string) => api.get<Pairing>(`/devices/pair/${encodeURIComponent(code)}`),
     approve: (code: string, profile?: number, pin?: string) =>
         api.post<{ success: boolean; name: string }>(`/devices/pair/${encodeURIComponent(code)}/approve`, {profile, pin}),
+    /** A token for addresses a player loads without headers (`?playarr_token=`); apps signed in with a device token only. */
+    mediaToken: () => api.post<{ token: string; query: string; expiresAt: number }>("/devices/media-token"),
 };
 
 /** An icon for a device's platform. */

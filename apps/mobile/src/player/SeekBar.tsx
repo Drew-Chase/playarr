@@ -20,6 +20,8 @@ export function SeekBar({position, buffered, duration, markers, onScrub, onSeek}
     const track = useRef<HostInstance>(null);
     const frame = useRef({x: 0, width: 1});
     const [drag, setDrag] = useState<number | null>(null);
+    /** A touch is down: a late measure after a quick tap mustn't leave the thumb stuck in its dragged state. */
+    const touching = useRef(false);
     const latest = useRef({duration, onScrub, onSeek});
     latest.current = {duration, onScrub, onSeek};
 
@@ -33,22 +35,25 @@ export function SeekBar({position, buffered, duration, markers, onScrub, onSeek}
         onMoveShouldSetPanResponder: () => latest.current.duration > 0,
         onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: e => {
+            touching.current = true;
             const pageX = e.nativeEvent.pageX;
             latest.current.onScrub(true);
             // Measure now: the bar moves when the phone turns
             track.current?.measureInWindow((x, _y, width) => {
                 frame.current = {x, width: width || 1};
-                setDrag(at(pageX));
+                if (touching.current) setDrag(at(pageX));
             });
         },
         onPanResponderMove: (_e, g) => setDrag(at(g.moveX)),
         onPanResponderRelease: (_e, g) => {
+            touching.current = false;
             const to = at(g.moveX || g.x0);
             setDrag(null);
             latest.current.onSeek(to);
             latest.current.onScrub(false);
         },
         onPanResponderTerminate: () => {
+            touching.current = false;
             setDrag(null);
             latest.current.onScrub(false);
         },

@@ -1,45 +1,86 @@
-// Keeps the player on the watch party's position, like the web player:
-// a jump when it is more than half a second off, a playback rate within ±5%
-// for less, everyone waits while someone is loading, and play, pause and
-// seek go to the room. Outside a party it does nothing.
-import {useCallback, useEffect, useRef, useState} from "react";
-import {useRouter} from "expo-router";
+// Keeps the player on the watch party's position, like the web player: a
+// jump when it is more than half a second off, a playback rate within ±5% for
+// less, everyone waits while someone is loading, and play, pause and seek go
+// to the room. Outside a party it does nothing.
+import {type MutableRefObject, useCallback, useEffect, useRef, useState} from "react";
 import type {VideoPlayer} from "expo-video";
-import {expectedPartyPosition, now, type PlexMediaItem, syncCorrection, type WsMessage} from "@playarr/core";
-import {useParty} from "../party";
+import {
+    type ClientStatus, expectedPartyPosition, now, type PartyPlayback, type PlexMediaItem, syncCorrection, type WatchRoom,
+    type WsMessage,
+} from "@playarr/core";
 
 export type SyncState = "in_sync" | "syncing" | "waiting" | "disconnected";
+
+/** What the player needs of the app's watch party provider. */
+export interface PartyLink {
+    room: WatchRoom | null;
+    isHost: boolean;
+    connected: boolean;
+    sendPlay: (positionMs: number) => void;
+    sendPause: (positionMs: number) => void;
+    sendSeek: (positionMs: number) => void;
+    sendMediaChange: (mediaId: string, version: number | null, title: string | undefined, durationMs: number | undefined, startMs: number) => void;
+    sendBuffering: () => void;
+    sendBufferingEnd: () => void;
+    sendReady: (mediaId: string) => void;
+    onPlayerEvent: MutableRefObject<((msg: WsMessage) => void) | null>;
+    playbackRef: MutableRefObject<PartyPlayback | null>;
+    pendingMediaRef: MutableRefObject<{ mediaId: string; version: number | null; at: number } | null>;
+    playerStatusRef: MutableRefObject<(() => ClientStatus) | null>;
+}
 
 /** How long the player may wait for data before the room is told (ms). */
 const BUFFERING_AFTER_MS = 1000;
 
-export function usePartySync({player, id, version, startMs, item, selfId, length}: {
+export interface PartySync {
+    inParty: boolean;
+    isHost: boolean;
+    syncState: SyncState;
+    people: number;
+    /** Call when a stream starts loading: the room hears "ready" again once it can play. */
+    onLoad: () => void;
+    /** Where a new stream should start: the room's position when it's on this item. */
+    startMs: (local: number) => number;
+    /** Whether the player may start by itself (outside a party it always may). */
+    mayAutoPlay: () => boolean;
+    play: () => void;
+    pause: () => void;
+    seeked: (seconds: number) => void;
+}
+
+export function usePartySync({party, player, id, version, versionNamed, startMs, item, selfId, length, follow}: {
+    /** The app's watch party; null where there is none. */
+    party: PartyLink | null;
     player: VideoPlayer;
     id: string;
     /** The version playing: null for the first, as the room counts them. */
     version: number | null;
+    /** Whether the link named a version. One that didn't plays whichever the room plays. */
+    versionNamed: boolean;
     /** Where this player was opened to start, if it was told (ms). */
     startMs?: number;
     item: PlexMediaItem | undefined;
     selfId: number;
     /** The media's length in seconds, when known. */
     length: () => number;
-}) {
-    const party = useParty();
-    const router = useRouter();
-    const inParty = !!party.room;
+    /** Open what the room plays: another item, or another version of this one. */
+    follow: (mediaId: string, version: number | null) => void;
+}): PartySync {
+    const inParty = !!party?.room;
     const partyRef = useRef(party);
     partyRef.current = party;
     const idRef = useRef(id);
     idRef.current = id;
     const versionRef = useRef(version);
     versionRef.current = version;
+    /** Whether the item has loaded: before that the version is only a guess from the link. */
+    const knownRef = useRef(!!item);
+    knownRef.current = !!item;
+    const followRef = useRef(follow);
+    followRef.current = follow;
     /** Whether the room's media is the item and version playing here. */
     const isThis = (m: { media_id?: string | null; media_version?: number | null } | null | undefined) =>
         !!m && m.media_id === idRef.current && (m.media_version ?? null) === versionRef.current;
-    /** Open what the room plays: another item, or another version of this one. */
-    const follow = (mediaId: string, mediaVersion: number | null | undefined) =>
-        router.replace({pathname: "/player/[id]", params: {id: mediaId, ...(mediaVersion ? {v: String(mediaVersion)} : {})}});
     const lengthRef = useRef(length);
     lengthRef.current = length;
 
@@ -102,18 +143,18 @@ export function usePartySync({player, id, version, startMs, item, selfId, length
 
     // Follow the room's messages while this player is open
     useEffect(() => {
-        if (!inParty) return;
         const wp = partyRef.current;
+        if (!inParty || !wp) return;
         const seed = wp.playbackRef.current;
         if (seed && isThis(seed)) setRemote(seed.position_ms, seed.status === "watching", seed.receivedAt);
 
         // Asked the room to switch to this item and it hasn't confirmed: older
         // state must not drag the player back to the previous one
         const awaitingOwnChange = () => {
-            const pending = partyRef.current.pendingMediaRef.current;
+            const pending = partyRef.current?.pendingMediaRef.current;
             return !!pending && pending.mediaId === idRef.current && pending.version === versionRef.current && Date.now() - pending.at < 5000;
         };
-        const roomOnThis = () => isThis(partyRef.current.playbackRef.current);
+        const roomOnThis = () => isThis(partyRef.current?.playbackRef.current);
 
         const handle = (msg: WsMessage) => {
             switch (msg.type) {
@@ -121,7 +162,10 @@ export function usePartySync({player, id, version, startMs, item, selfId, length
                 case "room_state":
                     bufferingIds.current = msg.buffering_user_ids;
                     if (msg.media_id && !isThis(msg)) {
-                        if (!awaitingOwnChange()) follow(msg.media_id, msg.media_version);
+                        // The same title before it has loaded: its version isn't known
+                        // yet, so following now could undo a version just picked
+                        const unsure = !knownRef.current && msg.media_id === idRef.current;
+                        if (!unsure && !awaitingOwnChange()) followRef.current(msg.media_id, msg.media_version ?? null);
                         break;
                     }
                     setRemote(msg.position_ms, !msg.is_paused);
@@ -140,7 +184,7 @@ export function usePartySync({player, id, version, startMs, item, selfId, length
                         // Our own change echoed back: hold at its start until the room starts
                         setRemote(msg.position_ms ?? 0, false);
                         applySync();
-                        if (loaded.current) partyRef.current.sendReady(msg.media_id);
+                        if (loaded.current) partyRef.current?.sendReady(msg.media_id);
                     }
                     break;
                 case "buffering_state":
@@ -156,22 +200,38 @@ export function usePartySync({player, id, version, startMs, item, selfId, length
         return () => {
             if (wp.onPlayerEvent.current === handle) wp.onPlayerEvent.current = null;
         };
-    }, [inParty, applySync, router]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [inParty, applySync]);
 
     // Starting other media in a party switches the room to it, from this
-    // viewer's resume point. Arriving because the room switched sends nothing.
+    // viewer's resume point. Arriving because the room switched sends nothing,
+    // and a link without a version plays whichever the room plays.
     useEffect(() => {
         const wp = partyRef.current;
-        if (!wp.room || !item || item.ratingKey !== id) return;
-        if (isThis(wp.playbackRef.current ?? wp.room)) return;
+        if (!wp?.room || !item || item.ratingKey !== id) return;
+        const room = wp.playbackRef.current ?? wp.room;
+        if (isThis(room) || (room.media_id === id && !versionNamed)) return;
         wp.sendMediaChange(id, version, item.title, item.duration, startMs ?? item.viewOffset ?? 0);
     }, [item?.ratingKey, id, version, inParty]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // Nothing reaches a room before its connection is up, so the switch above
+    // is lost when the player opens first (a party started from a title's
+    // page). Once connected, a room with no title yet gets this one; the
+    // server ignores a switch to what the room already plays.
+    const connected = !!party?.connected;
+    useEffect(() => {
+        const wp = partyRef.current;
+        if (!connected || !wp?.room || !item || item.ratingKey !== id) return;
+        if (wp.playbackRef.current?.media_id || wp.room.media_id) return;
+        wp.sendMediaChange(id, version, item.title, item.duration, startMs ?? item.viewOffset ?? 0);
+    }, [connected, item?.ratingKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Loading, ready and waiting for data, as the room needs to know them
     useEffect(() => {
         if (!inParty) return;
         const sub = player.addListener("statusChange", ({status}) => {
             const wp = partyRef.current;
+            if (!wp) return;
             if (status === "readyToPlay") {
                 if (bufferingTimer.current) {
                     clearTimeout(bufferingTimer.current);
@@ -195,7 +255,7 @@ export function usePartySync({player, id, version, startMs, item, selfId, length
                         bufferingTimer.current = null;
                         if (buffering.current || player.status !== "loading") return;
                         buffering.current = true;
-                        partyRef.current.sendBuffering();
+                        partyRef.current?.sendBuffering();
                     }, wait);
                 }
             }
@@ -211,7 +271,7 @@ export function usePartySync({player, id, version, startMs, item, selfId, length
     useEffect(() => {
         if (!inParty) return;
         const timer = setInterval(() => {
-            if (!partyRef.current.connected) showState("disconnected");
+            if (!partyRef.current?.connected) showState("disconnected");
         }, 1000);
         return () => clearInterval(timer);
     }, [inParty]);
@@ -226,6 +286,7 @@ export function usePartySync({player, id, version, startMs, item, selfId, length
     }, [player]);
     useEffect(() => () => {
         const wp = partyRef.current;
+        if (!wp) return;
         const p = wp.playbackRef.current;
         if (wp.room && p?.media_id === idRef.current && p.status === "watching" && lastTime.current > 0) {
             wp.sendPause(Math.floor(lastTime.current * 1000));
@@ -235,27 +296,26 @@ export function usePartySync({player, id, version, startMs, item, selfId, length
 
     return {
         inParty,
+        isHost: !!party?.isHost,
         syncState,
-        people: party.room?.participants.length ?? 0,
-        /** Call when a stream starts loading: the room hears "ready" again once it can play. */
+        people: party?.room?.participants.length ?? 0,
         onLoad: () => {
             loaded.current = false;
         },
-        /** Where a new stream should start: the room's position when it's on this item. */
         startMs: (local: number) => {
-            const p = partyRef.current.playbackRef.current;
-            return partyRef.current.room && p?.media_id === idRef.current ? Math.floor(expectedPartyPosition(p) * 1000) : local;
+            const wp = partyRef.current;
+            const p = wp?.playbackRef.current;
+            return wp?.room && p?.media_id === idRef.current ? Math.floor(expectedPartyPosition(p) * 1000) : local;
         },
-        /** Whether the player may start by itself (outside a party it always may). */
-        mayAutoPlay: () => !partyRef.current.room,
+        mayAutoPlay: () => !partyRef.current?.room,
         play: () => {
             player.play();
-            partyRef.current.sendPlay(Math.floor(player.currentTime * 1000));
+            partyRef.current?.sendPlay(Math.floor(player.currentTime * 1000));
         },
         pause: () => {
             player.pause();
-            partyRef.current.sendPause(Math.floor(player.currentTime * 1000));
+            partyRef.current?.sendPause(Math.floor(player.currentTime * 1000));
         },
-        seeked: (seconds: number) => partyRef.current.sendSeek(Math.floor(seconds * 1000)),
+        seeked: (seconds: number) => partyRef.current?.sendSeek(Math.floor(seconds * 1000)),
     };
 }

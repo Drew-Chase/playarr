@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // DOM for the types of fetch in @playarr/core, which React Native has too
+    "lib": ["ES2020", "DOM"],
+    "types": []
+  },
+  "include": ["src"]
+}
