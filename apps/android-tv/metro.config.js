@@ -4,8 +4,8 @@
 // must exist once (React, React Native, NativeWind's runtime, every native
 // module they import) are always resolved from this app. A native module
 // imported from a shared package and missing here loads a second copy, which crashes.
-// expo-video, expo-secure-store and react-native-zeroconf must be in this
-// app's package.json before it imports @playarr/app-native.
+// Every native module the TV or a shared package imports is therefore a
+// direct dependency in this app's package.json and listed here.
 // NativeWind turns global.css and the Tailwind classes into styles.
 const path = require("path");
 const {getDefaultConfig} = require("expo/metro-config");
@@ -28,15 +28,31 @@ const SINGLETONS = [
     "expo-video",
     "expo-secure-store",
     "react-native-zeroconf",
+    "expo",
+    "expo-router",
+    "react-native-screens",
+    "expo-linking",
+    "expo-constants",
+    "expo-splash-screen",
+    "expo-device",
+    "expo-keep-awake",
+    "expo-image",
+    "expo-linear-gradient",
 ];
+// Not a dependency of the app itself: resolved from the app's own expo.
+// pnpm links packages such as expo-secure-store and expo-device to one copy
+// of expo shared by both apps, so the singletons above and these keep each
+// app on its own expo and expo-modules-core.
+const VIA_EXPO = ["expo-modules-core"];
 const fromApp = path.join(__dirname, "index.ts");
+const fromExpo = require.resolve("expo/package.json", {paths: [__dirname]});
 const upstream = config.resolver.resolveRequest;
 config.resolver.resolveRequest = (context, name, platform) => {
     const resolve = upstream ?? context.resolveRequest;
-    const single = SINGLETONS.some(s => name === s || name.startsWith(s + "/"));
-    return single
-        ? resolve({...context, originModulePath: fromApp}, name, platform)
-        : resolve(context, name, platform);
+    const is = s => name === s || name.startsWith(s + "/");
+    if (SINGLETONS.some(is)) return resolve({...context, originModulePath: fromApp}, name, platform);
+    if (VIA_EXPO.some(is)) return resolve({...context, originModulePath: fromExpo}, name, platform);
+    return resolve(context, name, platform);
 };
 
 module.exports = withNativeWind(config, {input: "./global.css"});

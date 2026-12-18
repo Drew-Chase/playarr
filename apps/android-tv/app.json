@@ -8,13 +8,44 @@
     "userInterfaceStyle": "dark",
     "backgroundColor": "#09090b",
     "android": {
-      "package": "com.drewchase.playarr.tv"
+      "package": "com.drewchase.playarr.tv",
+      "permissions": [
+        "android.permission.ACCESS_WIFI_STATE",
+        "android.permission.CHANGE_WIFI_MULTICAST_STATE"
+      ]
     },
     "web": {
       "bundler": "metro"
     },
     "plugins": [
       "expo-status-bar",
+      "expo-router",
+      "expo-secure-store",
+      "expo-image",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 180,
+          "resizeMode": "contain",
+          "backgroundColor": "#09090b"
+        }
+      ],
+      [
+        "expo-video",
+        {
+          "supportsPictureInPicture": false,
+          "supportsBackgroundPlayback": false
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ],
       [
         "@react-native-tvos/config-tv",
         {
@@ -22,6 +53,9 @@
           "androidTVBanner": "./assets/tv-banner.png"
         }
       ]
-    ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
   }
 }

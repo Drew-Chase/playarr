@@ -1,0 +1,37 @@
+// Remote keys beyond moving focus: OK, play/pause, the arrows (for seeking),
+// holding OK, Menu, fast-forward and rewind. Wraps react-native-tvos's
+// useTVEventHandler, which hears every key wherever focus is, so a screen
+// only passes handlers while it is the one in front.
+import {useCallback, useRef} from "react";
+import {type TVRemoteEvent, useTVEventHandler} from "react-native";
+
+export type RemoteKey =
+    | "select" | "longSelect" | "playPause" | "play" | "pause"
+    | "left" | "right" | "up" | "down" | "longLeft" | "longRight"
+    | "menu" | "info" | "fastForward" | "rewind" | "next" | "previous";
+
+export type RemoteHandlers = Partial<Record<RemoteKey, () => void>>;
+
+// Android sends KeyEvent actions: 0 is the key going down, 1 coming up.
+const DOWN = 0;
+const UP = 1;
+
+/**
+ * Call a handler per key. Ordinary keys fire once, as the key comes up (only
+ * that is sent unless key-down events are on). Held keys (longSelect…) fire
+ * once as the hold starts, not again when it is let go.
+ */
+export function useRemote(handlers: RemoteHandlers, enabled = true) {
+    // Kept in refs: a new listener per render would re-subscribe on every render.
+    const latest = useRef({handlers, enabled});
+    latest.current = {handlers, enabled};
+    useTVEventHandler(useCallback((evt: TVRemoteEvent) => {
+        if (!latest.current.enabled) return;
+        const key = evt.eventType as RemoteKey;
+        // A number at runtime, though the types say string
+        const action = Number(evt.eventKeyAction);
+        const held = key.startsWith("long");
+        if (held ? action === UP : action === DOWN) return;
+        latest.current.handlers[key]?.();
+    }, []));
+}
