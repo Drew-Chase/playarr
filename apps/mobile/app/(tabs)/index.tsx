@@ -130,9 +130,10 @@ function PlaylistRow() {
  */
 function Hero({items}: { items: PlexMediaItem[] }) {
     const router = useRouter();
-    const {width} = useWindowDimensions();
+    const {width, height: screen} = useWindowDimensions();
     const [page, setPage] = useState(0);
-    const height = Math.round(width * 1.3);
+    // About a third of the screen: enough for the art to read, not so much that Home starts empty
+    const height = Math.max(280, Math.round(screen * 0.34));
     if (!items.length) return null;
     return (
         <View style={{height}}>
@@ -152,26 +153,26 @@ function Hero({items}: { items: PlexMediaItem[] }) {
                             <Image source={art(item.art || item.thumb, 1280, 720)} className="absolute inset-0 w-full h-full" resizeMode="cover"/>
                             <LinearGradient colors={["rgba(0,0,0,0.55)", "transparent"]} locations={[0, 0.22]}
                                             style={{position: "absolute", left: 0, right: 0, top: 0, bottom: 0}}/>
-                            <LinearGradient colors={["transparent", "rgba(10,10,12,0.6)", colors.background]} locations={[0.35, 0.68, 1]}
+                            <LinearGradient colors={["transparent", "rgba(10,10,12,0.6)", colors.background]} locations={[0.2, 0.6, 1]}
                                             style={{position: "absolute", left: 0, right: 0, top: 0, bottom: 0}}/>
-                            <View className="flex-1 justify-end px-5 pb-10 gap-2">
-                                <Text className="text-white text-3xl font-bold" numberOfLines={2}>{episode ? item.grandparentTitle ?? item.title : item.title}</Text>
+                            <View className="flex-1 justify-end px-4 pb-7 gap-1">
+                                <Text className="text-white text-2xl font-bold" numberOfLines={1}>{episode ? item.grandparentTitle ?? item.title : item.title}</Text>
                                 {meta ? <Text className="text-white/80 text-xs font-medium" numberOfLines={1}>{meta}</Text> : null}
-                                {item.summary ? <Text className="text-white/70 text-xs leading-4" numberOfLines={3}>{item.summary}</Text> : null}
+                                {item.summary ? <Text className="text-white/70 text-xs leading-4" numberOfLines={2}>{item.summary}</Text> : null}
                                 {progress ? (
                                     <View className="h-1 rounded-full bg-white/20 overflow-hidden">
                                         <View className="h-full bg-primary" style={{width: `${Math.round(progress * 100)}%`}}/>
                                     </View>
                                 ) : null}
-                                <View className="flex-row gap-2 pt-1">
+                                <View className="flex-row gap-2 pt-1.5">
                                     <View className="flex-1">
-                                        <Button color="primary" icon="mdi:play"
+                                        <Button color="primary" size="sm" icon="mdi:play"
                                                 onPress={() => router.push({pathname: "/player/[id]", params: {id: item.ratingKey}})}>
                                             {progress ? "Resume" : "Play"}
                                         </Button>
                                     </View>
                                     <View className="flex-1">
-                                        <Button variant="flat" icon="mdi:information-outline" onPress={() => router.push(itemHref(item))}>Details</Button>
+                                        <Button variant="flat" icon="mdi:information-outline" size="sm" onPress={() => router.push(itemHref(item))}>Details</Button>
                                     </View>
                                 </View>
                             </View>
@@ -179,7 +180,7 @@ function Hero({items}: { items: PlexMediaItem[] }) {
                     );
                 }}/>
             {items.length > 1 ? (
-                <View pointerEvents="none" className="absolute left-0 right-0 bottom-3 flex-row justify-center gap-1.5">
+                <View pointerEvents="none" className="absolute left-0 right-0 bottom-2.5 flex-row justify-center gap-1.5">
                     {items.map((i, n) => (
                         <View key={i.ratingKey} className={n === page ? "w-5 h-1.5 rounded-full bg-primary" : "w-1.5 h-1.5 rounded-full bg-white/40"}/>
                     ))}
