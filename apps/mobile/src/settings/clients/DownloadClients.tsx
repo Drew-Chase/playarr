@@ -7,46 +7,31 @@ import {useMemo, useState} from "react";
 import {Pressable, Text, View} from "react-native";
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {
-    api, type ClientSetting, type ClientSettings, type ConnectionTestResult, type DownloadClientConfig, type RedactedSettings, serverSettingsApi,
+    api, type ClientSetting, type ClientSettings, type ConnectionTestResult, type RedactedSettings, serverSettingsApi,
 } from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Chip, Icon, Input, toast} from "@playarr/ui-native";
+import {
+    CLIENT_TYPES, clientConfigOf, clientNeedsCredentials, clientRowOf, clientTypeOf, type DownloadClientRow, emptyClientRow, type SavedDownloadClient, validHttpUrl,
+} from "@playarr/app-native";
 import {Empty} from "../../Page";
 import {
     Choice, confirmRemove, Divided, Editor, errorText, Fields, Line, Loading, Note, NumberInput, SaveBar, Screen, SecretInput, Section,
     TestButton, Toggle,
 } from "./kit";
 
-type ClientType = DownloadClientConfig["type"];
-type Saved = RedactedSettings["download_clients"][number];
-
-/** A client being edited, with what the server says is saved for it. */
-interface Row extends DownloadClientConfig {
-    key: string;
-    has_api_key?: boolean;
-    has_credentials?: boolean;
-}
-
-const TYPES: { value: ClientType; label: string; icon: string }[] = [
-    {value: "sabnzbd", label: "SABnzbd", icon: "mdi:newspaper-variant-outline"},
-    {value: "nzbget", label: "NZBGet", icon: "mdi:newspaper-variant-multiple-outline"},
-    {value: "qbittorrent", label: "qBittorrent", icon: "mdi:magnet"},
-    {value: "transmission", label: "Transmission", icon: "mdi:transmission-tower"},
-];
-const typeOf = (t: string) => TYPES.find(x => x.value === t);
-const needsCredentials = (t: string) => t === "nzbget" || t === "transmission";
-
-let counter = 0;
-const rowOf = (c: Saved): Row => ({
-    key: `saved-${counter++}`, name: c.name, type: c.type as ClientType, url: c.url, api_key: "", username: "", password: "",
-    enabled: c.enabled, has_api_key: c.has_api_key, has_credentials: c.has_credentials,
-});
-const emptyRow = (): Row => ({key: `new-${counter++}`, name: "", type: "sabnzbd", url: "", api_key: "", username: "", password: "", enabled: true});
+type Saved = SavedDownloadClient;
+type Row = DownloadClientRow;
+const typeOf = clientTypeOf;
+const needsCredentials = clientNeedsCredentials;
+const rowOf = clientRowOf;
+const emptyRow = emptyClientRow;
+const TYPES = CLIENT_TYPES;
 
 function ClientEditor({row, isNew, onClose, onDone}: { row: Row; isNew: boolean; onClose: () => void; onDone: (r: Row) => void }) {
     const [c, setC] = useState(row);
     const set = <K extends keyof Row>(k: K, v: Row[K]) => setC(x => ({...x, [k]: v}));
-    const valid = c.name.trim() !== "" && /^https?:\/\/\S+$/i.test(c.url.trim());
+    const valid = c.name.trim() !== "" && validHttpUrl(c.url);
     return (
         <Editor open title={isNew ? "New client" : c.name || "Download client"} onClose={onClose} canSave={valid}
                 onSave={() => onDone({...c, name: c.name.trim(), url: c.url.trim()})}
@@ -161,7 +146,7 @@ export default function DownloadClients() {
     const list = draft ?? fromSaved;
     const save = useMutation({
         mutationFn: (rows: Row[]) => api.put("/settings/download-clients",
-            rows.map(({name, type, url, api_key, username, password, enabled}): DownloadClientConfig => ({name, type, url, api_key, username, password, enabled}))),
+            rows.map(clientConfigOf)),
         onSuccess: async () => {
             toast.success("Download clients saved");
             await qc.invalidateQueries({queryKey: ["settings"]});

@@ -7,6 +7,7 @@ import {keepPreviousData, useQuery, useQueryClient} from "@tanstack/react-query"
 import {ARR_NAME, arrApi, type ArrLookup, type ArrService, serverSettingsApi as sapi} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Chip, Icon, Input, Sheet, Tabs} from "@playarr/ui-native";
+import {type Exclusion, exclusionPath, exclusionTitle, type Mapping, NAMING_TOKENS, type RootFolder, type TagDetail, tagLabel, tagUses, validTag} from "@playarr/app-native";
 import {ConfigGroup, FORMAT, gb, type Json, type Tag, useArr, useArrMutation} from "./arrKit";
 import {ProviderGroup} from "./arrProviders";
 import {CustomFormats, DelayProfiles, QualityDefinitions, QualityProfiles, ReleaseProfiles} from "./arrQuality";
@@ -15,19 +16,6 @@ import {ask, Editor, EditorField, errorText, Group, humanize, Loading, Note, Pro
 
 /* Naming ─────────────────────────────────────────────────────────────────── */
 
-/** The building blocks people use most; the arr accepts more. */
-const TOKENS: Record<ArrService, { title: string; tokens: string[] }[]> = {
-    sonarr: [
-        {title: "Series", tokens: ["{Series Title}", "{Series CleanTitle}", "{Series TitleYear}", "{Series TitleThe}", "{Series Year}", "{TvdbId}", "{ImdbId}"]},
-        {title: "Episode", tokens: ["{season:00}", "{episode:00}", "{absolute:000}", "{Air-Date}", "{Episode Title}", "{Episode CleanTitle}"]},
-        {title: "Quality and release", tokens: ["{Quality Full}", "{Quality Title}", "{Custom Formats}", "{Release Group}", "{MediaInfo VideoCodec}", "{MediaInfo VideoDynamicRangeType}", "{MediaInfo AudioCodec}", "{MediaInfo AudioChannels}", "{Original Title}"]},
-    ],
-    radarr: [
-        {title: "Movie", tokens: ["{Movie Title}", "{Movie CleanTitle}", "{Movie TitleThe}", "{Release Year}", "{Movie Collection}", "{TmdbId}", "{ImdbId}", "{Edition Tags}"]},
-        {title: "Quality and release", tokens: ["{Quality Full}", "{Quality Title}", "{Custom Formats}", "{Release Group}", "{MediaInfo VideoCodec}", "{MediaInfo VideoDynamicRangeType}", "{MediaInfo AudioCodec}", "{MediaInfo AudioChannels}", "{Original Title}"]},
-    ],
-};
-
 /** Adds a naming token to the end of a format. */
 function TokenButton({svc, label, onPick}: { svc: ArrService; label: string; onPick: (token: string) => void }) {
     const [open, setOpen] = useState(false);
@@ -35,7 +23,7 @@ function TokenButton({svc, label, onPick}: { svc: ArrService; label: string; onP
         <>
             <Button size="sm" variant="flat" pill icon="mdi:code-braces" accessibilityLabel={`Add a token to ${label}`} onPress={() => setOpen(true)}/>
             <Sheet isOpen={open} onClose={() => setOpen(false)} title={`Add to ${label}`}>
-                {TOKENS[svc].map(g => (
+                {NAMING_TOKENS[svc].map(g => (
                     <View key={g.title} className="gap-1.5">
                         <Text className="text-default-500 text-xs">{g.title}</Text>
                         <View className="flex-row flex-wrap gap-1.5">
@@ -82,8 +70,6 @@ function NamingExamples({svc, draft}: { svc: ArrService; draft: Json }) {
 
 /* Root folders and remote path mappings ──────────────────────────────────── */
 
-type RootFolder = { id: number; path: string; accessible?: boolean; freeSpace?: number; unmappedFolders?: unknown[] };
-
 function RootFolders({svc}: { svc: ArrService }) {
     const {data, isLoading, error} = useArr<RootFolder[]>(svc, "rootfolder");
     const [path, setPath] = useState("");
@@ -116,8 +102,6 @@ function RootFolders({svc}: { svc: ArrService }) {
         </>
     );
 }
-
-type Mapping = { id?: number; host: string; remotePath: string; localPath: string };
 
 function RemotePathMappings({svc}: { svc: ArrService }) {
     const {data, isLoading, error} = useArr<Mapping[]>(svc, "remotepathmapping");
@@ -157,10 +141,6 @@ function RemotePathMappings({svc}: { svc: ArrService }) {
 
 /* Import list exclusions ─────────────────────────────────────────────────── */
 
-/** Sonarr keeps `{tvdbId, title}`, Radarr `{tmdbId, movieTitle, movieYear}` under another name. */
-type Exclusion = { id: number; tvdbId?: number; title?: string; tmdbId?: number; movieTitle?: string; movieYear?: number };
-const exclusionPath = (svc: ArrService) => svc === "sonarr" ? "importlistexclusion" : "exclusions";
-const exclusionTitle = (e: Exclusion) => e.title ?? e.movieTitle ?? "Untitled";
 const EXCLUSION_PAGE = 20;
 
 function AddExclusion({svc, existing, onClose}: { svc: ArrService; existing: Exclusion[]; onClose: () => void }) {
@@ -285,26 +265,6 @@ function ListExclusions({svc}: { svc: ArrService }) {
 
 /* Tags ───────────────────────────────────────────────────────────────────── */
 
-type TagDetail = Tag & Record<string, number[] | number | string>;
-const USES: [string, string, string][] = [
-    ["seriesIds", "series", "series"], ["movieIds", "movie", "movies"], ["indexerIds", "indexer", "indexers"],
-    ["downloadClientIds", "download client", "download clients"], ["notificationIds", "connection", "connections"],
-    ["importListIds", "import list", "import lists"], ["delayProfileIds", "delay profile", "delay profiles"],
-    ["releaseProfileIds", "release profile", "release profiles"], ["autoTagIds", "auto tag", "auto tags"],
-];
-
-function uses(t?: TagDetail): string[] {
-    if (!t) return [];
-    return USES.flatMap(([key, one, many]) => {
-        const n = Array.isArray(t[key]) ? (t[key] as number[]).length : 0;
-        return n ? [`${n} ${n === 1 ? one : many}`] : [];
-    });
-}
-
-/** The arrs take lowercase letters, digits and dashes. */
-const tagLabel = (s: string) => s.trim().toLowerCase().replace(/\s+/g, "-");
-const validTag = (s: string) => /^[a-z0-9-]{1,64}$/.test(s);
-
 function Tags({svc, tags, isLoading}: { svc: ArrService; tags: Tag[]; isLoading: boolean }) {
     const {data: details = []} = useArr<TagDetail[]>(svc, "tag/detail");
     const [label, setLabel] = useState("");
@@ -329,7 +289,7 @@ function Tags({svc, tags, isLoading}: { svc: ArrService; tags: Tag[]; isLoading:
                 </View>
                 {isLoading ? <Loading/> : tags.length === 0 ? <Note>No tags.</Note>
                     : [...tags].sort((a, b) => a.label.localeCompare(b.label, undefined, {numeric: true})).map(t => {
-                        const used = uses(detail(t.id));
+                        const used = tagUses(detail(t.id));
                         if (renaming?.tag.id === t.id) {
                             const l = tagLabel(renaming.label);
                             return (

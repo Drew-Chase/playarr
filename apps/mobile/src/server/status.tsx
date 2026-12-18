@@ -7,11 +7,13 @@ import {ActivityIndicator, Alert, FlatList, Image, Pressable, RefreshControl, Sc
 import {useInfiniteQuery, useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {
     ARR_NAME, arrApi, type ArrService, backupsApi, isUpdating, type LogLevel, type LogSource, logsApi, optimizeApi, type Permission,
-    type PlexActivity, plexApi, serverApi, tasksApi, type UpdateProgress, updatesApi, type WatchHistoryFilters,
+    type PlexActivity, plexApi, serverApi, tasksApi, updatesApi, type WatchHistoryFilters,
 } from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Chip, Icon, Tabs, toast} from "@playarr/ui-native";
-import {type AppSection, art, formatBytes} from "@playarr/app-native";
+import {
+    type AppSection, ARR_HEALTH_COLOR, art, BACKUP_KIND, formatBytes, LOG_LEVEL_COLOR, LOG_LEVELS, updateProgressText, WATCH_PERIODS, WEEKDAYS,
+} from "@playarr/app-native";
 import {Empty} from "../Page";
 import {ago, Bar, Divided, Line, Section} from "./ui";
 
@@ -156,12 +158,10 @@ function Optimized() {
 
 /* Watch history and statistics ─────────────────────────────────────────── */
 
-const PERIODS = [{key: "7", title: "7 days"}, {key: "30", title: "30 days"}, {key: "90", title: "90 days"}, {key: "0", title: "All"}];
-
 function useFilters() {
     const [days, setDays] = useState("30");
     const filters = useMemo<WatchHistoryFilters>(() => (days === "0" ? {} : {days: Number(days)}), [days]);
-    const picker = <View className="px-4"><Tabs tabs={PERIODS} selected={days} onChange={setDays}/></View>;
+    const picker = <View className="px-4"><Tabs tabs={WATCH_PERIODS} selected={days} onChange={setDays}/></View>;
     return {filters, picker};
 }
 
@@ -214,8 +214,6 @@ function Counts({rows}: { rows: { key: string; label: string; plays: number }[] 
     );
 }
 
-const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-
 function Statistics() {
     const {filters, picker} = useFilters();
     const {data, isLoading, error} = useQuery({queryKey: ["plex", "history", "stats", filters], queryFn: () => plexApi.watchStats(filters), staleTime: 60_000, retry: false});
@@ -252,8 +250,6 @@ function Statistics() {
 
 /* Sonarr & Radarr ───────────────────────────────────────────────────────── */
 
-const HEALTH_COLOR = {ok: "success", notice: "default", warning: "warning", error: "danger"} as const;
-
 function ArrService({svc}: { svc: ArrService }) {
     const qc = useQueryClient();
     const status = useQuery({queryKey: [svc, "system", "status"], queryFn: () => arrApi.system.status(svc), retry: false});
@@ -279,7 +275,7 @@ function ArrService({svc}: { svc: ArrService }) {
                                     onPress={() => command.mutate({label: "Health check", run: () => arrApi.system.checkHealth(svc)})}>Check</Button>}>
                 {health.isLoading ? <Loading/> : health.data?.length ? (
                     <Divided>{health.data.map((h, i) => (
-                        <Line key={i} title={h.message} detail={h.source} right={<Chip color={HEALTH_COLOR[h.type]}>{h.type}</Chip>}/>
+                        <Line key={i} title={h.message} detail={h.source} right={<Chip color={ARR_HEALTH_COLOR[h.type]}>{h.type}</Chip>}/>
                     ))}</Divided>
                 ) : <Line title="No problems" right={<Icon icon="mdi:check-circle" size={20} color={colors.primary.DEFAULT}/>}/>}
             </Section>
@@ -315,21 +311,6 @@ function ArrSystem() {
 
 /* Updates ───────────────────────────────────────────────────────────────── */
 
-function progressText(p: UpdateProgress): string | null {
-    switch (p.step) {
-        case "downloading":
-            return `Downloading ${p.total ? Math.round((p.received / p.total) * 100) : 0}%`;
-        case "installing":
-            return "Installing";
-        case "restarting":
-            return "Restarting";
-        case "failed":
-            return `Failed: ${p.error}`;
-        default:
-            return null;
-    }
-}
-
 function Updates() {
     const qc = useQueryClient();
     const playarr = useQuery({queryKey: ["updates"], queryFn: updatesApi.get, refetchInterval: q => (isUpdating(q.state.data?.progress) ? 1500 : false)});
@@ -358,7 +339,7 @@ function Updates() {
                                               {text: "Install", onPress: () => act.mutate(updatesApi.install)},
                                           ])}>Install</Button>
                               ) : undefined}>
-                            {progressText(p.progress) ? <Text className="text-primary text-xs">{progressText(p.progress)}</Text> : null}
+                            {updateProgressText(p.progress) ? <Text className="text-primary text-xs">{updateProgressText(p.progress)}</Text> : null}
                             {newest && p.blocked ? <Text className="text-default-500 text-xs">{p.blocked.message}</Text> : null}
                         </Line>
                         {newest?.notes ? <Line title="What's new" detail={newest.notes.replace(/[#*`]/g, "").trim().slice(0, 600)}/> : null}
@@ -379,7 +360,7 @@ function Updates() {
                                           {text: "Install", onPress: () => act.mutate(updatesApi.installPlex)},
                                       ])}>Install</Button>
                           ) : undefined}>
-                        {progressText(x.progress) ? <Text className="text-primary text-xs">{progressText(x.progress)}</Text> : null}
+                        {updateProgressText(x.progress) ? <Text className="text-primary text-xs">{updateProgressText(x.progress)}</Text> : null}
                     </Line>
                 ) : null}
             </Section>
@@ -388,8 +369,6 @@ function Updates() {
 }
 
 /* Backups ───────────────────────────────────────────────────────────────── */
-
-const KIND = {manual: "Made by hand", scheduled: "On schedule", uploaded: "Uploaded", "pre-restore": "Before a restore"} as const;
 
 function Backups() {
     const qc = useQueryClient();
@@ -419,7 +398,7 @@ function Backups() {
                                     onPress={() => act.mutate({run: backupsApi.create, done: "Backed up"})}>Back up now</Button>}>
                 {data.backups.length ? (
                     <Divided>{data.backups.map(b => (
-                        <Line key={b.name} title={new Date(b.created_at * 1000).toLocaleString()} detail={`${KIND[b.kind]} · ${formatBytes(b.size)}`}
+                        <Line key={b.name} title={new Date(b.created_at * 1000).toLocaleString()} detail={`${BACKUP_KIND[b.kind]} · ${formatBytes(b.size)}`}
                               right={<View className="flex-row">
                                   {data.can_restore ? <Button size="sm" variant="light" pill icon="mdi:backup-restore" accessibilityLabel="Restore"
                                                               onPress={() => Alert.alert("Restore this backup?", "Playarr backs up what it has now, puts this one back and restarts.", [
@@ -440,9 +419,6 @@ function Backups() {
 }
 
 /* Logs ──────────────────────────────────────────────────────────────────── */
-
-const LEVELS: { key: string; title: string }[] = [{key: "all", title: "All"}, {key: "info", title: "Info"}, {key: "warn", title: "Warnings"}, {key: "error", title: "Errors"}];
-const LEVEL_COLOR: Record<LogLevel, string> = {error: colors.danger.DEFAULT, warn: colors.warning.DEFAULT, info: colors.default[500], debug: colors.default[400], trace: colors.default[400]};
 
 function Logs() {
     const [source, setSource] = useState<LogSource>("playarr");
@@ -476,7 +452,7 @@ function Logs() {
                             ))}
                         </ScrollView>
                     ) : null}
-                    <Tabs tabs={LEVELS} selected={level} onChange={setLevel}/>
+                    <Tabs tabs={LOG_LEVELS} selected={level} onChange={setLevel}/>
                     {entries.data ? <Text className="text-default-500 text-xs">Newest first · {lines.length} of {entries.data.total.toLocaleString()} lines</Text> : null}
                 </View>
             }
@@ -485,7 +461,7 @@ function Logs() {
             renderItem={({item: l}) => (
                 <View className="px-4 py-1.5 border-b border-divider gap-0.5">
                     <View className="flex-row gap-2">
-                        {l.level ? <Text className="text-[11px] font-semibold uppercase" style={{color: LEVEL_COLOR[l.level]}}>{l.level}</Text> : null}
+                        {l.level ? <Text className="text-[11px] font-semibold uppercase" style={{color: LOG_LEVEL_COLOR[l.level]}}>{l.level}</Text> : null}
                         {l.time ? <Text className="text-default-400 text-[11px]">{l.time}</Text> : null}
                     </View>
                     <Text selectable className="text-foreground text-xs" style={{fontFamily: "monospace"}}>{l.text}</Text>

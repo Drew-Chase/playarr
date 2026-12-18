@@ -4,59 +4,14 @@
 // moving or copying. Needs arr.manage, like the web.
 import {useEffect, useMemo, useState} from "react";
 import {ActivityIndicator, Alert, Text, View} from "react-native";
-import {
-    ARR_NAME, type ArrManualImportItem, type ArrQualityDefinition, type ArrService, type ImportMode, useRadarrMovies, useSonarrEpisodes,
-    useSonarrSeries,
-} from "@playarr/core";
+import {ARR_NAME, type ArrManualImportItem, type ArrService, type ImportMode, useRadarrMovies, useSonarrEpisodes, useSonarrSeries} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Icon, Input, Tabs} from "@playarr/ui-native";
-import {formatBytes, useManualImport, useManualImportCandidates, useQualityDefinitions} from "@playarr/app-native";
+import {
+    formatBytes, initialManualDraft as initialDraft, isManualMapped as isMapped, type ManualDraft as Draft, manualImportFile as importFile,
+    useManualImport, useManualImportCandidates, useQualityDefinitions,
+} from "@playarr/app-native";
 import {Check, Choose, ChooseMany, ScrollSheet} from "./common";
-
-interface Draft {
-    selected: boolean;
-    seriesId?: number;
-    seasonNumber?: number;
-    episodeIds: number[];
-    movieId?: number;
-    qualityId?: number;
-    releaseGroup: string;
-}
-
-function initialDraft(item: ArrManualImportItem): Draft {
-    const mapped = !!(item.movie || (item.series && item.episodes?.length));
-    return {
-        selected: mapped && !(item.rejections?.length),
-        seriesId: item.series?.id,
-        seasonNumber: item.seasonNumber ?? item.episodes?.[0]?.seasonNumber,
-        episodeIds: item.episodes?.map(e => e.id) ?? [],
-        movieId: item.movie?.id,
-        qualityId: item.quality?.quality.id,
-        releaseGroup: item.releaseGroup ?? "",
-    };
-}
-
-const isMapped = (svc: ArrService, d: Draft) => svc === "sonarr" ? !!d.seriesId && d.episodeIds.length > 0 : !!d.movieId;
-
-/** The ManualImport command's entry for one file (as the web builds it). */
-function importFile(svc: ArrService, item: ArrManualImportItem, d: Draft, qualities: ArrQualityDefinition[]): Record<string, unknown> {
-    const def = qualities.find(q => q.quality.id === d.qualityId);
-    const quality = def && def.quality.id !== item.quality?.quality.id
-        ? {quality: def.quality, revision: item.quality?.revision ?? {version: 1, real: 0, isRepack: false}}
-        : item.quality;
-    const common = {
-        path: item.path,
-        folderName: item.folderName,
-        quality,
-        languages: item.languages ?? [],
-        releaseGroup: d.releaseGroup || undefined,
-        downloadId: item.downloadId,
-        indexerFlags: item.indexerFlags ?? 0,
-    };
-    return svc === "sonarr"
-        ? {...common, seriesId: d.seriesId, episodeIds: d.episodeIds, releaseType: item.releaseType}
-        : {...common, movieId: d.movieId};
-}
 
 // One empty list for every render, so the drafts aren't reset over and over while nothing has loaded
 const NONE: ArrManualImportItem[] = [];

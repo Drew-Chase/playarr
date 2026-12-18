@@ -7,39 +7,22 @@ import {useState} from "react";
 import {Pressable, Text, View} from "react-native";
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {
-    type ArrFolder, limitLabel, type NewsServer, type PostProcessing, PRIORITIES, scheduleLabel, type ScheduleAction, type ScheduleEntry,
-    type SpeedLimit, type UsenetCategory, type UsenetPriority, type UsenetSettings, usenetApi,
+    type ArrFolder, limitLabel, type NewsServer, type PostProcessing, PRIORITIES, scheduleLabel, type ScheduleEntry,
+    type SpeedLimit, type UsenetCategory, type UsenetSettings, usenetApi,
 } from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Bar} from "../../server/ui";
 import {Button, Chip, Icon, Input, toast} from "@playarr/ui-native";
-import {formatBytes, useSession} from "@playarr/app-native";
+import {
+    CLEANUP_TOGGLES, DAYS, daysLabel, formatBytes, hostAndPort, needsLineSpeed, newNewsServer as newServer, POST_PROGRAMS as PROGRAMS, POST_TOGGLES,
+    PRIORITY_OPTIONS, QUOTA_PERIODS, SCHEDULE_ACTIONS as ACTIONS, serverClock, SPEED_UNITS as UNITS, UNWANTED_ACTIONS as UNWANTED, useSession, validClock,
+    whole,
+} from "@playarr/app-native";
 import {Empty} from "../../Page";
 import {
-    ApiKey, Choice, confirmRemove, Divided, Editor, errorText, Fact, Fields, Line, Loading, Note, NumberInput, type Option, Pills, Problem,
-    randomId, SaveBar, Screen, SecretInput, Section, TestButton, Toggle, useDraft,
+    ApiKey, Choice, confirmRemove, Divided, Editor, errorText, Fact, Fields, Line, Loading, Note, NumberInput, Pills, Problem,
+    SaveBar, Screen, SecretInput, Section, TestButton, Toggle, useDraft,
 } from "./kit";
-
-/** Monday first, as the server counts them. */
-const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-
-const PRIORITY_OPTIONS: Option<UsenetPriority>[] = PRIORITIES.map(p => ({value: p.key, label: p.label}));
-const UNITS: Option<SpeedLimit["unit"]>[] = [{value: "mbs", label: "MB/s"}, {value: "percent", label: "% of the line"}];
-const ACTIONS: Option<ScheduleAction>[] = [{value: "limit", label: "Limit speed to"}, {value: "pause", label: "Pause"}, {value: "resume", label: "Resume"}];
-const QUOTA_PERIODS: Option<NewsServer["quota_period"]>[] = [
-    {value: "day", label: "Day"}, {value: "week", label: "Week"}, {value: "month", label: "Month"}, {value: "total", label: "In total (a block)"},
-];
-const UNWANTED: Option<PostProcessing["unwanted_action"]>[] = [
-    {value: "fail", label: "Fail the download"}, {value: "delete", label: "Delete those files"}, {value: "off", label: "Allow them"},
-];
-
-const newServer = (): NewsServer => ({
-    id: randomId(), name: "", host: "", port: 563, tls: true, username: "", password: "", connections: 8,
-    priority: 0, retention_days: 0, optional: false, enabled: true, pipelining: 2,
-    quota_gb: 0, quota_period: "month", quota_reset_day: 1,
-});
-
-const whole = (v: number | null, min = 0) => Math.max(min, Math.round(v ?? 0));
 
 /* News servers ──────────────────────────────────────────────────────────── */
 
@@ -128,11 +111,9 @@ function LimitFields({label, value, onChange}: { label: string; value: SpeedLimi
     );
 }
 
-const daysLabel = (days: number[]) => (days.length === 0 || days.length === 7 ? "Every day" : days.map(d => DAYS[d - 1]?.slice(0, 3)).join(", "));
-
 function EntryEditor({entry, onClose, onDone}: { entry: ScheduleEntry; onClose: () => void; onDone: (e: ScheduleEntry) => void }) {
     const [e, setE] = useState(entry);
-    const validTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(e.time);
+    const validTime = validClock(e.time);
     const all = e.days.length ? e.days : [1, 2, 3, 4, 5, 6, 7];
     return (
         <Editor open title={`At ${e.time || "…"}`} onClose={onClose} canSave={validTime} onSave={() => onDone(e)}>
@@ -307,29 +288,6 @@ function ArrFolderStatus() {
 
 /* The page ──────────────────────────────────────────────────────────────── */
 
-const POST_TOGGLES: { key: keyof PostProcessing; title: string; detail?: string }[] = [
-    {key: "check_availability", title: "Check availability first",
-        detail: "Ask the servers for a sample of articles before downloading, and fail a release early when too many are gone."},
-    {key: "abort_unrecoverable", title: "Stop downloads that can't be completed",
-        detail: "Fail a download as soon as more data is missing than its par2 files can repair."},
-    {key: "unpack", title: "Unpack archives", detail: "Extract RAR, 7z and ZIP archives after downloading."},
-    {key: "direct_unpack", title: "Unpack while downloading", detail: "Extract each archive set as soon as all of its parts are in."},
-    {key: "delete_archives", title: "Delete archives after unpacking"},
-    {key: "keep_failed_files", title: "Keep the files of failed downloads"},
-];
-const CLEANUP_TOGGLES: typeof POST_TOGGLES = [
-    {key: "deobfuscate", title: "Fix random names",
-        detail: "Name the main file after the download when its own name is a random string. Names from par2 files are always restored."},
-    {key: "remove_samples", title: "Delete samples", detail: "Only when the full video is there too."},
-    {key: "abort_encrypted", title: "Stop encrypted downloads early",
-        detail: "Fail a download as soon as its archive turns out to need a password nobody knows."},
-];
-const PROGRAMS: { key: "par2_path" | "sevenzip_path" | "unrar_path"; label: string; help: string }[] = [
-    {key: "par2_path", label: "par2", help: "par2cmdline or par2cmdline-turbo, for repairs. Empty: look on the PATH."},
-    {key: "sevenzip_path", label: "7-Zip", help: "7z, for 7z, ZIP and (without unrar) RAR. Empty: look on the PATH."},
-    {key: "unrar_path", label: "unrar", help: "Preferred for RAR when present. Empty: look on the PATH."},
-];
-
 export default function DownloaderSettings() {
     const qc = useQueryClient();
     const {state} = useSession();
@@ -367,13 +325,11 @@ export default function DownloaderSettings() {
     const servers = draft.servers;
     const cats = draft.categories;
     const entries = draft.schedule;
-    const needsLine = !draft.line_speed && [draft.speed_limit, ...entries.filter(e => e.action === "limit").map(e => e.limit)]
-        .some(l => l?.unit === "percent" && l.value > 0 && l.value < 100);
+    const needsLine = needsLineSpeed(draft.line_speed, [draft.speed_limit, ...entries.filter(e => e.action === "limit").map(e => e.limit)]);
     // "2026-12-15T21:40:03+01:00": the server's own hours, not this phone's
-    const [, clock, zone] = /T(\d\d:\d\d).*?([+-]\d\d:\d\d|Z)$/.exec(draft.server_time) ?? [];
+    const {clock, zone} = serverClock(draft.server_time);
     const origin = state.status === "signed-in" ? state.server.url : "";
-    const host = origin.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
-    const hostPort = /:\d+$/.test(host) ? host : `${host}:${origin.startsWith("https:") ? 443 : 80}`;
+    const hostPort = hostAndPort(origin);
 
     return (
         <Screen refreshing={isRefetching} onRefresh={() => void refetch()}

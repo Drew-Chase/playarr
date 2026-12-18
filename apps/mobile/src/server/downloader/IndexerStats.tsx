@@ -2,37 +2,18 @@
 // (apps/web/src/components/usenet/IndexerStatsPage.tsx): queries, grabs,
 // failures and response times per indexer, today's use against their limits,
 // and the searches sent to them.
-import {useMemo, useState} from "react";
+import {useState} from "react";
 import {Alert, Pressable, Text, View} from "react-native";
 import {keepPreviousData, useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
-import {indexerApi, type IndexerOutcome, type IndexerSearchRecord, type IndexerStats as Stats, type SearchPurpose} from "@playarr/core";
+import {indexerApi, type IndexerSearchRecord, type IndexerStats as Stats, type SearchPurpose} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Chip, Icon, Tabs, toast} from "@playarr/ui-native";
 import {Empty} from "../../Page";
-import {count, errorText, useCan, when} from "@playarr/app-native";
+import {
+    allDays, count, errorText, formatMs, INDEXER_PERIODS, longDay, outcomeText, SEARCH_PAGE, SEARCH_PURPOSE, shortDay, useCan, useIndexerTotals, when,
+} from "@playarr/app-native";
 import {Bar, Divided, Line, Section} from "../ui";
 import {Loading, Screen, Tile, Tiles} from "./shared";
-
-const PERIODS = [{days: 7, label: "7 days"}, {days: 30, label: "30 days"}, {days: 90, label: "90 days"}];
-const PURPOSE: Record<SearchPurpose, { label: string; icon: string }> = {
-    interactive: {label: "Playarr", icon: "mdi:magnify"},
-    automatic: {label: "Sonarr & Radarr", icon: "mdi:robot-outline"},
-    rss: {label: "RSS", icon: "mdi:rss"},
-};
-const PAGE = 25;
-
-const ms = (n: number | null | undefined) => n == null ? "–" : n >= 1000 ? `${(n / 1000).toFixed(1)} s` : `${n} ms`;
-const dayLabel = (day: string) => new Date(`${day}T00:00:00`).toLocaleDateString(undefined, {weekday: "short", month: "short", day: "numeric"});
-const shortDay = (day: string) => new Date(`${day}T00:00:00`).toLocaleDateString(undefined, {month: "short", day: "numeric"});
-
-/** Every day from `from` to `to` (UTC dates), so days without use show as zero. */
-function allDays(from: string, to: string): string[] {
-    const out: string[] = [];
-    for (let d = new Date(`${from}T00:00:00Z`); d <= new Date(`${to}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 1)) {
-        out.push(d.toISOString().slice(0, 10));
-    }
-    return out;
-}
 
 /** Queries per day as bars; touching one shows its day. */
 function Bars({values, days}: { values: number[]; days: string[] }) {
@@ -42,7 +23,7 @@ function Bars({values, days}: { values: number[]; days: string[] }) {
     return (
         <View className="gap-1.5">
             <Text className="text-default-500 text-xs">
-                {`${dayLabel(days[shown])}: `}<Text className="text-foreground font-semibold">{`${count(values[shown] ?? 0)} ${values[shown] === 1 ? "query" : "queries"}`}</Text>
+                {`${longDay(days[shown])}: `}<Text className="text-foreground font-semibold">{`${count(values[shown] ?? 0)} ${values[shown] === 1 ? "query" : "queries"}`}</Text>
             </Text>
             <View className="flex-row items-end h-24 gap-px">
                 {values.map((v, i) => (
@@ -91,7 +72,7 @@ function IndexerCard({ix, days}: { ix: Stats; days: string[] }) {
                 {ix.last_error && (ix.disabled_until != null || ix.failures_in_row > 0) ? <Text className="text-warning text-xs">{ix.last_error}</Text> : null}
                 <View className="flex-row">
                     {[["Queries", count(ix.totals.queries)], ["Grabs", count(ix.totals.grabs)],
-                        ["Failed", ix.totals.failures ? `${count(ix.totals.failures)} (${rate}%)` : "0"], ["Response", ms(ix.totals.avg_ms)]].map(([l, v]) => (
+                        ["Failed", ix.totals.failures ? `${count(ix.totals.failures)} (${rate}%)` : "0"], ["Response", formatMs(ix.totals.avg_ms)]].map(([l, v]) => (
                         <View key={l} className="flex-1 items-center">
                             <Text className="text-default-500 text-[11px]">{l}</Text>
                             <Text className="text-foreground text-sm font-semibold" numberOfLines={1}>{v}</Text>
@@ -108,16 +89,11 @@ function IndexerCard({ix, days}: { ix: Stats; days: string[] }) {
     );
 }
 
-function outcomeText(list: IndexerOutcome[] | null): string | null {
-    if (!list?.length) return null;
-    return list.map(o => `${o.status === "ok" ? "✓" : o.status === "error" ? "✕" : "–"} ${o.name}${o.status === "ok" ? ` ${o.count}` : ""}`).join("  ");
-}
-
 function SearchRow({r}: { r: IndexerSearchRecord }) {
-    const p = PURPOSE[r.purpose];
+    const p = SEARCH_PURPOSE[r.purpose];
     return (
         <Line title={r.query || "(no words)"}
-              detail={[when(r.at), r.kind !== "search" ? (r.kind === "tv" ? "TV" : "Movie") : null, `${count(r.results)} results`, ms(r.elapsed_ms)]
+              detail={[when(r.at), r.kind !== "search" ? (r.kind === "tv" ? "TV" : "Movie") : null, `${count(r.results)} results`, formatMs(r.elapsed_ms)]
                   .filter(Boolean).join(" · ") + (outcomeText(r.indexers) ? `\n${outcomeText(r.indexers)}` : "")}
               right={<View className="flex-row items-center gap-1"><Icon icon={p.icon} size={14} color={colors.default[500]}/>
                   <Text className="text-default-500 text-xs">{p.label}</Text></View>}/>
@@ -131,7 +107,7 @@ function SearchHistory() {
     const [page, setPage] = useState(1);
     const p = purpose === "all" ? undefined : purpose;
     const {data, isLoading, error, isPlaceholderData} = useQuery({
-        queryKey: ["indexers", "searches", page, PAGE, p], queryFn: () => indexerApi.searches(page, PAGE, p),
+        queryKey: ["indexers", "searches", page, SEARCH_PAGE, p], queryFn: () => indexerApi.searches(page, SEARCH_PAGE, p),
         refetchInterval: 30_000, placeholderData: keepPreviousData,
     });
     const clear = useMutation({
@@ -142,11 +118,11 @@ function SearchHistory() {
         },
         onError: e => toast.error(errorText(e)),
     });
-    const pages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE));
+    const pages = Math.max(1, Math.ceil((data?.total ?? 0) / SEARCH_PAGE));
     return (
         <View className="gap-2">
             <View className="px-3">
-                <Tabs tabs={[{key: "all", title: "All"}, ...(Object.keys(PURPOSE) as SearchPurpose[]).map(k => ({key: k, title: PURPOSE[k].label}))]}
+                <Tabs tabs={[{key: "all", title: "All"}, ...(Object.keys(SEARCH_PURPOSE) as SearchPurpose[]).map(k => ({key: k, title: SEARCH_PURPOSE[k].label}))]}
                       selected={purpose} onChange={k => {
                     setPurpose(k as SearchPurpose | "all");
                     setPage(1);
@@ -177,25 +153,14 @@ export function IndexerStats() {
     const {data, isLoading, error, refetch, isRefetching} = useQuery({
         queryKey: ["indexers", "stats", days], queryFn: () => indexerApi.stats(days), refetchInterval: 60_000, placeholderData: keepPreviousData,
     });
-    const totals = useMemo(() => {
-        const t = {queries: 0, grabs: 0, failures: 0, ms: 0, answered: 0};
-        for (const ix of data?.indexers ?? []) {
-            t.queries += ix.totals.queries;
-            t.grabs += ix.totals.grabs;
-            t.failures += ix.totals.failures;
-            // Weight each indexer's average by its answered queries.
-            t.ms += (ix.totals.avg_ms ?? 0) * ix.totals.answered;
-            t.answered += ix.totals.answered;
-        }
-        return t;
-    }, [data]);
+    const totals = useIndexerTotals(data);
     if (isLoading) return <Loading/>;
     if (!data) return <Empty title="Couldn't read the indexer statistics" text={errorText(error)}/>;
     const range = allDays(data.from, data.to);
     return (
         <Screen refreshing={isRefetching} onRefresh={() => void refetch()}>
             <View className="px-3">
-                <Tabs tabs={PERIODS.map(p => ({key: String(p.days), title: p.label}))} selected={String(days)} onChange={k => setDays(Number(k))}/>
+                <Tabs tabs={INDEXER_PERIODS.map(p => ({key: String(p.days), title: p.label}))} selected={String(days)} onChange={k => setDays(Number(k))}/>
             </View>
             {data.indexers.length === 0 ? <Empty title="No indexers yet" text="Add Newznab indexers in Settings › Indexers to see how they're used."/> : (
                 <>
@@ -204,7 +169,7 @@ export function IndexerStats() {
                         <Tile icon="mdi:download-outline" label="Grabs" value={count(totals.grabs)}/>
                         <Tile icon="mdi:alert-circle-outline" label="Failures" value={count(totals.failures)}
                               hint={totals.queries ? `${Math.round(totals.failures / totals.queries * 100)}% of queries` : undefined}/>
-                        <Tile icon="mdi:timer-outline" label="Average response" value={ms(totals.answered ? Math.round(totals.ms / totals.answered) : null)}/>
+                        <Tile icon="mdi:timer-outline" label="Average response" value={formatMs(totals.avgMs)}/>
                     </Tiles>
                     {data.indexers.map(ix => <IndexerCard key={ix.id} ix={ix} days={range}/>)}
                 </>

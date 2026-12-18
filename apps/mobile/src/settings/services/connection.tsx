@@ -4,30 +4,20 @@
 // typed, and the server keeps the old one when the field is left empty.
 import {useEffect, useState} from "react";
 import {Text, View} from "react-native";
-import {useQuery, useQueryClient} from "@tanstack/react-query";
-import {api, type ConnectionTestResult, type RedactedSettings} from "@playarr/core";
+import {useQueryClient} from "@tanstack/react-query";
+import {api, type ConnectionTestResult} from "@playarr/core";
 import {Button, Chip, Input, toast} from "@playarr/ui-native";
+import {connectionBody, connectionTestBody, hasServiceSecret, type Service, SERVICE_META, useServiceSettings} from "@playarr/app-native";
 import {errorText, Group} from "./kit";
 
-export type Service = "plex" | "sonarr" | "radarr";
-
-const META: Record<Service, { name: string; placeholder: string; secret: string }> = {
-    plex: {name: "Plex", placeholder: "http://192.168.1.100:32400", secret: "Server admin token"},
-    sonarr: {name: "Sonarr", placeholder: "http://localhost:8989", secret: "API key"},
-    radarr: {name: "Radarr", placeholder: "http://localhost:7878", secret: "API key"},
-};
-
-/** The redacted settings, under the web's query key. */
-export function useServiceSettings() {
-    return useQuery({queryKey: ["settings"], queryFn: () => api.get<RedactedSettings>("/settings")});
-}
+export {type Service, useServiceSettings} from "@playarr/app-native";
 
 export function ConnectionForm({service}: { service: Service }) {
     const qc = useQueryClient();
     const {data} = useServiceSettings();
-    const meta = META[service];
+    const meta = SERVICE_META[service];
     const current = data?.[service];
-    const hasSecret = current ? ("has_token" in current ? current.has_token : current.has_api_key) : false;
+    const hasSecret = hasServiceSecret(data, service);
     const [url, setUrl] = useState(current?.url ?? "");
     const [secret, setSecret] = useState("");
     const [saving, setSaving] = useState(false);
@@ -37,7 +27,7 @@ export function ConnectionForm({service}: { service: Service }) {
         if (current?.url != null) setUrl(current.url);
     }, [current?.url]);
 
-    const body = service === "plex" ? {url, token: secret || undefined} : {url, api_key: secret};
+    const body = connectionBody(service, url, secret);
     const save = async () => {
         setSaving(true);
         try {
@@ -55,7 +45,7 @@ export function ConnectionForm({service}: { service: Service }) {
         setTesting(true);
         setResult(null);
         try {
-            setResult(await api.post<ConnectionTestResult>(`/settings/test/${service}`, service === "plex" ? {url, token: secret} : {url, api_key: secret}));
+            setResult(await api.post<ConnectionTestResult>(`/settings/test/${service}`, connectionTestBody(service, url, secret)));
         } catch {
             setResult({success: false, message: "Request failed"});
         } finally {

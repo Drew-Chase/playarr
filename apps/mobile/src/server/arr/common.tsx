@@ -1,41 +1,22 @@
 // Pieces the phone's Sonarr and Radarr screens share: which arrs are set up and
 // a TV / Movies switch, posters, checkboxes, choice fields that open in place
 // (so they work inside sheets too), switch rows, a scrolling sheet and the bar
-// that floats over a list while things are selected.
+// that floats over a list while things are selected. What draws nothing
+// (dates, which arrs are set up) is in @playarr/app-native's arrView.ts.
 import {type ReactNode, useEffect, useState} from "react";
 import {ActivityIndicator, Image, Pressable, ScrollView, Switch, Text, TextInput, useWindowDimensions, View} from "react-native";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
-import {type ArrService, useServiceUrls} from "@playarr/core";
+import type {ArrService} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Icon, Input, Sheet, Tabs} from "@playarr/ui-native";
 import {Empty} from "../../Page";
-import {useCan} from "@playarr/app-native";
+import {type ArrChoice, useArrSources, useCan} from "@playarr/app-native";
+
+export {arrDay as day, arrWhen as when, episodeCode, useArrSources} from "@playarr/app-native";
 
 export type Source = "all" | ArrService;
 
 export const Loading = () => <ActivityIndicator className="py-16" color={colors.primary.DEFAULT}/>;
-
-export const episodeCode = (season?: number, episode?: number) =>
-    `S${String(season ?? 0).padStart(2, "0")}E${String(episode ?? 0).padStart(2, "0")}`;
-
-export function when(iso?: string | null): string {
-    if (!iso) return "";
-    const d = new Date(iso);
-    return Number.isNaN(d.getTime()) ? "" : d.toLocaleString(undefined, {month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit"});
-}
-
-export function day(iso?: string | null): string | undefined {
-    if (!iso) return undefined;
-    const d = new Date(iso);
-    return Number.isNaN(d.getTime()) ? undefined : d.toLocaleDateString(undefined, {year: "numeric", month: "short", day: "numeric"});
-}
-
-/** Which arrs are connected, as the web's Activity page works it out. */
-export function useArrSources() {
-    const {data: urls, isLoading} = useServiceUrls();
-    const sources = [urls?.sonarr_url && "sonarr", urls?.radarr_url && "radarr"].filter(Boolean) as ArrService[];
-    return {sources, isLoading, urls: {sonarr: urls?.sonarr_url || undefined, radarr: urls?.radarr_url || undefined} as Partial<Record<ArrService, string>>};
-}
 
 /** Shown when neither Sonarr nor Radarr is connected. */
 export function NoArr() {
@@ -103,7 +84,7 @@ export function Toggle({title, detail, value, onChange, danger, disabled}: {
     );
 }
 
-export type Choice = { key: string; label: string; detail?: string };
+export type Choice = ArrChoice;
 
 /**
  * A choice field like HeroUI's Select: shows the chosen value and opens its

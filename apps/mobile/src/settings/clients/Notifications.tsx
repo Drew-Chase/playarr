@@ -11,57 +11,19 @@ import {Button, Icon, Input, Sheet, toast} from "@playarr/ui-native";
 import {Empty} from "../../Page";
 import {ago} from "../../server/ui";
 import {
-    Choice, confirmRemove, Divided, Editor, errorText, Fields, Line, Loading, Note, NumberInput, Problem, randomId, Screen, SecretInput, Section,
+    MAIL_SECURITY, newNotifyTarget, NOTIFY_SERVICES, type NotifyField, notifyEventsSummary, notifyFieldSaved, type NotifyTextKey, notifyTargetComplete,
+    USUAL_EVENTS,
+} from "@playarr/app-native";
+import {
+    Choice, confirmRemove, Divided, Editor, errorText, Fields, Line, Loading, Note, NumberInput, Problem, Screen, SecretInput, Section,
 } from "./kit";
 
-type TextKey = "url" | "secret" | "recipient" | "username" | "sender";
-type TargetField = { key: TextKey; label: string; placeholder?: string; help?: string; optional?: boolean; secret?: boolean };
-
-/** What each service needs to know. */
-const SERVICES: Record<NotifyService, { name: string; icon: string; fields: TargetField[] }> = {
-    discord: {name: "Discord", icon: "mdi:message-text-outline", fields: [
-        {key: "url", label: "Webhook URL", placeholder: "https://discord.com/api/webhooks/…", secret: true, help: "In Discord: the channel's settings, Integrations, Webhooks."},
-    ]},
-    slack: {name: "Slack", icon: "mdi:slack", fields: [
-        {key: "url", label: "Webhook URL", placeholder: "https://hooks.slack.com/services/…", secret: true, help: "From an incoming webhook of a Slack app."},
-    ]},
-    telegram: {name: "Telegram", icon: "mdi:send-outline", fields: [
-        {key: "secret", label: "Bot token", secret: true, help: "From @BotFather."},
-        {key: "recipient", label: "Chat ID", placeholder: "-1001234567890", help: "Of a person, group or channel the bot can write to."},
-    ]},
-    ntfy: {name: "ntfy", icon: "mdi:bell-ring-outline", fields: [
-        {key: "recipient", label: "Topic", help: "On ntfy.sh anyone who knows the topic can read it, so pick one that is hard to guess."},
-        {key: "url", label: "Server", placeholder: "https://ntfy.sh", optional: true},
-        {key: "secret", label: "Access token", optional: true, secret: true},
-    ]},
-    gotify: {name: "Gotify", icon: "mdi:bell-badge-outline", fields: [
-        {key: "url", label: "Server", placeholder: "https://gotify.example.com"},
-        {key: "secret", label: "Application token", secret: true},
-    ]},
-    email: {name: "Email", icon: "mdi:email-outline", fields: [
-        {key: "url", label: "Mail server", placeholder: "smtp.example.com"},
-        {key: "username", label: "Username", optional: true},
-        {key: "secret", label: "Password", optional: true, secret: true},
-        {key: "sender", label: "From", placeholder: "Playarr <playarr@example.com>"},
-        {key: "recipient", label: "To", placeholder: "you@example.com, someone@example.com", help: "Recipients don't see each other."},
-    ]},
-    webhook: {name: "Webhook", icon: "mdi:webhook", fields: [
-        {key: "url", label: "URL", placeholder: "https://…", secret: true, help: "Gets a POST with JSON: event, title, message, level, timestamp and data."},
-        {key: "secret", label: "Authorization header", placeholder: "Bearer …", optional: true, secret: true},
-    ]},
-};
-
-const SECURITY: { value: NotificationTarget["security"]; label: string }[] = [
-    {value: "tls", label: "TLS (port 465)"}, {value: "starttls", label: "STARTTLS (port 587)"}, {value: "none", label: "None (port 25)"},
-];
-
-const newTarget = (service: NotifyService, events: string[]): NotificationTarget => ({
-    id: randomId(), name: SERVICES[service].name, enabled: true, service, events,
-    url: "", secret: "", recipient: "", username: "", sender: "", port: 0, security: "tls",
-});
-
-/** A useful start: what needs attention or was waited for. */
-const USUAL = ["request.created", "request.available", "download.failed", "service.down", "service.up", "host.alert", "update.available"];
+type TextKey = NotifyTextKey;
+type TargetField = NotifyField;
+const SERVICES = NOTIFY_SERVICES;
+const SECURITY = MAIL_SECURITY;
+const newTarget = newNotifyTarget;
+const USUAL = USUAL_EVENTS;
 
 const keyboardFor = (k: TextKey) => (k === "url" ? "url" as const : k === "recipient" || k === "sender" ? "email-address" as const : "default" as const);
 
@@ -112,8 +74,8 @@ function TargetEditor({initial, events, saving, onClose, onSave}: {
         onSuccess: () => toast.success("Sent. Check that it arrived"),
         onError: e => toast.error(`The test failed: ${errorText(e)}`),
     });
-    const saved = (f: TargetField) => !!(f.key === "url" ? f.secret && t.has_url : f.key === "secret" && t.has_secret && t.url === initial.url);
-    const complete = t.name.trim() !== "" && service.fields.every(f => f.optional || t[f.key].trim() !== "" || saved(f));
+    const saved = (f: TargetField) => notifyFieldSaved(t, initial, f);
+    const complete = notifyTargetComplete(t, initial);
     return (
         <Editor open title={service.name} onClose={onClose} saveLabel="Save" canSave={complete} saving={saving} onSave={() => onSave(t)}
                 footer={<Button variant="flat" icon="mdi:send-outline" isDisabled={!complete} isLoading={test.isPending} onPress={() => test.mutate()}>Send a test</Button>}>
@@ -165,12 +127,7 @@ export default function Notifications() {
     if (!data) return <Empty title="Can't read the notifications" text={error ? errorText(error) : undefined}/>;
     const {targets, events} = data;
     const put = (t: NotificationTarget) => save.mutate(targets.some(x => x.id === t.id) ? targets.map(x => (x.id === t.id ? t : x)) : [...targets, t]);
-    const summary = (t: NotificationTarget) => {
-        if (!t.events.length) return "No events chosen";
-        if (t.events.length === events.length) return "Every event";
-        const groups = [...new Set(events.filter(e => t.events.includes(e.key)).map(e => e.group))];
-        return `${t.events.length} ${t.events.length === 1 ? "event" : "events"}: ${groups.join(", ")}`;
-    };
+    const summary = (t: NotificationTarget) => notifyEventsSummary(t, events);
     return (
         <Screen refreshing={isRefetching} onRefresh={() => void refetch()}>
             <Section title="Targets" right={<Button size="sm" variant="light" color="primary" icon="mdi:plus" onPress={() => setPicking(true)}>Add</Button>}>

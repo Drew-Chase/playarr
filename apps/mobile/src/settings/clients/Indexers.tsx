@@ -5,23 +5,18 @@
 import {useState} from "react";
 import {Pressable, Text, View} from "react-native";
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
-import {type Indexer, type IndexerApp, type IndexerCaps, indexerApi, type IndexerSummary, NEWZNAB_CATEGORIES} from "@playarr/core";
+import {type Indexer, type IndexerApp, type IndexerCaps, indexerApi, type IndexerSummary} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Chip, Input, toast} from "@playarr/ui-native";
 import {Empty} from "../../Page";
-import {useSession} from "@playarr/app-native";
+import {clampWhole, NEWZNAB_CHOICES, newIndexer, useSession, validHttpUrl} from "@playarr/app-native";
 import {ago} from "../../server/ui";
 import {
-    ApiKey, confirmRemove, Divided, Editor, errorText, Fact, Fields, Line, Loading, Note, NumberInput, Pills, randomId, SaveBar, Screen,
+    ApiKey, confirmRemove, Divided, Editor, errorText, Fact, Fields, Line, Loading, Note, NumberInput, Pills, SaveBar, Screen,
     SecretInput, Section, Toggle,
 } from "./kit";
 
-const newIndexer = (): Indexer => ({
-    id: randomId(), name: "", url: "", api_path: "/api", api_key: "", categories: [], priority: 25, enabled: true,
-    enable_rss: true, enable_interactive: true, enable_automatic: true, api_limit: null, grab_limit: null, timeout_secs: 30,
-});
-
-const clamp = (v: number | null, min: number, max: number, fallback: number) => (v == null || !v ? fallback : Math.max(min, Math.min(max, Math.round(v))));
+const clamp = clampWhole;
 
 function IndexerEditor({indexer, onClose, onDone}: { indexer: Indexer; onClose: () => void; onDone: (i: Indexer) => void }) {
     const [ix, setIx] = useState(indexer);
@@ -37,8 +32,8 @@ function IndexerEditor({indexer, onClose, onDone}: { indexer: Indexer; onClose: 
     });
     const choices = caps
         ? caps.categories.map(c => ({value: c.id, label: c.name}))
-        : Object.entries(NEWZNAB_CATEGORIES).map(([id, name]) => ({value: Number(id), label: name}));
-    const valid = /^https?:\/\/\S+$/i.test(ix.url.trim()) && ix.name.trim() !== "";
+        : NEWZNAB_CHOICES;
+    const valid = validHttpUrl(ix.url) && ix.name.trim() !== "";
     return (
         <Editor open title={ix.name || "Newznab indexer"} onClose={onClose} canSave={valid} onSave={() => onDone(ix)}
                 footer={<Button variant="flat" icon="mdi:lan-connect" isLoading={test.isPending} isDisabled={!valid} onPress={() => test.mutate(ix)}>Test</Button>}>

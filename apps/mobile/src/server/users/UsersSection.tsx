@@ -6,28 +6,12 @@ import type {Permission, PlayarrUser, PlexShare, RolesResponse, ShareLibrary} fr
 import {colors} from "@playarr/theme";
 import {Button, Chip, Icon, Input, Sheet} from "@playarr/ui-native";
 import {Empty} from "../../Page";
-import {useRoles, useSetDefaultRole, useShares, useSyncUsers, useUpdateUser, useUser, useUsers} from "@playarr/app-native";
+import {
+    searchUsers, USER_KIND as KIND, userSeen as seen, useRoles, useSetDefaultRole, useShares, useSyncUsers, useUpdateUser, useUser, useUsers,
+} from "@playarr/app-native";
 import {Divided, Line, Section} from "../ui";
 import {Avatar, Body, GroupTitle, groups, Retry, Toggle} from "./kit";
 import {InviteSheet, PendingInvites, ShareSheet} from "./Sharing";
-
-const KIND: Record<PlayarrUser["kind"], { label: string; icon: string }> = {
-    owner: {label: "Owner", icon: "mdi:crown-outline"},
-    home: {label: "Plex Home", icon: "mdi:home-account"},
-    shared: {label: "Shared with", icon: "mdi:account-arrow-right-outline"},
-    guest: {label: "Guest account", icon: "mdi:account-question-outline"},
-};
-
-/** When someone was last here; the server's times for users are milliseconds. */
-function seen(ms?: number | null): string {
-    if (!ms) return "Never signed in";
-    const s = Math.max(0, (Date.now() - ms) / 1000);
-    if (s < 90) return "Active now";
-    if (s < 3600) return `${Math.round(s / 60)} min ago`;
-    if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-    if (s < 86400 * 30) return `${Math.round(s / 86400)} days ago`;
-    return new Date(ms).toLocaleDateString(undefined, {year: "numeric", month: "short", day: "numeric"});
-}
 
 /** A row of options of which one is picked, drawn as a list. */
 function Pick({options, value, onChange, disabled}: { options: { key: string; label: string; detail?: string }[]; value: string; onChange: (key: string) => void; disabled?: boolean }) {
@@ -194,10 +178,7 @@ export function UsersSection() {
     const [inviting, setInviting] = useState(false);
     const [pickingDefault, setPickingDefault] = useState(false);
     const list = users.data ?? [];
-    const shown = useMemo(() => {
-        const q = search.trim().toLowerCase();
-        return q ? list.filter(u => [u.title, u.username, u.email].some(v => v?.toLowerCase().includes(q))) : list;
-    }, [list, search]);
+    const shown = useMemo(() => searchUsers(list, search), [list, search]);
     if (roles.isLoading || users.isLoading) return <ActivityIndicator className="py-16" color={colors.primary.DEFAULT}/>;
     if (!roles.data) return <Retry title="Couldn't load roles" onRetry={() => void Promise.all([users.refetch(), roles.refetch()])}/>;
     const open = list.find(u => u.id === openId);

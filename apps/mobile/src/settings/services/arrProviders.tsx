@@ -7,31 +7,9 @@ import {Pressable, Text, View} from "react-native";
 import {type ArrProvider, type ArrService, serverSettingsApi as sapi} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Chip, Icon, Input, toast} from "@playarr/ui-native";
-import {arrField, Chips, fieldValue, HELP, type Tag, TagRow, tagName, toFieldValue, UNITS, useArr, useArrMutation} from "./arrKit";
-import {ask, Editor, EditorField, errorText, type Field, Group, humanize, inferField, Loading, Note, Problem, SettingRow, ToggleRow} from "./kit";
-
-/** Provider-level switches and numbers worth showing, beside the fields. */
-const PROVIDER_SKIP = /^(id|implementation|implementationName|configContract|infoLink|message|presets|fields|tags|protocol|supports.*|name|privacy)$/;
-
-function providerFields(p: ArrProvider): Field[] {
-    return Object.entries(p)
-        .filter(([k, v]) => !PROVIDER_SKIP.test(k) && (typeof v === "boolean" || typeof v === "number"))
-        .map(([k, v]) => inferField(k, v, {help: HELP[k], unit: UNITS[k]}));
-}
-
-/** Flags that say whether a provider is in use, per kind. */
-function enabledFlags(p: ArrProvider): string[] {
-    const on: string[] = [];
-    if (p.enable === true) on.push("Enabled");
-    if (p.enableRss === true) on.push("RSS");
-    if (p.enableAutomaticSearch === true) on.push("Automatic search");
-    if (p.enableInteractiveSearch === true) on.push("Interactive search");
-    if (p.enableAuto === true || p.enableAutomaticAdd === true) on.push("Adds automatically");
-    for (const [k, v] of Object.entries(p)) {
-        if (k.startsWith("on") && v === true && !k.startsWith("onHealth")) on.push(humanize(k.slice(2)));
-    }
-    return on.slice(0, 6);
-}
+import {enabledFlags, providerFields, providerFromKind, providerKinds, visibleProviderFields} from "@playarr/app-native";
+import {arrField, Chips, fieldValue, type Tag, TagRow, tagName, toFieldValue, useArr, useArrMutation} from "./arrKit";
+import {ask, Editor, EditorField, errorText, Group, Loading, Note, Problem, SettingRow, ToggleRow} from "./kit";
 
 function ProviderEditor({svc, kind, noun, initial, tags, onClose}: {
     svc: ArrService; kind: string; noun: string; initial: ArrProvider; tags: Tag[]; onClose: () => void;
@@ -45,10 +23,7 @@ function ProviderEditor({svc, kind, noun, initial, tags, onClose}: {
     const remove = useArrMutation(svc, () => sapi.arrDelete(svc, `${kind}/${initial.id}`), `${noun} deleted`);
     const setField = (name: string, value: unknown) =>
         setP(cur => ({...cur, fields: cur.fields.map(f => (f.name === name ? {...f, value} : f))}));
-    const visible = p.fields
-        .filter(f => f.hidden !== "hidden" && !(f.hidden === "hiddenIfNotSet" && (f.value == null || f.value === "")))
-        .filter(f => advanced || !f.advanced)
-        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    const visible = visibleProviderFields(p, advanced);
     const hasAdvanced = p.fields.some(f => f.advanced && f.hidden !== "hidden");
 
     const test = async () => {
@@ -95,10 +70,7 @@ function ProviderEditor({svc, kind, noun, initial, tags, onClose}: {
 
 function SchemaPicker({schema, noun, onPick, onClose}: { schema: ArrProvider[]; noun: string; onPick: (p: ArrProvider) => void; onClose: () => void }) {
     const [filter, setFilter] = useState("");
-    const f = filter.toLowerCase();
-    const list = schema
-        .flatMap(s => [s, ...(s.presets ?? []).map(pr => ({...s, ...pr, fields: pr.fields ?? s.fields}))])
-        .filter(s => (s.implementationName ?? s.implementation).toLowerCase().includes(f) || s.name?.toLowerCase().includes(f));
+    const list = providerKinds(schema, filter);
     return (
         <Editor isOpen onClose={onClose} title={`Add ${noun.toLowerCase()}`}>
             <EditorField><Input placeholder="Filter" value={filter} onChangeText={setFilter} autoCapitalize="none"/></EditorField>
@@ -107,7 +79,7 @@ function SchemaPicker({schema, noun, onPick, onClose}: { schema: ArrProvider[]; 
                     const named = !!s.name && s.name !== s.implementationName;
                     return (
                         <Pressable key={`${s.implementation}-${s.name}-${i}`} accessibilityRole="button" className="flex-row items-center gap-3 px-4 py-3"
-                                   onPress={() => onPick({...s, id: undefined, name: s.name && s.name !== s.implementation ? s.name : (s.implementationName ?? s.implementation)})}>
+                                   onPress={() => onPick(providerFromKind(s))}>
                             <View className="flex-1 gap-0.5">
                                 <Text className="text-foreground text-sm font-medium">{named ? s.name : (s.implementationName ?? s.implementation)}</Text>
                                 {named ? <Text className="text-default-500 text-xs">{s.implementationName}</Text> : null}

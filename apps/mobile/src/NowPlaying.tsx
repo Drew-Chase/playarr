@@ -8,26 +8,11 @@ import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {plexApi, type PlexNowPlaying, type PlexStreamInfo} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Chip, Icon, toast} from "@playarr/ui-native";
-import {art, useCan} from "@playarr/app-native";
+import {art, kbpsLabel, STOP_STREAM_MESSAGE, STREAM_DECISION, streamTimeLeft, useCan} from "@playarr/app-native";
 import {Empty} from "./Page";
 
-const DECISION: Record<string, { label: string; icon: string; color: string }> = {
-    directplay: {label: "Direct Play", icon: "mdi:play-circle-outline", color: colors.success.DEFAULT},
-    copy: {label: "Direct Stream", icon: "mdi:swap-horizontal", color: colors.primary.DEFAULT},
-    transcode: {label: "Transcode", icon: "mdi:cog-transfer-outline", color: colors.warning.DEFAULT},
-    burn: {label: "Burn in", icon: "mdi:fire", color: colors.warning.DEFAULT},
-};
-
-const mbps = (kbps?: number | null) => kbps ? `${(kbps / 1000).toFixed(kbps >= 10_000 ? 0 : 1)} Mbps` : null;
-
-function minutesLeft(s: PlexNowPlaying): string {
-    const left = Math.max(0, Math.round((s.duration - s.viewOffset) / 60_000));
-    if (left >= 60) return `${Math.floor(left / 60)} h ${left % 60} min left`;
-    return `${left} min left`;
-}
-
 function Stream({label, info}: { label: string; info: PlexStreamInfo }) {
-    const d = DECISION[info.decision] ?? DECISION.directplay;
+    const d = STREAM_DECISION[info.decision] ?? STREAM_DECISION.directplay;
     return (
         <View className="flex-row gap-3">
             <Text className="text-default-500 text-sm w-24">{label}</Text>
@@ -47,7 +32,7 @@ function SessionCard({s}: { s: PlexNowPlaying }) {
     const can = useCan();
     const qc = useQueryClient();
     const stop = useMutation({
-        mutationFn: () => plexApi.terminateSession(s.sessionId!, "The server's owner stopped this stream."),
+        mutationFn: () => plexApi.terminateSession(s.sessionId!, STOP_STREAM_MESSAGE),
         onSuccess: () => {
             void qc.invalidateQueries({queryKey: ["plex", "sessions"]});
             toast.success(`Stopped ${s.user}'s stream`);
@@ -81,7 +66,7 @@ function SessionCard({s}: { s: PlexNowPlaying }) {
                     <Text className="text-default-500 text-sm">
                         {episode ? `S${s.parentIndex ?? 0} · E${s.index ?? 0}` : s.year ? String(s.year) : ""}
                     </Text>
-                    <Text className="text-default-500 text-sm">{minutesLeft(s)}</Text>
+                    <Text className="text-default-500 text-sm">{streamTimeLeft(s)}</Text>
                 </View>
                 {can("streams.terminate") && s.sessionId ? (
                     <Button variant="light" pill icon="mdi:stop-circle-outline" accessibilityLabel={`Stop ${s.user}'s stream`}
@@ -113,7 +98,7 @@ function SessionCard({s}: { s: PlexNowPlaying }) {
                 <View className="flex-1">
                     <Text className="text-foreground text-sm" numberOfLines={1}>{s.user}</Text>
                     <Text className="text-default-500 text-xs" numberOfLines={1}>
-                        {[s.player, remote ? "Remote" : "Local", mbps(s.bandwidthKbps)].filter(Boolean).join(" · ")}
+                        {[s.player, remote ? "Remote" : "Local", kbpsLabel(s.bandwidthKbps)].filter(Boolean).join(" · ")}
                     </Text>
                 </View>
                 {d.secure ? <Icon icon="mdi:lock" size={16} color={colors.default[500]}/> : null}

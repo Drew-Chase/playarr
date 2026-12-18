@@ -8,26 +8,12 @@ import {Button, Icon, Input, Sheet, Tabs} from "@playarr/ui-native";
 import {Divided, Line, Section} from "../ui";
 import {Body, Check, Choices, Toggle} from "./kit";
 import {confirm} from "./confirm";
-import {useCancelInvite, useInviteUser, useStopSharing, useUpdateShare} from "@playarr/app-native";
+import {
+    EMPTY_RESTRICTION as EMPTY, RATING_SCALES, ratingLimit, ratingNote, ratingOptions, splitLabels, useCancelInvite, useInviteUser, useStopSharing,
+    useUpdateShare, withRatingLimit,
+} from "@playarr/app-native";
 
 const LIBRARY_ICON: Record<string, string> = {movie: "mdi:movie-outline", show: "mdi:television"};
-
-/** US content ratings from youngest to oldest; a limit allows everything up to it. */
-const RATING_SCALES = {
-    movies: ["G", "PG", "PG-13", "R", "NC-17"],
-    television: ["TV-Y", "TV-Y7", "TV-G", "TV-PG", "TV-14", "TV-MA"],
-} as const;
-
-const EMPTY: ShareRestriction = {allowedLabels: [], excludedLabels: [], allowedRatings: [], excludedRatings: []};
-
-/** The highest rating an allowed list stops at, "" for none, or null when it isn't one of the scale's prefixes. */
-function ratingLimit(allowed: string[], scale: readonly string[]): string | null {
-    if (allowed.length === 0) return "";
-    const top = scale[allowed.length - 1];
-    return allowed.every((r, i) => r === scale[i]) ? top : null;
-}
-
-const splitLabels = (text: string) => [...new Set(text.split(",").map(t => t.trim()).filter(Boolean))];
 
 function LibraryPicker({libraries, value, onChange}: { libraries: ShareLibrary[]; value: number[]; onChange: (ids: number[]) => void }) {
     return (
@@ -49,11 +35,7 @@ function RestrictionFields({title, icon, scale, value, onChange, labels}: {
     labels: { allow: string; exclude: string; set: (allow: string, exclude: string) => void };
 }) {
     const limit = ratingLimit(value.allowedRatings, scale);
-    const options = [
-        {key: "", label: "No limit"},
-        ...scale.map((r, i) => ({key: r, label: i === 0 ? `${r} only` : `${r} and below`})),
-        ...(limit === null ? [{key: "custom", label: `Only ${value.allowedRatings.join(", ")}`}] : []),
-    ];
+    const options = ratingOptions(value, scale);
     return (
         <View className="gap-3">
             <View className="flex-row items-center gap-2">
@@ -63,10 +45,9 @@ function RestrictionFields({title, icon, scale, value, onChange, labels}: {
             <View className="gap-1.5">
                 <Text className="text-default-600 text-xs font-medium">Highest rating allowed</Text>
                 <Choices options={options} value={limit ?? "custom"}
-                         onChange={key => key !== "custom" && onChange({...value, allowedRatings: key ? scale.slice(0, scale.indexOf(key) + 1) : []})}/>
+                         onChange={key => key !== "custom" && onChange(withRatingLimit(value, key, scale))}/>
                 <Text className="text-default-500 text-xs">
-                    {value.excludedRatings.length ? `Never ${value.excludedRatings.join(", ")}, as set in Plex`
-                        : limit ? "Titles without a rating are hidden." : "Titles without a rating are hidden once there is a limit"}
+                    {ratingNote(value, scale)}
                 </Text>
             </View>
             <Input label="Only titles labeled" placeholder="Any label" value={labels.allow} autoCapitalize="none"

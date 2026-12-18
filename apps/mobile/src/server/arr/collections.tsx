@@ -5,39 +5,15 @@
 import {useMemo, useState} from "react";
 import {FlatList, Image, Pressable, ScrollView, Switch, Text, useWindowDimensions, View} from "react-native";
 import {router} from "expo-router";
-import {type RadarrCollection, type RadarrCollectionChange, type RadarrCollectionMovie, useRadarrProfiles, useRadarrRootFolders} from "@playarr/core";
+import {type RadarrCollection, type RadarrCollectionChange, useRadarrProfiles, useRadarrRootFolders} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Chip, Icon, Tabs} from "@playarr/ui-native";
 import {Empty} from "../../Page";
-import {type Choice, Choose, Loading, ScrollSheet, SearchField, Toggle} from "./common";
-import {errText, useRadarrCollections, useRefreshCollections, useSearchCollection, useUpdateCollection} from "@playarr/app-native";
-
-type Filter = "all" | "monitored" | "incomplete";
-const AVAILABILITY: Choice[] = [{key: "announced", label: "Announced"}, {key: "inCinemas", label: "In cinemas"}, {key: "released", label: "Released"}];
-
-type State = "downloaded" | "missing" | "absent" | "excluded";
-const STATE: Record<State, { label: string; color: "success" | "warning" | "default" | "danger"; icon: string }> = {
-    downloaded: {label: "Downloaded", color: "success", icon: "mdi:check-circle"},
-    missing: {label: "No file", color: "warning", icon: "mdi:file-question-outline"},
-    absent: {label: "Not added", color: "default", icon: "mdi:plus-circle-outline"},
-    excluded: {label: "Excluded", color: "danger", icon: "mdi:cancel"},
-};
-
-function state(m: RadarrCollectionMovie): State {
-    if (m.movieId != null) return m.hasFile ? "downloaded" : "missing";
-    return m.isExcluded ? "excluded" : "absent";
-}
-
-function counts(c: RadarrCollection) {
-    let have = 0, searchable = 0, absent = 0;
-    for (const m of c.movies) {
-        const s = state(m);
-        if (s === "downloaded") have++;
-        else if (s === "missing" && m.monitored) searchable++;
-        else if (s === "absent") absent++;
-    }
-    return {have, searchable, absent, total: c.movies.length};
-}
+import {Choose, Loading, ScrollSheet, SearchField, Toggle} from "./common";
+import {
+    COLLECTION_MOVIE_STATE as STATE, type CollectionFilter as Filter, collectionCounts as counts, collectionMovieState as state, errText,
+    filterCollections, MIN_AVAILABILITY as AVAILABILITY, useRadarrCollections, useRefreshCollections, useSearchCollection, useUpdateCollection,
+} from "@playarr/app-native";
 
 const COLUMNS = 3;
 
@@ -49,13 +25,7 @@ export function RadarrCollections() {
     const [filter, setFilter] = useState<Filter>("all");
     const [term, setTerm] = useState("");
     const [open, setOpen] = useState<number | null>(null);
-    const shown = useMemo(() => {
-        const t = term.trim().toLowerCase();
-        return (data ?? [])
-            .filter(c => !t || c.title.toLowerCase().includes(t) || c.movies.some(m => m.title.toLowerCase().includes(t)))
-            .filter(c => filter === "all" || (filter === "monitored" ? c.monitored : counts(c).have < c.movies.length))
-            .sort((a, b) => a.title.localeCompare(b.title));
-    }, [data, term, filter]);
+    const shown = useMemo(() => filterCollections(data, term, filter), [data, term, filter]);
     const opened = data?.find(c => c.id === open);
     const tile = (width - 32 - 12 * (COLUMNS - 1)) / COLUMNS;
 

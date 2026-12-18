@@ -3,53 +3,23 @@
 // category, quality, language and size, a sort, and sending a result to
 // Playarr's downloader, Sonarr or Radarr. The item menu opens it prefilled
 // through the route's parameters (./link.ts), IDs first, as on the web.
-import {useMemo, useState} from "react";
+import {useState} from "react";
 import {Alert, FlatList, Linking, Pressable, ScrollView, Text, View} from "react-native";
 import {useLocalSearchParams} from "expo-router";
 import {useMutation, useQuery} from "@tanstack/react-query";
 import {
-    categoryLabel, type GrabTarget, indexerApi, type IndexerOutcome, parseReleaseName, type SearchKind, type SearchQuery, type SearchResult,
+    categoryLabel, type GrabTarget, indexerApi, type IndexerOutcome, type SearchKind, type SearchQuery, type SearchResult,
     usenetApi,
 } from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Chip, Icon, Input, Tabs, toast} from "@playarr/ui-native";
-import {errorText, formatBytes, type Option, useCan} from "@playarr/app-native";
+import {
+    arrFor, defaultGrabCategory, errorText, formatBytes, GRAB_TARGET_NAME, indexerParamsKey, indexerQueryFromParams, type IndexerResultRow, type Option,
+    RESULT_SIZES, RESULT_SORTS, type ResultSort, useCan, useIndexerResults,
+} from "@playarr/app-native";
 import {Empty} from "../../Page";
 import {ago} from "../ui";
 import {Loading, OptionsSheet} from "./shared";
-
-const LANGUAGES: [RegExp, string][] = [
-    [/\bmulti\b/i, "Multi"], [/\b(german|deutsch)\b/i, "German"], [/\b(french|vff|vfq|truefrench)\b/i, "French"],
-    [/\b(spanish|espanol|castellano)\b/i, "Spanish"], [/\b(ita|italian)\b/i, "Italian"], [/\bdutch\b/i, "Dutch"],
-    [/\b(nordic|swedish|danish|norwegian|finnish)\b/i, "Nordic"], [/\b(russian|rus)\b/i, "Russian"], [/\b(japanese|jpn)\b/i, "Japanese"],
-    [/\b(korean|kor)\b/i, "Korean"], [/\b(hindi)\b/i, "Hindi"], [/\b(polish|pl)\b/i, "Polish"],
-];
-
-function languageOf(title: string): string {
-    const spaced = title.replace(/[._]+/g, " ");
-    return LANGUAGES.find(([re]) => re.test(spaced))?.[1] ?? "English";
-}
-
-type Row = SearchResult & { parsed: ReturnType<typeof parseReleaseName>; language: string; quality: string };
-type Sort = "age" | "size" | "grabs" | "title";
-
-const SIZES: { key: string; label: string; test: (b: number) => boolean }[] = [
-    {key: "any", label: "Any size", test: () => true},
-    {key: "s", label: "Under 1 GB", test: b => b < 1e9},
-    {key: "m", label: "1 to 5 GB", test: b => b >= 1e9 && b < 5e9},
-    {key: "l", label: "5 to 20 GB", test: b => b >= 5e9 && b < 20e9},
-    {key: "xl", label: "20 GB and up", test: b => b >= 20e9},
-];
-const SORTS: Option<Sort>[] = [{key: "age", label: "Newest"}, {key: "size", label: "Largest"}, {key: "grabs", label: "Most grabbed"}, {key: "title", label: "Title"}];
-
-/** Where a result goes by default: TV to Sonarr, movies to Radarr. */
-function arrFor(r: SearchResult): GrabTarget | null {
-    if (r.categories.some(c => c >= 5000 && c < 6000)) return "sonarr";
-    if (r.categories.some(c => c >= 2000 && c < 3000)) return "radarr";
-    return null;
-}
-
-const TARGET_NAME: Record<GrabTarget, string> = {playarr: "Playarr's downloader", sonarr: "Sonarr", radarr: "Radarr"};
 
 /** A filter as a chip; tapping it opens its choices. */
 function FilterChip({label, value, options, onChange}: { label: string; value: string; options: Option[]; onChange: (k: string) => void }) {
@@ -100,10 +70,9 @@ function Grab({r, downloader}: { r: SearchResult; downloader: boolean }) {
     const arr = can("arr.manage");
     const suggested = arrFor(r);
     const primary: GrabTarget | null = downloader ? "playarr" : arr ? suggested : null;
-    const defaultCat = suggested === "sonarr" ? "tv" : suggested === "radarr" ? "movies" : undefined;
     const send = (target: GrabTarget, category?: string) => {
-        const cat = target === "playarr" ? category ?? (categories?.some(c => c.name === defaultCat) ? defaultCat : undefined) : undefined;
-        Alert.alert(`Send to ${TARGET_NAME[target]}?`, `${r.title}${cat ? `\n\nCategory: ${cat}` : ""}`, [
+        const cat = target === "playarr" ? category ?? defaultGrabCategory(r, categories) : undefined;
+        Alert.alert(`Send to ${GRAB_TARGET_NAME[target]}?`, `${r.title}${cat ? `\n\nCategory: ${cat}` : ""}`, [
             {text: "Cancel", style: "cancel"},
             {text: "Send", onPress: () => grab.mutate({target, category: cat})},
         ]);
@@ -127,7 +96,7 @@ function Grab({r, downloader}: { r: SearchResult; downloader: boolean }) {
     );
 }
 
-function ResultRow({r, canGrab, downloader}: { r: Row; canGrab: boolean; downloader: boolean }) {
+function ResultRow({r, canGrab, downloader}: { r: IndexerResultRow; canGrab: boolean; downloader: boolean }) {
     const tags = [r.parsed.episode ?? r.parsed.year, r.parsed.quality, r.parsed.source, r.language !== "English" ? r.language : null, r.parsed.group].filter(Boolean);
     return (
         <View className="px-4 py-3 gap-1.5 border-t border-divider">
@@ -157,25 +126,18 @@ function ResultRow({r, canGrab, downloader}: { r: Row; canGrab: boolean; downloa
     );
 }
 
-const str = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) || undefined;
-const num = (v: string | string[] | undefined) => (str(v) ? Number(str(v)) : undefined);
-
 export function IndexerSearch() {
     const can = useCan();
     const params = useLocalSearchParams<Record<string, string>>();
-    const fromParams = (): SearchQuery | null => {
-        const q: SearchQuery = {
-            q: str(params.q), kind: str(params.kind) as SearchKind | undefined, imdbid: str(params.imdbid),
-            tvdbid: num(params.tvdbid), tmdbid: num(params.tmdbid), season: num(params.season), ep: num(params.ep),
-        };
-        return q.q || q.imdbid || q.tvdbid || q.tmdbid ? q : null;
-    };
+    const fromParams = () => indexerQueryFromParams(params);
     const [query, setQuery] = useState<SearchQuery | null>(fromParams);
-    const [text, setText] = useState(str(params.q) ?? "");
-    const [kind, setKind] = useState<SearchKind>((str(params.kind) as SearchKind) || "search");
+    // expo-router hands back a string[] for a repeated parameter: take the first, as indexerQueryFromParams does
+    const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) || undefined;
+    const [text, setText] = useState(() => first(params.q) ?? "");
+    const [kind, setKind] = useState<SearchKind>(() => (first(params.kind) as SearchKind | undefined) || "search");
     // A link that lands on this screen while it is open (a deep link, the item
     // menu) brings new parameters: search for them, as the web follows its URL.
-    const paramKey = ["q", "kind", "imdbid", "tvdbid", "tmdbid", "season", "ep"].map(k => str(params[k]) ?? "").join("|");
+    const paramKey = indexerParamsKey(params);
     const [seenKey, setSeenKey] = useState(paramKey);
     if (seenKey !== paramKey) {
         setSeenKey(paramKey);
@@ -199,34 +161,9 @@ export function IndexerSearch() {
     const [language, setLanguage] = useState("any");
     const [size, setSize] = useState("any");
     const [category, setCategory] = useState("any");
-    const [sort, setSort] = useState<Sort>("age");
+    const [sort, setSort] = useState<ResultSort>("age");
 
-    const rows: Row[] = useMemo(() => (data?.results ?? []).map(r => {
-        const parsed = parseReleaseName(r.title);
-        return {...r, parsed, language: languageOf(r.title), quality: parsed.quality ?? "Other"};
-    }), [data]);
-    const facets = useMemo(() => ({
-        indexers: [...new Set(rows.map(r => r.indexer))],
-        qualities: [...new Set(rows.map(r => r.quality))],
-        languages: [...new Set(rows.map(r => r.language))].sort(),
-        categories: [...new Set(rows.flatMap(r => r.categories.map(c => Math.floor(c / 1000) * 1000)))],
-    }), [rows]);
-    const shown = useMemo(() => {
-        const sizeTest = SIZES.find(s => s.key === size)!.test;
-        const list = rows.filter(r =>
-            (indexer === "all" || r.indexer === indexer || r.also_on.includes(indexer))
-            && (quality === "any" || r.quality === quality)
-            && (language === "any" || r.language === language)
-            && (category === "any" || r.categories.some(c => Math.floor(c / 1000) * 1000 === Number(category)))
-            && sizeTest(r.size));
-        const by: Record<Sort, (a: Row, b: Row) => number> = {
-            age: (a, b) => (b.published ?? 0) - (a.published ?? 0),
-            size: (a, b) => b.size - a.size,
-            grabs: (a, b) => (b.grabs ?? -1) - (a.grabs ?? -1),
-            title: (a, b) => a.title.localeCompare(b.title),
-        };
-        return [...list].sort(by[sort]);
-    }, [rows, indexer, quality, language, category, size, sort]);
+    const {rows, facets, shown} = useIndexerResults(data, {indexer, quality, language, size, category, sort});
 
     const submit = () => {
         if (!text.trim()) return;
@@ -272,8 +209,8 @@ export function IndexerSearch() {
                                     options={[{key: "any", label: "Any quality"}, ...facets.qualities.map(q => ({key: q, label: q}))]}/>
                         <FilterChip label="Language" value={language} onChange={setLanguage}
                                     options={[{key: "any", label: "Any language"}, ...facets.languages.map(l => ({key: l, label: l}))]}/>
-                        <FilterChip label="Size" value={size} onChange={setSize} options={SIZES}/>
-                        <FilterChip label="Sort" value={sort} onChange={k => setSort(k as Sort)} options={SORTS}/>
+                        <FilterChip label="Size" value={size} onChange={setSize} options={RESULT_SIZES}/>
+                        <FilterChip label="Sort" value={sort} onChange={k => setSort(k as ResultSort)} options={RESULT_SORTS}/>
                     </ScrollView>
                     <Text className="text-default-500 text-xs px-4">{`${shown.length} of ${rows.length}`}</Text>
                 </>

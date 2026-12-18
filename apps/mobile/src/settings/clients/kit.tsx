@@ -11,18 +11,13 @@ import {useMutation} from "@tanstack/react-query";
 import {colors} from "@playarr/theme";
 import {Button, Icon, Input, type InputProps, Sheet, toast, Toaster} from "@playarr/ui-native";
 import {Line} from "../../server/ui";
+import type {ClientOption as Option} from "@playarr/app-native";
 
 export {Divided, Line, Section} from "../../server/ui";
+// Ids, the edit buffer and choices have no UI: they are in @playarr/app-native (clientSettings.ts), shared with the TV.
+export {randomId, useEditBuffer as useDraft} from "@playarr/app-native";
 
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-/** A new id for an item the server keeps by id (crypto.randomUUID isn't on every phone). */
-export function randomId(): string {
-    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, ch => {
-        const r = Math.random() * 16 | 0;
-        return (ch === "x" ? r : (r & 0x3) | 0x8).toString(16);
-    });
-}
 
 export const Loading = () => <ActivityIndicator className="py-16" color={colors.primary.DEFAULT}/>;
 
@@ -72,19 +67,6 @@ export function SaveBar({dirty, saving, onSave, onReset, label = "Save changes"}
     );
 }
 
-/** Edits of a saved object, kept apart from it until saved or thrown away. */
-export function useDraft<T extends object>(source: T | undefined) {
-    const [draft, setDraft] = useState<T | null>(null);
-    const value = draft ?? source;
-    return {
-        draft: value,
-        dirty: draft !== null,
-        set: <K extends keyof T>(k: K, v: T[K]) => setDraft(d => ({...(d ?? source as T), [k]: v})),
-        replace: (next: T) => setDraft(next),
-        reset: () => setDraft(null),
-    };
-}
-
 /** A row with a switch, like HeroUI's Switch in a settings list. */
 export function Toggle({title, detail, value, onChange, disabled}: {
     title: string; detail?: string | null; value: boolean; onChange: (v: boolean) => void; disabled?: boolean;
@@ -127,7 +109,7 @@ export function NumberInput({value, onChange, optional, unit, label, ...props}: 
     );
 }
 
-export interface Option<T extends string> { value: T; label: string }
+export type {Option};
 
 /** A row showing the chosen option; tapping it opens a list to pick another. */
 export function Choice<T extends string>({title, detail, value, options, onChange}: {

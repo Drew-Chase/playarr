@@ -6,26 +6,19 @@
 import {useMemo, useState} from "react";
 import {Alert, FlatList, Pressable, Switch, Text, View} from "react-native";
 import {
-    ARR_NAME, type ArrService, type ArrTag, type BulkEdit, type RadarrMovie, type SonarrSeason, type SonarrSeries, useRadarrMovies, useRadarrProfiles,
+    ARR_NAME, type ArrService, type ArrTag, type BulkEdit, type SonarrSeason, type SonarrSeries, useRadarrMovies, useRadarrProfiles,
     useRadarrRootFolders, useSonarrProfiles, useSonarrRootFolders, useSonarrSeries,
 } from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Icon, Tabs} from "@playarr/ui-native";
-import {errText, formatBytes, useArrBulk, useArrTags, useSeasonPass} from "@playarr/app-native";
+import {
+    type ArrMedia as Media, arrSizeOf as sizeOf, EDITOR_SORTS as SORTS, editorRows, type EditorSort as SortKey, errText, formatBytes,
+    MIN_AVAILABILITY as AVAILABILITY, SEASON_PASS_MONITOR as MONITOR, SERIES_TYPES as TYPES, titleCount as titles, useArrBulk, useArrTags, useSeasonPass,
+} from "@playarr/app-native";
 import {Empty} from "../../Page";
 import {Check, type Choice, Choose, ChooseMany, Loading, ScrollSheet, SearchField, SelectionBar, Toggle} from "./common";
 
-type Media = SonarrSeries | RadarrMovie;
-type SortKey = "title" | "quality" | "root" | "size";
-
-const sizeOf = (m: Media) => ("seasons" in m ? m.statistics?.sizeOnDisk : m.sizeOnDisk) ?? 0;
-const TYPES: Choice[] = [{key: "standard", label: "Standard"}, {key: "daily", label: "Daily"}, {key: "anime", label: "Anime"}];
-const AVAILABILITY: Choice[] = [{key: "announced", label: "Announced"}, {key: "inCinemas", label: "In cinemas"}, {key: "released", label: "Released"}];
 const YES_NO = (yes: string, no: string): Choice[] => [{key: "true", label: yes}, {key: "false", label: no}];
-const titles = (n: number) => `${n} ${n === 1 ? "title" : "titles"}`;
-const SORTS: Choice[] = [
-    {key: "title", label: "Title"}, {key: "quality", label: "Quality profile"}, {key: "root", label: "Folder"}, {key: "size", label: "Size, largest first"},
-];
 const keep = (choices: Choice[], label = "No change"): Choice[] => [{key: "", label}, ...choices];
 
 /** What to change on the selected titles; untouched fields stay as each title has them. */
@@ -156,22 +149,8 @@ function MassEditor({svc}: { svc: ArrService }) {
     const [dialog, setDialog] = useState<"edit" | "delete" | "filter" | null>(null);
 
     const profileName = (id: number) => profiles.find(p => p.key === String(id))?.label ?? "–";
-    const rows = useMemo(() => {
-        const q = search.trim().toLowerCase();
-        const name = new Map(profiles.map(p => [p.key, p.label]));
-        const by: Record<SortKey, (a: Media, b: Media) => number> = {
-            title: () => 0,
-            quality: (a, b) => (name.get(String(a.qualityProfileId)) ?? "").localeCompare(name.get(String(b.qualityProfileId)) ?? ""),
-            root: (a, b) => a.path.localeCompare(b.path),
-            size: (a, b) => sizeOf(b) - sizeOf(a),
-        };
-        return (data ?? [])
-            .filter(m => (!q || m.title.toLowerCase().includes(q))
-                && (!filter.monitored || String(m.monitored) === filter.monitored)
-                && (!filter.quality || String(m.qualityProfileId) === filter.quality)
-                && (!filter.tag || (filter.tag === "none" ? !m.tags?.length : m.tags?.includes(Number(filter.tag)))))
-            .sort((a, b) => by[sort](a, b) || a.title.localeCompare(b.title, undefined, {numeric: true}));
-    }, [data, search, filter, sort, profiles]);
+    const rows = useMemo(() => editorRows(data, search, filter, sort, new Map(profiles.map(p => [p.key, p.label]))),
+        [data, search, filter, sort, profiles]);
 
     if (list.isLoading) return <Loading/>;
     if (list.isError || !data) return <Empty title={`${ARR_NAME[svc]} doesn't answer`} text={list.error ? errText(list.error) : undefined}/>;
@@ -251,12 +230,6 @@ function MassEditor({svc}: { svc: ArrService }) {
 }
 
 /* Season pass ───────────────────────────────────────────────────────────── */
-
-const MONITOR: Choice[] = [
-    ["all", "All episodes"], ["future", "Future episodes"], ["missing", "Missing episodes"], ["existing", "Existing episodes"],
-    ["recent", "Recent episodes"], ["pilot", "Only the pilot"], ["firstSeason", "First season"], ["lastSeason", "Last season"],
-    ["monitorSpecials", "Add specials"], ["unmonitorSpecials", "Leave out specials"], ["none", "Nothing"],
-].map(([key, label]) => ({key, label}));
 
 function SeasonChip({season, title, disabled, onPress}: { season: SonarrSeason; title: string; disabled: boolean; onPress: () => void }) {
     const name = season.seasonNumber === 0 ? "Specials" : `Season ${season.seasonNumber}`;

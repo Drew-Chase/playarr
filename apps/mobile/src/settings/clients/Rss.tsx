@@ -5,39 +5,24 @@ import {useState} from "react";
 import {Pressable, Switch, Text, View} from "react-native";
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {
-    indexerApi, NEWZNAB_CATEGORIES, PRIORITIES, type RssConfig, rssApi, type RssHandled, type RssOverview, type RssRule, type UsenetPriority, usenetApi,
+    indexerApi, PRIORITIES, type RssConfig, rssApi, type RssHandled, type RssOverview, type RssRule, type UsenetPriority, usenetApi,
 } from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Chip, Input, toast} from "@playarr/ui-native";
-import {formatBytes, useCan} from "@playarr/app-native";
+import {
+    describeRssRule, formatBytes, NEWZNAB_CHOICES, newRssRule, RSS_INTERVALS, RSS_OUTCOMES, rssRuleComplete, useCan,
+} from "@playarr/app-native";
 import {Empty} from "../../Page";
 import {ago} from "../../server/ui";
 import {
-    Choice, confirmRemove, Divided, Editor, errorText, Fields, Line, Loading, Note, NumberInput, type Option, Pills, Problem, randomId, Screen, Section,
+    Choice, confirmRemove, Divided, Editor, errorText, Fields, Line, Loading, Note, NumberInput, type Option, Pills, Problem, Screen, Section,
     Toggle,
 } from "./kit";
 
-const newRule = (): RssRule => ({
-    id: randomId(), name: "", enabled: true, indexers: [], categories: [], must_match: "", must_not_match: "",
-    min_size_mb: null, max_size_mb: null, once: true, category: "", priority: null, paused: false,
-});
-
-const INTERVALS: Option<string>[] = [[15, "Every 15 minutes"], [30, "Every 30 minutes"], [60, "Every hour"], [180, "Every 3 hours"], [720, "Twice a day"]]
-    .map(([value, label]) => ({value: String(value), label: String(label)}));
-const CATEGORY_CHOICES = Object.entries(NEWZNAB_CATEGORIES).map(([id, name]) => ({value: Number(id), label: name}));
-
-const mb = (n: number) => formatBytes(n * 1024 * 1024);
-
-/** "TV, Movies · matches … · 1 GB to 4 GB", to tell rules apart at a glance. */
-function describe(rule: RssRule): string {
-    return [
-        rule.categories.map(c => NEWZNAB_CATEGORIES[c] ?? c).join(", ") || "Any category",
-        rule.must_match && `matches ${rule.must_match}`,
-        rule.must_not_match && `not ${rule.must_not_match}`,
-        rule.min_size_mb != null && rule.max_size_mb != null ? `${mb(rule.min_size_mb)} to ${mb(rule.max_size_mb)}`
-            : rule.min_size_mb != null ? `from ${mb(rule.min_size_mb)}` : rule.max_size_mb != null && `up to ${mb(rule.max_size_mb)}`,
-    ].filter(Boolean).join(" · ");
-}
+const newRule = newRssRule;
+const INTERVALS = RSS_INTERVALS;
+const CATEGORY_CHOICES = NEWZNAB_CHOICES;
+const describe = describeRssRule;
 
 function Preview({rule}: { rule: RssRule }) {
     const preview = useMutation({mutationFn: () => rssApi.preview(rule)});
@@ -71,7 +56,7 @@ function RuleEditor({initial, saving, onClose, onSave}: { initial: RssRule; savi
     const {data: categories = []} = useQuery({queryKey: ["usenet", "categories"], queryFn: usenetApi.categories, staleTime: 60_000});
     const set = <K extends keyof RssRule>(k: K, v: RssRule[K]) => setRule(r => ({...r, [k]: v}));
     const feeds = indexers.filter(i => i.enabled && i.enable_rss);
-    const complete = rule.name.trim() !== "" && (rule.must_match.trim() !== "" || rule.categories.length > 0);
+    const complete = rssRuleComplete(rule);
     const catOptions: Option<string>[] = [{value: "*", label: "Default category"},
         ...categories.filter(c => c.name !== "*").map(c => ({value: c.name, label: c.name}))];
     const prioOptions: Option<string>[] = [{value: "category", label: "The category's"}, ...PRIORITIES.map(p => ({value: p.key, label: p.label}))];
@@ -124,12 +109,7 @@ function RuleEditor({initial, saving, onClose, onSave}: { initial: RssRule; savi
     );
 }
 
-const OUTCOMES: Record<RssHandled["outcome"], { label: string; color: "success" | "danger" | "default" }> = {
-    grabbed: {label: "Downloaded", color: "success"},
-    failed: {label: "Failed", color: "danger"},
-    duplicate: {label: "Duplicate", color: "default"},
-    skipped: {label: "Skipped", color: "default"},
-};
+const OUTCOMES = RSS_OUTCOMES;
 
 function History() {
     const qc = useQueryClient();

@@ -7,17 +7,12 @@ import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {libraryAdminApi, type LibraryType, type ManagedHub, type PlexActivity, plexApi, type ServerFolder, useLibraries} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Icon, Input, toast} from "@playarr/ui-native";
+import {HUB_PLACES as PLACES, LIBRARY_TYPES, libraryTypeOf, moveInOrder} from "@playarr/app-native";
 import {Bar, Line} from "../../server/ui";
 import {
     ask, Editor, EditorField, errorText, Group, Loading, Note, plexSettingField, plexSettingValue, Problem, Screen, SelectRow, SettingRow,
     Toggle, ToggleRow,
 } from "./kit";
-
-const TYPES: { key: LibraryType; label: string; icon: string }[] = [
-    {key: "movie", label: "Movies", icon: "mdi:movie-open"},
-    {key: "show", label: "TV shows", icon: "mdi:television-classic"},
-];
-const typeOf = (t?: string) => TYPES.find(x => x.key === t) ?? {key: t as LibraryType, label: t ?? "Library", icon: "mdi:folder-play"};
 
 /* Folder picker ──────────────────────────────────────────────────────────── */
 
@@ -130,7 +125,7 @@ function LibraryEditor({id, onClose}: { id?: string; onClose: () => void }) {
                 <>
                     {!editing ? (
                         <View className="flex-row gap-2 px-4" accessibilityRole="radiogroup" accessibilityLabel="Library type">
-                            {TYPES.map(t => {
+                            {LIBRARY_TYPES.map(t => {
                                 const on = type === t.key;
                                 return (
                                     <Pressable key={t.key} accessibilityRole="radio" accessibilityState={{checked: on}}
@@ -150,7 +145,7 @@ function LibraryEditor({id, onClose}: { id?: string; onClose: () => void }) {
                     ) : null}
 
                     <EditorField>
-                        <Input label="Name" value={name} onChangeText={setName} placeholder={typeOf(type).label} maxLength={120}/>
+                        <Input label="Name" value={name} onChangeText={setName} placeholder={libraryTypeOf(type).label} maxLength={120}/>
                     </EditorField>
                     <Group title="Language">
                         <SelectRow title="Metadata language" options={languages} value={language} onChange={setLanguage}/>
@@ -201,12 +196,6 @@ function LibraryEditor({id, onClose}: { id?: string; onClose: () => void }) {
 
 /* Recommendations ────────────────────────────────────────────────────────── */
 
-const PLACES = [
-    {key: "recommended", label: "Library", hint: "On the library's Recommended tab"},
-    {key: "own_home", label: "Your Home", hint: "On your Home in Plex apps"},
-    {key: "shared_home", label: "Friends' Home", hint: "On Home for people you share the server with"},
-] as const;
-
 /**
  * Plex's recommendation rows for one library: their order (moved up and
  * down here, dragged on the web), and where each one shows.
@@ -234,12 +223,8 @@ function Recommendations() {
     });
     /** Send only the row that moved: place it after its new neighbour. */
     const shift = (index: number, by: -1 | 1) => {
-        const order = (hubs ?? []).map(h => h.identifier);
-        const to = index + by;
-        if (to < 0 || to >= order.length) return;
-        const [id] = order.splice(index, 1);
-        order.splice(to, 0, id);
-        move.mutate({hub: id, after: to > 0 ? order[to - 1] : null, order});
+        const moved = moveInOrder((hubs ?? []).map(h => h.identifier), index, by);
+        if (moved) move.mutate({hub: moved.id, after: moved.after, order: moved.order});
     };
 
     return (
@@ -363,7 +348,7 @@ export function LibrariesSection() {
                 {isLoading ? <Loading/> : isError ? <Problem text={errorText(error)}/> : !libraries?.length ? (
                     <Note>No libraries yet. Add one to start filling Plex.</Note>
                 ) : libraries.map(l => {
-                    const t = typeOf(l.type);
+                    const t = libraryTypeOf(l.type);
                     const folders = ((l as unknown as WithLocations).Location ?? []).map(x => x.path);
                     const busy = remove.isPending && remove.variables?.key === l.key;
                     return (

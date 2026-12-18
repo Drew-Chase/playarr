@@ -5,7 +5,8 @@ import {Image, Pressable, ScrollView, Switch, Text, useWindowDimensions, View} f
 import {colors} from "@playarr/theme";
 import {Button, Icon} from "@playarr/ui-native";
 import {Empty} from "../../Page";
-import type {PermissionInfo} from "@playarr/core";
+
+export {permissionGroups as groups} from "@playarr/app-native";
 
 /** A sheet's content, scrolling when it is taller than the screen allows. */
 export function Body({children}: { children: ReactNode }) {
@@ -59,13 +60,6 @@ export function Avatar({uri, name, size = 40}: { uri?: string | null; name: stri
                 : <Text className="text-default-600 font-semibold" style={{fontSize: size * 0.4}}>{(name.trim()[0] ?? "?").toUpperCase()}</Text>}
         </View>
     );
-}
-
-/** The permission catalog grouped by its `group`, in the order the server lists them. */
-export function groups(catalog: PermissionInfo[]): [string, PermissionInfo[]][] {
-    const out = new Map<string, PermissionInfo[]>();
-    for (const p of catalog) out.set(p.group, [...(out.get(p.group) ?? []), p]);
-    return [...out.entries()];
 }
 
 /** A load that failed, with a way to try again (there is nothing to pull down). */

@@ -8,61 +8,17 @@ import {keepPreviousData, useMutation, useQuery, useQueryClient} from "@tanstack
 import {categoryName, type HeaderGroup, headerIndexApi, type HeaderIndexSettings, type HeaderRelease, type PlayarrTask, tasksApi} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Chip, Input, Tabs, toast} from "@playarr/ui-native";
-import {count, errorText, formatBytes, useCan} from "@playarr/app-native";
+import {
+    count, errorText, formatBytes, HEADER_CHOICES, HEADER_FILTERS, HEADER_INDEX_KEY, HEADER_PAGE, headerChoiceOptions, useCan, useHeaderIndexActions,
+} from "@playarr/app-native";
 import {Empty} from "../../Page";
 import {ago, Divided, Line, Section} from "../ui";
 import {ChoiceRow, Loading, Notice, OptionsSheet, Screen, Tile, Tiles} from "./shared";
 
-const KEY = ["header-index"];
-
-/** Settings, newsgroups and releases; each refreshes the page, as the web's useHeaderIndexActions. */
-function useActions() {
-    const qc = useQueryClient();
-    const refresh = () => qc.invalidateQueries({queryKey: KEY});
-    const onError = (e: unknown) => void toast.error(errorText(e));
-    return {
-        saveSettings: useMutation({mutationFn: (s: HeaderIndexSettings) => headerIndexApi.saveSettings(s), onError, onSuccess: refresh}),
-        addGroup: useMutation({
-            mutationFn: headerIndexApi.addGroup, onError,
-            onSuccess: g => {
-                toast.success(`Reading ${g.name} from the next run`);
-                return refresh();
-            },
-        }),
-        setGroup: useMutation({
-            mutationFn: ({name, enabled}: { name: string; enabled: boolean }) => headerIndexApi.setGroup(name, enabled), onError, onSuccess: refresh,
-        }),
-        removeGroup: useMutation({mutationFn: headerIndexApi.removeGroup, onError, onSuccess: refresh}),
-        grab: useMutation({
-            mutationFn: headerIndexApi.grab, onError,
-            onSuccess: r => {
-                toast.success(r.message);
-                return refresh();
-            },
-        }),
-        removeRelease: useMutation({mutationFn: headerIndexApi.removeRelease, onError, onSuccess: refresh}),
-    };
-}
-
 /* Settings ──────────────────────────────────────────────────────────────── */
 
-type Choice = { key: keyof HeaderIndexSettings; label: string; help: string; options: number[]; format: (n: number) => string };
-
-const CHOICES: Choice[] = [
-    {key: "every_minutes", label: "How often", help: "Each run reads what was posted since the last one", options: [5, 15, 30, 60, 180, 360],
-        format: n => n < 60 ? `Every ${n} minutes` : n === 60 ? "Every hour" : `Every ${n / 60} hours`},
-    {key: "initial_articles", label: "A new newsgroup starts with", help: "Its newest articles; more reads further back at the first run",
-        options: [5_000, 20_000, 100_000, 500_000], format: n => `${count(n)} articles`},
-    {key: "backfill_days", label: "Go back", help: "Older posts are read a part at a time, each run, until this far back",
-        options: [0, 1, 7, 30, 90, 365], format: n => n === 0 ? "Not at all" : n === 1 ? "1 day" : `${n} days`},
-    {key: "min_completion", label: "Release a post when", help: "Posts nobody adds to for 2 hours; complete ones are released at once",
-        options: [90, 95, 98, 100], format: n => n === 100 ? "All of it is there" : `${n}% is there`},
-    {key: "min_size_mb", label: "Skip posts smaller than", help: "Leaves out samples, pictures and loose files",
-        options: [0, 20, 100, 500], format: n => n === 0 ? "Keep everything" : `${n} MB`},
-];
-
 function Settings({settings, servers}: { settings: HeaderIndexSettings; servers: { id: string; name: string }[] }) {
-    const {saveSettings} = useActions();
+    const {saveSettings} = useHeaderIndexActions();
     const [open, setOpen] = useState<string | null>(null);
     const save = (change: Partial<HeaderIndexSettings>) => saveSettings.mutate({...settings, ...change});
     const busy = saveSettings.isPending;
@@ -77,19 +33,19 @@ function Settings({settings, servers}: { settings: HeaderIndexSettings; servers:
                                      trackColor={{true: colors.primary.DEFAULT, false: colors.default[300]}}/>}/>,
                 <ChoiceRow key="server" label="News server" help="One connection, besides the downloader's own" value={serverName}
                            disabled={off || servers.length === 0} onPress={() => setOpen("server")}/>,
-                ...CHOICES.map(c => (
+                ...HEADER_CHOICES.map(c => (
                     <ChoiceRow key={c.key} label={c.label} help={c.help} value={c.format(settings[c.key] as number)} disabled={off} onPress={() => setOpen(c.key)}/>
                 )),
             ]}</Divided>
             <OptionsSheet isOpen={open === "server"} title="News server" selected={settings.server_id || "_first"} onClose={() => setOpen(null)}
                           onPick={id => save({server_id: id === "_first" ? "" : id})}
                           options={[{key: "_first", label: "The first one that is on"}, ...servers.map(s => ({key: s.id, label: s.name}))]}/>
-            {CHOICES.map(c => {
+            {HEADER_CHOICES.map(c => {
                 const value = settings[c.key] as number;
                 return (
                     <OptionsSheet key={c.key} isOpen={open === c.key} title={c.label} selected={String(value)} onClose={() => setOpen(null)}
                                   onPick={k => save({[c.key]: Number(k)} as Partial<HeaderIndexSettings>)}
-                                  options={[...new Set([...c.options, value])].sort((a, b) => a - b).map(n => ({key: String(n), label: c.format(n)}))}/>
+                                  options={headerChoiceOptions(c, value).map(n => ({key: String(n), label: c.format(n)}))}/>
                 );
             })}
         </Section>
@@ -99,7 +55,7 @@ function Settings({settings, servers}: { settings: HeaderIndexSettings; servers:
 /* Newsgroups ────────────────────────────────────────────────────────────── */
 
 function GroupRow({group}: { group: HeaderGroup }) {
-    const {setGroup, removeGroup} = useActions();
+    const {setGroup, removeGroup} = useHeaderIndexActions();
     const status = group.last_error ? <Chip color="danger" icon="mdi:alert-circle-outline">Failed</Chip>
         : !group.enabled ? <Chip>Paused</Chip>
             : group.last_article === null ? <Chip color="warning">Not read yet</Chip>
@@ -128,7 +84,7 @@ function GroupRow({group}: { group: HeaderGroup }) {
 }
 
 function Groups({groups}: { groups: HeaderGroup[] }) {
-    const {addGroup} = useActions();
+    const {addGroup} = useHeaderIndexActions();
     const [name, setName] = useState("");
     const add = () => name.trim() && addGroup.mutate(name.trim(), {onSuccess: () => setName("")});
     return (
@@ -149,15 +105,8 @@ function Groups({groups}: { groups: HeaderGroup[] }) {
 
 /* Releases ──────────────────────────────────────────────────────────────── */
 
-const FILTERS: { key: string; title: string; category: number | null }[] = [
-    {key: "all", title: "All", category: null},
-    {key: "tv", title: "TV", category: 5000},
-    {key: "movies", title: "Movies", category: 2000},
-    {key: "other", title: "Other", category: 8000},
-];
-
 function ReleaseRow({release, canGrab, canDelete}: { release: HeaderRelease; canGrab: boolean; canDelete: boolean }) {
-    const {grab, removeRelease} = useActions();
+    const {grab, removeRelease} = useHeaderIndexActions();
     const grabbing = grab.isPending && grab.variables === release.id;
     const detail = [formatBytes(release.size), `${release.files} files`, `posted ${ago(release.posted).toLowerCase()}`, release.group,
         release.completion < 100 ? `${release.completion.toFixed(1)}% found` : null, release.grabs > 0 ? `grabbed ${release.grabs}×` : null]
@@ -192,11 +141,11 @@ function Releases() {
         const t = setTimeout(() => setQ(term), 400);
         return () => clearTimeout(t);
     }, [term]);
-    const category = FILTERS.find(f => f.key === filter)?.category ?? null;
+    const category = HEADER_FILTERS.find(f => f.key === filter)?.category ?? null;
     const {data, isLoading, error} = useQuery({
-        queryKey: [...KEY, "releases", q, category, page], queryFn: () => headerIndexApi.releases(q, category, page), placeholderData: keepPreviousData,
+        queryKey: [...HEADER_INDEX_KEY, "releases", q, category, page], queryFn: () => headerIndexApi.releases(q, category, page), placeholderData: keepPreviousData,
     });
-    const pages = data ? Math.max(1, Math.ceil(data.total / 25)) : 1;
+    const pages = data ? Math.max(1, Math.ceil(data.total / HEADER_PAGE)) : 1;
     return (
         <View className="gap-2">
             <View className="px-4 gap-2">
@@ -205,7 +154,7 @@ function Releases() {
                            setTerm(v);
                            setPage(1);
                        }}/>
-                <Tabs tabs={FILTERS} selected={filter} onChange={k => {
+                <Tabs tabs={HEADER_FILTERS} selected={filter} onChange={k => {
                     setFilter(k);
                     setPage(1);
                 }}/>
@@ -238,7 +187,7 @@ function RunStatus({enabled, task}: { enabled: boolean; task?: PlayarrTask }): R
 
 export function HeaderIndex() {
     const qc = useQueryClient();
-    const {data, isLoading, error, refetch, isRefetching} = useQuery({queryKey: KEY, queryFn: headerIndexApi.overview, refetchInterval: 10_000});
+    const {data, isLoading, error, refetch, isRefetching} = useQuery({queryKey: HEADER_INDEX_KEY, queryFn: headerIndexApi.overview, refetchInterval: 10_000});
     const {data: tasks} = useQuery({queryKey: ["playarr", "tasks"], queryFn: tasksApi.list, refetchInterval: 5000});
     const run = useMutation({
         mutationFn: (t: PlayarrTask) => tasksApi.run(t.key),

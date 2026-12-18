@@ -7,33 +7,18 @@ import {RefreshControl, ScrollView, Text, View} from "react-native";
 import {SafeAreaView} from "react-native-safe-area-context";
 import {useLocalSearchParams} from "expo-router";
 import {keepPreviousData, useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
-import {type DownloadItem, hostApi, type HostSample, type QueueItem, serverApi, type ServiceHealth} from "@playarr/core";
+import {type DownloadItem, hostApi, type HostSample, type QueueItem, serverApi} from "@playarr/core";
 import {colors, series} from "@playarr/theme";
 import {Button, type ChartSeries, Chip, Icon, LineChart, Readout, Tabs, toast} from "@playarr/ui-native";
 import {Header} from "../src/Header";
-import {formatBytes, useCan} from "@playarr/app-native";
+import {
+    arrQueueState, bytesToMbps, chartClock, DOWNLOAD_CLIENT_NAMES, formatBytes, formatMbps, HOST_SPANS, hostRefetch, serviceState, useCan,
+} from "@playarr/app-native";
 import {Empty} from "../src/Page";
 import {NowPlaying} from "../src/NowPlaying";
 import {Bar, Divided, Section} from "../src/server/ui";
 
-const CLIENTS: Record<string, string> = {sabnzbd: "SABnzbd", nzbget: "NZBGet", qbittorrent: "qBittorrent", transmission: "Transmission"};
-
-/** Sonarr's and Radarr's "1.02:04:10" (days.hours:minutes:seconds) as "1 d 2 h" or "4 min". */
-function timeLeft(span: string): string {
-    const m = /^(?:(\d+)\.)?(\d+):(\d+):(\d+)/.exec(span);
-    if (!m) return span;
-    const [d, h, min] = [Number(m[1] ?? 0), Number(m[2]), Number(m[3])];
-    if (d) return `${d} d ${h} h`;
-    if (h) return `${h} h ${min} min`;
-    return `${Math.max(1, min)} min`;
-}
-
-
 /* Status ────────────────────────────────────────────────────────────────── */
-
-const SPANS = [{key: "10", title: "10 min"}, {key: "60", title: "1 hour"}];
-const clock = (t: number) => new Date(t * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
-const mbps = (v: number) => `${v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2)} Mbps`;
 
 function ChartCard({title, times, lines, max, format, tick}: {
     title: string;
@@ -47,7 +32,7 @@ function ChartCard({title, times, lines, max, format, tick}: {
         <View className="bg-content1 rounded-large mx-4 border border-divider p-4 gap-3">
             <Text className="text-foreground text-base font-semibold">{title}</Text>
             <Readout series={lines} format={format}/>
-            <LineChart times={times} series={lines} max={max} format={format} tick={tick} timeLabel={clock}
+            <LineChart times={times} series={lines} max={max} format={format} tick={tick} timeLabel={chartClock}
                        label={`${title}: ${lines.map(l => l.name).join(" and ")}`}/>
         </View>
     );
@@ -60,24 +45,14 @@ function MachineCharts({samples}: { samples: HostSample[] }) {
         {name: names[0], color: series[0], values: a},
         {name: names[1], color: series[1], values: b},
     ];
-    const toMbps = (b: number) => (b * 8) / 1e6;
     return (
         <View className="gap-3">
             <ChartCard title="Processor" times={times} max={100} lines={pair(samples.map(s => s.process_cpu), samples.map(s => s.cpu))}/>
             <ChartCard title="Memory" times={times} max={100} lines={pair(samples.map(s => s.process_memory), samples.map(s => s.memory))}/>
-            <ChartCard title="Network" times={times} format={mbps} tick={v => String(Math.round(v))}
-                       lines={pair(samples.map(s => toMbps(s.received)), samples.map(s => toMbps(s.sent)), ["Received", "Sent"])}/>
+            <ChartCard title="Network" times={times} format={formatMbps} tick={v => String(Math.round(v))}
+                       lines={pair(samples.map(s => bytesToMbps(s.received)), samples.map(s => bytesToMbps(s.sent)), ["Received", "Sent"])}/>
         </View>
     );
-}
-
-function serviceState(s: ServiceHealth | { enabled: boolean; reachable: boolean | null }): { text: string; color: "success" | "danger" | "default" | "warning" } {
-    if ("configured" in s && !s.configured) return {text: "Not set up", color: "default"};
-    if ("enabled" in s && !s.enabled) return {text: "Off", color: "default"};
-    if (s.reachable === null || s.reachable === undefined) return {text: "Checking", color: "default"};
-    if (!s.reachable) return {text: "Can't reach", color: "danger"};
-    if ("issues" in s && s.issues) return {text: `${s.issues} ${s.issues === 1 ? "issue" : "issues"}`, color: "warning"};
-    return {text: "Working", color: "success"};
 }
 
 function ServiceRow({icon, name, detail, state}: { icon: string; name: string; detail?: string | null; state: ReturnType<typeof serviceState> }) {
@@ -99,7 +74,7 @@ function StatusTab() {
     const host = useQuery({
         queryKey: ["server", "host", span],
         queryFn: () => hostApi.get(Number(span)),
-        refetchInterval: span === "10" ? 5000 : 20_000,
+        refetchInterval: hostRefetch(span),
         placeholderData: keepPreviousData,
     });
     const s = status.data?.services;
@@ -127,7 +102,7 @@ function StatusTab() {
                         <ServiceRow key="sonarr" icon="mdi:television-classic" name="Sonarr" detail={s.sonarr.version} state={serviceState(s.sonarr)}/>,
                         <ServiceRow key="radarr" icon="mdi:movie-open" name="Radarr" detail={s.radarr.version} state={serviceState(s.radarr)}/>,
                         ...s.download_clients.map(c => (
-                            <ServiceRow key={`dl${c.name}`} icon="mdi:download" name={c.name} detail={CLIENTS[c.client_type] ?? c.client_type} state={serviceState(c)}/>
+                            <ServiceRow key={`dl${c.name}`} icon="mdi:download" name={c.name} detail={DOWNLOAD_CLIENT_NAMES[c.client_type] ?? c.client_type} state={serviceState(c)}/>
                         )),
                     ]}</Divided>
                 </Section>
@@ -142,7 +117,7 @@ function StatusTab() {
                                 status.data ? `Playarr ${status.data.version}` : null].filter(Boolean).join(" · ")}
                         </Text>
                     </View>
-                    <View className="px-3"><Tabs tabs={SPANS} selected={span} onChange={setSpan}/></View>
+                    <View className="px-3"><Tabs tabs={HOST_SPANS} selected={span} onChange={setSpan}/></View>
                     <MachineCharts samples={host.data.samples}/>
                 </View>
             ) : null}
@@ -191,11 +166,7 @@ function DownloadRow({item}: { item: DownloadItem }) {
 }
 
 function QueueRow({item, svc}: { item: QueueItem; svc: string }) {
-    const done = item.size ? ((item.size - item.sizeleft) / item.size) * 100 : 0;
-    const waiting = item.trackedDownloadState && item.trackedDownloadState !== "downloading";
-    const warn = item.trackedDownloadStatus === "warning" || item.trackedDownloadStatus === "error";
-    const state = warn ? "Needs attention" : waiting ? (item.trackedDownloadState === "importPending" ? "Waiting to import" : item.trackedDownloadState)
-        : item.status === "queued" ? "Queued" : item.timeleft ? `${timeLeft(item.timeleft)} left` : item.status;
+    const {done, warn, state} = arrQueueState(item);
     return (
         <View className="px-4 py-3 gap-1.5">
             <Text className="text-foreground text-sm" numberOfLines={2}>{item.title}</Text>

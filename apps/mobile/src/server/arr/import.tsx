@@ -5,57 +5,17 @@
 import {useMemo, useRef, useState} from "react";
 import {ActivityIndicator, FlatList, Pressable, Text, View} from "react-native";
 import {useQueries, useQueryClient} from "@tanstack/react-query";
-import {
-    ARR_NAME, arrApi, type ArrLookup, type ArrRootFolder, type ArrService, arrPoster, type UnmappedFolder, useRadarrProfiles, useSonarrProfiles,
-} from "@playarr/core";
+import {ARR_NAME, type ArrLookup, type ArrService, arrPoster, type UnmappedFolder, useRadarrProfiles, useSonarrProfiles} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Chip, Icon, Input, Tabs} from "@playarr/ui-native";
 import {Empty} from "../../Page";
-import {Check, type Choice, Choose, Loading, Pager, Poster, ScrollSheet, SelectionBar, Toggle, useDebounced} from "./common";
-import {errText, useArrLookup, useImportFolders, useUnmappedFolders} from "@playarr/app-native";
+import {Check, Choose, Loading, Pager, Poster, ScrollSheet, SelectionBar, Toggle, useDebounced} from "./common";
+import {
+    defaultImportOptions, errText, folderGuess as guess, folderGuessKey as guessKey, IMPORT_PAGE as PAGE, importBody, importNoun as noun,
+    type ImportOptions as Options, lookupLabel as label, MIN_AVAILABILITY as AVAILABILITY, RADARR_IMPORT_MONITOR as RADARR_MONITOR,
+    SERIES_TYPES as TYPES, SONARR_IMPORT_MONITOR as SONARR_MONITOR, useArrLookup, useImportFolders, useUnmappedFolders,
+} from "@playarr/app-native";
 
-const PAGE = 25;
-
-const SONARR_MONITOR: Choice[] = [
-    {key: "all", label: "All episodes"}, {key: "future", label: "Future episodes"}, {key: "missing", label: "Missing episodes"},
-    {key: "existing", label: "Existing episodes"}, {key: "firstSeason", label: "First season"}, {key: "lastSeason", label: "Last season"},
-    {key: "pilot", label: "Pilot episode"}, {key: "none", label: "Nothing"},
-];
-const RADARR_MONITOR: Choice[] = [{key: "movieOnly", label: "Monitor the movie"}, {key: "none", label: "Don't monitor it"}];
-const TYPES: Choice[] = [{key: "standard", label: "Standard"}, {key: "daily", label: "Daily"}, {key: "anime", label: "Anime"}];
-const AVAILABILITY: Choice[] = [{key: "announced", label: "Announced"}, {key: "inCinemas", label: "In cinemas"}, {key: "released", label: "Released"}];
-
-interface Options {
-    profile: string;
-    monitor: string;
-    type: string;
-    seasonFolder: boolean;
-    availability: string;
-    search: boolean;
-}
-
-const guessKey = (svc: ArrService, folder: string) => [svc, "lookup", "folder", folder];
-
-/** Look a folder up by its name; when that finds nothing, again without a trailing year. */
-async function guess(svc: ArrService, folder: string): Promise<ArrLookup[]> {
-    const found = await arrApi.lookup(svc, folder);
-    const bare = folder.replace(/\s*[([]\d{4}[)\]]\s*$/, "").trim();
-    return found.length || bare === folder || !bare ? found : arrApi.lookup(svc, bare);
-}
-const label = (m: ArrLookup) => `${m.title}${m.year && !m.title.endsWith(`(${m.year})`) ? ` (${m.year})` : ""}`;
-const noun = (svc: ArrService, n: number) => svc === "sonarr" ? "series" : n === 1 ? "movie" : "movies";
-
-/** The body the arr's import wants for one folder. */
-function importBody(svc: ArrService, match: ArrLookup, folder: UnmappedFolder, root: ArrRootFolder, o: Options): Record<string, unknown> {
-    const common = {...match, path: folder.path, rootFolderPath: root.path, qualityProfileId: Number(o.profile), tags: []};
-    if (svc === "sonarr") {
-        return {
-            ...common, seriesType: o.type, seasonFolder: o.seasonFolder, monitored: o.monitor !== "none", monitorNewItems: "all",
-            addOptions: {monitor: o.monitor, searchForMissingEpisodes: o.search, searchForCutoffUnmetEpisodes: false},
-        };
-    }
-    return {...common, minimumAvailability: o.availability, monitored: o.monitor !== "none", addOptions: {monitor: o.monitor, searchForMovie: o.search}};
-}
 
 /** Search the arr for the right series or movie when the first guess is wrong. */
 function ChangeMatch({svc, folder, onPick, onClose}: { svc: ArrService; folder: UnmappedFolder; onPick: (m: ArrLookup) => void; onClose: () => void }) {
@@ -103,7 +63,7 @@ function Importer({svc}: { svc: ArrService }) {
     const [ticked, setTicked] = useState<Map<string, boolean>>(new Map());
     const [changing, setChanging] = useState<UnmappedFolder | null>(null);
     const [sheet, setSheet] = useState<"options" | "review" | null>(null);
-    const [opts, setOpts] = useState<Options>({profile: "", monitor: sonarr ? "all" : "movieOnly", type: "standard", seasonFolder: true, availability: "released", search: false});
+    const [opts, setOpts] = useState<Options>(() => defaultImportOptions(svc));
     const set = <K extends keyof Options>(key: K) => (value: Options[K]) => setOpts(o => ({...o, [key]: value}));
 
     const withFolders = useMemo(() => (roots ?? []).filter(r => (r.unmappedFolders?.length ?? 0) > 0), [roots]);

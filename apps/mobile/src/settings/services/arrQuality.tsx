@@ -1,29 +1,24 @@
 // Sonarr's and Radarr's quality settings, as on the web's ArrSettingsPage:
 // quality profiles, quality sizes, custom formats, delay profiles and
-// (Sonarr's) release profiles.
+// (Sonarr's) release profiles. Their types and helpers are in
+// @playarr/app-native (serviceSettings.ts), shared with the TV.
 import {useEffect, useState} from "react";
 import {Pressable, Share, Text, View} from "react-native";
-import {type ArrField, type ArrService, serverSettingsApi as sapi} from "@playarr/core";
+import {type ArrService, serverSettingsApi as sapi} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Chip, Icon, Input, toast} from "@playarr/ui-native";
-import {Chips, configFields, type Json, type Tag, TagRow, tagName, useArr, useArrMutation} from "./arrKit";
 import {
-    ask, Editor, EditorField, errorText, type Field, Group, humanize, Loading, Note, NumberInput, OptionSheet, Problem, SaveBar, SelectRow,
+    type CustomFormat, customFormatExport as toExport, customFormatFromPaste as fromPaste, type DelayProfile, type FormatSpec as Spec, QUALITY_SIZES as SIZES,
+    type QualityDefinition as Definition, type QualityItem, qualityItemId as itemId, qualityItemName as itemName, type QualityProfile as Profile,
+    type ReleaseProfile, releaseTerms as terms, specField, splitTerms as split,
+} from "@playarr/app-native";
+import {Chips, configFields, type Tag, TagRow, tagName, useArr, useArrMutation} from "./arrKit";
+import {
+    ask, Editor, EditorField, errorText, Group, humanize, Loading, Note, NumberInput, OptionSheet, Problem, SaveBar, SelectRow,
     SettingRow, Toggle, ToggleRow,
 } from "./kit";
 
 /* Quality profiles ───────────────────────────────────────────────────────── */
-
-type QualityItem = { id?: number; name?: string; quality?: { id: number; name: string }; items: QualityItem[]; allowed: boolean };
-type Profile = {
-    id?: number; name: string; upgradeAllowed: boolean; cutoff: number; items: QualityItem[];
-    minFormatScore?: number; cutoffFormatScore?: number; minUpgradeFormatScore?: number;
-    formatItems?: { format: number; name: string; score: number }[];
-    [key: string]: unknown;
-};
-
-const itemId = (q: QualityItem) => q.quality?.id ?? q.id ?? 0;
-const itemName = (q: QualityItem) => q.quality?.name ?? q.name ?? "?";
 
 function ProfileEditor({svc, initial, onClose}: { svc: ArrService; initial: Profile; onClose: () => void }) {
     const [p, setP] = useState<Profile>(initial);
@@ -121,9 +116,6 @@ export function QualityProfiles({svc}: { svc: ArrService }) {
 
 /* Quality sizes ──────────────────────────────────────────────────────────── */
 
-type Definition = { id: number; quality: { id: number; name: string }; title: string; weight: number; minSize: number; maxSize: number | null; preferredSize: number | null };
-const SIZES = [["minSize", "Min"], ["preferredSize", "Preferred"], ["maxSize", "Max"]] as const;
-
 export function QualityDefinitions({svc}: { svc: ArrService }) {
     const {data, isLoading, error} = useArr<Definition[]>(svc, "qualitydefinition");
     const [rows, setRows] = useState<Definition[]>([]);
@@ -156,51 +148,6 @@ export function QualityDefinitions({svc}: { svc: ArrService }) {
 }
 
 /* Custom formats ─────────────────────────────────────────────────────────── */
-
-type Spec = { id?: number; name: string; implementation: string; implementationName?: string; negate: boolean; required: boolean; fields: ArrField[]; infoLink?: string };
-type CustomFormat = { id?: number; name: string; includeCustomFormatWhenRenaming?: boolean; specifications: Spec[] };
-
-/**
- * Turn a pasted custom format (the arr's own export, or a TRaSH guide's,
- * whose fields are `{"value": …}`) into one the arr takes, using the
- * schema's fields for anything the paste leaves out.
- */
-function fromPaste(text: string, schema: Spec[]): CustomFormat {
-    const raw = JSON.parse(text) as Json;
-    if (typeof raw.name !== "string" || !Array.isArray(raw.specifications)) throw new Error("That isn't a custom format: it needs a name and specifications");
-    const specifications = (raw.specifications as Json[]).map(s => {
-        const base = schema.find(x => x.implementation === s.implementation);
-        if (!base) throw new Error(`Unknown condition kind ${String(s.implementation)}`);
-        const given = Array.isArray(s.fields)
-            ? Object.fromEntries((s.fields as { name: string; value: unknown }[]).map(f => [f.name, f.value]))
-            : (s.fields as Json | undefined) ?? {};
-        return {
-            ...base, name: String(s.name ?? base.implementationName), negate: !!s.negate, required: !!s.required,
-            fields: base.fields.map(f => (f.name in given ? {...f, value: given[f.name]} : f)),
-        };
-    });
-    return {name: raw.name, includeCustomFormatWhenRenaming: !!raw.includeCustomFormatWhenRenaming, specifications};
-}
-
-/** What the arr's own export looks like, for copying elsewhere. */
-const toExport = (cf: CustomFormat) => JSON.stringify({
-    name: cf.name, includeCustomFormatWhenRenaming: !!cf.includeCustomFormatWhenRenaming,
-    specifications: cf.specifications.map(s => ({
-        name: s.name, implementation: s.implementation, negate: s.negate, required: s.required,
-        fields: Object.fromEntries(s.fields.map(f => [f.name, f.value])),
-    })),
-}, null, 2);
-
-/** One field of a condition as a settings row. */
-function specField(f: ArrField): Field {
-    const label = f.label || humanize(f.name);
-    if (f.type === "checkbox") return {key: f.name, label, kind: "bool"};
-    if (f.type === "select" && f.selectOptions?.length) {
-        return {key: f.name, label, kind: "select", options: f.selectOptions.map(o => ({value: String(o.value), label: o.name}))};
-    }
-    if (f.type === "number") return {key: f.name, label, kind: "number", unit: f.unit};
-    return {key: f.name, label, kind: "text"};
-}
 
 function CustomFormatEditor({svc, initial, schema, onClose}: { svc: ArrService; initial: CustomFormat; schema: Spec[]; onClose: () => void }) {
     const [cf, setCf] = useState<CustomFormat>(initial);
@@ -325,8 +272,6 @@ export function CustomFormats({svc}: { svc: ArrService }) {
 
 /* Delay profiles ─────────────────────────────────────────────────────────── */
 
-type DelayProfile = Json & { id: number; order: number; tags: number[] };
-
 function DelayProfileEditor({svc, initial, tags, onClose}: { svc: ArrService; initial: DelayProfile; tags: Tag[]; onClose: () => void }) {
     const [p, setP] = useState<DelayProfile>(initial);
     const save = useArrMutation(svc, (body: DelayProfile) => sapi.arrPut(svc, `delayprofile/${body.id}`, body), "Delay profile saved");
@@ -370,10 +315,6 @@ export function DelayProfiles({svc, tags}: { svc: ArrService; tags: Tag[] }) {
 }
 
 /* Release profiles (Sonarr) ──────────────────────────────────────────────── */
-
-type ReleaseProfile = { id?: number; name?: string; enabled: boolean; required: string[]; ignored: string[]; indexerId: number; tags: number[] };
-const terms = (list: unknown) => (Array.isArray(list) ? list.map(t => (typeof t === "string" ? t : (t as { key?: string }).key ?? "")).filter(Boolean) : []);
-const split = (v: string) => v.split(",").map(s => s.trim()).filter(Boolean);
 
 /** A comma-separated list typed freely, split only when it leaves the field. */
 function TermsInput({label, description, value, onChange}: { label: string; description: string; value: string[]; onChange: (v: string[]) => void }) {

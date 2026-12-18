@@ -8,12 +8,15 @@ import {Alert, Pressable, ScrollView, Switch, Text, useWindowDimensions, View} f
 import {useRouter} from "expo-router";
 import {keepPreviousData, useQuery} from "@tanstack/react-query";
 import {
-    type AddOptions, formatEta, type JobDetail, type JobFile, limitLabel, type LimitStatus, type PostStep, PRIORITIES, type QueueJob,
-    scheduleLabel, type ServerDays, type NewsServerStatus, type SpeedLimit, type UsenetHistoryItem, type UsenetPriority, usenetApi,
+    type AddOptions, formatEta, type JobDetail, limitLabel, type LimitStatus, type PostStep, PRIORITIES, type QueueJob,
+    type ServerDays, type NewsServerStatus, type SpeedLimit, type UsenetHistoryItem, type UsenetPriority, usenetApi,
 } from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Chip, Icon, Input, LineChart, Sheet, Tabs} from "@playarr/ui-native";
-import {count, errorText, formatBytes, formatSpeed, type Option, TONE, toneOf, useCan, useUsenetAction} from "@playarr/app-native";
+import {
+    articleSuccessRate, count, dayOf, errorText, formatBytes, formatSpeed, jobFileKind, newsServerColor, nextLimitChange, type Option, TONE, toneOf, useCan,
+    useUsenetAction,
+} from "@playarr/app-native";
 import {Empty} from "../../Page";
 import {ago, Bar, Divided, Line, Section} from "../ui";
 import {Loading, Notice, OptionsSheet, ReleaseTitle, Screen, Tile, Tiles, ToneTile} from "./shared";
@@ -50,14 +53,6 @@ function LimitSheet({limit, isOpen, onClose}: { limit: LimitStatus; isOpen: bool
             {limit.next ? <Text className="text-default-500 text-xs">The schedule can still change it.</Text> : null}
         </Sheet>
     );
-}
-
-function nextChange(limit: LimitStatus): string | null {
-    if (!limit.next) return null;
-    const d = new Date(limit.next.at * 1000);
-    const today = d.toDateString() === new Date().toDateString();
-    const time = d.toLocaleTimeString(undefined, {hour: "2-digit", minute: "2-digit"});
-    return `${scheduleLabel(limit.next.action, limit.next.limit)} ${today ? "at" : `${d.toLocaleDateString(undefined, {weekday: "short"})} at`} ${time}`;
 }
 
 /* News servers ──────────────────────────────────────────────────────────── */
@@ -202,12 +197,6 @@ function Facts({facts}: { facts: [string, string][] }) {
     );
 }
 
-function fileKind(f: JobFile): string | null {
-    if (f.kind.kind === "par2_index") return "par2 index";
-    if (f.kind.kind === "par2_volume") return `par2 · ${f.kind.blocks} blocks`;
-    return null;
-}
-
 /** One job: its files and their articles, par2 progress and post-processing log. */
 function JobSheet({id, onClose}: { id: string | null; onClose: () => void }) {
     const {height} = useWindowDimensions();
@@ -246,7 +235,7 @@ function JobSheet({id, onClose}: { id: string | null; onClose: () => void }) {
                         <Text className="text-foreground text-sm font-semibold">{`Files · ${job.files.length}`}</Text>
                         <View className="bg-content2 rounded-large overflow-hidden">
                             <Divided>{job.files.map(f => {
-                                const kind = fileKind(f);
+                                const kind = jobFileKind(f);
                                 return (
                                     <View key={f.index} className="px-3 py-2.5 gap-1.5" style={{opacity: f.deferred ? 0.6 : 1}}>
                                         <View className="flex-row items-center gap-2">
@@ -407,19 +396,6 @@ function History({canManage, servers}: { canManage: boolean; servers: NewsServer
 
 /* Statistics ────────────────────────────────────────────────────────────── */
 
-/** One colour per server in the order of the settings, as on the web. */
-const SERVER_COLORS = ["#1fa866", "#3b82f6", "#d97706", "#a855f7"];
-const colorOf = (i: number) => SERVER_COLORS[i] ?? "#71717a";
-
-function successRate(s: ServerDays): string {
-    const asked = s.articles + s.missing;
-    if (!asked) return "–";
-    const pct = s.articles / asked * 100;
-    return `${pct === 100 ? "100" : (Math.floor(pct * 10) / 10).toFixed(1)}%`;
-}
-
-const dayOf = (day: string, opts: Intl.DateTimeFormatOptions) => new Date(`${day}T00:00:00`).toLocaleDateString(undefined, opts);
-
 /** Bytes per day, stacked by server; touching a day shows its figures. */
 function DailyBars({days, servers}: { days: string[]; servers: ServerDays[] }) {
     const [at, setAt] = useState<number | null>(null);
@@ -437,7 +413,7 @@ function DailyBars({days, servers}: { days: string[]; servers: ServerDays[] }) {
                     <Pressable key={d} className="flex-1 h-full justify-end" onPressIn={() => setAt(i)} accessibilityLabel={`${dayOf(d, {month: "short", day: "numeric"})}: ${formatBytes(sums[i])}`}>
                         <View className="rounded-t-sm overflow-hidden" style={{height: `${sums[i] / top * 100}%`, opacity: at == null || at === i ? 1 : 0.5, flexDirection: "column-reverse"}}>
                             {servers.map((s, j) => (s.daily[i] ?? 0) > 0
-                                ? <View key={s.server_id} style={{flexGrow: s.daily[i], flexBasis: 0, minHeight: 1, backgroundColor: colorOf(j)}}/> : null)}
+                                ? <View key={s.server_id} style={{flexGrow: s.daily[i], flexBasis: 0, minHeight: 1, backgroundColor: newsServerColor(j)}}/> : null)}
                         </View>
                     </Pressable>
                 ))}
@@ -450,7 +426,7 @@ function DailyBars({days, servers}: { days: string[]; servers: ServerDays[] }) {
                 <View className="flex-row flex-wrap gap-x-4 gap-y-1">
                     {servers.map((s, i) => (
                         <View key={s.server_id} className="flex-row items-center gap-1.5">
-                            <View className="w-2.5 h-2.5 rounded-sm" style={{backgroundColor: colorOf(i)}}/>
+                            <View className="w-2.5 h-2.5 rounded-sm" style={{backgroundColor: newsServerColor(i)}}/>
                             <Text className="text-default-500 text-xs">{`${s.name ?? "Removed server"}${at != null ? ` ${formatBytes(s.daily[at] ?? 0)}` : ""}`}</Text>
                         </View>
                     ))}
@@ -482,8 +458,8 @@ function ServerStats() {
                 <Divided>{data.servers.map((s, i) => (
                     <Line key={s.server_id} title={s.name ?? "Removed server"}
                           detail={`Today ${formatBytes(s.today)} · 7 days ${formatBytes(s.week)} · 30 days ${formatBytes(s.month)} · all time ${formatBytes(s.total)}`
-                              + `\nArticles found ${successRate(s)} · ${count(s.errors)} failed connections`}
-                          right={<View className="w-2.5 h-2.5 rounded-sm" style={{backgroundColor: colorOf(i)}}/>}/>
+                              + `\nArticles found ${articleSuccessRate(s)} · ${count(s.errors)} failed connections`}
+                          right={<View className="w-2.5 h-2.5 rounded-sm" style={{backgroundColor: newsServerColor(i)}}/>}/>
                 ))}</Divided>
             </Section>
             <Text className="text-default-500 text-xs px-5">
@@ -587,7 +563,7 @@ export function Downloader() {
     const today = stats?.totals.reduce((n, t) => n + t.today, 0) ?? 0;
     const todayOf = new Map(stats?.totals.map(t => [t.server_id, t.today]));
     const history = stats?.history.slice(-120) ?? [];
-    const next = nextChange(queue.limit);
+    const next = nextLimitChange(queue.limit);
     const limitText = queue.limit.bytes ? limitLabel(queue.limit) : "No limit";
 
     return (

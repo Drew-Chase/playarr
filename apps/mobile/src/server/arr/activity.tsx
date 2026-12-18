@@ -5,19 +5,17 @@
 // activity.view; changing anything arr.manage, as on the web.
 import {useMemo, useState} from "react";
 import {Alert, FlatList, Linking, RefreshControl, Switch, Text, View} from "react-native";
-import {
-    ARR_NAME, type ArrBlocklistItem, type ArrHistoryRecord, type ArrQueueItem, type ArrService, arrPoster, type HistoryFilter,
-    type RadarrWantedMovie, type SonarrWantedEpisode, type WantedList,
-} from "@playarr/core";
+import {ARR_NAME, type ArrHistoryRecord, type ArrService, type HistoryFilter, type WantedList} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Chip, Icon, Sheet, Tabs} from "@playarr/ui-native";
 import {
-    errText, formatBytes, loaded, useArrBlocklist, useArrHistory, useArrQueue, useCan, useMarkFailed, useQueueActions, useUnblock, useWanted,
-    useWantedSearch,
+    describeArrRecord as describe, errText, formatBytes, HISTORY_FILTERS as FILTERS, historyDetail as detail, historyEvent, loaded, type QueueEntry,
+    queueMessages, queuePercent, queueStatus, queueStuck, queueTitle, timeLeft, useArrBlocklist, useArrHistory, useArrQueue, useCan, useMarkFailed,
+    useQueueActions, useUnblock, useWanted, useWantedSearch, wantedRow,
 } from "@playarr/app-native";
 import {Empty} from "../../Page";
 import {Bar} from "../ui";
-import {Action, BySource, Check, day, episodeCode, Loading, Poster, SelectionBar, type Source, Toggle, useArrSources, when} from "./common";
+import {Action, BySource, Check, day, Loading, Poster, SelectionBar, type Source, Toggle, useArrSources, when} from "./common";
 import {ManualImportSheet} from "./manualImport";
 
 type Tone = "primary" | "success" | "danger" | "default" | "warning";
@@ -28,48 +26,6 @@ const refresher = (refreshing: boolean, onRefresh: () => void) => (
 );
 
 /* Queue ─────────────────────────────────────────────────────────────────── */
-
-interface QueueEntry {
-    svc: ArrService;
-    item: ArrQueueItem;
-}
-
-function queueStatus(item: ArrQueueItem): { label: string; color: Tone } {
-    const state = item.trackedDownloadState;
-    if (item.status === "delay") return {label: "Delayed", color: "default"};
-    if (state === "importBlocked") return {label: "Import blocked", color: "danger"};
-    if (state === "importPending") return {label: "Waiting to import", color: "warning"};
-    if (state === "importing") return {label: "Importing", color: "success"};
-    if (state === "failedPending" || state === "failed" || item.status === "failed") return {label: "Failed", color: "danger"};
-    if (item.status === "paused") return {label: "Paused", color: "default"};
-    if (item.status === "queued") return {label: "Queued", color: "default"};
-    if (item.status === "completed") return {label: "Completed", color: "success"};
-    if (item.status === "downloadClientUnavailable") return {label: "Client unavailable", color: "danger"};
-    if (item.trackedDownloadStatus === "warning") return {label: "Warning", color: "warning"};
-    return {label: "Downloading", color: "primary"};
-}
-
-function queueTitle({svc, item}: QueueEntry): { title: string; sub: string; poster?: string } {
-    if (svc === "sonarr") {
-        const ep = item.episode;
-        return {
-            title: item.series?.title ?? item.title,
-            sub: ep ? `${episodeCode(ep.seasonNumber, ep.episodeNumber)} · ${ep.title}` : item.title,
-            poster: arrPoster(item.series?.images),
-        };
-    }
-    return {title: item.movie?.title ?? item.title, sub: item.movie?.year ? String(item.movie.year) : item.title, poster: arrPoster(item.movie?.images)};
-}
-
-/** Sonarr's and Radarr's "1.02:04:10" (days.hours:minutes:seconds) as "1 d 2 h" or "4 min". */
-function timeLeft(span: string): string {
-    const m = /^(?:(\d+)\.)?(\d+):(\d+):(\d+)/.exec(span);
-    if (!m) return span;
-    const [d, h, min] = [Number(m[1] ?? 0), Number(m[2]), Number(m[3])];
-    if (d) return `${d} d ${h} h`;
-    if (h) return `${h} h ${min} min`;
-    return `${Math.max(1, min)} min`;
-}
 
 const TONE: Record<Tone, string> = {
     primary: colors.primary.DEFAULT, success: colors.success.DEFAULT, warning: colors.warning.DEFAULT, danger: colors.danger.DEFAULT, default: colors.default[400],
@@ -110,7 +66,7 @@ function QueueActions({entry, serviceUrl, onClose, onRemove, onImport}: {
 }) {
     const {grab} = useQueueActions(entry.svc);
     const {title} = queueTitle(entry);
-    const stuck = entry.item.trackedDownloadState === "importBlocked" || entry.item.trackedDownloadState === "importPending";
+    const stuck = queueStuck(entry.item);
     return (
         <Sheet isOpen onClose={onClose} title={title}>
             <View>
@@ -138,11 +94,8 @@ function QueueRow({entry, canManage, onMenu}: { entry: QueueEntry; canManage: bo
     const {item} = entry;
     const {title, sub, poster} = queueTitle(entry);
     const status = queueStatus(item);
-    const done = item.size > 0 ? Math.max(0, Math.min(100, ((item.size - item.sizeleft) / item.size) * 100)) : 0;
-    const messages = [
-        ...(item.statusMessages ?? []).flatMap(m => m.messages.length ? m.messages : [m.title]),
-        ...(item.errorMessage ? [item.errorMessage] : []),
-    ].filter((m, i, all) => m && all.indexOf(m) === i);
+    const done = queuePercent(item);
+    const messages = queueMessages(item);
     const bar = status.color === "danger" ? colors.danger.DEFAULT : status.color === "warning" ? colors.warning.DEFAULT : colors.primary.DEFAULT;
     return (
         <View className="mx-4 mb-2 rounded-large bg-content1 border border-divider p-3 gap-2">
@@ -258,27 +211,6 @@ export function Queue() {
 
 /* Wanted ────────────────────────────────────────────────────────────────── */
 
-interface WantedRow {
-    id: number;
-    title: string;
-    sub: string;
-    date?: string | null;
-    poster?: string;
-    quality?: string;
-}
-
-function wantedRow(svc: ArrService, record: SonarrWantedEpisode | RadarrWantedMovie): WantedRow {
-    if (svc === "sonarr") {
-        const ep = record as SonarrWantedEpisode;
-        return {
-            id: ep.id, title: ep.series?.title ?? "", sub: `${episodeCode(ep.seasonNumber, ep.episodeNumber)} · ${ep.title}`,
-            date: ep.airDateUtc, poster: arrPoster(ep.series?.images), quality: ep.episodeFile?.quality?.quality?.name,
-        };
-    }
-    const movie = record as RadarrWantedMovie;
-    return {id: movie.id, title: movie.title, sub: movie.year ? String(movie.year) : "", poster: arrPoster(movie.images), quality: movie.movieFile?.quality?.quality?.name};
-}
-
 function WantedList_({svc, list}: { svc: ArrService; list: WantedList }) {
     const can = useCan();
     const canSearch = can("arr.manage");
@@ -364,48 +296,6 @@ export function Wanted({list}: { list: WantedList }) {
 
 /* History ───────────────────────────────────────────────────────────────── */
 
-const EVENTS: Record<string, { label: string; icon: string; color: Tone }> = {
-    grabbed: {label: "Grabbed", icon: "mdi:download", color: "primary"},
-    downloadFolderImported: {label: "Imported", icon: "mdi:check-circle-outline", color: "success"},
-    seriesFolderImported: {label: "Imported", icon: "mdi:check-circle-outline", color: "success"},
-    movieFolderImported: {label: "Imported", icon: "mdi:check-circle-outline", color: "success"},
-    downloadFailed: {label: "Failed", icon: "mdi:alert-circle-outline", color: "danger"},
-    episodeFileDeleted: {label: "Deleted", icon: "mdi:trash-can-outline", color: "default"},
-    movieFileDeleted: {label: "Deleted", icon: "mdi:trash-can-outline", color: "default"},
-    episodeFileRenamed: {label: "Renamed", icon: "mdi:rename-outline", color: "default"},
-    movieFileRenamed: {label: "Renamed", icon: "mdi:rename-outline", color: "default"},
-    downloadIgnored: {label: "Ignored", icon: "mdi:eye-off-outline", color: "warning"},
-};
-
-const FILTERS: { key: HistoryFilter; title: string }[] = [
-    {key: "all", title: "All events"}, {key: "grabbed", title: "Grabbed"}, {key: "imported", title: "Imported"}, {key: "failed", title: "Failed"},
-];
-
-function describe(svc: ArrService, r: ArrHistoryRecord | ArrBlocklistItem): { title: string; sub?: string; poster?: string } {
-    if (svc === "sonarr") {
-        const ep = "episode" in r ? r.episode : undefined;
-        return {
-            title: r.series?.title ?? ("eventType" in r ? r.sourceTitle : "Unknown series"),
-            sub: ep ? `${episodeCode(ep.seasonNumber, ep.episodeNumber)} · ${ep.title}` : undefined,
-            poster: arrPoster(r.series?.images),
-        };
-    }
-    return {
-        title: r.movie ? `${r.movie.title}${r.movie.year ? ` (${r.movie.year})` : ""}` : "eventType" in r ? r.sourceTitle : "Unknown movie",
-        poster: arrPoster(r.movie?.images),
-    };
-}
-
-/** The useful detail an event carries: where it came from or why it failed. */
-function detail(r: ArrHistoryRecord): string | undefined {
-    const d = r.data ?? {};
-    if (r.eventType === "grabbed") return [d.indexer, d.downloadClientName ?? d.downloadClient].filter(Boolean).join(" → ") || undefined;
-    if (r.eventType.endsWith("Imported")) return d.importedPath ? `→ ${d.importedPath}` : undefined;
-    if (r.eventType === "downloadFailed" || r.eventType === "downloadIgnored") return d.message;
-    if (r.eventType.endsWith("Deleted")) return d.reason ? `Reason: ${d.reason}` : undefined;
-    return undefined;
-}
-
 function HistoryList({svc}: { svc: ArrService }) {
     const can = useCan();
     const canManage = can("arr.manage");
@@ -434,7 +324,7 @@ function HistoryList({svc}: { svc: ArrService }) {
             )}
             ListFooterComponent={q.isFetchingNextPage ? <Loading/> : undefined}
             renderItem={({item: r}) => {
-                const ev = EVENTS[r.eventType] ?? {label: r.eventType, icon: "mdi:information-outline", color: "default" as Tone};
+                const ev = historyEvent(r.eventType);
                 const {title, sub, poster} = describe(svc, r);
                 const info = detail(r);
                 return (
