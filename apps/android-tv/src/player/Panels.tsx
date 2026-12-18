@@ -23,6 +23,9 @@ export const FITS = [
 ] as const;
 export type Fit = (typeof FITS)[number]["key"];
 
+/** Where the picture fit is kept on this TV (the player and Settings › Playback read it); the phone uses the same key. */
+export const FIT_KEY = "playarr.player.fit";
+
 const streamTitle = (s: PlexStream) => s.extendedDisplayTitle || s.displayTitle || s.language || `Track ${s.index ?? s.id}`;
 
 /** The season's episodes; the one playing is marked and focused first. */

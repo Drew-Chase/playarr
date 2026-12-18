@@ -5,10 +5,10 @@
 // scroller that keeps the focused row clear of its edges, and a list that
 // keeps the rows it has shown, so a row the D-pad is on never vanishes under it,
 // and the library's tab strip.
-import {type ComponentRef, type ReactNode, type Ref, useImperativeHandle, useRef} from "react";
-import {Modal, Pressable, ScrollView, type ScrollViewInstance, Text, View} from "react-native";
+import {type ComponentRef, type ReactNode, type Ref, useEffect, useImperativeHandle, useRef} from "react";
+import {findNodeHandle, Modal, Pressable, ScrollView, type ScrollViewInstance, Text, View} from "react-native";
 import {colors, radius, tv} from "@playarr/theme";
-import {Button, FocusLayer, Focusable, type FocusableHandle, Icon, Keyboard} from "@playarr/ui-native";
+import {Button, FocusLayer, Focusable, type FocusableHandle, Icon, isModalOpen, Keyboard} from "@playarr/ui-native";
 import {textStyle} from "../Page";
 import {FocusRow, focusNode} from "../tv";
 
@@ -173,29 +173,63 @@ interface Measurable {
 }
 
 /**
+ * Native tags of the RevealScrolls on screen. A ScrollView takes focus itself
+ * when asked while it has nothing focusable in it yet (a section still
+ * loading); code that moves focus in can tell that from a real view.
+ */
+const scrollers = new Set<number>();
+
+/** Whether this native tag is a RevealScroll's own ScrollView (focused while it had nothing else to focus). */
+export function isRevealScroll(tag: unknown): boolean {
+    return typeof tag === "number" && scrollers.has(tag);
+}
+
+/**
  * A vertical scroller that keeps the focused view EDGE clear of its top and
  * bottom (Android scrolls only until its edge shows, cutting off the ring),
- * as Page does for whole screens.
+ * as Page does for whole screens. Focus inside a dialog opened from it comes
+ * up the React tree too and is left alone; when the scroller gets shorter (a
+ * save bar shows under it) the focused view is brought clear again.
  */
 export function RevealScroll({children, gap = tv.gap.row}: { children: ReactNode; gap?: number }) {
     const scroll = useRef<ScrollViewInstance>(null);
     const content = useRef<ComponentRef<typeof View>>(null);
     const y = useRef(0);
     const height = useRef(0);
+    /** The view focused in it last, kept while focus is in a dialog over it (it keeps Android focus under the dialog). */
+    const last = useRef<Measurable | null>(null);
+    useEffect(() => {
+        const tag = findNodeHandle(scroll.current);
+        if (tag == null) return;
+        scrollers.add(tag);
+        return () => void scrollers.delete(tag);
+    }, []);
+    const reveal = (target: Measurable | null) => {
+        if (!target?.measureLayout || !content.current) return;
+        target.measureLayout(content.current, (_x, top, _w, h) => {
+            let to: number | null = null;
+            if (top - EDGE < y.current) to = Math.max(0, top - EDGE);
+            else if (top + h + EDGE > y.current + height.current) to = top + h + EDGE - height.current;
+            if (to !== null) scroll.current?.scrollTo({y: to, animated: true});
+        }, () => {});
+    };
     return (
         <ScrollView ref={scroll} className="flex-1" showsVerticalScrollIndicator={false} scrollEventThrottle={16}
                     onScroll={e => (y.current = e.nativeEvent.contentOffset.y)}
-                    onLayout={e => (height.current = e.nativeEvent.layout.height)}
+                    onLayout={e => {
+                        const was = height.current;
+                        height.current = e.nativeEvent.layout.height;
+                        if (was && height.current < was) reveal(last.current);
+                    }}
                     contentContainerStyle={{paddingBottom: tv.safe.vertical}}>
             <View ref={content} style={{gap}} onFocusCapture={e => {
+                // A dialog's (a Modal's) views aren't in this scroller, whatever the React tree says
+                if (isModalOpen()) return;
                 const target = e.target as unknown as Measurable | null;
-                if (!target?.measureLayout || !content.current) return;
-                target.measureLayout(content.current, (_x, top, _w, h) => {
-                    let to: number | null = null;
-                    if (top - EDGE < y.current) to = Math.max(0, top - EDGE);
-                    else if (top + h + EDGE > y.current + height.current) to = top + h + EDGE - height.current;
-                    if (to !== null) scroll.current?.scrollTo({y: to, animated: true});
-                }, () => {});
+                last.current = target;
+                reveal(target);
+            }} onBlurCapture={e => {
+                if (!isModalOpen() && (e.target as unknown) === last.current) last.current = null;
             }}>
                 {children}
             </View>

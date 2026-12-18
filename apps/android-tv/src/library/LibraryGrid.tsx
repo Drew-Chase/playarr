@@ -22,6 +22,7 @@ import {Empty, textStyle} from "../Page";
 import {FocusRow, useBackHandler} from "../tv";
 import {keyOfTarget, useItemMenu} from "../menu";
 import {cardWidth, comingLater, Failed, PosterGrid, useTvNav} from "../ui";
+import {ManagePanel} from "../server/services/manage";
 import {FilterPanel, RulesLine} from "./FilterPanel";
 import {LetterRail, RAIL_WIDTH, railActive, railIndex} from "./LetterRail";
 import {ShowPanel, SortPanel, ViewsPanel} from "./panels";
@@ -108,16 +109,26 @@ const GridCard = memo(function GridCard({item, index, episodes, width, focusRef,
     );
 });
 
-/** The Manage button: Plex's progress on this library while it works on it. Library tools come with the Server area. */
-function ManageButton({sectionId, watching}: { sectionId: string; watching: boolean }) {
+/**
+ * The Manage button: Plex's progress on this library while it works on it.
+ * OK opens the library's tools (scan, refresh, analyze, empty trash,
+ * optimize, and its settings in Settings › Libraries).
+ */
+function ManageButton({library, watching}: { library: PlexLibrary; watching: boolean }) {
+    const [open, setOpen] = useState(false);
     // Plex's activities are polled only while this library is the screen and tab in front
-    const running = useLibraryActivity(sectionId, watching);
-    return running ? (
-        <Button variant="flat" pill icon="mdi:cog-sync-outline" accessibilityLabel={`Manage library, ${running.title}`}
-                onPress={() => comingLater("Library tools")}>
-            {running.progress >= 0 ? `${running.progress}%` : "Working…"}
-        </Button>
-    ) : <Button variant="flat" pill icon="mdi:cog-outline" accessibilityLabel="Manage library" onPress={() => comingLater("Library tools")}/>;
+    const running = useLibraryActivity(library.key, watching && !open);
+    return (
+        <>
+            {running ? (
+                <Button variant="flat" pill icon="mdi:cog-sync-outline" accessibilityLabel={`Manage library, ${running.title}`}
+                        onPress={() => setOpen(true)}>
+                    {running.progress >= 0 ? `${running.progress}%` : "Working…"}
+                </Button>
+            ) : <Button variant="flat" pill icon="mdi:cog-outline" accessibilityLabel="Manage library" onPress={() => setOpen(true)}/>}
+            {open ? <ManagePanel library={library} onClose={() => setOpen(false)}/> : null}
+        </>
+    );
 }
 
 export function LibraryGrid({library, view, onChange, active, onCompact, focusFirst = false, onFocusFirst}: {
@@ -278,7 +289,7 @@ export function LibraryGrid({library, view, onChange, active, onCompact, focusFi
                             {selection.active ? "Done" : "Select"}
                         </Button>
                     ) : null}
-                    {can("libraries.manage") && !selection.active ? <ManageButton key="manage" sectionId={sectionId} watching={inFront && active}/> : null}
+                    {can("libraries.manage") && !selection.active ? <ManageButton key="manage" library={library} watching={inFront && active}/> : null}
             </FocusRow>
             {/* How many, and the filters or the help for Select under the buttons, where the row of buttons leaves them room */}
             {count || selection.active || view.rules.length ? (

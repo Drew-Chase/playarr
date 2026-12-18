@@ -12,9 +12,8 @@ import {useRouter} from "expo-router";
 import {type PlexMediaItem, useItemArr, useMetadata} from "@playarr/core";
 import {colors, radius} from "@playarr/theme";
 import {SidePanel} from "@playarr/ui-native";
-import {art, formatDuration, type ItemDialog, subtitleOf, useCan, useItemActions} from "@playarr/app-native";
+import {art, formatDuration, indexerSearchParams, type ItemDialog, subtitleOf, useCan, useItemActions} from "@playarr/app-native";
 import {textStyle} from "../Page";
-import {comingLater} from "../ui/later";
 import {tvItemHref, tvPlayerHref} from "../ui/nav";
 import {ArrDeleteDialog, ArrEditDialog, FilesDialog, HistoryDialog, ReleasesDialog, RenameDialog} from "./arrDialogs";
 import {
@@ -156,8 +155,8 @@ function Menu({item, options, onClose, onDialog}: {
     const sections = useItemActions(item, {
         onClose, inContinueWatching: options.inContinueWatching,
         onDialog: d => onDialog(d),
-        // The indexers' search is part of the Server area, which the TV gets later
-        openIndexerSearch: () => comingLater("Searching the indexers"),
+        // The hub's Indexer search, prefilled with the title (IDs first), as the phone and the web open theirs
+        openIndexerSearch: it => router.push({pathname: "/server", params: {section: "indexer-search", ...indexerSearchParams(it)}}),
         // In the player, Play next or Add to queue on an empty queue plays what
         // already plays: never a second player over this one
         openPlayer: first => {

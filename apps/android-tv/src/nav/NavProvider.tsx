@@ -10,6 +10,7 @@ import {BackHandler, type NativeScrollEvent, type NativeSyntheticEvent, View} fr
 import {router, useIsFocused, useNavigationContainerRef} from "expo-router";
 import {Dialog, isModalOpen} from "@playarr/ui-native";
 import {FocusGuide, focusNode, focusTags, type GuideHandle, useRemote} from "../tv";
+import {leaveOr} from "./leaveGuard";
 
 /** Routes with the top bar. Everything else is pushed over them, hides the bar, and Back pops it. */
 export const TOP_LEVEL = new Set(["index", "library/[key]", "calendar", "search", "server", "downloads", "settings"]);
@@ -55,6 +56,8 @@ interface NavActions {
     setScrolled: (screenKey: string, scrolled: boolean) => void;
     /** A menu entry of the bar (`item`) is about to push a screen: popping it puts focus back on that entry. */
     coverFromBar: (item: string) => void;
+    /** Down from the bar goes to this view (a native tag) of the screen in front, as if it had been focused last. */
+    preferOnDown: (tag: number) => void;
 }
 
 interface NavState {
@@ -187,6 +190,14 @@ export function NavProvider({children}: { children: ReactNode }) {
             },
             barLeave,
             setScrolled: (key, on) => setScrolledMap(m => (!!m[key] === on ? m : {...m, [key]: on})),
+            preferOnDown: tag => {
+                const s = current.current.screen;
+                if (!s) return;
+                const list = (history.get(s.key) ?? []).filter(t => t !== tag);
+                list.unshift(tag);
+                history.set(s.key, list.slice(0, HISTORY));
+                if (current.current.barFocused) setResumeTags(history.get(s.key) ?? NO_TAGS);
+            },
             coverFromBar: item => {
                 const s = current.current.screen;
                 if (s) origins.set(s.key, item);
@@ -305,9 +316,12 @@ export function NavProvider({children}: { children: ReactNode }) {
                 if (!current.current.barFocused) focusBar();
                 else if (home) setExit(true);
                 else {
-                    // Home is at the bottom of the stack, under every other destination
-                    router.dismissTo("/");
-                    focusBar("home");
+                    // Home is at the bottom of the stack, under every other destination. A screen with
+                    // unsaved edits (the hub's section) asks first, and goes on from its dialog
+                    leaveOr(() => {
+                        router.dismissTo("/");
+                        focusBar("home");
+                    });
                 }
                 return true;
             },

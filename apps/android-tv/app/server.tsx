@@ -1,6 +1,12 @@
-// Server on the TV: the top bar's dashboard button and the user menu open it already, built in a later phase.
-import {ComingLater} from "../src/Page";
+// The Server area and Settings on the TV: the two-pane hub (src/server/Hub.tsx).
+// The account menu's Server entry opens it on the first section the person
+// may open; ?section=<key> opens another (the dashboard button: now-playing,
+// with ?open= changing on every press so it switches even when that section
+// was the one asked for last).
+import {useLocalSearchParams} from "expo-router";
+import {Hub} from "../src/server/Hub";
 
 export default function Screen() {
-    return <ComingLater title="Server" icon="mdi:server"/>;
+    const {section, open} = useLocalSearchParams<{ section?: string; open?: string }>();
+    return <Hub initial={section} request={open}/>;
 }

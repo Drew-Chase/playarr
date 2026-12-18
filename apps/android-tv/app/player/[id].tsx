@@ -41,14 +41,12 @@ import {useFollowDetails} from "../../src/player/followDetails";
 import {useBackHandler, useRemote} from "../../src/tv";
 import {Controls} from "../../src/player/Controls";
 import {PausedMark, SkipButton, UpNextCard} from "../../src/player/Overlays";
-import {EpisodesPanel, type Fit, FITS, FitPanel, type PanelKind, QualityPanel, SpeedPanel, TracksPanel, UpNextPanel} from "../../src/player/Panels";
+import {EpisodesPanel, type Fit, FIT_KEY, FITS, FitPanel, type PanelKind, QualityPanel, SpeedPanel, TracksPanel, UpNextPanel} from "../../src/player/Panels";
 import {Scrubber} from "../../src/player/Scrubber";
 import {STEP_S, useScrub} from "../../src/player/useScrub";
 
 /** How long the controls stay up after the last key while playing. */
 const HIDE_MS = 5_000;
-/** Where the picture fit is kept on this TV; the phone uses the same key. */
-const FIT_KEY = "playarr.player.fit";
 /** The player's own keep-awake, so it never ends another screen's. */
 const AWAKE_TAG = "playarr-player";
 /**

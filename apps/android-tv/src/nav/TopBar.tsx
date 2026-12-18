@@ -18,6 +18,7 @@ import {StartPanel} from "../party/StartPanel";
 import {Logo} from "./Logo";
 import {type Anchor, Menu, type MenuSection} from "./Menu";
 import {useNav, useNavState} from "./NavProvider";
+import {leaveOr} from "./leaveGuard";
 
 /**
  * Pills and round buttons are this tall. Their tints clip with
@@ -188,12 +189,22 @@ export function TopBar({data}: { data: NavData }) {
     /** Open a destination; `path` (and the saved view, for views) says whether it is open already. */
     const go = (path: string, href: Href, viewId?: string) => {
         if (path === pathname && viewId === view) return;
-        // Home sits at the bottom of the stack and every other destination right above it, so Back from any of them is Home
-        if (href === "/") router.dismissTo("/");
-        else {
-            if (router.canDismiss()) router.dismissAll();
-            router.push(href);
-        }
+        // A screen with unsaved edits (the hub's section) asks before it is left
+        leaveOr(() => {
+            // Home sits at the bottom of the stack and every other destination right above it, so Back from any of them is Home
+            if (href === "/") router.dismissTo("/");
+            else {
+                if (router.canDismiss()) router.dismissAll();
+                router.push(href);
+            }
+        });
+    };
+
+    /** The dashboard button: the hub on Now playing (switching to it when the hub is open already). */
+    const openNowPlaying = () => {
+        // `open` changes every time, so the hub switches even when ?section= is now-playing already
+        if (pathname === "/server") router.setParams({section: "now-playing", open: String(Date.now())});
+        else go("/server", {pathname: "/server", params: {section: "now-playing"}});
     };
 
     // Widths, to centre the middle group on the screen and keep it clear of both sides
@@ -328,7 +339,7 @@ export function TopBar({data}: { data: NavData }) {
                     <View style={{flexDirection: "row", alignItems: "center", gap: 4, height: CONTROL + 2 * tvFocus.ringWidth}}
                           onLayout={e => setRightW(e.nativeEvent.layout.width)}>
                         {data.activity.show ? (
-                            <ActivityButton watching={data.activity.watching} active={current === "activity"} onPress={() => go("/server", "/server")}/>
+                            <ActivityButton watching={data.activity.watching} active={current === "activity"} onPress={openNowPlaying}/>
                         ) : null}
                         <IconButton itemKey="search" icon="mdi:magnify" label="Search" active={current === "search"} onPress={() => go("/search", "/search")}/>
                         {party.inParty ? (

@@ -1,7 +1,8 @@
-// Downloads on the TV: the top bar's download button opens it, with the
-// count of active downloads on the button. Built in a later phase.
-import {ComingLater} from "../src/Page";
+// Downloads from the top bar's download button (with the count of active
+// downloads on it): the hub (src/server/Hub.tsx) opened on the download
+// clients' queue.
+import {Hub} from "../src/server/Hub";
 
 export default function Screen() {
-    return <ComingLater title="Downloads" icon="mdi:download"/>;
+    return <Hub initial="downloads"/>;
 }
