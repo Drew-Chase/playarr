@@ -26,6 +26,10 @@ function Card({item}: { item: PlexMediaItem }) {
     );
 }
 
+/** The show's name for an episode or a season (a recently added season is titled only "Season 7"). */
+const heroTitle = (item: PlexMediaItem) =>
+    item.type === "episode" ? item.grandparentTitle ?? item.title : item.type === "season" ? item.parentTitle ?? item.title : item.title;
+
 const rowOf = (key: string, title: string, items: PlexMediaItem[] | undefined) =>
     <Row row={{key, title, items: items ?? [], keyOf: i => i.ratingKey, renderItem: i => <Card item={i}/>}}/>;
 
@@ -43,8 +47,8 @@ export function LiveHome() {
     return (
         <ScrollView ref={scroll} className="flex-1 bg-background" showsVerticalScrollIndicator={false} contentContainerStyle={{gap: tv.gap.row}} {...barScroll}>
             {top ? (
-                <Hero onFocus={toTop} title={top.type === "episode" ? top.grandparentTitle ?? top.title : top.title}
-                      chips={[top.year ? String(top.year) : "", top.contentRating ?? ""].filter(Boolean)}
+                <Hero onFocus={toTop} title={heroTitle(top)}
+                      chips={[top.type === "season" ? top.title : "", top.year ? String(top.year) : "", top.contentRating ?? ""].filter(Boolean)}
                       summary={top.summary} progress={progressOf(top)} image={art(top.art || top.thumb, 1280, 720)}
                       play={() => toast("The player comes in a later phase")}
                       more={[{label: "Details", icon: "mdi:information-outline",

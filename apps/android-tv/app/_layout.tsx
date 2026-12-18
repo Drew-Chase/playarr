@@ -1,7 +1,8 @@
 // Playarr on Android TV: the providers in the phone's order (no push: a TV
 // has none), the top bar over the top-level screens, and which screens open
-// in which state. Signed out, the TV starts on /connect; sign-in itself
-// comes in a later phase.
+// in which state. Without a sign-in the TV starts on /connect (choosing a
+// server), then /sign-in (pairing by QR code, or a Plex PIN); signing out
+// lands on /connect again, with the server offered first.
 import "../global.css";
 import {type ReactNode, useEffect} from "react";
 import {View} from "react-native";
@@ -77,6 +78,9 @@ function Routes() {
                     <Stack.Screen name="profiles"/>
                     {/* Sample posters open it too, so a pushed screen (no bar, Back pops it) can be tried */}
                     <Stack.Screen name="item/[id]"/>
+                </Stack.Protected>
+                <Stack.Protected guard={state.status === "signed-out"} redirectTo={home ? "index" : "connect"}>
+                    <Stack.Screen name="sign-in"/>
                 </Stack.Protected>
                 <Stack.Protected guard={!signedIn} redirectTo="index">
                     <Stack.Screen name="connect"/>
