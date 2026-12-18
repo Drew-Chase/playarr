@@ -25,6 +25,7 @@ import {useCan, useSession, useUser} from "../../src/session";
 import {MarkerButtons, Timeline} from "../../src/player/Clocked";
 import {type Fit, FITS, Panel, type PanelKind, QUALITIES, type Quality} from "../../src/player/Panel";
 import {useQueue} from "../../src/player/queue";
+import {loadPlaybackPrefs, usePlaybackPrefs} from "../../src/settings/personal/playbackPrefs";
 import {SubtitlesSheet} from "../../src/item/dialogs";
 import {type SyncState, usePartySync} from "../../src/player/usePartySync";
 
@@ -86,6 +87,7 @@ export default function Player() {
     const [addingSubtitles, setAddingSubtitles] = useState(false);
     const can = useCan();
     const queue = useQueue();
+    const playback = usePlaybackPrefs();
     const startedAt = useRef<number | null>(null);
     const infoRef = useRef<StreamInfo | undefined>(undefined);
     infoRef.current = info;
@@ -143,9 +145,14 @@ export default function Player() {
     useEffect(() => {
         if (!item || !server) return;
         const from = syncRef.current.startMs(start != null ? Number(start) : (item.viewOffset ?? 0));
-        load("original", from).catch(() => {
-            setQuality("1080p");
-            return load("1080p", from);
+        // Start in the quality chosen in Settings › Playback; Original that can't play falls back to 1080p
+        loadPlaybackPrefs().then(p => {
+            setQuality(p.quality);
+            return load(p.quality, from).catch(err => {
+                if (p.quality !== "original") throw err;
+                setQuality("1080p");
+                return load("1080p", from);
+            });
         }).catch(fail);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [item?.ratingKey, server]);
@@ -255,11 +262,12 @@ export default function Player() {
             if (!length || player.currentTime < length - 5) return;
             // In a watch party everyone moves on together, with Next episode
             if (syncRef.current.inParty) return;
-            if (next) playNext();
-            else router.back();
+            if (next) {
+                if (playback.autoNext) playNext();
+            } else router.back();
         });
         return () => sub.remove();
-    }, [player, next, playNext, router, lengthNow]);
+    }, [player, next, playNext, router, lengthNow, playback.autoNext]);
 
     // The controls hide a few seconds after the last touch, unless paused,
     // dragging or choosing something
@@ -450,7 +458,7 @@ export default function Player() {
                 </View>
             ) : null}
 
-            <MarkerButtons player={player} markers={item?.Marker} hasNext={!!next} raised={shown} onSeek={seekTo} onNext={playNext}/>
+            <MarkerButtons player={player} markers={item?.Marker} hasNext={!!next} raised={shown} autoSkipIntro={playback.autoSkipIntro} onSeek={seekTo} onNext={playNext}/>
 
             {panel ? (
                 <Panel kind={panel} streams={info?.part?.Stream ?? []} onAudio={pickAudio} onSubtitle={pickSubtitle}
