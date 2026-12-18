@@ -74,10 +74,12 @@ export function useCalendarEvents(start: string, end: string) {
         }
 
         for (const movie of radarr.data ?? []) {
-            const releaseDate = movie.digitalRelease?.slice(0, 10)
-                ?? movie.physicalRelease?.slice(0, 10)
-                ?? movie.inCinemas?.slice(0, 10)
-                ?? null;
+            // Radarr lists a movie when any of its release dates falls in the range: show it on that one
+            // (digital first, then physical, then cinemas), not on a date outside the range
+            const dates = [movie.digitalRelease, movie.physicalRelease, movie.inCinemas]
+                .filter((d): d is string => !!d).map(d => d.slice(0, 10));
+            const from = localDay(new Date(start)), to = localDay(new Date(end));
+            const releaseDate = dates.find(d => d >= from && d <= to) ?? dates[0] ?? null;
             if (!releaseDate) continue;
 
             let status: CalendarEventStatus;
@@ -104,7 +106,7 @@ export function useCalendarEvents(start: string, end: string) {
 
         result.sort((a, b) => a.date.localeCompare(b.date) || a.type.localeCompare(b.type));
         return result;
-    }, [sonarr.data, radarr.data]);
+    }, [sonarr.data, radarr.data, start, end]);
 
     return {
         events,
