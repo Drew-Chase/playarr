@@ -5,7 +5,9 @@
 // per device (its name and platform, opening a route, asking to confirm) are
 // passed in by the app.
 export * from "./arr";
+export * from "./arrView";
 export * from "./calendar";
+export * from "./clientSettings";
 export * from "./connectCode";
 export * from "./details";
 export * from "./downloads";
@@ -28,9 +30,15 @@ export * from "./queue";
 export * from "./recentServers";
 export * from "./requests";
 export * from "./sections";
+export * from "./serverDownloads";
+export * from "./serverStatus";
+export * from "./serviceSettings";
 export * from "./servers";
 export * from "./session";
+export * from "./settingsFields";
+export * from "./time";
 export * from "./tmdbTitle";
 export * from "./users";
+export * from "./usersView";
 export * from "./watchlist";
 export * from "./watchTogether";
