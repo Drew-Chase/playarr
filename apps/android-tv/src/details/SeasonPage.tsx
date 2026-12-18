@@ -11,15 +11,19 @@ import {tv} from "@playarr/theme";
 import {toast} from "@playarr/ui-native";
 import {art, clock, formatDuration, metaParts, neighbours, progressOf, usePlexDetails} from "@playarr/app-native";
 import {Page} from "../Page";
+import {useItemMenu} from "../menu";
+import {usePartyAction} from "../party/usePartyAction";
 import {FocusRow} from "../tv";
-import {comingLater, DetailsHeader, Failed, type HeaderAction, LATER, PlexListRow, tvItemHref, useTvNav} from "../ui";
+import {DetailsHeader, Failed, type HeaderAction, PlexListRow, tvItemHref, useTvNav} from "../ui";
 import {Nothing} from "./parts";
 
 export function SeasonPage({id}: { id: string }) {
     const router = useRouter();
     const nav = useTvNav();
+    const menu = useItemMenu();
     const qc = useQueryClient();
-    const {item, isLoading, error, target, resumeAt, watched, markWatched, seasonEpisodes, siblings} = usePlexDetails(id);
+    const {item, isLoading, error, target, resumeAt, watched, markWatched, canMarkWatched, seasonEpisodes, siblings} = usePlexDetails(id);
+    const partyAction = usePartyAction(target);
     const {prev, next} = neighbours(siblings, id);
 
     // Anything but a season has the title page
@@ -40,16 +44,16 @@ export function SeasonPage({id}: { id: string }) {
     const icons: HeaderAction[] = !item ? [] : [
         ...prev ? [{key: "prev", icon: "mdi:chevron-left", label: prev.title, onPress: () => move(prev.ratingKey)}] : [],
         ...next ? [{key: "next", icon: "mdi:chevron-right", label: next.title, onPress: () => move(next.ratingKey)}] : [],
-        {
+        ...canMarkWatched ? [{
             key: "watched", icon: watched ? "mdi:eye-check" : "mdi:eye-outline", label: watched ? "Watched: mark unwatched" : "Mark watched",
             active: watched, isLoading: markWatched.isPending, onPress: () => markWatched.mutate(),
-        },
-        {key: "party", icon: "mdi:account-group", label: "Watch together", onPress: () => comingLater(LATER.party)},
+        }] : [],
+        partyAction,
         ...item.parentRatingKey ? [{
             key: "show", icon: "mdi:television-classic", label: `Go to ${item.parentTitle ?? "the show"}`,
             onPress: () => nav.item({ratingKey: item.parentRatingKey!, type: "show", title: item.parentTitle}),
         }] : [],
-        {key: "more", icon: "mdi:dots-vertical", label: "More", onPress: () => comingLater(LATER.menu)},
+        {key: "more", icon: "mdi:dots-vertical", label: "More", onPress: () => menu.item(item, {onPage: true})},
     ];
     const left = target?.viewOffset && target.duration ? formatDuration(target.duration - target.viewOffset) : undefined;
 

@@ -1,7 +1,7 @@
 // The TV's top bar, laid out like the web's (apps/web/src/components/
 // Navigation.tsx): the logo on the left; Home, pinned libraries and views,
 // Movies, TV Shows and Calendar as pills in the middle; the dashboard,
-// Search, Downloads and the avatar on the right. The middle group is centred
+// Search, Downloads, the watch party (while in one) and the avatar on the right. The middle group is centred
 // on the screen whatever the two sides measure, and scrolls sideways rather
 // than run into them when there are many pins. Over Home's art the bar is
 // clear with a fade behind it; it turns solid once the page scrolls under it.
@@ -14,6 +14,7 @@ import {Dialog, Focusable, Icon} from "@playarr/ui-native";
 import {textStyle} from "../Page";
 import {FocusGuide, type GuideHandle} from "../tv";
 import {type NavData, useLiveNav, useSampleNav} from "./data";
+import {StartPanel} from "../party/StartPanel";
 import {Logo} from "./Logo";
 import {type Anchor, Menu, type MenuSection} from "./Menu";
 import {useNav, useNavState} from "./NavProvider";
@@ -244,18 +245,22 @@ export function TopBar({data}: { data: NavData }) {
         router.push(href);
     };
     const party = data.party;
+    // Creating opens the start panel over this screen, then the party screen with its invite; looking around pretends
+    const [starting, setStarting] = useState(false);
+    const [confirmEnd, setConfirmEnd] = useState(false);
     const join = () => {
         party.pretend?.();
         push("/party");
     };
+    const create = () => (data.sample ? join() : setStarting(true));
     const accountMenu: MenuSection[] = [
         {
             key: "party", title: "Watch together",
             entries: party.inParty ? [
                 {key: "leave", label: "Leave the watch party", icon: "mdi:exit-run", tone: "warning" as const, onPress: pick(party.leave)},
-                ...party.isHost ? [{key: "end", label: "End the watch party", icon: "mdi:close-circle", tone: "danger" as const, onPress: pick(party.close)}] : [],
+                ...party.isHost ? [{key: "end", label: "End the watch party", icon: "mdi:close-circle", tone: "danger" as const, onPress: pick(() => setConfirmEnd(true))}] : [],
             ] : [
-                {key: "create", label: "Create a watch party", icon: "mdi:plus-circle", onPress: pick(join)},
+                {key: "create", label: "Create a watch party", icon: "mdi:plus-circle", onPress: pick(create)},
                 {key: "join", label: "Join a watch party", icon: "mdi:account-group", onPress: pick(join)},
             ],
         },
@@ -326,6 +331,13 @@ export function TopBar({data}: { data: NavData }) {
                             <ActivityButton watching={data.activity.watching} active={current === "activity"} onPress={() => go("/server", "/server")}/>
                         ) : null}
                         <IconButton itemKey="search" icon="mdi:magnify" label="Search" active={current === "search"} onPress={() => go("/search", "/search")}/>
+                        {party.inParty ? (
+                            <IconButton itemKey="party" icon="mdi:account-group" label="Watch party" active badge={party.people}
+                                        onPress={() => {
+                                            nav.coverFromBar("party");
+                                            router.push("/party");
+                                        }}/>
+                        ) : null}
                         {data.downloads.show ? (
                             <IconButton itemKey="downloads" icon="mdi:download" label="Downloads" active={current === "downloads"} badge={data.downloads.active}
                                         onPress={() => go("/downloads", "/downloads")}/>
@@ -349,6 +361,22 @@ export function TopBar({data}: { data: NavData }) {
             <Menu isOpen={menu === "shows"} onClose={close} anchor={anchor} label="TV libraries" sections={libraryMenu(data.shows, "mdi:television-classic")}/>
             <Menu isOpen={menu === "account"} onClose={close} anchor={anchor} align="right" label="Account"
                   heading={{title: data.user.name, subtitle: data.user.server}} sections={accountMenu}/>
+            {/* The bar shows only for someone signed in or looking around; starting needs the server */}
+            {!data.sample ? (
+                <StartPanel isOpen={starting} onClose={() => setStarting(false)} onStarted={() => {
+                    setStarting(false);
+                    push("/party");
+                }}/>
+            ) : null}
+            <Dialog isOpen={confirmEnd} onClose={() => setConfirmEnd(false)} title="End the watch party?"
+                    message="Everyone in it stops watching together. They keep playing on their own."
+                    actions={[
+                        {label: "Cancel", onPress: () => setConfirmEnd(false), focusFirst: true},
+                        {label: "End for everyone", primary: true, danger: true, onPress: () => {
+                            setConfirmEnd(false);
+                            party.close();
+                        }},
+                    ]}/>
             <Dialog isOpen={signOut} onClose={() => setSignOut(false)} title={data.signOut.title} message={data.signOut.message}
                     actions={[
                         {label: "Cancel", onPress: () => setSignOut(false), focusFirst: true},

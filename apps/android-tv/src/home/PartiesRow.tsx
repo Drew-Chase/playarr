@@ -1,13 +1,13 @@
 // Home's "Watch Together" row, first above every other row as on the phone:
 // the watch parties this user may join. Each card shows what's playing (the
 // frame where the party is, every few seconds, over the title's art), a live
-// or paused badge, who's in it and its host. Joining comes with Watch
-// Together on the TV, a later phase; until then OK says so. See all opens the
-// party screen. Hidden when there are none. A party has no item menu, so
+// or paused badge, who's in it and its host. OK joins and opens the player
+// at the room's position (the party screen when nothing plays yet), as on
+// the phone. See all opens the party screen. Hidden when there are none. A party has no item menu, so
 // Menu does nothing on its cards. The list is useJoinableRooms in
 // @playarr/app-native, the frames usePartyFrame in @playarr/core.
 import {useState} from "react";
-import {Image, Text, View} from "react-native";
+import {ActivityIndicator, Image, Text, View} from "react-native";
 import {useRouter} from "expo-router";
 import {LinearGradient} from "expo-linear-gradient";
 import Animated, {FadeIn} from "react-native-reanimated";
@@ -15,7 +15,7 @@ import {authHeaders, partyHostName, partyStatusLabel, useMetadata, usePartyFrame
 import {colors, radius} from "@playarr/theme";
 import {Focusable, Icon} from "@playarr/ui-native";
 import {art, useJoinableRooms} from "@playarr/app-native";
-import {comingLater, LATER} from "../ui";
+import {tvPlayerHref} from "../ui";
 import {textStyle} from "../Page";
 import {Row} from "./Rows";
 
@@ -35,7 +35,7 @@ function Faces({room}: { room: WatchRoom }) {
                 <View key={p.user_id} className="rounded-full bg-default-200 items-center justify-center overflow-hidden border-2"
                       style={{width: FACE, height: FACE, marginLeft: i ? -10 : 0, borderColor: colors.background}}>
                     {p.thumb ? <Image source={{uri: p.thumb}} style={{width: FACE, height: FACE}}/>
-                        : <Text className="text-foreground font-semibold" style={textStyle("meta")}>{p.username.slice(0, 1).toUpperCase()}</Text>}
+                        : <Text className="text-foreground font-semibold" style={textStyle("meta")}>{(p.username || "Guest").slice(0, 1).toUpperCase()}</Text>}
                 </View>
             ))}
             {more > 0 ? (
@@ -73,7 +73,7 @@ function PartyFrame({uri}: { uri: string | undefined }) {
     );
 }
 
-function PartyCard({room, fetchedAt, mine}: { room: WatchRoom; fetchedAt: number; mine: boolean }) {
+function PartyCard({room, fetchedAt, mine, busy, onPress}: { room: WatchRoom; fetchedAt: number; mine: boolean; busy: boolean; onPress: () => void }) {
     const {data: item} = useMetadata(room.media_id ?? "");
     const frame = usePartyFrame(room, fetchedAt);
     const live = room.status === "watching";
@@ -82,7 +82,7 @@ function PartyCard({room, fetchedAt, mine}: { room: WatchRoom; fetchedAt: number
     const episode = item?.type === "episode" ? `S${item.parentIndex} · E${item.index} · ` : "";
     const host = mine ? "Your party" : `${partyHostName(room)}'s party`;
     return (
-        <Focusable onPress={() => comingLater(LATER.party)} rounded={radius.large}
+        <Focusable onPress={busy ? undefined : onPress} rounded={radius.large}
                    accessibilityRole="button" accessibilityLabel={`Join ${mine ? "your" : `${partyHostName(room)}'s`} watch party: ${title}`}>
             <View className="rounded-large overflow-hidden bg-content2" style={{width: WIDTH, height: HEIGHT}}>
                 {backdrop ? <Image source={backdrop} style={FILL} resizeMode="cover"/>
@@ -107,7 +107,7 @@ function PartyCard({room, fetchedAt, mine}: { room: WatchRoom; fetchedAt: number
                         </Text>
                     </View>
                     <View className="w-10 h-10 rounded-full bg-primary items-center justify-center">
-                        <Icon icon="mdi:play" size={24} color={colors.background}/>
+                        {busy ? <ActivityIndicator size="small" color={colors.background}/> : <Icon icon="mdi:play" size={24} color={colors.background}/>}
                     </View>
                 </View>
             </View>
@@ -117,13 +117,15 @@ function PartyCard({room, fetchedAt, mine}: { room: WatchRoom; fetchedAt: number
 
 export function PartiesRow() {
     const router = useRouter();
-    // Joining is built with Watch Together on the TV; nothing joins until then
-    const {rooms, fetchedAt, isMine} = useJoinableRooms(() => {});
+    const {rooms, fetchedAt, joining, join, isMine} = useJoinableRooms(room => {
+        if (room.media_id) router.push(tvPlayerHref({ratingKey: room.media_id}, room.media_version ? {version: room.media_version} : {}));
+        else router.push("/party");
+    });
     return (
         <Row row={{
             key: "parties", title: "Watch Together", items: rooms, keyOf: r => r.id, kind: "landscape",
             onSeeAll: () => router.push("/party"),
-            renderItem: r => <PartyCard room={r} fetchedAt={fetchedAt} mine={isMine(r)}/>,
+            renderItem: r => <PartyCard room={r} fetchedAt={fetchedAt} mine={isMine(r)} busy={joining === r.id} onPress={() => void join(r)}/>,
         }}/>
     );
 }

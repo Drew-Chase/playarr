@@ -15,7 +15,12 @@
 //
 // Pushed over the screen it opened from, without the top bar. Params: id
 // (the rating key), title, start (ms; "0" to start over), v (a version's
-// media id). Another title or version replaces it, so Back still leaves.
+// media id). Another title or version replaces it, so Back still leaves;
+// the details page of what was playing, right under it, moves along to the
+// new title (src/player/followDetails.ts), so Back lands on what was just
+// watched. In a watch party the player follows the room (usePlayback's party
+// link, as on the phone); Watch together starts a party or shows it, with its
+// invite and who is watching, and the controls show whether this TV is in sync.
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {ActivityIndicator, View} from "react-native";
 import {useIsFocused, useLocalSearchParams, useRouter} from "expo-router";
@@ -27,10 +32,12 @@ import {
     capQuality, deviceProfile, FALLBACK_QUALITY, type MaxHeight, originalNote, type PlayTarget, QUALITIES, type Quality, qualityHeight, usePlayback,
 } from "@playarr/player-native";
 import {colors} from "@playarr/theme";
-import {Button, Dialog, toast} from "@playarr/ui-native";
+import {Button, Dialog, toast, useModalOpen} from "@playarr/ui-native";
 import {loadPlaybackPrefs, playbackPrefsLoaded, savePlaybackPrefs, useCan, useParty, usePlaybackPrefs, useQueue, useSession, useUser} from "@playarr/app-native";
 import {ComingLater} from "../../src/Page";
-import {comingLater, LATER} from "../../src/ui";
+import {PartyPanel, StartPanel} from "../../src/party";
+import {useItemMenu} from "../../src/menu";
+import {useFollowDetails} from "../../src/player/followDetails";
 import {useBackHandler, useRemote} from "../../src/tv";
 import {Controls} from "../../src/player/Controls";
 import {PausedMark, SkipButton, UpNextCard} from "../../src/player/Overlays";
@@ -57,14 +64,15 @@ const SESSION_CHECK_MS = 700;
 /** How long after a panel closes a Back is still taken as meant for it (ms). */
 const PANEL_SETTLE_MS = 400;
 
-type Params = { id: string; title?: string; start?: string; v?: string };
+/** `panel: "party"` opens the party panel at once: the player starting a party opens itself again inside it. */
+type Params = { id: string; title?: string; start?: string; v?: string; panel?: string };
 
 // Read the playback options as the app starts (routes load with it), so
 // opening the player never waits on storage
 void loadPlaybackPrefs();
 
 export default function PlayerRoute() {
-    const {id, title, start, v} = useLocalSearchParams<Params>();
+    const {id, title, start, v, panel} = useLocalSearchParams<Params>();
     const router = useRouter();
     const {state} = useSession();
     // The TV's height limit decides how a title plays: read it before starting
@@ -85,10 +93,10 @@ export default function PlayerRoute() {
     }
     if (!prefsReady) return <View style={{flex: 1, backgroundColor: "black"}}/>;
     // A new title, version or start point is a new player
-    return <TvPlayer key={`${id}:${v ?? ""}:${start ?? ""}`} id={id} start={start} v={v} server={state.server.url}/>;
+    return <TvPlayer key={`${id}:${v ?? ""}:${start ?? ""}`} id={id} start={start} v={v} server={state.server.url} partyPanel={panel === "party"}/>;
 }
 
-function TvPlayer({id, start, v, server}: { id: string; start?: string; v?: string; server: string }) {
+function TvPlayer({id, start, v, server, partyPanel}: { id: string; start?: string; v?: string; server: string; partyPanel?: boolean }) {
     const router = useRouter();
     const isFocused = useIsFocused();
     const user = useUser();
@@ -99,14 +107,19 @@ function TvPlayer({id, start, v, server}: { id: string; start?: string; v?: stri
 
     const player = useVideoPlayer(null);
 
-    const open = useCallback((t: PlayTarget) => router.replace({
-        pathname: "/player/[id]",
-        params: {
-            id: t.id,
-            ...(t.startMs != null ? {start: String(t.startMs)} : {}),
-            ...(t.version ? {v: String(t.version)} : {}),
-        },
-    }), [router]);
+    const menu = useItemMenu();
+    const followDetails = useFollowDetails(id);
+    const open = useCallback((t: PlayTarget) => {
+        followDetails(t.id);
+        router.replace({
+            pathname: "/player/[id]",
+            params: {
+                id: t.id,
+                ...(t.startMs != null ? {start: String(t.startMs)} : {}),
+                ...(t.version ? {v: String(t.version)} : {}),
+            },
+        });
+    }, [router, followDetails]);
     const finish = useCallback(() => router.back(), [router]);
     const startQuality = useCallback(() => loadPlaybackPrefs().then(p => p.quality), []);
     // The TV profile: what Android TV decodes (Dolby audio included), with this TV's height limit
@@ -140,7 +153,7 @@ function TvPlayer({id, start, v, server}: { id: string; start?: string; v?: stri
     const [shown, setShown] = useState(false);
     const [initialFocus, setInitialFocus] = useState<"play" | "scrubber" | null>("play");
     const focusLanded = useCallback(() => setInitialFocus(null), []);
-    const [panel, setPanel] = useState<PanelKind | null>(null);
+    const [panel, setPanel] = useState<PanelKind | null>(partyPanel ? "party" : null);
     const [nudge, setNudge] = useState(0);
     // When the last panel closed, for Back pressed as it goes
     const panelClosed = useRef(0);
@@ -149,6 +162,13 @@ function TvPlayer({id, start, v, server}: { id: string; start?: string; v?: stri
         if (hadPanel.current && !panel) panelClosed.current = Date.now();
         hadPanel.current = !!panel;
     }, [panel]);
+    // The party ending (or this TV leaving it) closes its panel rather than turning it into Start
+    const inRoom = !!party.room;
+    const hadRoom = useRef(inRoom);
+    useEffect(() => {
+        if (hadRoom.current && !inRoom) setPanel(p => (p === "party" ? null : p));
+        hadRoom.current = inRoom;
+    }, [inRoom]);
     const keepShown = () => setNudge(n => n + 1);
     const show = (focus: "play" | "scrubber") => {
         // Already up, focus stays where the viewer put it
@@ -181,13 +201,16 @@ function TvPlayer({id, start, v, server}: { id: string; start?: string; v?: stri
     // They take focus while nothing else has it: with the controls up or a
     // panel open, focus stays where the viewer put it, and moves to them as
     // the controls hide
-    const overlayFocus = !shown && !panel && !failed;
+    // The item menu (or one of its dialogs) open over the player counts as a
+    // panel: the controls stay, so focus comes back to More, and Up next waits
+    const modalOpen = useModalOpen();
+    const overlayFocus = !shown && !panel && !failed && !modalOpen;
 
     useEffect(() => {
-        if (!shown || !isPlaying || panel || scrub.seeking || failed) return;
+        if (!shown || !isPlaying || panel || scrub.seeking || failed || modalOpen) return;
         const timer = setTimeout(() => setShown(false), HIDE_MS);
         return () => clearTimeout(timer);
-    }, [shown, isPlaying, panel, scrub.seeking, failed, nudge]);
+    }, [shown, isPlaying, panel, scrub.seeking, failed, modalOpen, nudge]);
 
     // When the player last started or stopped playing, for the Play/Pause key
     const playingChanged = useRef(0);
@@ -268,7 +291,7 @@ function TvPlayer({id, start, v, server}: { id: string; start?: string; v?: stri
         previous: () => previous && playback.playPrevious(),
         menu: () => show("play"),
         info: () => show("play"),
-    }, isFocused && !panel && !failed);
+    }, isFocused && !panel && !failed, {underModals: false});
 
     // Back: the panels and the error dialog close themselves; the Up next
     // card's own handler runs first while it shows; then the controls (and a
@@ -304,6 +327,14 @@ function TvPlayer({id, start, v, server}: { id: string; start?: string; v?: stri
         playback.pickQuality(q);
     };
     const media = item ? findVersion(item, playback.version) : undefined;
+    // A party started from here: the player's sync only follows a room it
+    // was opened in (it tells the room it is ready as the stream loads), so it
+    // opens itself again in the party, from where it is, on this version,
+    // with the party panel up for the invite
+    const startedParty = () => router.replace({
+        pathname: "/player/[id]",
+        params: {id, start: String(Math.floor(playback.position() * 1000)), ...(media?.id ? {v: String(media.id)} : {}), panel: "party"},
+    });
     // A lower limit takes effect at once when what plays is taller
     const pickMaxHeight = (h: MaxHeight) => {
         setPanel(null);
@@ -359,7 +390,9 @@ function TvPlayer({id, start, v, server}: { id: string; start?: string; v?: stri
                               keepShown();
                           }}
                           onPanel={setPanel}
-                          onParty={() => comingLater(LATER.party)}
+                          onParty={() => setPanel("party")}
+                          onMore={item ? () => menu.item(item, {inPlayer: true}) : undefined}
+                          party={playback.sync.inParty ? {people: playback.sync.people, state: party.connected ? playback.sync.syncState : "disconnected"} : undefined}
                           scrubber={
                               <Scrubber player={player} id={id} version={playback.version} duration={playback.duration}
                                         segments={playback.segments} credits={playback.credits} target={scrub.target}
@@ -381,7 +414,7 @@ function TvPlayer({id, start, v, server}: { id: string; start?: string; v?: stri
                         onAutoSkip={(kind, on) => kind === "intro" && savePlaybackPrefs({autoSkipIntro: on})}/>
 
             <UpNextCard player={player} credits={playback.credits} next={next} autoplay={playback.autoplayNext}
-                        paused={!!panel || scrub.seeking} raised={shown} takeFocus={overlayFocus} onPlay={playback.playNext} onShown={setNextShown}/>
+                        paused={!!panel || scrub.seeking || modalOpen} raised={shown} takeFocus={overlayFocus} onPlay={playback.playNext} onShown={setNextShown}/>
 
             {panel === "episodes" && item ? (
                 <EpisodesPanel item={item} onClose={() => setPanel(null)} onPick={e => {
@@ -401,7 +434,7 @@ function TvPlayer({id, start, v, server}: { id: string; start?: string; v?: stri
                 <TracksPanel streams={playback.streams} onAudio={pickAudio} onSubtitle={pickSubtitle} onClose={() => setPanel(null)}
                              onAddSubtitles={can("subtitles.add") && item ? () => {
                                  setPanel(null);
-                                 comingLater("Adding subtitles");
+                                 menu.dialog(item, "subtitles", {inPlayer: true});
                              } : undefined}/>
             ) : null}
             {panel === "quality" ? (
@@ -414,6 +447,11 @@ function TvPlayer({id, start, v, server}: { id: string; start?: string; v?: stri
                               maxHeight={prefs.maxHeight} onMaxHeight={pickMaxHeight} onClose={() => setPanel(null)}/>
             ) : null}
             {panel === "speed" ? <SpeedPanel speed={playback.speed} onSpeed={pickSpeed} onClose={() => setPanel(null)}/> : null}
+            {panel === "party" ? party.room
+                ? <PartyPanel isOpen syncState={playback.sync.syncState} onClose={() => setPanel(null)}/>
+                // Started here, the panel stays open as the party's, with its invite
+                : <StartPanel isOpen animated={false} note="Everyone who joins watches this with you, in step." onClose={() => setPanel(null)} onStarted={startedParty}/>
+                : null}
             {panel === "fit" ? <FitPanel fit={fit} onFit={pickFit} onClose={() => setPanel(null)}/> : null}
 
             <Dialog isOpen={!!failed} onClose={() => router.back()} title="Can't play this" message={failed}

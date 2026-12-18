@@ -1,6 +1,7 @@
-// Watch together on the TV: the user menu opens it already, built in a later phase.
-import {ComingLater} from "../src/Page";
+// Watch together on the TV: start, join by code or from the open parties,
+// and while in one, its invite, what's on and who's watching (src/party).
+import {PartyScreen} from "../src/party";
 
 export default function Screen() {
-    return <ComingLater title="Watch together" icon="mdi:account-group"/>;
+    return <PartyScreen/>;
 }

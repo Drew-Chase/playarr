@@ -10,12 +10,12 @@ import {colors, radius} from "@playarr/theme";
 import {Focusable, type FocusableHandle, Icon, type ImageInput} from "@playarr/ui-native";
 import {art, formatDuration, progressOf} from "@playarr/app-native";
 import {textStyle} from "../Page";
-import {comingLater, LATER} from "./later";
+import {useMenuTarget} from "../menu";
 
 /** The still's width; 16:9. */
 const STILL = 224;
 
-export function ListRow({index, title, eyebrow, meta, summary, image, progress, watched, onPress, onLongPress, onFocus, ref, hasTVPreferredFocus}: {
+export function ListRow({index, title, eyebrow, meta, summary, image, progress, watched, onPress, onLongPress, onFocus, onBlur, ref, hasTVPreferredFocus}: {
     /** Drawn as the row's number, such as an episode's; none when unset. */
     index?: number;
     title: string;
@@ -29,12 +29,13 @@ export function ListRow({index, title, eyebrow, meta, summary, image, progress, 
     onPress?: () => void;
     onLongPress?: () => void;
     onFocus?: () => void;
+    onBlur?: () => void;
     ref?: Ref<FocusableHandle>;
     hasTVPreferredFocus?: boolean;
 }) {
     return (
         // No lift: a row as wide as the screen would grow past its safe margins; the ring and the brighter row show focus
-        <Focusable ref={ref} hasTVPreferredFocus={hasTVPreferredFocus} onPress={onPress} onLongPress={onLongPress} onFocus={onFocus} scale={1}
+        <Focusable ref={ref} hasTVPreferredFocus={hasTVPreferredFocus} onPress={onPress} onLongPress={onLongPress} onFocus={onFocus} onBlur={onBlur} scale={1}
                    rounded={radius.large} accessibilityRole="button" accessibilityLabel={index !== undefined ? `${index}. ${title}` : title}>
             {({focused}) => (
                 <View className="flex-row items-center gap-4 p-2 rounded-large" style={{backgroundColor: focused ? colors.content2 : "transparent"}}>
@@ -70,7 +71,7 @@ export function ListRow({index, title, eyebrow, meta, summary, image, progress, 
 }
 
 /** A Plex episode or movie as a ListRow: its still, length, air date and progress; holding OK is the item menu (later). */
-export function PlexListRow({item, index, showEyebrow, ...rest}: {
+export function PlexListRow({item, index, showEyebrow, onFocus, ...rest}: {
     item: PlexMediaItem;
     /** The number drawn, such as the episode's own (item.index); none when unset. */
     index?: number;
@@ -82,6 +83,7 @@ export function PlexListRow({item, index, showEyebrow, ...rest}: {
     hasTVPreferredFocus?: boolean;
 }) {
     const episode = item.type === "episode";
+    const menu = useMenuTarget({kind: "plex", item}, onFocus);
     const aired = item.originallyAvailableAt
         ? new Date(`${item.originallyAvailableAt}T00:00:00`).toLocaleDateString(undefined, {year: "numeric", month: "short", day: "numeric"})
         : undefined;
@@ -91,6 +93,6 @@ export function PlexListRow({item, index, showEyebrow, ...rest}: {
                  meta={[formatDuration(item.duration), episode ? aired : item.year ? String(item.year) : undefined].filter((m): m is string => !!m)}
                  summary={item.summary} image={art(episode ? item.thumb : item.art || item.thumb, 448, 252)}
                  progress={progressOf(item)} watched={!!item.viewCount && !item.viewOffset}
-                 onLongPress={() => comingLater(LATER.menu)}/>
+                 {...menu}/>
     );
 }

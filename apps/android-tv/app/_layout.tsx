@@ -15,9 +15,11 @@ import {colors} from "@playarr/theme";
 import {Toaster} from "@playarr/ui-native";
 import {PartyProvider, QueueProvider, SessionProvider, useSession} from "@playarr/app-native";
 import {tvDevice} from "../src/device";
+import {ItemMenuProvider} from "../src/menu";
 import {PreviewProvider, usePreview} from "../src/preview";
 import {NavProvider, NavScreen, type NavScreenNavigation, useNavState} from "../src/nav/NavProvider";
 import {LiveBar, SampleBar} from "../src/nav/TopBar";
+import {PartyBanner} from "../src/party/PartyBanner";
 
 void SplashScreen.preventAutoHideAsync();
 
@@ -96,6 +98,8 @@ function Routes() {
                 </Stack.Protected>
             </Stack>
             {home ? <Bar signedIn={signedIn}/> : null}
+            {/* While in a watch party, on every screen but the player and the party screen */}
+            {signedIn ? <PartyBanner/> : null}
         </View>
     );
 }
@@ -111,7 +115,7 @@ export default function RootLayout() {
                             <PartyProvider>
                                 <QueueProvider>
                                     <PreviewProvider>
-                                        <NavProvider><Routes/></NavProvider>
+                                        <ItemMenuProvider><NavProvider><Routes/></NavProvider></ItemMenuProvider>
                                     </PreviewProvider>
                                 </QueueProvider>
                                 <Toaster/>

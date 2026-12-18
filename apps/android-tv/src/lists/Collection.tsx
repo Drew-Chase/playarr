@@ -9,7 +9,8 @@ import {type PlexCollection, type PlexMediaItem, useCollectionItems, useMetadata
 import {tv} from "@playarr/theme";
 import {art, useCan} from "@playarr/app-native";
 import {Empty} from "../Page";
-import {comingLater, DetailsHeader, Failed, type HeaderAction, LATER, PlexPoster, PosterGrid, useTvNav} from "../ui";
+import {collectionItem, useItemMenu} from "../menu";
+import {DetailsHeader, Failed, type HeaderAction, PlexPoster, PosterGrid, useTvNav} from "../ui";
 import {count, playable} from "./parts";
 
 type CollectionMeta = PlexCollection & { summary?: string };
@@ -22,6 +23,7 @@ function years(c: CollectionMeta | undefined) {
 
 export function CollectionScreen({id, title: given}: { id: string; title?: string }) {
     const nav = useTvNav();
+    const menu = useItemMenu();
     const can = useCan();
     const {data: meta, isLoading, error, refetch} = useMetadata(id);
     const {data: items, isLoading: itemsLoading, error: itemsError, refetch: refetchItems} = useCollectionItems(id);
@@ -47,7 +49,7 @@ export function CollectionScreen({id, title: given}: { id: string; title?: strin
         {key: "shuffle", label: "Shuffle", icon: "mdi:shuffle-variant", onPress: () => play(queue[Math.floor(Math.random() * queue.length)])},
     ] : [];
     const icons: HeaderAction[] = can("collections.manage") || can("metadata.edit")
-        ? [{key: "more", label: "More", icon: "mdi:dots-vertical", onPress: () => comingLater(LATER.menu)}]
+        ? [{key: "more", label: "More", icon: "mdi:dots-vertical", onPress: () => menu.item(meta ?? collectionItem({ratingKey: id, title: given ?? ""}), {onPage: true})}]
         : [];
     const loading = isLoading || itemsLoading;
     const header = (

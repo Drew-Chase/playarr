@@ -36,6 +36,8 @@ export interface NavData {
     party: {
         inParty: boolean;
         isHost: boolean;
+        /** How many are in it, for the bar's party button. */
+        people: number;
         leave: () => void;
         close: () => void;
         /** Sample only: act as if in a party once one is created or joined, so Leave can be tried. */
@@ -93,8 +95,12 @@ export function useLiveNav(): NavData {
         activity: {show: showActivity, watching: sessions.data?.length ?? 0},
         downloads: {show: showDownloads, active: downloads.data?.queue.filter(i => i.status !== "paused").length ?? 0},
         party: {
-            inParty: !!party.room, isHost: party.isHost, leave: party.leave,
-            close: () => void party.close().catch((e: Error) => toast.error(e.message)),
+            inParty: !!party.room, isHost: party.isHost, people: party.room?.participants.length ?? 0,
+            leave: () => {
+                party.leave();
+                toast("Left the watch party");
+            },
+            close: () => void party.close().then(() => toast.success("Watch party ended"), (e: Error) => toast.error(e.message)),
         },
         canSwitchProfile: (profiles.data?.length ?? 0) > 1,
         requests: manages || asks ? {label: manages ? "Requests" : "My requests", waiting: summary.data?.pending ?? 0} : null,
@@ -123,7 +129,7 @@ export function useSampleNav(): NavData {
         activity: {show: true, watching: 2},
         downloads: {show: true, active: 3},
         party: {
-            inParty, isHost: true,
+            inParty, isHost: true, people: inParty ? 2 : 0,
             pretend: () => setInParty(true),
             leave: () => {
                 setInParty(false);

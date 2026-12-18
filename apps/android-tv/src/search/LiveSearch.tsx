@@ -12,7 +12,8 @@ import {Button, PosterCard} from "@playarr/ui-native";
 import {art, useDebounced} from "@playarr/app-native";
 import {Empty, textStyle} from "../Page";
 import {FocusRow} from "../tv";
-import {CastCard, comingLater, LATER, PlexLandscape, PlexPoster, TmdbPoster, useTvNav} from "../ui";
+import {collectionItem, useMenuTarget} from "../menu";
+import {CastCard, PlexLandscape, PlexPoster, TmdbPoster, useTvNav} from "../ui";
 import {groupSearch, notInPlex, type SearchPerson} from "./groups";
 import {type PaneHandle, Section, ShelfSection} from "./Pane";
 import {useRecentSearches} from "./recent";
@@ -30,12 +31,14 @@ const personKey = (p: SearchPerson) => `${p.role}-${p.tag}`;
  */
 function ListPoster({item, playlist}: { item: PlexMediaItem; playlist?: boolean }) {
     const nav = useTvNav();
+    // A collection has the item menu; a playlist has none, as on the phone and the web
+    const menu = useMenuTarget(playlist ? null : {kind: "plex", item: collectionItem(item)});
     const count = playlist ? item.leafCount : item.childCount;
     const note = [playlist ? "" : item.librarySectionTitle, count ? `${count} ${playlist ? "item" : "title"}${count === 1 ? "" : "s"}` : ""]
         .filter(Boolean).join(" · ");
     return (
         <PosterCard width={tv.card.poster} title={item.title} subtitle={note || undefined} image={art(item.thumb || item.composite)}
-                    onPress={() => playlist ? nav.playlist(item.ratingKey, item.title) : nav.collection(item.ratingKey, item.title)} onLongPress={() => comingLater(LATER.menu)}/>
+                    onPress={() => playlist ? nav.playlist(item.ratingKey, item.title) : nav.collection(item.ratingKey, item.title)} {...menu}/>
     );
 }
 

@@ -20,7 +20,8 @@ import {
 } from "@playarr/app-native";
 import {Empty, textStyle} from "../Page";
 import {FocusRow, useBackHandler} from "../tv";
-import {cardWidth, comingLater, Failed, LATER, PosterGrid, useTvNav} from "../ui";
+import {keyOfTarget, useItemMenu} from "../menu";
+import {cardWidth, comingLater, Failed, PosterGrid, useTvNav} from "../ui";
 import {FilterPanel, RulesLine} from "./FilterPanel";
 import {LetterRail, RAIL_WIDTH, railActive, railIndex} from "./LetterRail";
 import {ShowPanel, SortPanel, ViewsPanel} from "./panels";
@@ -68,6 +69,8 @@ function SelectMark({on, width}: { on: boolean; width: number }) {
 interface CardActions {
     press: (index: number) => void;
     hold: (index: number) => void;
+    /** Focus left the card: the Menu key is no longer for it. */
+    blur: (index: number) => void;
 }
 
 /**
@@ -98,7 +101,8 @@ const GridCard = memo(function GridCard({item, index, episodes, width, focusRef,
                         detail={episode ? (item ? subtitleOf(item) : undefined) ?? " " : undefined}
                         image={item ? posterOf(item) : undefined} progress={item ? progressOf(item) : undefined}
                         watched={!!item?.viewCount && !item.viewOffset}
-                        onPress={() => actions.current.press(index)} onLongPress={() => actions.current.hold(index)}/>
+                        onPress={() => actions.current.press(index)} onLongPress={() => actions.current.hold(index)}
+                        onBlur={() => actions.current.blur(index)}/>
             {selecting ? <SelectMark on={selected} width={width}/> : null}
         </View>
     );
@@ -176,7 +180,8 @@ export function LibraryGrid({library, view, onChange, active, onCompact, focusFi
     const railAt = useMemo(() => railIndex(letters), [letters]);
     const letterAt = (index: number) => setRailLetter(railActive(letters, index));
     // What the cards do, read when pressed: the cards' own props stay the same, so they needn't draw again
-    const actions = useRef<CardActions>({press: () => {}, hold: () => {}});
+    const menu = useItemMenu();
+    const actions = useRef<CardActions>({press: () => {}, hold: () => {}, blur: () => {}});
     actions.current = {
         press: index => {
             const item = source.itemAt(index);
@@ -186,7 +191,14 @@ export function LibraryGrid({library, view, onChange, active, onCompact, focusFi
         },
         hold: index => {
             if (selection.active) selection.toggle(index, true);
-            else if (source.itemAt(index)) comingLater(LATER.menu);
+            else {
+                const item = source.itemAt(index);
+                if (item) menu.item(item);
+            }
+        },
+        blur: index => {
+            const item = source.itemAt(index);
+            if (item) menu.blur(keyOfTarget({kind: "plex", item}));
         },
     };
     const episodes = view.itemType === "episode";
@@ -317,6 +329,9 @@ export function LibraryGrid({library, view, onChange, active, onCompact, focusFi
                             }}
                             onFocusItem={(_, index) => {
                                 lastFocused.set(memoryKey, index);
+                                // The Menu key opens this card's menu (not while picking titles)
+                                const focusedItem = source.itemAt(index);
+                                if (focusedItem && !selection.active) menu.focus({kind: "plex", item: focusedItem});
                                 if (focusFirst) onFocusFirst?.(false);
                                 setDeep(index >= COLUMNS);
                                 letterAt(index);

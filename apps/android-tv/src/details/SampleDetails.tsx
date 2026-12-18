@@ -9,7 +9,7 @@ import {tv} from "@playarr/theme";
 import {PersonCard, PosterCard, toast} from "@playarr/ui-native";
 import {Page} from "../Page";
 import {SAMPLE_LIBRARY, SAMPLE_MOVIES} from "../home/sample";
-import {comingLater, DetailsHeader, type HeaderAction, LATER, Shelf, TabStrip, useTvNav} from "../ui";
+import {comingLater, DetailsHeader, type HeaderAction, LATER, sampleMenu, Shelf, TabStrip, useTvNav} from "../ui";
 import {FactCard, FactRow} from "./parts";
 
 const CAST = ["Ada Marsh", "Theo Lind", "Mira Okafor", "Jonas Petrov", "Lena Ruiz", "Sam Achebe"];
@@ -44,7 +44,7 @@ export function SampleDetails({id, title}: { id: string; title?: string }) {
                 toast(onList ? "Removed from your watchlist (sample)" : "Added to your watchlist (sample)");
             },
         },
-        {key: "party", icon: "mdi:account-group", label: "Watch together", onPress: () => comingLater(LATER.party)},
+        {key: "party", icon: "mdi:account-group", label: "Watch together", onPress: () => toast("Sign in to your Playarr server to watch together")},
         {
             key: "watched", icon: watched ? "mdi:eye-check" : "mdi:eye-outline", label: watched ? "Watched: mark unwatched" : "Mark watched",
             active: watched, onPress: () => {
@@ -52,7 +52,7 @@ export function SampleDetails({id, title}: { id: string; title?: string }) {
                 toast(watched ? "Marked unwatched (sample)" : "Marked watched (sample)");
             },
         },
-        {key: "more", icon: "mdi:dots-vertical", label: "More", onPress: () => comingLater(LATER.menu)},
+        {key: "more", icon: "mdi:dots-vertical", label: "More", onPress: sampleMenu},
     ];
     const related = SAMPLE_MOVIES.filter(m => m.id !== movie?.id);
 

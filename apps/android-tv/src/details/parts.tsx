@@ -11,6 +11,7 @@ import {Button, Dialog, Focusable, LandscapeCard} from "@playarr/ui-native";
 import {art, formatDuration, localDate, progressOf, tmdbArt} from "@playarr/app-native";
 import {textStyle} from "../Page";
 import {FocusGuide, FocusRow} from "../tv";
+import {useMenuTarget} from "../menu";
 import {CastCard, comingLater, LATER, Shelf, SideScroll, useTvNav} from "../ui";
 
 /** A day as "Mar 4, 2024". */
@@ -23,11 +24,12 @@ export const plexDate = (date: string | undefined) => longDate(localDate(date));
 /** A Plex episode on a show's or an episode's page: its still, "4. Title", length and air date. Opens its page. */
 export function EpisodeTile({episode, onPress}: { episode: PlexMediaItem; onPress?: () => void }) {
     const nav = useTvNav();
+    const menu = useMenuTarget({kind: "plex", item: episode});
     return (
         <LandscapeCard width={tv.card.landscape} title={`${episode.index ?? ""}. ${episode.title}`}
                        subtitle={[formatDuration(episode.duration), plexDate(episode.originallyAvailableAt)].filter(Boolean).join("  ·  ") || undefined}
                        image={art(episode.thumb, 528, 297)} progress={progressOf(episode)} watched={!!episode.viewCount && !episode.viewOffset}
-                       onPress={onPress ?? (() => nav.item(episode))} onLongPress={() => comingLater(LATER.menu)}/>
+                       onPress={onPress ?? (() => nav.item(episode))} {...menu}/>
     );
 }
 

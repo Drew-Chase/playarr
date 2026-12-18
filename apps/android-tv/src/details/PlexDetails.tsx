@@ -15,6 +15,8 @@ import {tv} from "@playarr/theme";
 import {Button, toast} from "@playarr/ui-native";
 import {art, clock, formatBytes, formatDuration, metaParts, progressOf, usePlexDetails} from "@playarr/app-native";
 import {Page} from "../Page";
+import {useItemMenu} from "../menu";
+import {usePartyAction} from "../party/usePartyAction";
 import {FocusRow} from "../tv";
 import {comingLater, DetailsHeader, Failed, type HeaderAction, type HeaderBadge, LATER, PlexPoster, Shelf, TabStrip, tvItemHref, useTvNav} from "../ui";
 import {EpisodeTile, FactCard, FactRow, Nothing, plexDate, PlexExtras, PlexPeople, Reviews, SeasonChips, SubHeading, Synopsis} from "./parts";
@@ -142,8 +144,10 @@ type TabKey = "episodes" | "cast" | "extras" | "related" | "details";
 export function PlexDetails({id}: { id: string }) {
     const router = useRouter();
     const nav = useTvNav();
+    const menu = useItemMenu();
     const qc = useQueryClient();
-    const {item, isLoading, error, target, resumeAt, watched, markWatched, watchlist, onDeck} = usePlexDetails(id);
+    const {item, isLoading, error, target, resumeAt, watched, markWatched, canMarkWatched, watchlist, onDeck} = usePlexDetails(id);
+    const partyAction = usePartyAction(target);
     const plexTrailer = item?.Extras?.Metadata?.find(e => e.subtype === "trailer");
     const {data: tmdbTrailer} = useTmdbTrailer(item && (item.type === "movie" || item.type === "show") ? item : undefined);
     const [tab, setTab] = useState<TabKey>();
@@ -187,16 +191,16 @@ export function PlexDetails({id}: { id: string }) {
             key: "watchlist", icon: watchlist.onList ? "mdi:bookmark-check" : "mdi:bookmark-plus-outline",
             label: watchlist.onList ? "On your watchlist" : "Add to watchlist", active: watchlist.onList, isLoading: watchlist.busy, onPress: watchlist.toggle,
         }] : [],
-        {key: "party", icon: "mdi:account-group", label: "Watch together", onPress: () => comingLater(LATER.party)},
-        {
+        partyAction,
+        ...canMarkWatched ? [{
             key: "watched", icon: watched ? "mdi:eye-check" : "mdi:eye-outline", label: watched ? "Watched: mark unwatched" : "Mark watched",
             active: watched, isLoading: markWatched.isPending, onPress: () => markWatched.mutate(),
-        },
+        }] : [],
         ...episode && item.grandparentRatingKey ? [{
             key: "show", icon: "mdi:television-classic", label: `Go to ${item.grandparentTitle ?? "the show"}`,
             onPress: () => nav.item({ratingKey: item.grandparentRatingKey!, type: "show", title: item.grandparentTitle}),
         }] : [],
-        {key: "more", icon: "mdi:dots-vertical", label: "More", onPress: () => comingLater(LATER.menu)},
+        {key: "more", icon: "mdi:dots-vertical", label: "More", onPress: () => menu.item(item, {onPage: true})},
     ];
 
     // What Play plays, for the progress under the summary

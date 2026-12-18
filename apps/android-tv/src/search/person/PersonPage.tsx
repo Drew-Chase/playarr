@@ -14,7 +14,8 @@ import {tv} from "@playarr/theme";
 import {PosterCard} from "@playarr/ui-native";
 import {plexKeyOf, tmdbArt} from "@playarr/app-native";
 import {Page} from "../../Page";
-import {comingLater, LATER, Shelf, useTvNav} from "../../ui";
+import {WithMenu} from "../../menu";
+import {Shelf, useTvNav} from "../../ui";
 import {Biography} from "./Biography";
 import {PersonHeader} from "./PersonHeader";
 import {PhotoRow, PhotoViewer} from "./Photos";
@@ -57,9 +58,13 @@ export function PersonPage({person}: { person: TmdbPerson }) {
         const title = creditTitle(c);
         const status = inPlex(c) ? "In your library" : (c.media_type === "movie" ? radarrIds : sonarrIds).has(c.id) ? "Coming soon" : undefined;
         return (
-            <PosterCard width={tv.card.poster} title={title} image={tmdbArt(c.poster_path)}
-                        subtitle={[creditYear(c), status].filter(Boolean).join(" · ") || undefined} detail={c.roleLabel || undefined}
-                        onPress={() => nav.tmdb(c.media_type, c.id, title)} onLongPress={() => comingLater(LATER.menu)}/>
+            <WithMenu target={{kind: "tmdb", target: {type: c.media_type, id: c.id, title, poster: c.poster_path}}}>
+                {menu => (
+                    <PosterCard width={tv.card.poster} title={title} image={tmdbArt(c.poster_path)}
+                                subtitle={[creditYear(c), status].filter(Boolean).join(" · ") || undefined} detail={c.roleLabel || undefined}
+                                onPress={() => nav.tmdb(c.media_type, c.id, title)} {...menu}/>
+                )}
+            </WithMenu>
         );
     };
     const behindRow = <Shelf key="crew" title="Behind the camera" items={behind} keyOf={key} renderItem={card}/>;

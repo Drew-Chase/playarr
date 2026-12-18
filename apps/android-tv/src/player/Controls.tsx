@@ -2,15 +2,17 @@
 // remote: what's playing at the top, and at the bottom the scrubber over one
 // row of round buttons. Episodes and Up next on the left; −10, Play/Pause
 // (focused first) and +10 in the centre; Audio & subtitles, Quality and
-// version, Speed, Fit and Watch together on the right. A focused button
+// version, Speed, Fit, Watch together and More on the right. A focused button
 // shows its name under it, as TV players do.
 import {type ReactNode, useState} from "react";
 import {ActivityIndicator, Text, View} from "react-native";
 import {LinearGradient} from "expo-linear-gradient";
 import type {PlexMediaItem} from "@playarr/core";
+import type {SyncState} from "@playarr/player-native";
 import {colors, radius, tv, tvFocus} from "@playarr/theme";
 import {Focusable, Icon} from "@playarr/ui-native";
 import {textStyle} from "../Page";
+import {SYNC} from "../party/parts";
 import type {PanelKind} from "./Panels";
 
 /** A round button with its name shown under it while focused. */
@@ -30,8 +32,11 @@ function ControlButton({icon, label, onPress, big, disabled, active, hasTVPrefer
 }) {
     const size = big ? 56 : 46;
     const [focused, setFocused] = useState(false);
+    // 10 dp of air: six buttons on the right (with More) still fit beside the
+    // centred three on a 960 dp screen, and a focused one (52 dp scaled 1.06)
+    // doesn't reach its neighbour
     return (
-        <View className="items-center" style={{width: size + 14}}>
+        <View className="items-center" style={{width: size + 10}}>
             <Focusable onPress={onPress} disabled={disabled} rounded={radius.full} hasTVPreferredFocus={hasTVPreferredFocus}
                        onFocus={() => {
                            setFocused(true);
@@ -82,9 +87,13 @@ export interface ControlsProps {
     onJump: (seconds: number) => void;
     onPanel: (panel: PanelKind) => void;
     onParty: () => void;
+    /** ⋮ More: the item menu (src/menu); no button without it. */
+    onMore?: () => void;
+    /** While in a watch party: how many watch, and whether this player is with them (shown at the top right). */
+    party?: { people: number; state: SyncState };
 }
 
-export function Controls({item, note, isPlaying, loading, scrubber, initialFocus, onInitialFocus, hasEpisodes, hasUpNext, hasTracks, onToggle, onJump, onPanel, onParty}: ControlsProps) {
+export function Controls({item, note, isPlaying, loading, scrubber, initialFocus, onInitialFocus, hasEpisodes, hasUpNext, hasTracks, onToggle, onJump, onPanel, onParty, onMore, party}: ControlsProps) {
     const episode = item?.type === "episode";
     // Keyed by what the button is, not its name: Play/Pause renamed (as
     // buffering after a seek stops playing for a moment) must stay the same
@@ -111,7 +120,18 @@ export function Controls({item, note, isPlaying, loading, scrubber, initialFocus
                         {item?.title ?? ""}{!episode && item?.year ? <Text className="text-white/60 font-normal">  {item.year}</Text> : null}
                     </Text>
                 </View>
-                {note ? <Text className="text-default-400" style={textStyle("meta")}>{note}</Text> : null}
+                <View className="items-end gap-2">
+                    {party ? (
+                        <View className="flex-row items-center gap-2 rounded-full bg-black/50 px-4 py-2"
+                              accessible accessibilityLabel={`Watch party, ${party.people} watching, ${SYNC[party.state].text}`}>
+                            <Icon icon="mdi:account-group" size={20} color="white"/>
+                            <Text className="text-white font-semibold" style={textStyle("meta")}>{party.people}</Text>
+                            <View className="rounded-full" style={{width: 10, height: 10, backgroundColor: SYNC[party.state].color}}/>
+                            <Text className="text-white/80" style={textStyle("meta")}>{SYNC[party.state].text}</Text>
+                        </View>
+                    ) : null}
+                    {note ? <Text className="text-default-400" style={textStyle("meta")}>{note}</Text> : null}
+                </View>
             </View>
 
             {/* Bottom: the scrubber over the control row (Up from the scrubber reaches Skip intro when it shows) */}
@@ -138,7 +158,8 @@ export function Controls({item, note, isPlaying, loading, scrubber, initialFocus
                             {button("quality", {icon: "mdi:high-definition-box", label: "Quality and version", disabled: !hasTracks, onPress: () => onPanel("quality")})}
                             {button("speed", {icon: "mdi:play-speed", label: "Speed", onPress: () => onPanel("speed")})}
                             {button("fit", {icon: "mdi:fit-to-screen-outline", label: "Fit", onPress: () => onPanel("fit")})}
-                            {button("party", {icon: "mdi:account-group-outline", label: "Watch together", onPress: onParty})}
+                            {button("party", {icon: party ? "mdi:account-group" : "mdi:account-group-outline", label: party ? "Watch party" : "Watch together", active: !!party, onPress: onParty})}
+                            {onMore ? button("more", {icon: "mdi:dots-vertical", label: "More", onPress: onMore}) : null}
                         </View>
                     </View>
                 </View>

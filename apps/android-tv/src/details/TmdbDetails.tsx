@@ -11,6 +11,7 @@ import {useQueryClient} from "@tanstack/react-query";
 import {type TmdbEpisode, type TmdbTvDetail, useTmdbSeason} from "@playarr/core";
 import {tv} from "@playarr/theme";
 import {localDate, REQUEST_STATUS, tmdbArt, useTmdbTitle} from "@playarr/app-native";
+import {useItemMenu} from "../menu";
 import {Page} from "../Page";
 import {comingLater, DetailsHeader, Failed, type HeaderAction, type HeaderBadge, LATER, Shelf, TabStrip, tvItemHref} from "../ui";
 import {FactCard, FactRow, longDate, Nothing, SeasonChips, SummaryDialog, Synopsis, TmdbEpisodeTile, TmdbPeople, TmdbVideos} from "./parts";
@@ -41,6 +42,7 @@ type TabKey = "episodes" | "cast" | "extras" | "details";
 
 export function TmdbDetails({type, id}: { type: "movie" | "tv"; id: string }) {
     const router = useRouter();
+    const menu = useItemMenu();
     const qc = useQueryClient();
     const {movie, tv: show, detail, error, title, meta, inPlex, existing, canRequest, autoApproved, request, watchlist} = useTmdbTitle(type, id);
     const [tab, setTab] = useState<TabKey>();
@@ -72,7 +74,7 @@ export function TmdbDetails({type, id}: { type: "movie" | "tv"; id: string }) {
             key: "watchlist", icon: watchlist.onList ? "mdi:bookmark-check" : "mdi:bookmark-plus-outline",
             label: watchlist.onList ? "On your watchlist" : "Add to watchlist", active: watchlist.onList, isLoading: watchlist.busy, onPress: watchlist.toggle,
         }] : [],
-        {key: "more", icon: "mdi:dots-vertical", label: "More", onPress: () => comingLater(LATER.menu)},
+        {key: "more", icon: "mdi:dots-vertical", label: "More", onPress: () => menu.tmdb({type, id: Number(id), title, poster: detail.poster_path}, {onPage: true})},
     ];
     const badges: HeaderBadge[] = [];
     if (existing) {

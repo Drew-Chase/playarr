@@ -20,6 +20,7 @@ import {
 } from "@playarr/app-native";
 import {Empty, textStyle} from "../Page";
 import {FocusRow, useBackHandler} from "../tv";
+import {collectionItem, entryTarget, useItemMenu, useMenuTarget, WithMenu} from "../menu";
 import {comingLater, Failed, LATER, Loading, PlexPoster, PosterGrid, Shelf, useTvNav} from "../ui";
 import {Row, RevealScroll, TypeDialog} from "./ui";
 
@@ -70,9 +71,13 @@ export function CollectionsTab({library}: { library: PlexLibrary }) {
             {action}
             <PosterGrid data={data} keyOf={c => c.ratingKey} restoreKey={`library:${library.key}:collections`}
                         renderItem={({item: c, width, focusRef, preferredFocus}) => (
-                            <PosterCard ref={focusRef} hasTVPreferredFocus={preferredFocus} width={width} title={c.title}
-                                        subtitle={c.childCount != null ? `${c.childCount} titles` : undefined} image={art(c.thumb)}
-                                        onPress={() => nav.collection(c.ratingKey, c.title)} onLongPress={() => comingLater(LATER.menu)}/>
+                            <WithMenu target={{kind: "plex", item: collectionItem(c)}}>
+                                {menu => (
+                                    <PosterCard ref={focusRef} hasTVPreferredFocus={preferredFocus} width={width} title={c.title}
+                                                subtitle={c.childCount != null ? `${c.childCount} titles` : undefined} image={art(c.thumb)}
+                                                onPress={() => nav.collection(c.ratingKey, c.title)} {...menu}/>
+                                )}
+                            </WithMenu>
                         )}/>
         </View>
     );
@@ -88,7 +93,7 @@ function PlaylistTile({playlist: p, width, focusRef, preferredFocus, onPress}: {
     const detail = [p.smart ? "Smart" : null, p.leafCount != null ? `${p.leafCount} item${p.leafCount === 1 ? "" : "s"}` : null, formatDuration(p.duration)]
         .filter(Boolean).join(" · ");
     return (
-        <Focusable ref={focusRef} hasTVPreferredFocus={preferredFocus} onPress={onPress} onLongPress={() => comingLater(LATER.menu)}
+        <Focusable ref={focusRef} hasTVPreferredFocus={preferredFocus} onPress={onPress}
                    rounded={radius.large} accessibilityRole="button" accessibilityLabel={p.title} style={{width}}>
             {({focused}) => (
                 <View className="gap-1.5">
@@ -145,9 +150,12 @@ export function WatchlistTab({library}: { library: PlexLibrary }) {
     return (
         <PosterGrid data={entries} keyOf={(e: WatchlistEntry) => String(e.id)} restoreKey={`library:${library.key}:watchlist`}
                     renderItem={({item: e, width, focusRef, preferredFocus}) => (
-                        <PosterCard ref={focusRef} hasTVPreferredFocus={preferredFocus} width={width} title={e.title}
-                                    subtitle={entrySubtitle(e)} image={entryImage(e)} onPress={() => nav.entry(e)}
-                                    onLongPress={() => comingLater(LATER.menu)}/>
+                        <WithMenu target={entryTarget(e)}>
+                            {menu => (
+                                <PosterCard ref={focusRef} hasTVPreferredFocus={preferredFocus} width={width} title={e.title}
+                                            subtitle={entrySubtitle(e)} image={entryImage(e)} onPress={() => nav.entry(e)} {...menu}/>
+                            )}
+                        </WithMenu>
                     )}/>
     );
 }
@@ -305,9 +313,13 @@ export function FoldersTab({library, active}: { library: PlexLibrary; active: bo
                                        setTrail([...trail, {id: (e as Folder).folder, title: e.title, at: index}]);
                                    }}/>
                           ) : (
-                              <Row height={FOLDER_ROW} icon={e.type === "episode" ? "mdi:television-play" : "mdi:movie-open-outline"}
-                                   title={e.title} detail={subtitleOf(e)} hasTVPreferredFocus={focusAt === index}
-                                   onPress={() => nav.item(e)} onLongPress={() => comingLater(LATER.menu)}/>
+                              <WithMenu target={{kind: "plex", item: e}}>
+                                  {menu => (
+                                      <Row height={FOLDER_ROW} icon={e.type === "episode" ? "mdi:television-play" : "mdi:movie-open-outline"}
+                                           title={e.title} detail={subtitleOf(e)} hasTVPreferredFocus={focusAt === index}
+                                           onPress={() => nav.item(e)} {...menu}/>
+                                  )}
+                              </WithMenu>
                           )}/>
             )}
         </View>
@@ -321,6 +333,9 @@ const pad = (n?: number) => String(n ?? 0).padStart(2, "0");
 /** One unmatched title or duplicate: open it, Match it or Split it, or its menu. */
 function CleanupRow({item, kind}: { item: PlexMediaItem; kind: CleanupKind }) {
     const nav = useTvNav();
+    const menu = useItemMenu();
+    // The Menu key on the row opens its menu, as on every card
+    const target = useMenuTarget({kind: "plex", item});
     const qc = useQueryClient();
     const split = useMutation({
         mutationFn: () => plexApi.splitItem(item.ratingKey),
@@ -341,7 +356,7 @@ function CleanupRow({item, kind}: { item: PlexMediaItem; kind: CleanupKind }) {
         <FocusRow style={{flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: tv.safe.horizontal - 4}}>
             <View className="flex-1">
                 <Focusable rounded={radius.medium} accessibilityRole="link" accessibilityLabel={title}
-                           onPress={() => nav.item(item)} onLongPress={() => comingLater(LATER.menu)}>
+                           onPress={() => nav.item(item)} {...target}>
                     {({focused}) => (
                         <View className="flex-row items-center gap-3 px-2 py-2 rounded-medium" style={{backgroundColor: focused ? colors.content2 : "transparent"}}>
                             <View className="rounded-small overflow-hidden bg-content2" style={episode ? {width: 96, aspectRatio: 16 / 9} : {width: 40, aspectRatio: 2 / 3}}>
@@ -356,10 +371,10 @@ function CleanupRow({item, kind}: { item: PlexMediaItem; kind: CleanupKind }) {
                 </Focusable>
             </View>
             {kind === "unmatched"
-                ? <Button variant="flat" color="primary" onPress={() => comingLater("Matching")}>Match</Button>
+                ? <Button variant="flat" color="primary" onPress={() => menu.dialog(item, "match")}>Match</Button>
                 // Not isLoading: a button disabled under focus drops it
                 : <Button variant="flat" onPress={() => !split.isPending && split.mutate()}>{split.isPending ? "Splitting…" : "Split"}</Button>}
-            <Button variant="light" pill icon="mdi:dots-vertical" accessibilityLabel={`Actions for ${item.title}`} onPress={() => comingLater(LATER.menu)}/>
+            <Button variant="light" pill icon="mdi:dots-vertical" accessibilityLabel={`Actions for ${item.title}`} onPress={() => menu.item(item)}/>
         </FocusRow>
     );
 }

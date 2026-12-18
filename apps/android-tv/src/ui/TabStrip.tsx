@@ -13,11 +13,13 @@ export interface StripTab {
     title: string;
 }
 
-export function TabStrip({tabs, selected, onChange, inset = tv.safe.horizontal}: {
+export function TabStrip({tabs, selected, onChange, inset = tv.safe.horizontal, focusSelected}: {
     tabs: StripTab[];
     selected: string;
     onChange: (key: string) => void;
     inset?: number;
+    /** The chosen tab takes focus when the screen opens, so a screen opened on its second tab doesn't land on the first (which would choose it). */
+    focusSelected?: boolean;
 }) {
     if (!tabs.length) return null;
     return (
@@ -25,7 +27,7 @@ export function TabStrip({tabs, selected, onChange, inset = tv.safe.horizontal}:
             {tabs.map(t => {
                 const on = t.key === selected;
                 return (
-                    <Focusable key={t.key} rounded={radius.medium} accessibilityRole="tab" accessibilityState={{selected: on}}
+                    <Focusable key={t.key} rounded={radius.medium} accessibilityRole="tab" accessibilityState={{selected: on}} hasTVPreferredFocus={focusSelected && on}
                                onFocus={() => {
                                    if (!on) onChange(t.key);
                                }}

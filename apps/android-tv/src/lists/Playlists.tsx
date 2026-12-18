@@ -8,7 +8,7 @@ import {type PlexPlaylist, usePlaylists} from "@playarr/core";
 import {Button, LandscapeCard} from "@playarr/ui-native";
 import {art, formatDuration, useUser} from "@playarr/app-native";
 import {Empty} from "../Page";
-import {comingLater, Failed, LATER, Loading, PosterGrid, useTvNav} from "../ui";
+import {comingLater, Failed, Loading, PosterGrid, useTvNav} from "../ui";
 import {count, ListFrame} from "./parts";
 
 /** "Smart · 12 items · 5 h 3 min". */
@@ -35,8 +35,7 @@ export function PlaylistGrid({playlists, restoreKey, autoFocus, header, empty}: 
                         <LandscapeCard ref={focusRef} hasTVPreferredFocus={preferredFocus} width={width}
                                        title={p.title} subtitle={playlistLine(p)}
                                        image={art(p.composite || p.thumb, 528, 297)}
-                                       onPress={() => nav.playlist(p.ratingKey, p.title)}
-                                       onLongPress={() => comingLater(LATER.menu)}/>
+                                       onPress={() => nav.playlist(p.ratingKey, p.title)}/>
                     )}/>
     );
 }

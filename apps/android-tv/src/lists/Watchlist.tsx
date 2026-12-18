@@ -11,7 +11,8 @@ import {usePreferences, useSavePreference, type WatchlistEntry} from "@playarr/c
 import {Button, PosterCard, toast} from "@playarr/ui-native";
 import {entryImage, entrySubtitle, progressOf, useCan, useUser, useWatchlist} from "@playarr/app-native";
 import {Empty} from "../Page";
-import {comingLater, Failed, LATER, Loading, PosterGrid, TabStrip, useTvNav} from "../ui";
+import {entryTarget, WithMenu} from "../menu";
+import {Failed, Loading, PosterGrid, TabStrip, useTvNav} from "../ui";
 import {count, ListFrame} from "./parts";
 
 const FILTERS = [
@@ -79,12 +80,14 @@ export function WatchlistScreen() {
                                                title={show === "ready" ? "Nothing on your watchlist is in Plex yet" : "Everything on your watchlist is in Plex"}/>
                                     }
                                     renderItem={({item: e, width, focusRef, preferredFocus}) => (
+                                        <WithMenu target={entryTarget(e)}>{menu => (
                                         <PosterCard ref={focusRef} hasTVPreferredFocus={preferredFocus} width={width}
                                                     title={e.title} subtitle={entrySubtitle(e)} image={entryImage(e)}
                                                     // What Plex has shows its progress and watched mark, as the web's cards do
                                                     progress={e.plex ? progressOf(e.plex) : undefined}
                                                     watched={!!e.plex?.viewCount && !e.plex.viewOffset}
-                                                    onPress={() => nav.entry(e)} onLongPress={() => comingLater(LATER.menu)}/>
+                                                    onPress={() => nav.entry(e)} {...menu}/>
+                                        )}</WithMenu>
                                     )}/>
                     </View>
                 </View>

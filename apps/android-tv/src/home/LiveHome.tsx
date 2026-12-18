@@ -4,10 +4,9 @@
 // (Customize Home on the phone, Home & navigation on the web), with the
 // Discover rows under their own heading. Continue Watching is landscape
 // cards, the rest posters. The focused row is scrolled to sit just under the
-// bar. Holding OK or pressing Menu on a card is the item menu (a later phase).
+// bar. Holding OK or pressing Menu on a card is the item menu (src/menu).
 import {Fragment, type ReactNode, useMemo, useRef, useState} from "react";
 import {type NativeScrollEvent, type NativeSyntheticEvent, ScrollView, type ScrollViewInstance, View} from "react-native";
-import {useNavigation} from "expo-router";
 import {
     type PlexCollection, type PlexLibrary, type PlexMediaItem, type TmdbItem, useCollectionItems, useLibraryByGenre, useLibraryCollections,
     useLibraryGenres, usePlaylists, usePreferences,
@@ -15,9 +14,8 @@ import {
 import {radius, tv} from "@playarr/theme";
 import {Button, Skeleton} from "@playarr/ui-native";
 import {homeLayout, useHomeData, useUser, useWatchlist} from "@playarr/app-native";
-import {useBarScroll, useNavState} from "../nav/NavProvider";
-import {comingLater, Failed, LATER, useTvNav} from "../ui";
-import {useRemote} from "../tv";
+import {useBarScroll} from "../nav/NavProvider";
+import {Failed, useTvNav} from "../ui";
 import {CustomizeHome} from "./Customize";
 import {useScrolledPast} from "./Hero";
 import {LiveHeroCarousel} from "./LiveHero";
@@ -105,11 +103,6 @@ function HomeSkeleton() {
 
 export function LiveHome() {
     const user = useUser();
-    // Asked when a key comes, not drawn from: useIsFocused would draw all of
-    // Home again as the player opens over it (and as it closes), which held
-    // the player back by about a second
-    const navigation = useNavigation();
-    const {barFocused} = useNavState();
     const {home: prefs} = usePreferences();
     const {
         libraries, continueWatching, onDeck, recent, aired, released, recommendations, discoverRecent, trending, upcoming, discoverGenres,
@@ -132,9 +125,8 @@ export function LiveHome() {
     // Resume or Play takes focus when Home first draws, not after focus has been anywhere
     const [touched, setTouched] = useState(false);
 
-    // Menu on a card is the item menu
+    // Menu on a card is the item menu, which the cards' own handlers open (src/menu)
     const cards = useCardFocus();
-    useRemote({menu: () => navigation.isFocused() && cards.onCard.current && comingLater(LATER.menu)}, !barFocused);
 
     // The hero and the first rows come from the same queries: wait for them, so the hero gets first focus.
     // What you're watching leads the hero, so it waits for that too: otherwise the first title would

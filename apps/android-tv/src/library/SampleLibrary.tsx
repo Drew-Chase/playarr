@@ -9,7 +9,7 @@ import {tv} from "@playarr/theme";
 import {Button, type FocusGridHandle, PosterCard, toast} from "@playarr/ui-native";
 import {Empty} from "../Page";
 import {FocusRow} from "../tv";
-import {comingLater, LATER, PosterGrid} from "../ui";
+import {PosterGrid, sampleMenu} from "../ui";
 import {SAMPLE_LIBRARY} from "../home/sample";
 import {LetterRail, RAIL_WIDTH, railActive, railIndex} from "./LetterRail";
 import {LIBRARY_TOP} from "./LibraryScreen";
@@ -58,7 +58,7 @@ export function SampleLibrary({libraryKey}: { libraryKey: string }) {
                                     onViewableRange={first => setTop(first)}
                                     renderItem={({item: m, width, focusRef, preferredFocus}) => (
                                         <PosterCard ref={focusRef} hasTVPreferredFocus={preferredFocus} width={width} title={m.title} subtitle={String(m.year)}
-                                                    progress={m.progress} watched={m.watched} onLongPress={() => comingLater(LATER.menu)}
+                                                    progress={m.progress} watched={m.watched} onLongPress={sampleMenu}
                                                     onPress={() => router.push({pathname: "/item/[id]", params: {id: `sample-${m.id}`, title: m.title}})}/>
                                     )}/>
                         <View className="absolute top-0 bottom-0" style={{right: tv.safe.horizontal - 8, width: RAIL_WIDTH}}>

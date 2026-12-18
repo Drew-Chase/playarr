@@ -10,11 +10,11 @@ import {EpisodeCard, type FocusableHandle, PosterCard, toast} from "@playarr/ui-
 import {SAMPLE_EPISODES, SAMPLE_MOVIES, type SampleEpisode, type SampleMovie} from "./sample";
 import {Hero, type HeroSlide, useRotation} from "./Hero";
 import {useBarScroll, useNavState} from "../nav/NavProvider";
-import {comingLater, LATER} from "../ui";
+import {sampleMenu} from "../ui";
 import {useRemote} from "../tv";
 import {DiscoverHeading, Row, Rows, useCardFocus, useMarkCard} from "./Rows";
 
-const menu = () => comingLater(LATER.menu);
+const menu = sampleMenu;
 
 /** A sample poster; it opens the title's page, pushed over the screen, as a real one does. */
 export function SamplePoster({movie, width = tv.card.poster, ref, hasTVPreferredFocus, onFocus}: {

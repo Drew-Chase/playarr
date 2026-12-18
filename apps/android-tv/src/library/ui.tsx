@@ -13,7 +13,7 @@ import {textStyle} from "../Page";
 import {FocusRow, focusNode} from "../tv";
 
 /** A row of a list: an icon, a title with a line under it, and something at the right. */
-export function Row({icon, iconColor, title, detail, right, selected, danger, disabled, onPress, onLongPress, onFocus, hasTVPreferredFocus, ref, height}: {
+export function Row({icon, iconColor, title, detail, right, selected, danger, disabled, onPress, onLongPress, onFocus, onBlur, hasTVPreferredFocus, ref, height}: {
     icon?: string;
     iconColor?: string;
     title: string;
@@ -26,6 +26,7 @@ export function Row({icon, iconColor, title, detail, right, selected, danger, di
     onPress?: () => void;
     onLongPress?: () => void;
     onFocus?: () => void;
+    onBlur?: () => void;
     hasTVPreferredFocus?: boolean;
     ref?: Ref<FocusableHandle>;
     /** A fixed height, for lists that scroll to an index. */
@@ -33,7 +34,7 @@ export function Row({icon, iconColor, title, detail, right, selected, danger, di
 }) {
     const ink = danger ? colors.danger.DEFAULT : selected ? colors.primary.DEFAULT : colors.foreground;
     return (
-        <Focusable ref={ref} onPress={onPress} onLongPress={onLongPress} onFocus={onFocus} disabled={disabled} rounded={radius.medium}
+        <Focusable ref={ref} onPress={onPress} onLongPress={onLongPress} onFocus={onFocus} onBlur={onBlur} disabled={disabled} rounded={radius.medium}
                    hasTVPreferredFocus={hasTVPreferredFocus} accessibilityRole="button" accessibilityLabel={title}
                    accessibilityState={{selected, disabled}} style={{opacity: disabled ? 0.4 : 1}}>
             {({focused}) => (

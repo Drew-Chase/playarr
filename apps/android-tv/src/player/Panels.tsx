@@ -12,7 +12,8 @@ import {formatDuration} from "@playarr/app-native";
 import {textStyle} from "../Page";
 import {Choice, Group, Row} from "../library/ui";
 
-export type PanelKind = "episodes" | "next" | "tracks" | "quality" | "speed" | "fit";
+/** "party" is Watch together's panel (src/party): starting a party, or the party with its invite. */
+export type PanelKind = "episodes" | "next" | "tracks" | "quality" | "speed" | "fit" | "party";
 
 /** How the picture fills the screen, as the phone's and the web's Fit / Crop / Fill. */
 export const FITS = [
