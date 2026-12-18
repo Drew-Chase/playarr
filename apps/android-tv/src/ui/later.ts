@@ -1,6 +1,6 @@
-// What the browse screens offer before it is built on the TV: the item menu,
-// Watch Together and request approvals come in later phases of the TV app
-// (the player has its own placeholder route, app/player/[id].tsx). A button
+// What the browse screens and the player offer before it is built on the TV:
+// the item menu, Watch Together (the player's button too) and request
+// approvals come in later phases of the TV app. A button
 // for one of them stays where it belongs and says so when pressed, so the
 // layout and its focus order are final already.
 import {toast} from "@playarr/ui-native";

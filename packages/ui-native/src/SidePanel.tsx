@@ -8,16 +8,22 @@ import {tv} from "@playarr/theme";
 import {Button} from "./Button.tsx";
 import {FocusLayer} from "./focus.tsx";
 
-export function SidePanel({isOpen, onClose, title, children, actions}: {
+export function SidePanel({isOpen, onClose, title, children, actions, animated = true}: {
     isOpen: boolean;
     onClose: () => void;
     title?: string;
     children?: ReactNode;
     /** Buttons kept at the bottom, below what scrolls. */
     actions?: ReactNode;
+    /**
+     * Fade in and out (the default). Off where keys come fast, as in the
+     * player: while a panel fades out, its window still holds the keys and
+     * drops them, so OK right after Back did nothing.
+     */
+    animated?: boolean;
 }) {
     return (
-        <Modal visible={isOpen} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+        <Modal visible={isOpen} transparent animationType={animated ? "fade" : "none"} onRequestClose={onClose} statusBarTranslucent>
             <FocusLayer>
                 <View className="flex-1 flex-row justify-end">
                     <Pressable className="absolute inset-0 bg-black/60" onPress={onClose} accessibilityLabel="Close" focusable={false}/>

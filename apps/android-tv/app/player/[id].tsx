@@ -1,19 +1,430 @@
-// The player: a placeholder until the player phase, so every Play, Resume
-// and episode on the browse screens already opens it (useTvNav().play). It
-// is pushed over the screen it opened from, without the top bar, and Back
-// pops it. Params: id (the rating key), title, start ("0" to start over),
-// v (a version's index).
-import {useLocalSearchParams, useRouter} from "expo-router";
-import {Button} from "@playarr/ui-native";
+// The TV player: the video full screen with Playarr's own remote controls
+// over @playarr/player-native, which does the playing as on the phone: the
+// file as it is when the TV can play it (its video alone when only the audio
+// or container is the problem, so DTS and TrueHD are converted by the
+// server), Plex's transcode when it can't, when the file is taller than this
+// TV's limit, or when a lower quality is picked; it resumes, tells Plex how
+// far you got, skips intros, counts down to what's next and follows the queue.
+//
+// The remote: the controls stay hidden until a key is pressed and hide again
+// 5 s after the last one while playing. With them hidden, Left and Right
+// seek 10 s (faster while held) and show the scrubber, OK pauses or plays and
+// shows them, Up and Down show them. Media keys work at any time. Back closes
+// a panel (the panels do that themselves), then the Up next card, then the
+// controls, then leaves the player; Plex hears where you stopped.
+//
+// Pushed over the screen it opened from, without the top bar. Params: id
+// (the rating key), title, start (ms; "0" to start over), v (a version's
+// media id). Another title or version replaces it, so Back still leaves.
+import {useCallback, useEffect, useMemo, useRef, useState} from "react";
+import {ActivityIndicator, View} from "react-native";
+import {useIsFocused, useLocalSearchParams, useRouter} from "expo-router";
+import {useVideoPlayer, VideoView} from "expo-video";
+import {activateKeepAwakeAsync, deactivateKeepAwake} from "expo-keep-awake";
+import * as SecureStore from "expo-secure-store";
+import {findVersion, type PlexMediaItem} from "@playarr/core";
+import {
+    capQuality, deviceProfile, FALLBACK_QUALITY, type MaxHeight, originalNote, type PlayTarget, QUALITIES, type Quality, qualityHeight, usePlayback,
+} from "@playarr/player-native";
+import {colors} from "@playarr/theme";
+import {Button, Dialog, toast} from "@playarr/ui-native";
+import {loadPlaybackPrefs, playbackPrefsLoaded, savePlaybackPrefs, useCan, useParty, usePlaybackPrefs, useQueue, useSession, useUser} from "@playarr/app-native";
 import {ComingLater} from "../../src/Page";
+import {comingLater, LATER} from "../../src/ui";
+import {useBackHandler, useRemote} from "../../src/tv";
+import {Controls} from "../../src/player/Controls";
+import {PausedMark, SkipButton, UpNextCard} from "../../src/player/Overlays";
+import {EpisodesPanel, type Fit, FITS, FitPanel, type PanelKind, QualityPanel, SpeedPanel, TracksPanel, UpNextPanel} from "../../src/player/Panels";
+import {Scrubber} from "../../src/player/Scrubber";
+import {STEP_S, useScrub} from "../../src/player/useScrub";
 
-export default function Player() {
-    const {title} = useLocalSearchParams<{ id: string; title?: string; start?: string; v?: string }>();
+/** How long the controls stay up after the last key while playing. */
+const HIDE_MS = 5_000;
+/** Where the picture fit is kept on this TV; the phone uses the same key. */
+const FIT_KEY = "playarr.player.fit";
+/** The player's own keep-awake, so it never ends another screen's. */
+const AWAKE_TAG = "playarr-player";
+/**
+ * The Play/Pause key also reaches expo-video's media session (media3), which
+ * toggles the player itself, about 300 ms after the key went down (it waits
+ * to see whether a second press makes a double press). The screen hears the
+ * key as it comes up, so toggling there too undid it. A change of playing
+ * from SESSION_BEFORE_MS before the key came up (a held key included) until
+ * SESSION_CHECK_MS after was the session's; with none, the screen toggles.
+ */
+const SESSION_BEFORE_MS = 1_000;
+const SESSION_CHECK_MS = 700;
+/** How long after a panel closes a Back is still taken as meant for it (ms). */
+const PANEL_SETTLE_MS = 400;
+
+type Params = { id: string; title?: string; start?: string; v?: string };
+
+// Read the playback options as the app starts (routes load with it), so
+// opening the player never waits on storage
+void loadPlaybackPrefs();
+
+export default function PlayerRoute() {
+    const {id, title, start, v} = useLocalSearchParams<Params>();
     const router = useRouter();
+    const {state} = useSession();
+    // The TV's height limit decides how a title plays: read it before starting
+    // (read already, as a rule, so the player starts at once)
+    const [prefsReady, setPrefsReady] = useState(playbackPrefsLoaded);
+    useEffect(() => {
+        if (!prefsReady) void loadPlaybackPrefs().finally(() => setPrefsReady(true));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    if (state.status !== "signed-in" || id.startsWith("sample-")) {
+        return (
+            <ComingLater title={title ?? "Player"} icon="mdi:play-circle-outline"
+                         text="Sign in to your Playarr server to play this. The titles here are samples to look around with.">
+                <Button color="primary" icon="mdi:arrow-left" hasTVPreferredFocus onPress={() => router.back()}>Back</Button>
+            </ComingLater>
+        );
+    }
+    if (!prefsReady) return <View style={{flex: 1, backgroundColor: "black"}}/>;
+    // A new title, version or start point is a new player
+    return <TvPlayer key={`${id}:${v ?? ""}:${start ?? ""}`} id={id} start={start} v={v} server={state.server.url}/>;
+}
+
+function TvPlayer({id, start, v, server}: { id: string; start?: string; v?: string; server: string }) {
+    const router = useRouter();
+    const isFocused = useIsFocused();
+    const user = useUser();
+    const can = useCan();
+    const queue = useQueue();
+    const party = useParty();
+    const prefs = usePlaybackPrefs();
+
+    const player = useVideoPlayer(null);
+
+    const open = useCallback((t: PlayTarget) => router.replace({
+        pathname: "/player/[id]",
+        params: {
+            id: t.id,
+            ...(t.startMs != null ? {start: String(t.startMs)} : {}),
+            ...(t.version ? {v: String(t.version)} : {}),
+        },
+    }), [router]);
+    const finish = useCallback(() => router.back(), [router]);
+    const startQuality = useCallback(() => loadPlaybackPrefs().then(p => p.quality), []);
+    // The TV profile: what Android TV decodes (Dolby audio included), with this TV's height limit
+    const profile = useMemo(() => ({...deviceProfile(), maxHeight: prefs.maxHeight}), [prefs.maxHeight]);
+
+    const playback = usePlayback(player, {
+        id, versionParam: v, startMs: start != null ? Number(start) : undefined, server,
+        user: {id: user.id, isGuest: !!user.isGuest}, quality: startQuality, autoNext: prefs.autoNext,
+        party, queue, profile, open, finish,
+    });
+    const {item, info, failed, loading, isPlaying, neighbours: {next, previous, fromQueue}} = playback;
+
+    // The screen stays on while the video plays; paused, the TV may dim as usual
+    useEffect(() => {
+        if (!isPlaying) return;
+        void activateKeepAwakeAsync(AWAKE_TAG).catch(() => undefined);
+        return () => void deactivateKeepAwake(AWAKE_TAG).catch(() => undefined);
+    }, [isPlaying]);
+
+    const [fit, setFit] = useState<Fit>("contain");
+    useEffect(() => {
+        SecureStore.getItemAsync(FIT_KEY).then(f => FITS.some(x => x.key === f) && setFit(f as Fit)).catch(() => undefined);
+    }, []);
+    const pickFit = (f: Fit) => {
+        setFit(f);
+        setPanel(null);
+        void SecureStore.setItemAsync(FIT_KEY, f).catch(() => undefined);
+    };
+
+    // The controls, and which of them takes focus as they appear
+    const [shown, setShown] = useState(false);
+    const [initialFocus, setInitialFocus] = useState<"play" | "scrubber" | null>("play");
+    const focusLanded = useCallback(() => setInitialFocus(null), []);
+    const [panel, setPanel] = useState<PanelKind | null>(null);
+    const [nudge, setNudge] = useState(0);
+    // When the last panel closed, for Back pressed as it goes
+    const panelClosed = useRef(0);
+    const hadPanel = useRef(false);
+    useEffect(() => {
+        if (hadPanel.current && !panel) panelClosed.current = Date.now();
+        hadPanel.current = !!panel;
+    }, [panel]);
+    const keepShown = () => setNudge(n => n + 1);
+    const show = (focus: "play" | "scrubber") => {
+        // Already up, focus stays where the viewer put it
+        if (!shown) {
+            setInitialFocus(focus);
+            setShown(true);
+        }
+        keepShown();
+    };
+
+    const scrub = useScrub(playback.position, playback.length, playback.seekTo);
+    const scrubFocused = useRef(false);
+    const onScrubberFocus = useCallback((focused: boolean) => {
+        scrubFocused.current = focused;
+        if (focused) setInitialFocus(null);
+    }, []);
+    // OK on the bar plays from the target while seeking, else pauses or plays
+    const toggleRef = useRef(playback.toggle);
+    toggleRef.current = playback.toggle;
+    const {target: scrubTarget, commit: scrubCommit} = scrub;
+    const onScrubberPress = useCallback(() => {
+        if (scrubTarget.get() != null) scrubCommit();
+        else toggleRef.current();
+    }, [scrubTarget, scrubCommit]);
+
+    // Skip intro and Up next have focus while they show: OK is theirs then
+    const [skipShown, setSkipShown] = useState(false);
+    const [nextShown, setNextShown] = useState(false);
+    const overlay = skipShown || nextShown;
+    // They take focus while nothing else has it: with the controls up or a
+    // panel open, focus stays where the viewer put it, and moves to them as
+    // the controls hide
+    const overlayFocus = !shown && !panel && !failed;
+
+    useEffect(() => {
+        if (!shown || !isPlaying || panel || scrub.seeking || failed) return;
+        const timer = setTimeout(() => setShown(false), HIDE_MS);
+        return () => clearTimeout(timer);
+    }, [shown, isPlaying, panel, scrub.seeking, failed, nudge]);
+
+    // When the player last started or stopped playing, for the Play/Pause key
+    const playingChanged = useRef(0);
+    useEffect(() => {
+        const sub = player.addListener("playingChange", () => {
+            playingChanged.current = Date.now();
+        });
+        return () => sub.remove();
+    }, [player]);
+    const playRef = useRef(playback);
+    playRef.current = playback;
+    const playPauseKey = () => {
+        const pressed = Date.now();
+        show("play");
+        setTimeout(() => {
+            const p = playRef.current;
+            if (playingChanged.current >= pressed - SESSION_BEFORE_MS) {
+                // The media session toggled it: say so to a watch party (playing
+                // again or pausing again changes nothing here)
+                if (p.sync.inParty) {
+                    if (player.playing) p.play();
+                    else p.pause();
+                }
+            } else p.toggle();
+        }, SESSION_CHECK_MS);
+    };
+
+    const seekKey = (dir: -1 | 1, held: boolean) => {
+        if (!shown) show("scrubber");
+        else {
+            keepShown();
+            // With the controls up, Left and Right move focus, except on the scrubber
+            if (!scrubFocused.current) return;
+        }
+        if (held) scrub.hold(dir);
+        else scrub.nudge(dir);
+    };
+
+    useRemote({
+        left: () => seekKey(-1, false),
+        right: () => seekKey(1, false),
+        longLeft: () => seekKey(-1, true),
+        longRight: () => seekKey(1, true),
+        longLeftEnd: scrub.release,
+        longRightEnd: scrub.release,
+        up: () => show("play"),
+        down: () => show("play"),
+        select: () => {
+            if (shown) {
+                // The focused button (or the scrubber's commit) has it
+                keepShown();
+                return;
+            }
+            if (overlay) return;
+            playback.toggle();
+            show("play");
+        },
+        playPause: playPauseKey,
+        play: () => {
+            playback.play();
+            show("play");
+        },
+        pause: () => {
+            playback.pause();
+            show("play");
+        },
+        rewind: () => {
+            if (!shown) show("scrubber");
+            else keepShown();
+            scrub.nudge(-1, STEP_S);
+        },
+        fastForward: () => {
+            if (!shown) show("scrubber");
+            else keepShown();
+            scrub.nudge(1, STEP_S);
+        },
+        next: () => next && playback.playNext(),
+        previous: () => previous && playback.playPrevious(),
+        menu: () => show("play"),
+        info: () => show("play"),
+    }, isFocused && !panel && !failed);
+
+    // Back: the panels and the error dialog close themselves; the Up next
+    // card's own handler runs first while it shows; then the controls (and a
+    // seek in progress) go; then the player is left
+    useBackHandler(() => {
+        // A panel that is still opening hasn't the keys yet: Back closes it, not the controls
+        if (panel) {
+            setPanel(null);
+            return true;
+        }
+        // Nor has one just closed given them back: a quick second Back was meant for it too
+        if (Date.now() - panelClosed.current < PANEL_SETTLE_MS) return true;
+        if (!shown) return false;
+        scrub.cancel();
+        setShown(false);
+        return true;
+    }, isFocused);
+
+    const pickAudio = (streamId: number) => {
+        setPanel(null);
+        playback.pickAudio(streamId).catch(() => toast.error("Couldn't change the audio"));
+    };
+    const pickSubtitle = (streamId: number | null) => {
+        setPanel(null);
+        playback.pickSubtitle(streamId).catch(() => toast.error("Couldn't change the subtitles"));
+    };
+    const pickSpeed = (s: number) => {
+        setPanel(null);
+        if (!playback.setSpeed(s)) toast("The speed follows the watch party");
+    };
+    const pickQuality = (q: Quality) => {
+        setPanel(null);
+        playback.pickQuality(q);
+    };
+    const media = item ? findVersion(item, playback.version) : undefined;
+    // A lower limit takes effect at once when what plays is taller
+    const pickMaxHeight = (h: MaxHeight) => {
+        setPanel(null);
+        savePlaybackPrefs({maxHeight: h});
+        if (!h) return;
+        const q = playback.quality;
+        const to = q === "original"
+            ? media && media.height > h ? capQuality(FALLBACK_QUALITY, h) : null
+            : (qualityHeight(q) ?? 0) > h ? capQuality(q, h) : null;
+        if (to) {
+            playback.pickQuality(to);
+            toast(`This TV plays up to ${QUALITIES.find(x => x.key === to)?.title ?? to} now`);
+        }
+    };
+    const playFromList = (it: PlexMediaItem) => {
+        setPanel(null);
+        if (it.ratingKey === next?.ratingKey) playback.playNext();
+        else if (it.ratingKey === previous?.ratingKey) playback.playPrevious();
+        else open({id: it.ratingKey});
+    };
+
+    // What plays now: a new quality's stream isn't here yet while it loads
+    const streamQuality = playback.infoQuality;
+    const note = info?.type === "hls"
+        ? streamQuality && streamQuality !== "original"
+            ? `Converting to ${QUALITIES.find(q => q.key === streamQuality)?.title ?? streamQuality}`
+            : "Converting the video"
+        : info?.type === "directstream" ? "Converting the audio" : null;
+
     return (
-        <ComingLater title={title ?? "Player"} icon="mdi:play-circle-outline"
-                     text="The player comes in a later phase of the TV app. Until then, watch on the web or the phone app.">
-            <Button color="primary" icon="mdi:arrow-left" hasTVPreferredFocus onPress={() => router.back()}>Back</Button>
-        </ComingLater>
+        <View style={{flex: 1, backgroundColor: "black"}}>
+            <VideoView player={player} style={{flex: 1}} nativeControls={false} contentFit={fit} fullscreenOptions={{enable: false}}/>
+
+            {/* With nothing on screen to focus, Android hands the keys to no
+                view and the remote handlers never hear them: this empty view
+                holds focus while the controls, panels and overlays are away */}
+            {!shown && !panel && !overlay && !failed ? (
+                <View focusable hasTVPreferredFocus className="absolute inset-0" accessibilityLabel="Video"/>
+            ) : null}
+
+            {shown && !failed ? (
+                <Controls item={item} note={note} isPlaying={isPlaying} loading={loading} initialFocus={initialFocus} onInitialFocus={focusLanded}
+                          hasEpisodes={item?.type === "episode" && !!item.parentRatingKey}
+                          hasUpNext={!!next || !!previous || queue.queue.length > 0}
+                          hasTracks={!!info}
+                          onToggle={() => {
+                              playback.toggle();
+                              keepShown();
+                          }}
+                          onJump={s => {
+                              // Through the seek target, so quick presses add up into one jump (and one report to Plex)
+                              scrub.nudge(s < 0 ? -1 : 1, Math.abs(s));
+                              keepShown();
+                          }}
+                          onPanel={setPanel}
+                          onParty={() => comingLater(LATER.party)}
+                          scrubber={
+                              <Scrubber player={player} id={id} version={playback.version} duration={playback.duration}
+                                        segments={playback.segments} credits={playback.credits} target={scrub.target}
+                                        loading={loading} now={playback.position}
+                                        onPress={onScrubberPress} onFocusChange={onScrubberFocus}
+                                        hasTVPreferredFocus={initialFocus === "scrubber"}/>
+                          }/>
+            ) : null}
+
+            {loading && !shown && !failed ? (
+                <View className="absolute inset-0 items-center justify-center" pointerEvents="none">
+                    <ActivityIndicator size="large" color={colors.primary.DEFAULT}/>
+                </View>
+            ) : null}
+            {!loading && !shown && !isPlaying && !failed ? <PausedMark/> : null}
+
+            <SkipButton player={player} segments={playback.segments} raised={shown} takeFocus={overlayFocus} onSeek={playback.seekTo}
+                        autoSkip={{intro: prefs.autoSkipIntro}} onShown={setSkipShown}
+                        onAutoSkip={(kind, on) => kind === "intro" && savePlaybackPrefs({autoSkipIntro: on})}/>
+
+            <UpNextCard player={player} credits={playback.credits} next={next} autoplay={playback.autoplayNext}
+                        paused={!!panel || scrub.seeking} raised={shown} takeFocus={overlayFocus} onPlay={playback.playNext} onShown={setNextShown}/>
+
+            {panel === "episodes" && item ? (
+                <EpisodesPanel item={item} onClose={() => setPanel(null)} onPick={e => {
+                    setPanel(null);
+                    open({id: e.ratingKey});
+                }}/>
+            ) : null}
+            {panel === "next" ? (
+                <UpNextPanel next={next} previous={previous} fromQueue={fromQueue} queue={queue.queue} index={queue.index}
+                             onPlay={playFromList} onRemove={queue.remove} onClose={() => setPanel(null)}
+                             onClear={() => {
+                                 queue.clear();
+                                 setPanel(null);
+                             }}/>
+            ) : null}
+            {panel === "tracks" ? (
+                <TracksPanel streams={playback.streams} onAudio={pickAudio} onSubtitle={pickSubtitle} onClose={() => setPanel(null)}
+                             onAddSubtitles={can("subtitles.add") && item ? () => {
+                                 setPanel(null);
+                                 comingLater("Adding subtitles");
+                             } : undefined}/>
+            ) : null}
+            {panel === "quality" ? (
+                <QualityPanel versions={item?.Media ?? []} versionId={Number(media?.id ?? 0)}
+                              onVersion={mediaId => {
+                                  setPanel(null);
+                                  playback.pickVersion(mediaId);
+                              }}
+                              quality={playback.quality} qualities={playback.qualities} originalNote={originalNote(media)} onQuality={pickQuality}
+                              maxHeight={prefs.maxHeight} onMaxHeight={pickMaxHeight} onClose={() => setPanel(null)}/>
+            ) : null}
+            {panel === "speed" ? <SpeedPanel speed={playback.speed} onSpeed={pickSpeed} onClose={() => setPanel(null)}/> : null}
+            {panel === "fit" ? <FitPanel fit={fit} onFit={pickFit} onClose={() => setPanel(null)}/> : null}
+
+            <Dialog isOpen={!!failed} onClose={() => router.back()} title="Can't play this" message={failed}
+                    actions={[
+                        {label: "Back", icon: "mdi:arrow-left", onPress: () => router.back()},
+                        // The file as it is failed: Plex can convert it instead
+                        ...(playback.quality === "original" && item
+                            ? [{label: "Convert it", icon: "mdi:swap-horizontal", onPress: () => playback.pickQuality(capQuality(FALLBACK_QUALITY, prefs.maxHeight))}]
+                            : []),
+                        {label: "Try again", icon: "mdi:refresh", primary: true, onPress: playback.retry},
+                    ]}/>
+        </View>
     );
 }

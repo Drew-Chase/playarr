@@ -23,7 +23,7 @@ export interface TvItemRef {
 export interface PlayOptions {
     /** Start from the beginning instead of resuming. */
     fromStart?: boolean;
-    /** Which version (Media index) to play. */
+    /** Which version to play (its media id, as the player's `v` param). */
     version?: number;
 }
 
@@ -98,7 +98,7 @@ export function useTvNav() {
                 router.push({pathname: "/library/[key]", params: view ? {key, title, view} : {key, title}}),
             watchlist: () => router.push("/watchlist"),
             playlists: () => router.push("/playlists"),
-            /** The player (a placeholder until the player phase): a movie or episode, or a rating key. */
+            /** The player: a movie or episode, or a rating key. */
             play: (item: TvItemRef | string, options?: PlayOptions) => router.push(tvPlayerHref(item, options)),
         };
     }, [qc, router]);

@@ -7,7 +7,7 @@
 // bar. Holding OK or pressing Menu on a card is the item menu (a later phase).
 import {Fragment, type ReactNode, useMemo, useRef, useState} from "react";
 import {type NativeScrollEvent, type NativeSyntheticEvent, ScrollView, type ScrollViewInstance, View} from "react-native";
-import {useIsFocused} from "expo-router";
+import {useNavigation} from "expo-router";
 import {
     type PlexCollection, type PlexLibrary, type PlexMediaItem, type TmdbItem, useCollectionItems, useLibraryByGenre, useLibraryCollections,
     useLibraryGenres, usePlaylists, usePreferences,
@@ -105,7 +105,10 @@ function HomeSkeleton() {
 
 export function LiveHome() {
     const user = useUser();
-    const screenFocused = useIsFocused();
+    // Asked when a key comes, not drawn from: useIsFocused would draw all of
+    // Home again as the player opens over it (and as it closes), which held
+    // the player back by about a second
+    const navigation = useNavigation();
     const {barFocused} = useNavState();
     const {home: prefs} = usePreferences();
     const {
@@ -131,7 +134,7 @@ export function LiveHome() {
 
     // Menu on a card is the item menu
     const cards = useCardFocus();
-    useRemote({menu: () => cards.onCard.current && comingLater(LATER.menu)}, screenFocused && !barFocused);
+    useRemote({menu: () => navigation.isFocused() && cards.onCard.current && comingLater(LATER.menu)}, !barFocused);
 
     // The hero and the first rows come from the same queries: wait for them, so the hero gets first focus.
     // What you're watching leads the hero, so it waits for that too: otherwise the first title would

@@ -8,7 +8,9 @@ import {type TVRemoteEvent, useTVEventHandler} from "react-native";
 export type RemoteKey =
     | "select" | "longSelect" | "playPause" | "play" | "pause"
     | "left" | "right" | "up" | "down" | "longLeft" | "longRight"
-    | "menu" | "info" | "fastForward" | "rewind" | "next" | "previous";
+    | "menu" | "info" | "fastForward" | "rewind" | "next" | "previous"
+    // A held Left or Right let go (the player's scrubber seeks while it is held)
+    | "longLeftEnd" | "longRightEnd";
 
 export type RemoteHandlers = Partial<Record<RemoteKey, () => void>>;
 
@@ -19,7 +21,8 @@ const UP = 1;
 /**
  * Call a handler per key. Ordinary keys fire once, as the key comes up (only
  * that is sent unless key-down events are on). Held keys (longSelect…) fire
- * once as the hold starts, not again when it is let go.
+ * once as the hold starts; letting go of them fires `<key>End` where there
+ * is a handler for it (longLeftEnd, longRightEnd).
  */
 export function useRemote(handlers: RemoteHandlers, enabled = true) {
     // Kept in refs: a new listener per render would re-subscribe on every render.
@@ -31,7 +34,11 @@ export function useRemote(handlers: RemoteHandlers, enabled = true) {
         // A number at runtime, though the types say string
         const action = Number(evt.eventKeyAction);
         const held = key.startsWith("long");
-        if (held ? action === UP : action === DOWN) return;
+        if (held && action === UP) {
+            latest.current.handlers[`${key}End` as RemoteKey]?.();
+            return;
+        }
+        if (!held && action === DOWN) return;
         latest.current.handlers[key]?.();
     }, []));
 }
