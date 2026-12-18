@@ -3,18 +3,19 @@
 // or Home & navigation on the web: the same preference on the server), with
 // the Discover rows under their own heading.
 import {Fragment, type ReactNode, useMemo, useState} from "react";
-import {FlatList, Image, Pressable, RefreshControl, ScrollView, Switch, Text, useWindowDimensions, View} from "react-native";
+import {FlatList, Image, Pressable, RefreshControl, ScrollView, Text, useWindowDimensions, View} from "react-native";
 import {useRouter} from "expo-router";
 import {LinearGradient} from "expo-linear-gradient";
-import {SafeAreaView} from "react-native-safe-area-context";
+import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {useQuery, useQueryClient} from "@tanstack/react-query";
 import {
-    api, arrange, type DiscoverResults, HOME_ROWS, homeRows, type PlexCollection, type PlexLibrary, type PlexMediaItem, type TmdbGenreGroup,
+    api, type DiscoverResults, HOME_ROWS, homeRows, type PlexCollection, type PlexLibrary, type PlexMediaItem, type TmdbGenreGroup,
     type TmdbItem, useCollectionItems, useContinueWatching, useLibraries, useLibraryByGenre, useLibraryCollections, useLibraryGenres, useOnDeck,
-    usePlaylists, usePreferences, useRadarrMovies, useRecentlyAdded, useRecentlyAired, useRecentlyReleasedMovies, useRecommendations, useSavePreference,
+    usePlaylists, usePreferences, useRadarrMovies, useRecentlyAdded, useRecentlyAired, useRecentlyReleasedMovies, useRecommendations,
 } from "@playarr/core";
 import {colors} from "@playarr/theme";
-import {Button, HubRow, Icon, PosterCard, Sheet, Skeleton, toast} from "@playarr/ui-native";
+import {Button, HubRow, Icon, PosterCard, Sheet, Skeleton} from "@playarr/ui-native";
+import {HomeRowsList, useHomeRows} from "../../src/settings/personal/customize";
 import {useItemMenu} from "../../src/item/ItemMenuProvider";
 import {art, itemHref, posterOf, progressOf, subtitleOf, tmdbArt} from "../../src/media";
 import {Empty} from "../../src/Page";
@@ -122,20 +123,23 @@ function PlaylistRow() {
     );
 }
 
-/** Up to five titles to feature, paged sideways, each with Play and Details. */
+/**
+ * Up to five titles to feature, edge to edge across the top like the web's
+ * hero: under the status bar, paged sideways, fading into the page, with Play
+ * and Details. Home's search button floats over it.
+ */
 function Hero({items}: { items: PlexMediaItem[] }) {
     const router = useRouter();
     const {width} = useWindowDimensions();
     const [page, setPage] = useState(0);
-    const cardWidth = width - 32;
+    const height = Math.round(width * 1.3);
     if (!items.length) return null;
     return (
-        <View className="gap-3 pb-2">
+        <View style={{height}}>
             <FlatList
-                horizontal pagingEnabled={false} snapToInterval={cardWidth + 12} decelerationRate="fast" showsHorizontalScrollIndicator={false}
+                horizontal pagingEnabled showsHorizontalScrollIndicator={false}
                 data={items} keyExtractor={i => i.ratingKey}
-                contentContainerStyle={{paddingHorizontal: 16, gap: 12}}
-                onMomentumScrollEnd={e => setPage(Math.round(e.nativeEvent.contentOffset.x / (cardWidth + 12)))}
+                onMomentumScrollEnd={e => setPage(Math.round(e.nativeEvent.contentOffset.x / width))}
                 renderItem={({item}) => {
                     const episode = item.type === "episode";
                     const progress = progressOf(item);
@@ -144,14 +148,16 @@ function Hero({items}: { items: PlexMediaItem[] }) {
                         : [item.year, item.contentRating, item.rating ? `★ ${item.rating.toFixed(1)}` : undefined].filter(Boolean).join("  ·  ");
                     return (
                         <Pressable onPress={() => router.push(itemHref(item))} accessibilityRole="button" accessibilityLabel={item.title}
-                                   className="rounded-large overflow-hidden bg-content1" style={{width: cardWidth, height: Math.round(cardWidth * 1.0)}}>
+                                   className="bg-content1" style={{width, height}}>
                             <Image source={art(item.art || item.thumb, 1280, 720)} className="absolute inset-0 w-full h-full" resizeMode="cover"/>
-                            <LinearGradient colors={["transparent", "rgba(0,0,0,0.55)", "rgba(0,0,0,0.92)"]} locations={[0.25, 0.6, 1]}
+                            <LinearGradient colors={["rgba(0,0,0,0.55)", "transparent"]} locations={[0, 0.22]}
                                             style={{position: "absolute", left: 0, right: 0, top: 0, bottom: 0}}/>
-                            <View className="flex-1 justify-end p-4 gap-2">
-                                <Text className="text-white text-2xl font-bold" numberOfLines={2}>{episode ? item.grandparentTitle ?? item.title : item.title}</Text>
+                            <LinearGradient colors={["transparent", "rgba(10,10,12,0.6)", colors.background]} locations={[0.35, 0.68, 1]}
+                                            style={{position: "absolute", left: 0, right: 0, top: 0, bottom: 0}}/>
+                            <View className="flex-1 justify-end px-5 pb-10 gap-2">
+                                <Text className="text-white text-3xl font-bold" numberOfLines={2}>{episode ? item.grandparentTitle ?? item.title : item.title}</Text>
                                 {meta ? <Text className="text-white/80 text-xs font-medium" numberOfLines={1}>{meta}</Text> : null}
-                                {item.summary ? <Text className="text-white/70 text-xs leading-4" numberOfLines={2}>{item.summary}</Text> : null}
+                                {item.summary ? <Text className="text-white/70 text-xs leading-4" numberOfLines={3}>{item.summary}</Text> : null}
                                 {progress ? (
                                     <View className="h-1 rounded-full bg-white/20 overflow-hidden">
                                         <View className="h-full bg-primary" style={{width: `${Math.round(progress * 100)}%`}}/>
@@ -173,9 +179,9 @@ function Hero({items}: { items: PlexMediaItem[] }) {
                     );
                 }}/>
             {items.length > 1 ? (
-                <View className="flex-row justify-center gap-1.5">
+                <View pointerEvents="none" className="absolute left-0 right-0 bottom-3 flex-row justify-center gap-1.5">
                     {items.map((i, n) => (
-                        <View key={i.ratingKey} className={n === page ? "w-5 h-1.5 rounded-full bg-primary" : "w-1.5 h-1.5 rounded-full bg-default-300"}/>
+                        <View key={i.ratingKey} className={n === page ? "w-5 h-1.5 rounded-full bg-primary" : "w-1.5 h-1.5 rounded-full bg-white/40"}/>
                     ))}
                 </View>
             ) : null}
@@ -185,45 +191,18 @@ function Hero({items}: { items: PlexMediaItem[] }) {
 
 /** Show, hide and reorder the Home rows; saved to the server, so the web's Home changes too. */
 function CustomizeSheet({onClose}: { onClose: () => void }) {
-    const {home} = usePreferences();
-    const save = useSavePreference("home", e => toast.error(`Could not save: ${e.message}`));
-    const order = arrange(HOME_ROWS, r => r.id, home.order).map(r => r.id);
-    const put = (nextOrder: string[], hidden: string[]) => save.mutate({order: nextOrder, hidden});
-    const move = (index: number, by: number) => {
-        const next = [...order];
-        const [row] = next.splice(index, 1);
-        next.splice(index + by, 0, row);
-        put(next, home.hidden);
-    };
+    const editor = useHomeRows();
     return (
         <Sheet isOpen onClose={onClose} title="Customize Home"
-               actions={<Button variant="flat" onPress={() => save.mutate(null)}>Reset to default</Button>}>
-            <ScrollView style={{maxHeight: 460}} contentContainerClassName="bg-content2 rounded-large">
-                {order.map((id, i) => {
-                    const row = HOME_ROWS.find(r => r.id === id)!;
-                    const shown = !home.hidden.includes(id);
-                    return (
-                        <View key={id} className={`flex-row items-center gap-1 pl-4 pr-2 py-1.5 ${i ? "border-t border-divider" : ""}`}>
-                            <View className="flex-1">
-                                <Text className={shown ? "text-foreground text-sm" : "text-default-400 text-sm"}>{row.title}</Text>
-                                {row.discover ? <Text className="text-default-500 text-[11px]">Discover</Text> : null}
-                            </View>
-                            <Button size="sm" variant="light" pill icon="mdi:chevron-up" accessibilityLabel={`Move ${row.title} up`}
-                                    isDisabled={i === 0} onPress={() => move(i, -1)}/>
-                            <Button size="sm" variant="light" pill icon="mdi:chevron-down" accessibilityLabel={`Move ${row.title} down`}
-                                    isDisabled={i === order.length - 1} onPress={() => move(i, 1)}/>
-                            <Switch value={shown} trackColor={{true: colors.primary.DEFAULT}} accessibilityLabel={`Show ${row.title}`}
-                                    onValueChange={on => put(order, on ? home.hidden.filter(h => h !== id) : [...home.hidden, id])}/>
-                        </View>
-                    );
-                })}
-            </ScrollView>
+               actions={<Button variant="flat" onPress={editor.reset}>Reset to default</Button>}>
+            <HomeRowsList editor={editor} maxHeight={460}/>
         </Sheet>
     );
 }
 
 export default function Home() {
     const router = useRouter();
+    const insets = useSafeAreaInsets();
     const qc = useQueryClient();
     const user = useUser();
     const [refreshing, setRefreshing] = useState(false);
@@ -285,20 +264,17 @@ export default function Home() {
 
     let discoverHeading = false;
     return (
-        <SafeAreaView edges={["top"]} className="flex-1 bg-background">
+        <View className="flex-1 bg-background">
             <ScrollView contentContainerClassName="pb-10 gap-2"
                         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh}
                                                         tintColor={colors.primary.DEFAULT} colors={[colors.primary.DEFAULT]}
                                                         progressBackgroundColor={colors.content1}/>}>
-                <View className="flex-row items-center justify-between pl-4 pr-2 pt-2 pb-1">
-                    <Text className="text-foreground text-3xl font-bold">Home</Text>
-                    <Button variant="light" pill icon="mdi:magnify" accessibilityLabel="Search" onPress={() => router.push("/search")}/>
-                </View>
+                {libraries.isError ? <View style={{height: insets.top + 56}}/> : null}
                 {libraries.isError ? (
                     <Empty title="Can't reach Playarr" text={(libraries.error as Error).message}/>
                 ) : (
                     <>
-                        <Hero items={featured}/>
+                        {featured.length ? <Hero items={featured}/> : <View style={{height: insets.top + 56}}/>}
                         {homeRows(prefs).map(id => {
                             const heading = HOME_ROWS.find(r => r.id === id)?.discover && !discoverHeading;
                             if (heading) discoverHeading = true;
@@ -319,7 +295,12 @@ export default function Home() {
                     </>
                 )}
             </ScrollView>
+            <Pressable onPress={() => router.push("/search")} accessibilityRole="button" accessibilityLabel="Search"
+                       className="absolute right-3 w-11 h-11 rounded-full items-center justify-center bg-black/45 active:bg-black/60"
+                       style={{top: insets.top + 6}}>
+                <Icon icon="mdi:magnify" size={24} color="#fff"/>
+            </Pressable>
             {customizing ? <CustomizeSheet onClose={() => setCustomizing(false)}/> : null}
-        </SafeAreaView>
+        </View>
     );
 }

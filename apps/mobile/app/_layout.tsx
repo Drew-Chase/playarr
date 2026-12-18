@@ -14,6 +14,8 @@ import {PartyProvider} from "../src/party";
 import {ItemMenuProvider} from "../src/item/ItemMenuProvider";
 import {QueueProvider} from "../src/player/queue";
 import {PartyBanner} from "../src/PartyBanner";
+import {TabBar} from "../src/TabBar";
+import {View} from "react-native";
 
 void SplashScreen.preventAutoHideAsync();
 
@@ -43,35 +45,40 @@ function Routes() {
     // back to the first open route by file name, which can be scan.
     const home = signedIn ? "(tabs)" : state.status === "signed-out" ? "sign-in" : "connect";
     return (
-        <Stack screenOptions={{headerShown: false, contentStyle: {backgroundColor: colors.background}}}>
-            <Stack.Protected guard={signedIn} redirectTo={home}>
-                <Stack.Screen name="(tabs)"/>
-                <Stack.Screen name="library/[key]"/>
-                <Stack.Screen name="item/[id]"/>
-                <Stack.Screen name="tmdb/[type]/[id]"/>
-                <Stack.Screen name="playlists"/>
-                <Stack.Screen name="playlist/[id]"/>
-                <Stack.Screen name="collection/[id]"/>
-                <Stack.Screen name="person/[id]"/>
-                <Stack.Screen name="calendar"/>
-                <Stack.Screen name="status/[section]"/>
-                <Stack.Screen name="settings/[section]"/>
-                <Stack.Screen name="search" options={{animation: "fade_from_bottom"}}/>
-                <Stack.Screen name="requests"/>
-                <Stack.Screen name="watchlist"/>
-                <Stack.Screen name="server"/>
-                <Stack.Screen name="party"/>
-                <Stack.Screen name="pair"/>
-                <Stack.Screen name="player/[id]" options={{animation: "fade", orientation: "landscape"}}/>
-            </Stack.Protected>
-            <Stack.Protected guard={state.status === "signed-out"} redirectTo={home}>
-                <Stack.Screen name="sign-in"/>
-            </Stack.Protected>
-            {/* Also while signed out, so a playarr://connect link from the camera app works then too */}
-            <Stack.Protected guard={!signedIn} redirectTo={home}>
-                <Stack.Screen name="connect"/>
-            </Stack.Protected>
-        </Stack>
+        <View style={{flex: 1}}>
+            <View style={{flex: 1}}>
+                <Stack screenOptions={{headerShown: false, contentStyle: {backgroundColor: colors.background}}}>
+                    <Stack.Protected guard={signedIn} redirectTo={home}>
+                        <Stack.Screen name="(tabs)"/>
+                        <Stack.Screen name="library/[key]"/>
+                        <Stack.Screen name="item/[id]"/>
+                        <Stack.Screen name="tmdb/[type]/[id]"/>
+                        <Stack.Screen name="playlists"/>
+                        <Stack.Screen name="playlist/[id]"/>
+                        <Stack.Screen name="collection/[id]"/>
+                        <Stack.Screen name="person/[id]"/>
+                        <Stack.Screen name="calendar"/>
+                        <Stack.Screen name="status/[section]"/>
+                        <Stack.Screen name="settings/[section]"/>
+                        <Stack.Screen name="search" options={{animation: "fade_from_bottom"}}/>
+                        <Stack.Screen name="requests"/>
+                        <Stack.Screen name="watchlist"/>
+                        <Stack.Screen name="server"/>
+                        <Stack.Screen name="party"/>
+                        <Stack.Screen name="pair"/>
+                        <Stack.Screen name="player/[id]" options={{animation: "fade", orientation: "landscape"}}/>
+                    </Stack.Protected>
+                    <Stack.Protected guard={state.status === "signed-out"} redirectTo={home}>
+                        <Stack.Screen name="sign-in"/>
+                    </Stack.Protected>
+                    {/* Also while signed out, so a playarr://connect link from the camera app works then too */}
+                    <Stack.Protected guard={!signedIn} redirectTo={home}>
+                        <Stack.Screen name="connect"/>
+                    </Stack.Protected>
+                </Stack>
+            </View>
+            {signedIn ? <TabBar/> : null}
+        </View>
     );
 }
 
