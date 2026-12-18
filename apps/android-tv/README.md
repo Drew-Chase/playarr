@@ -21,25 +21,47 @@ root, with the `Playarr_TV` emulator (see AGENTS.md) or a device connected:
 just tv prebuild        # generate android/ for TV (Leanback launcher, banner, no touch screen needed)
 just tv android         # build and install the dev client, then start it
 just tv                 # Metro alone, for a dev client that is already installed
-adb reverse tcp:8081 tcp:8081   # the emulator reaches Metro as localhost
-adb reverse tcp:8080 tcp:8080   # and the backend
+just tv launch          # open the installed dev client on Metro, without the dev menu's floating button
 ```
+
+`launch` runs `adb reverse` for Metro (8081) and the backend (8080), so the
+emulator reaches both as `localhost`, then opens the app with
+`__expo_disable_fab=1` and `__expo_disable_onboarding=1`: screenshots and
+D-pad tests see only the app. The dev menu still opens with the remote's
+Menu key or `adb shell input keyevent 82`.
 
 `android/` is generated and not committed; `prebuild` recreates it from
 `app.json`. Every script sets `EXPO_TV=1`; a prebuild without it makes a
 phone app.
 
+Gradle needs to know where the Android SDK is. `prebuild` writes it to
+`android/local.properties` (`plugins/withAndroidSdk.js`): from
+`ANDROID_HOME` (or `ANDROID_SDK_ROOT`) when set, else Android Studio's
+default folder (`~/Android/Sdk` on Linux, `~/Library/Android/sdk` on macOS,
+`%LOCALAPPDATA%\Android\Sdk` on Windows). Nothing needs exporting when the
+SDK is in the default place; an `sdk.dir` already in the file is kept.
+
 ## How it is laid out
 
 - `app/`: the routes (Expo Router). `_layout.tsx` has the providers in the
-  phone's order (no push), the side rail and the sign-in guards; signed out,
-  the TV opens `/connect`, which can show Home with sample titles. `index.tsx`
-  is Home; the other destinations are placeholders for now.
-- `src/Rail.tsx`: the side rail (72 dp icons, 240 dp with labels while it has
-  focus). Back on Home focuses it, then asks to exit.
+  phone's order (no push), the top bar and the sign-in guards; signed out,
+  the TV opens `/connect`, which can show Home with sample titles (and the
+  whole bar with sample libraries and counts). `index.tsx` is Home; the other
+  destinations are placeholders for now.
+- `src/nav/`: the top bar, laid out like the web's (`TopBar.tsx`: logo, the
+  centred pills, then dashboard, Search, Downloads and the user menu), its
+  data from the server or the samples (`data.ts`), and its focus model
+  (`NavProvider.tsx`). Top-level screens (`TOP_LEVEL`) have the bar; screens
+  pushed over them hide it. On a top-level screen Back puts focus on the
+  bar's entry for that screen and Down goes back to exactly the view that
+  had focus; Back again goes Home, and on Home asks to exit. Each screen
+  keeps its last focused views (`NavScreen`, the Stack's `screenLayout`),
+  and coming back to a screen by Back from one pushed over it refocuses its
+  view.
 - `src/tv/`: focus and remote helpers on react-native-tvos APIs that
   react-native's types lack: `FocusRow` (focus memory per row),
-  `FocusTrap`, `useBackHandler`, `useRemote`, `requestFocus`.
+  `FocusGuide` (a guide with a ref, and `focusTags`), `FocusTrap`,
+  `useBackHandler`, `useRemote`, `requestFocus`.
 - `src/home/`, `src/Page.tsx`: Home's hero and rows, and the screen frame
   with the overscan-safe margins (`tv` in `@playarr/theme`).
 - Shared ten-foot pieces (`Dialog`, `SidePanel`, `QrCode`, `Keyboard`,

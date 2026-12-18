@@ -46,6 +46,7 @@
           }
         }
       ],
+      "./plugins/withAndroidSdk",
       [
         "@react-native-tvos/config-tv",
         {

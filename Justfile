@@ -67,7 +67,7 @@ apps-check:
 mobile *args:
     pnpm --filter @playarr/mobile exec expo start {{ args }}
 
-# Start the Android TV app (apps/android-tv): just tv, or just tv android to build and install it
+# The Android TV app (apps/android-tv): just tv (Metro), just tv prebuild, just tv android (build and install), just tv launch (open it on Metro without the dev menu button)
 tv *args="start":
     pnpm --filter @playarr/android-tv run {{ args }}
 
