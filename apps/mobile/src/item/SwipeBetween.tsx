@@ -44,10 +44,3 @@ export function SwipeBetween({page, onPrev, onNext, fill, children}: {
         </GestureDetector>
     );
 }
-
-/** The one before and after `current` in `list`, by ratingKey. */
-export function neighbours<T extends { ratingKey: string }>(list: T[] | undefined, current: string | undefined): { prev?: T; next?: T } {
-    const i = list?.findIndex(x => x.ratingKey === current) ?? -1;
-    if (!list || i < 0) return {};
-    return {prev: list[i - 1], next: list[i + 1]};
-}

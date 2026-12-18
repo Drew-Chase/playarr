@@ -1,31 +1,15 @@
 // Home & navigation: which libraries show up and in what order, and the Home
 // rows. Saved to the account, so the web's Home and navigation change too.
 import {Pressable, ScrollView, Switch, Text, View} from "react-native";
-import {arrange, HOME_ROWS, type NavigationPrefs, useLibraries, usePreferences, useSavePreference} from "@playarr/core";
+import {arrange, type NavigationPrefs, useLibraries, usePreferences, useSavePreference} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Icon, toast} from "@playarr/ui-native";
+import {useHomeRows} from "@playarr/app-native";
 import {Section} from "../../server/ui";
 import {Loading, Note, Screen} from "./kit";
 
-/** The Home rows in the user's order, with what changes them. Shared with Home's Customize sheet. */
-export function useHomeRows() {
-    const {home, hasHome} = usePreferences();
-    const save = useSavePreference("home", e => toast.error(`Could not save: ${e.message}`));
-    const order = arrange(HOME_ROWS, r => r.id, home.order).map(r => r.id);
-    const put = (nextOrder: string[], hidden: string[]) => save.mutate({order: nextOrder, hidden});
-    return {
-        rows: order.map(id => ({...HOME_ROWS.find(r => r.id === id)!, shown: !home.hidden.includes(id)})),
-        hasHome,
-        move: (index: number, by: number) => {
-            const next = [...order];
-            const [row] = next.splice(index, 1);
-            next.splice(index + by, 0, row);
-            put(next, home.hidden);
-        },
-        setShown: (id: string, on: boolean) => put(order, on ? home.hidden.filter(h => h !== id) : [...home.hidden, id]),
-        reset: () => save.mutate(null),
-    };
-}
+/** The Home rows in the user's order, with what changes them (in @playarr/app-native). Shared with Home's Customize sheet. */
+export {useHomeRows};
 
 /** The Home rows: up and down to arrange, a switch to show. */
 export function HomeRowsList({editor, maxHeight}: { editor: ReturnType<typeof useHomeRows>; maxHeight?: number }) {

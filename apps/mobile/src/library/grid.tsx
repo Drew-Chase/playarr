@@ -7,40 +7,21 @@ import {
     FlatList, type FlatListProps, type GestureResponderEvent, Pressable, RefreshControl, ScrollView, Text, useWindowDimensions, View,
 } from "react-native";
 import {useRouter} from "expo-router";
-import {DEFAULT_SORT, itemTypesFor, type LibraryView, type PlexLibrary, type SmartItemType, type Watch} from "@playarr/core";
+import {DEFAULT_SORT, itemTypesFor, type LibraryView, type PlexLibrary, type SmartItemType} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Icon, PosterCard, ScrollRow, Sheet, Skeleton} from "@playarr/ui-native";
 import {useItemMenu} from "../item/ItemMenuProvider";
-import {fromQuery, itemHref, posterOf, progressOf, subtitleOf, toQuery, useCan, useLibraryBrowse, useUser} from "@playarr/app-native";
+import {
+    ALPHABET, fromQuery, itemHref, LIBRARY_SORTS, type LibrarySort, posterOf, progressOf, sortValue, subtitleOf, toQuery, useCan, useCurrentView, useFilterCatalog,
+    useLibraryBrowse, useSelection, useUser, WATCH_FILTERS,
+} from "@playarr/app-native";
 import {Empty} from "../Page";
-import {ActiveFilters, FilterSheet, useFilterCatalog} from "./filters";
-import {SelectionBar, SelectMark, useSelection} from "./selection";
+import {ActiveFilters, FilterSheet} from "./filters";
+import {SelectionBar, SelectMark} from "./selection";
 import {SmartListSheet, type SmartKind} from "./smart";
 import {ScrollView as SideScroll} from "react-native-gesture-handler";
-import {useCurrentView, ViewsSheet} from "./views";
+import {ViewsSheet} from "./views";
 
-/** The web's sorts for movies and shows (LibraryGrid), each with the direction it starts in. */
-const SORTS: { key: string; title: string; defaultDirection?: string }[] = [
-    {key: "titleSort", title: "Title"},
-    {key: "year", title: "Year", defaultDirection: "desc"},
-    {key: "originallyAvailableAt", title: "Release date", defaultDirection: "desc"},
-    {key: "rating", title: "Critic rating", defaultDirection: "desc"},
-    {key: "audienceRating", title: "Audience rating", defaultDirection: "desc"},
-    {key: "userRating", title: "Your rating", defaultDirection: "desc"},
-    {key: "contentRating", title: "Content rating"},
-    {key: "duration", title: "Duration", defaultDirection: "desc"},
-    {key: "addedAt", title: "Date added", defaultDirection: "desc"},
-    {key: "lastViewedAt", title: "Date viewed", defaultDirection: "desc"},
-    {key: "mediaHeight", title: "Resolution", defaultDirection: "desc"},
-    {key: "mediaBitrate", title: "Bitrate", defaultDirection: "desc"},
-    {key: "random", title: "Randomly"},
-];
-
-const WATCH: { key: "all" | Watch; title: string }[] = [
-    {key: "all", title: "All"}, {key: "unwatched", title: "Unwatched"}, {key: "inProgress", title: "In progress"},
-];
-
-const ALPHABET = ["#", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
 const STRIP = 22;
 const GAP = 8;
 const ROW_GAP = 14;
@@ -49,7 +30,7 @@ type Viewable = Parameters<NonNullable<FlatListProps<number>["onViewableItemsCha
 
 /** Sort by a field; the direction is the button beside it. */
 function SortSheet({sorts, sort, onChange, onClose}: {
-    sorts: { key: string; title: string; defaultDirection?: string }[]; sort: string; onChange: (sort: string) => void; onClose: () => void;
+    sorts: LibrarySort[]; sort: string; onChange: (sort: string) => void; onClose: () => void;
 }) {
     const {height} = useWindowDimensions();
     const [key] = sort.split(":");
@@ -60,7 +41,7 @@ function SortSheet({sorts, sort, onChange, onClose}: {
                     <Pressable key={s.key} className="flex-row items-center justify-between py-3 px-1" accessibilityRole="button"
                                accessibilityState={{selected: s.key === key}}
                                onPress={() => {
-                                   if (s.key !== key) onChange(s.key === "random" ? "random" : `${s.key}:${s.defaultDirection ?? "asc"}`);
+                                   if (s.key !== key) onChange(sortValue(s));
                                    onClose();
                                }}>
                         <Text className={s.key === key ? "text-primary text-base font-medium" : "text-foreground text-base"}>{s.title}</Text>
@@ -186,7 +167,7 @@ export function LibraryGrid({library, view, onChange, bottomInset = 0}: {
     const noun = view.itemType === defaultType ? "title" : view.itemType;
     const count = isLoading ? "Loading…" : error ? "" : `${total.toLocaleString()} ${total === 1 ? noun : `${noun}s`}${narrowed ? (total === 1 ? " matches" : " match") : ""}`;
     const [sortKey, sortDir = "asc"] = view.sort.split(":");
-    const sorts = view.itemType === "movie" || view.itemType === "show" || !catalog?.sorts.length ? SORTS : catalog.sorts;
+    const sorts = view.itemType === "movie" || view.itemType === "show" || !catalog?.sorts.length ? LIBRARY_SORTS : catalog.sorts;
 
     // Plex groups everything outside A–Z under "#" or its own character
     const letterIndex = useMemo(() => {
@@ -207,7 +188,7 @@ export function LibraryGrid({library, view, onChange, bottomInset = 0}: {
         <View className="flex-1">
             <View className="gap-2 pb-2">
                 <ScrollRow ScrollComponent={SideScroll} contentContainerStyle={{gap: 8, paddingHorizontal: 12, alignItems: "center"}}>
-                    {watchable ? WATCH.map(w => {
+                    {watchable ? WATCH_FILTERS.map(w => {
                         const on = (view.watch ?? "all") === w.key;
                         return <Button key={w.key} size="sm" pill variant={on ? "solid" : "flat"} color={on ? "primary" : "default"}
                                        onPress={() => !on && change({watch: w.key === "all" ? undefined : w.key})}>{w.title}</Button>;

@@ -7,22 +7,18 @@ import {useRouter} from "expo-router";
 import type {WatchlistEntry} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Icon, PosterCard} from "@playarr/ui-native";
-import {art, tmdbArt, useUser, useWatchlist} from "@playarr/app-native";
+import {entryHref, entryImage, entrySubtitle, useUser, useWatchlist} from "@playarr/app-native";
 import {Empty} from "./Page";
 
 /** Where an entry opens: its Plex page, or its TMDB page when Plex lacks it. */
 export function useOpenEntry() {
     const router = useRouter();
     return (e: WatchlistEntry) => {
-        const key = e.plex?.ratingKey ?? e.ratingKey;
-        if (key) router.push({pathname: "/item/[id]", params: {id: key}});
-        else if (e.tmdbId) router.push({pathname: "/tmdb/[type]/[id]", params: {type: e.mediaType, id: String(e.tmdbId)}});
+        const href = entryHref(e);
+        if (href) router.push(href);
     };
 }
 
-export const entryImage = (e: WatchlistEntry) => e.plex?.thumb ? art(e.plex.thumb) : tmdbArt(e.poster);
-export const entrySubtitle = (e: WatchlistEntry) =>
-    e.plex || e.ratingKey ? (e.year ? String(e.year) : undefined) : "Not in Plex yet";
 
 export function WatchlistGrid({mediaType, header}: { mediaType?: "movie" | "tv"; header?: ReactElement }) {
     const user = useUser();

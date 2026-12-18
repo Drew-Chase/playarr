@@ -1,6 +1,6 @@
 // Search: your libraries first, then titles from TMDB that aren't in Plex yet
 // (which can be requested). A TMDB title Plex has opens its Plex page.
-import {useEffect, useState} from "react";
+import {useState} from "react";
 import {ActivityIndicator, Keyboard, ScrollView, Text, View} from "react-native";
 import {useItemMenu} from "../src/item/ItemMenuProvider";
 import {useRouter} from "expo-router";
@@ -10,17 +10,8 @@ import {useQuery} from "@tanstack/react-query";
 import {plexApi, type PlexMediaItem, type TmdbItem, usePlexTmdbIndex, useTmdbSearch} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {HubRow, Icon, Input, PosterCard} from "@playarr/ui-native";
-import {itemHref, posterOf, progressOf, subtitleOf, tmdbArt} from "@playarr/app-native";
+import {itemHref, plexKeyOf, posterOf, progressOf, subtitleOf, tmdbArt, tmdbTitleHref, useDebounced} from "@playarr/app-native";
 import {Empty} from "../src/Page";
-
-function useDebounced(value: string, ms = 350) {
-    const [debounced, setDebounced] = useState(value);
-    useEffect(() => {
-        const t = setTimeout(() => setDebounced(value), ms);
-        return () => clearTimeout(t);
-    }, [value, ms]);
-    return debounced;
-}
 
 const yearOf = (t: TmdbItem) => (t.release_date || t.first_air_date || "").slice(0, 4);
 
@@ -38,13 +29,9 @@ export default function Search() {
     const {data: index} = usePlexTmdbIndex();
 
     const hubs = (plex.data ?? []).filter(h => h.Metadata?.length && ["movie", "show", "episode"].includes(h.type));
-    const openTmdb = (t: TmdbItem, type: "movie" | "tv") => {
-        const ratingKey = index?.[type]?.[String(t.id)];
-        if (ratingKey) router.push({pathname: "/item/[id]", params: {id: ratingKey}});
-        else router.push({pathname: "/tmdb/[type]/[id]", params: {type, id: String(t.id)}});
-    };
+    const openTmdb = (t: TmdbItem, type: "movie" | "tv") => router.push(tmdbTitleHref(index, type, t.id));
     const notInPlex = (list: TmdbItem[] | undefined, type: "movie" | "tv") =>
-        (list ?? []).filter(t => !index?.[type]?.[String(t.id)]).slice(0, 20);
+        (list ?? []).filter(t => !plexKeyOf(index, type, t.id)).slice(0, 20);
     const tmdbMovies = notInPlex(tmdb.data?.movies, "movie");
     const tmdbShows = notInPlex(tmdb.data?.tv, "tv");
     const searching = query.length >= 2 && (plex.isFetching || tmdb.isFetching);

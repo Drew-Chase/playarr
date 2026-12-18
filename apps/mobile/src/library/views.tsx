@@ -25,12 +25,6 @@ function Row({icon, title, detail, right, danger, onPress}: {
 
 const Group = ({title}: { title: string }) => <Text className="text-default-500 text-xs font-semibold uppercase pt-2 px-1">{title}</Text>;
 
-/** The saved view this query is, if any. */
-export function useCurrentView(sectionId: string, query: string) {
-    const {views} = usePreferences();
-    return views.filter(v => v.sectionId === sectionId).find(v => v.query === query);
-}
-
 export function ViewsSheet({sectionId, query, filtered, canPlaylist, canCollection, onOpen, onSmart, onClose}: {
     sectionId: string;
     /** The current view's query string ("" for the plain library). */

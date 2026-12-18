@@ -1,43 +1,19 @@
 // A Plex title: movie, show, season or episode. Artwork at the top, then
 // Play (or Resume), the watchlist and watched toggles, the summary, seasons
 // and episodes, and the cast, like the web's detail page.
-import {useEffect, useMemo, useRef, useState} from "react";
+import {useEffect, useRef, useState} from "react";
 import {FlatList, Image, Pressable, ScrollView, Text, useWindowDimensions, View} from "react-native";
 import {useLocalSearchParams, useNavigation, useRouter} from "expo-router";
 import {LinearGradient} from "expo-linear-gradient";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
-import {useMutation, useQueryClient} from "@tanstack/react-query";
-import {extractTmdbId, plexApi, type PlexMediaItem, useAllEpisodes, useChildren, useMetadata, useShowOnDeck} from "@playarr/core";
+import {extractTmdbId, type PlexMediaItem, useChildren} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Icon, ScrollRow, type ScrollRowHandle, Skeleton, toast} from "@playarr/ui-native";
 import {Header} from "../../src/Header";
 import {useItemMenu} from "../../src/item/ItemMenuProvider";
-import {neighbours, SwipeBetween} from "../../src/item/SwipeBetween";
-import {art, formatDuration, plexTitle, progressOf, useOnWatchlist, useParty} from "@playarr/app-native";
+import {SwipeBetween} from "../../src/item/SwipeBetween";
+import {art, clock, formatDuration, metaLine, neighbours, progressOf, useParty, usePlexDetails} from "@playarr/app-native";
 import {Empty} from "../../src/Page";
-
-/** "1:02:03" or "12:34". */
-function clock(ms: number): string {
-    const s = Math.floor(ms / 1000);
-    const h = Math.floor(s / 3600);
-    const m = Math.floor((s % 3600) / 60);
-    const sec = String(s % 60).padStart(2, "0");
-    return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
-}
-
-function metaLine(item: PlexMediaItem): string {
-    const parts: string[] = [];
-    if (item.type === "episode") parts.push(`S${item.parentIndex} · E${item.index}`);
-    if (item.year) parts.push(String(item.year));
-    if (item.contentRating) parts.push(item.contentRating);
-    if (item.type === "movie" || item.type === "episode") {
-        const d = formatDuration(item.duration);
-        if (d) parts.push(d);
-    }
-    if (item.type === "show" && item.childCount) parts.push(`${item.childCount} season${item.childCount === 1 ? "" : "s"}`);
-    if (item.type === "season" && item.leafCount) parts.push(`${item.leafCount} episodes`);
-    return parts.join("  ·  ");
-}
 
 /** An episode in a season's list: still, number and title, length and progress. */
 function EpisodeRow({episode, onPress}: { episode: PlexMediaItem; onPress: () => void }) {
@@ -161,39 +137,10 @@ export default function ItemScreen() {
     const {id} = useLocalSearchParams<{ id: string }>();
     const menu = useItemMenu();
     const router = useRouter();
-    const qc = useQueryClient();
     const insets = useSafeAreaInsets();
     const {width} = useWindowDimensions();
-    const {data: item, isLoading, error} = useMetadata(id);
-    const isShow = item?.type === "show";
-    const {data: onDeck} = useShowOnDeck(isShow ? id : "");
-    const {data: seasonEpisodes} = useChildren(item?.type === "season" ? id : "");
-    // A season's page swipes between the show's seasons
-    const {data: siblings} = useChildren(item?.type === "season" ? item.parentRatingKey ?? "" : "");
-    // A show nobody has started has no On deck episode: its first unwatched one
-    const {data: showEpisodes} = useAllEpisodes(isShow && onDeck === null ? id : "");
-    const watchlist = useOnWatchlist(item && (item.type === "movie" || item.type === "show") ? plexTitle(item) : undefined);
+    const {item, isLoading, error, target, resumeAt, watched, markWatched, watchlist, onDeck, seasonEpisodes, siblings} = usePlexDetails(id);
     const [expanded, setExpanded] = useState(false);
-
-    // What Play plays: the item itself, or a show's or season's next episode
-    const target = useMemo<PlexMediaItem | undefined>(() => {
-        if (!item) return undefined;
-        if (item.type === "movie" || item.type === "episode") return item;
-        if (item.type === "show") return onDeck ?? showEpisodes?.find(e => !e.viewCount) ?? showEpisodes?.[0];
-        return seasonEpisodes?.find(e => !e.viewCount || e.viewOffset) ?? seasonEpisodes?.[0];
-    }, [item, onDeck, seasonEpisodes, showEpisodes]);
-
-    const watched = !!item && (item.type === "show" || item.type === "season"
-        ? !!item.leafCount && (item as PlexMediaItem & { viewedLeafCount?: number }).viewedLeafCount === item.leafCount
-        : !!item.viewCount && !item.viewOffset);
-    const markWatched = useMutation({
-        mutationFn: () => watched ? plexApi.unscrobble(id) : plexApi.scrobble(id),
-        onSuccess: () => {
-            toast.success(watched ? "Marked unwatched" : "Marked watched");
-            return qc.invalidateQueries({queryKey: ["plex"]});
-        },
-        onError: (e: Error) => toast.error(e.message),
-    });
 
     useEffect(() => setExpanded(false), [id]);
     const party = useParty();
@@ -237,7 +184,6 @@ export default function ItemScreen() {
         pathname: "/player/[id]",
         params: {id: target.ratingKey, ...(from ? {start: "0"} : {})},
     });
-    const resumeAt = target?.viewOffset && target.type !== "show" ? target.viewOffset : 0;
     const heroHeight = Math.round(width * 9 / 16) + insets.top;
 
     return (

@@ -5,29 +5,13 @@ import {type ReactNode, useState} from "react";
 import {ActivityIndicator, Alert, Pressable, ScrollView, Switch, Text, useWindowDimensions, View} from "react-native";
 import {useRouter} from "expo-router";
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
-import {DEVICES, optimizeApi, type PlexActivity, plexApi, type PlexLibrary, type Preset, QUALITIES} from "@playarr/core";
+import {DEVICES, optimizeApi, plexApi, type PlexLibrary, type Preset, QUALITIES} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Button, Icon, Input, Sheet, toast} from "@playarr/ui-native";
 import {Bar} from "../server/ui";
+import {useLibraryActivity} from "@playarr/app-native";
 
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
-
-/** What Plex is doing in the background; quick while it works, slow while idle. Same key as the web. */
-export function usePlexActivities(enabled = true) {
-    return useQuery<PlexActivity[]>({
-        queryKey: ["plex", "activities"],
-        queryFn: plexApi.activities,
-        refetchInterval: q => (q.state.data?.length ? 2000 : 10_000),
-        enabled,
-        retry: false,
-    });
-}
-
-/** Plex's work on this library, if any. */
-export function useLibraryActivity(sectionKey: string, enabled: boolean) {
-    const {data} = usePlexActivities(enabled);
-    return data?.find(a => a.library_key === sectionKey);
-}
 
 function Row({icon, title, detail, right, onPress, disabled}: {
     icon: string; title: string; detail?: string; right?: ReactNode; onPress: () => void; disabled?: boolean;

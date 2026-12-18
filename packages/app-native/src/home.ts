@@ -6,9 +6,10 @@
 import {useMemo} from "react";
 import {useQuery} from "@tanstack/react-query";
 import {
-    api, type DiscoverResults, HOME_ROWS, homeRows, type HomePrefs, type TmdbGenreGroup, useContinueWatching, useLibraries, useOnDeck,
-    useRadarrMovies, useRecentlyAdded, useRecentlyAired, useRecentlyReleasedMovies, useRecommendations,
+    api, arrange, type DiscoverResults, HOME_ROWS, homeRows, type HomePrefs, type TmdbGenreGroup, useContinueWatching, useLibraries, useOnDeck,
+    usePreferences, useRadarrMovies, useRecentlyAdded, useRecentlyAired, useRecentlyReleasedMovies, useRecommendations, useSavePreference,
 } from "@playarr/core";
+import {toast} from "@playarr/ui-native";
 import {useUser} from "./session";
 
 /** One Home row in the order shown, and whether the Discover heading goes above it. */
@@ -62,5 +63,30 @@ export function useHomeData() {
     return {
         libraries, continueWatching, onDeck, recent, aired, released, recommendations, radarr,
         discoverRecent, trending, upcoming, discoverGenres, watching, featured, owned, videoLibraries,
+    };
+}
+
+/**
+ * The Home rows in the person's order, each with whether it shows, and what
+ * changes them: move one up or down, show or hide it, or go back to the
+ * default. Saved to the server, so every app's Home changes. The phone's
+ * Customize sheet and Home & navigation and the TV's Customize Home use it.
+ */
+export function useHomeRows() {
+    const {home, hasHome} = usePreferences();
+    const save = useSavePreference("home", e => toast.error(`Could not save: ${e.message}`));
+    const order = arrange(HOME_ROWS, r => r.id, home.order).map(r => r.id);
+    const put = (nextOrder: string[], hidden: string[]) => save.mutate({order: nextOrder, hidden});
+    return {
+        rows: order.map(id => ({...HOME_ROWS.find(r => r.id === id)!, shown: !home.hidden.includes(id)})),
+        hasHome,
+        move: (index: number, by: number) => {
+            const next = [...order];
+            const [row] = next.splice(index, 1);
+            next.splice(index + by, 0, row);
+            put(next, home.hidden);
+        },
+        setShown: (id: string, on: boolean) => put(order, on ? home.hidden.filter(h => h !== id) : [...home.hidden, id]),
+        reset: () => save.mutate(null),
     };
 }

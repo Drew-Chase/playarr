@@ -1,7 +1,7 @@
 // Helpers for showing Plex items: artwork with the device token, progress,
 // the line under a title, and where tapping an item goes.
 import type {ImageURISource} from "react-native";
-import {authHeaders, plexImage, type PlexMediaItem} from "@playarr/core";
+import {authHeaders, plexImage, type PlexMediaItem, type PlexTmdbIndex} from "@playarr/core";
 
 /** A Plex image through the server's image proxy, sent with this device's token. */
 export function art(path: string | undefined, width = 300, height = 450): ImageURISource | undefined {
@@ -43,7 +43,33 @@ export function formatDuration(ms: number | undefined): string | undefined {
 
 /** Where an item opens. */
 export function itemHref(item: PlexMediaItem) {
-    return {pathname: "/item/[id]", params: {id: item.ratingKey}} as const;
+    return plexHref(item.ratingKey);
+}
+
+/** A Plex title's page, by rating key. */
+export function plexHref(ratingKey: string) {
+    return {pathname: "/item/[id]", params: {id: ratingKey}} as const;
+}
+
+/** A TMDB title's page: a title not in Plex, which can be requested there. */
+export function tmdbHref(type: "movie" | "tv", id: number | string) {
+    return {pathname: "/tmdb/[type]/[id]", params: {type, id: String(id)}} as const;
+}
+
+/** A cast or crew member's page, by TMDB person id. */
+export function personHref(id: number | string) {
+    return {pathname: "/person/[id]", params: {id: String(id)}} as const;
+}
+
+/** The Plex rating key of a TMDB title when Plex has it. */
+export function plexKeyOf(index: PlexTmdbIndex | undefined, type: "movie" | "tv", id: number | string): string | undefined {
+    return index?.[type]?.[String(id)];
+}
+
+/** Where a TMDB title opens: its Plex page when Plex has it, its TMDB page when not. */
+export function tmdbTitleHref(index: PlexTmdbIndex | undefined, type: "movie" | "tv", id: number | string) {
+    const key = plexKeyOf(index, type, id);
+    return key ? plexHref(key) : tmdbHref(type, id);
 }
 
 /** 1.5 GB, 820 MB… */

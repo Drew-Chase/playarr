@@ -4,78 +4,12 @@
 // unwatched, add to a playlist or a collection, refresh metadata, analyze, or
 // merge them into one item. Only part of the list may be loaded; a range or
 // Select all reads the rest.
-import {type ReactNode, useCallback, useRef, useState} from "react";
+import {type ReactNode, useState} from "react";
 import {ActivityIndicator, Image, Pressable, ScrollView, Text, useWindowDimensions, View} from "react-native";
-import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
-import {plexApi, type PlexMediaItem} from "@playarr/core";
+import type {PlexMediaItem} from "@playarr/core";
 import {colors} from "@playarr/theme";
-import {Button, Icon, Input, Sheet, toast} from "@playarr/ui-native";
-import {art, type ListSource, useCan, useUser} from "@playarr/app-native";
-
-const message = (e: unknown) => e instanceof Error ? e.message : String(e);
-const plural = (n: number, one: string) => `${n.toLocaleString()} ${n === 1 ? one : one + "s"}`;
-
-/** Which items are selected, over `source` (the list as shown). */
-export function useSelection(source: ListSource) {
-    const [active, setActive] = useState(false);
-    const [selected, setSelected] = useState<Map<string, PlexMediaItem>>(new Map());
-    const [loading, setLoading] = useState(false);
-    // The last item tapped, where a long-press range starts
-    const anchor = useRef<number | null>(null);
-    // Leaving selection while items load drops what comes in late
-    const session = useRef(0);
-
-    const exit = useCallback(() => {
-        session.current++;
-        setActive(false);
-        setSelected(new Map());
-        setLoading(false);
-        anchor.current = null;
-    }, []);
-
-    const addRange = async (from: number, to: number) => {
-        const mine = session.current;
-        setLoading(true);
-        try {
-            const items = await source.load(from, to);
-            if (mine === session.current) setSelected(prev => new Map([...prev, ...items.map(i => [i.ratingKey, i] as const)]));
-        } catch (e) {
-            if (mine === session.current) toast.error(`Couldn't select everything: ${message(e)}`);
-        } finally {
-            if (mine === session.current) setLoading(false);
-        }
-    };
-
-    const toggle = (index: number, range: boolean) => {
-        const item = source.itemAt(index);
-        if (!item) return;
-        const from = anchor.current;
-        anchor.current = index;
-        if (range && from != null && from !== index) {
-            void addRange(Math.min(from, index), Math.max(from, index));
-            return;
-        }
-        setSelected(prev => {
-            const next = new Map(prev);
-            if (!next.delete(item.ratingKey)) next.set(item.ratingKey, item);
-            return next;
-        });
-    };
-
-    return {
-        active,
-        loading,
-        start: () => setActive(true),
-        exit,
-        toggle,
-        isSelected: (key: string) => selected.has(key),
-        selectAll: () => void addRange(0, source.total - 1),
-        clear: () => setSelected(new Map()),
-        chosen: [...selected.values()],
-    };
-}
-
-export type Selection = ReturnType<typeof useSelection>;
+import {Button, Icon, Input, Sheet} from "@playarr/ui-native";
+import {art, plural, type Selection, useAddToCollection, useAddToPlaylist, useMergeItems, useSelectionActions} from "@playarr/app-native";
 
 /** The check over a poster while selecting. */
 export function SelectMark({on, width}: { on: boolean; width: number }) {
@@ -91,16 +25,6 @@ export function SelectMark({on, width}: { on: boolean; width: number }) {
             </View>
         </View>
     );
-}
-
-/** Run `fn` over every item, a few at a time, and report how many failed. */
-async function forEach(items: PlexMediaItem[], fn: (i: PlexMediaItem) => Promise<unknown>): Promise<number> {
-    let failed = 0;
-    for (let i = 0; i < items.length; i += 6) {
-        const results = await Promise.allSettled(items.slice(i, i + 6).map(fn));
-        failed += results.filter(r => r.status === "rejected").length;
-    }
-    return failed;
 }
 
 function Row({icon, title, detail, right, disabled, onPress}: {
@@ -128,25 +52,8 @@ function ListBody({children}: { children: ReactNode }) {
 
 /** Add the selected titles to a playlist, or to a new one. */
 function PlaylistBody({items, onDone}: { items: PlexMediaItem[]; onDone: () => void }) {
-    const qc = useQueryClient();
     const [name, setName] = useState("");
-    const {data, isLoading} = useQuery({queryKey: ["plex", "playlists"], queryFn: plexApi.getPlaylists});
-    const keys = items.map(i => i.ratingKey);
-    const add = useMutation({
-        mutationFn: async (target: { id?: string; title: string }) => {
-            if (target.id) await plexApi.addToPlaylist(target.id, keys);
-            else await plexApi.createPlaylist(target.title, keys);
-            return target.title;
-        },
-        onSuccess: title => {
-            toast.success(`Added ${plural(items.length, "title")} to ${title}`);
-            void qc.invalidateQueries({queryKey: ["plex"]});
-            onDone();
-        },
-        onError: e => toast.error(message(e)),
-    });
-    // Video playlists only, as on the web; smart ones fill themselves
-    const lists = (data ?? []).filter(p => !p.smart && (!p.playlistType || p.playlistType === "video"));
+    const {lists, isLoading, add} = useAddToPlaylist(items, onDone);
     return (
         <ListBody>
             <View className="flex-row gap-2 items-end pb-2">
@@ -165,28 +72,8 @@ function PlaylistBody({items, onDone}: { items: PlexMediaItem[]; onDone: () => v
 
 /** Add the selected titles (movies or shows of one library) to a collection, or to a new one. */
 function CollectionBody({items, sectionId, onDone}: { items: PlexMediaItem[]; sectionId?: string; onDone: () => void }) {
-    const qc = useQueryClient();
-    // Items of a library page may not carry their section; the grid knows it
-    const section = String(items[0]?.librarySectionID ?? sectionId ?? "");
     const [name, setName] = useState("");
-    const {data, isLoading} = useQuery({
-        queryKey: ["plex", "collections", section], queryFn: () => plexApi.getLibraryCollections(section), enabled: !!section,
-    });
-    const keys = items.map(i => i.ratingKey);
-    const add = useMutation({
-        mutationFn: async (target: { id?: string; title: string }) => {
-            if (target.id) await plexApi.addToCollection(target.id, keys);
-            else await plexApi.createCollection({sectionId: section, title: target.title, itemType: items[0].type === "show" ? "show" : "movie", ratingKeys: keys});
-            return target.title;
-        },
-        onSuccess: title => {
-            toast.success(`Added ${plural(items.length, "title")} to ${title}`);
-            void qc.invalidateQueries({queryKey: ["plex"]});
-            onDone();
-        },
-        onError: e => toast.error(message(e)),
-    });
-    const smart = (c: { smart?: boolean | string }) => c.smart === true || c.smart === "1";
+    const {lists, isLoading, add} = useAddToCollection(items, sectionId, onDone);
     return (
         <ListBody>
             <View className="flex-row gap-2 items-end pb-2">
@@ -195,7 +82,7 @@ function CollectionBody({items, sectionId, onDone}: { items: PlexMediaItem[]; se
                         onPress={() => add.mutate({title: name.trim()})}>Create</Button>
             </View>
             {isLoading ? <ActivityIndicator className="py-8" color={colors.primary.DEFAULT}/>
-                : (data ?? []).filter(c => !smart(c as { smart?: boolean | string })).map(c => (
+                : lists.map(c => (
                     <Row key={c.ratingKey} icon="mdi:folder-multiple-image" title={c.title}
                          detail={c.childCount != null ? plural(c.childCount, "title") : undefined}
                          right={add.isPending && add.variables?.id === c.ratingKey ? <ActivityIndicator color={colors.primary.DEFAULT}/> : null}
@@ -209,17 +96,8 @@ const NOUN: Record<string, string> = {movie: "movie", show: "show"};
 
 /** Make the selected titles versions of one item; choose whose title and artwork stay. */
 function MergeBody({items, onDone}: { items: PlexMediaItem[]; onDone: () => void }) {
-    const qc = useQueryClient();
     const [keep, setKeep] = useState(items[0]);
-    const merge = useMutation({
-        mutationFn: () => plexApi.mergeItems(keep.ratingKey, items.filter(i => i !== keep).map(i => i.ratingKey)),
-        onSuccess: () => {
-            void qc.invalidateQueries({queryKey: ["plex"]});
-            toast.success(`Merged ${plural(items.length - 1, "item")} into ${keep.title}`);
-            onDone();
-        },
-        onError: e => toast.error(message(e)),
-    });
+    const merge = useMergeItems(items, onDone);
     return (
         <>
             <Text className="text-default-500 text-sm px-1">They become versions of a single item. Choose whose title and artwork stay.</Text>
@@ -239,7 +117,7 @@ function MergeBody({items, onDone}: { items: PlexMediaItem[]; onDone: () => void
                 ))}
             </ListBody>
             <View className="flex-row justify-end gap-2">
-                <Button color="primary" isLoading={merge.isPending} onPress={() => merge.mutate()}>Merge</Button>
+                <Button color="primary" isLoading={merge.isPending} onPress={() => merge.mutate(keep)}>Merge</Button>
             </View>
         </>
     );
@@ -249,26 +127,14 @@ type Dialog = "actions" | "playlist" | "collection" | "merge";
 
 /** The bar over the grid while selecting: count, select all, and the actions. */
 export function SelectionBar({selection, total, bottom, sectionId}: { selection: Selection; total: number; bottom: number; sectionId?: string }) {
-    const qc = useQueryClient();
-    const can = useCan();
-    const isGuest = !!useUser().isGuest;
     const [dialog, setDialog] = useState<Dialog | null>(null);
-    const [busy, setBusy] = useState(false);
     const items = selection.chosen;
     const count = items.length;
-    const collectable = count > 0 && items.every(i => i.type === "movie" || i.type === "show")
-        && new Set(items.map(i => i.librarySectionID)).size <= 1;
-    const mergeable = can("metadata.edit") && count > 1 && count <= 51 && ["movie", "show"].includes(items[0].type)
-        && items.every(i => i.type === items[0].type && i.librarySectionID === items[0].librarySectionID);
-
-    const run = async (label: string, fn: (i: PlexMediaItem) => Promise<unknown>, refresh = true) => {
+    const actions = useSelectionActions(items);
+    const {busy, isGuest, collectable, mergeable} = actions;
+    const run = (fn: () => Promise<void>) => {
         setDialog(null);
-        setBusy(true);
-        const failed = await forEach(items, fn);
-        setBusy(false);
-        if (failed) toast.error(`${label} ${plural(count - failed, "item")}; ${failed} failed`);
-        else toast.success(`${label} ${plural(count, "item")}`);
-        if (refresh) void qc.invalidateQueries({queryKey: ["plex"]});
+        void fn();
     };
 
     if (!selection.active) return null;
@@ -298,7 +164,7 @@ export function SelectionBar({selection, total, bottom, sectionId}: { selection:
                     <Button size="sm" variant="flat" pill icon="mdi:playlist-plus" accessibilityLabel="Add to playlist" isDisabled={!count || busy}
                             onPress={() => setDialog("playlist")}/>
                 ) : null}
-                {can("collections.manage") ? (
+                {actions.canCollection ? (
                     <Button size="sm" variant="flat" pill icon="mdi:folder-multiple-image" accessibilityLabel="Add to collection"
                             isDisabled={!collectable || busy} onPress={() => setDialog("collection")}/>
                 ) : null}
@@ -312,13 +178,13 @@ export function SelectionBar({selection, total, bottom, sectionId}: { selection:
                             : dialog === "merge" ? <MergeBody items={items} onDone={done}/> : (
                                 <ListBody>
                                     <Group title="Your watch status"/>
-                                    <Row icon="mdi:eye-check-outline" title="Mark as watched" onPress={() => void run("Marked watched:", i => plexApi.scrobble(i.ratingKey))}/>
-                                    <Row icon="mdi:eye-off-outline" title="Mark as unwatched" onPress={() => void run("Marked unwatched:", i => plexApi.unscrobble(i.ratingKey))}/>
+                                    <Row icon="mdi:eye-check-outline" title="Mark as watched" onPress={() => run(actions.markWatched)}/>
+                                    <Row icon="mdi:eye-off-outline" title="Mark as unwatched" onPress={() => run(actions.markUnwatched)}/>
                                     <Group title="Plex"/>
                                     <Row icon="mdi:database-refresh-outline" title="Refresh metadata" detail="Fetch details and artwork again"
-                                         disabled={!can("metadata.edit")} onPress={() => void run("Refreshing", i => plexApi.refreshItem(i.ratingKey), false)}/>
+                                         disabled={!actions.canEdit} onPress={() => run(actions.refresh)}/>
                                     <Row icon="mdi:chart-timeline-variant" title="Analyze" detail="Read the files' streams and bitrate"
-                                         disabled={!can("metadata.edit")} onPress={() => void run("Analyzing", i => plexApi.analyzeItem(i.ratingKey), false)}/>
+                                         disabled={!actions.canEdit} onPress={() => run(actions.analyze)}/>
                                     <Row icon="mdi:call-merge" title="Merge" detail={mergeable ? "Make them versions of one item" : "Pick two or more of the same kind"}
                                          disabled={!mergeable} onPress={() => setDialog("merge")}/>
                                 </ListBody>

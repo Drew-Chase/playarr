@@ -2,6 +2,7 @@
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {api, type PlexMediaItem, type WatchlistEntry} from "@playarr/core";
 import {toast} from "@playarr/ui-native";
+import {art, plexHref, tmdbArt, tmdbHref} from "./media";
 import {useUser} from "./session";
 
 const KEY = ["watchlist"];
@@ -60,4 +61,18 @@ export function useOnWatchlist(title: WatchlistTitle | undefined) {
         busy: add.isPending || remove.isPending,
         toggle: () => entry ? remove.mutate(entry.id) : add.mutate(),
     };
+}
+
+/** The poster of a watchlist entry: Plex's when Plex has it, TMDB's when not. */
+export const entryImage = (e: WatchlistEntry) => e.plex?.thumb ? art(e.plex.thumb) : tmdbArt(e.poster);
+
+/** The line under a watchlist entry: its year, or that Plex doesn't have it yet. */
+export const entrySubtitle = (e: WatchlistEntry) =>
+    e.plex || e.ratingKey ? (e.year ? String(e.year) : undefined) : "Not in Plex yet";
+
+/** Where a watchlist entry opens: its Plex page, or its TMDB page when Plex lacks it. */
+export function entryHref(e: WatchlistEntry) {
+    const key = e.plex?.ratingKey ?? e.ratingKey;
+    if (key) return plexHref(key);
+    return e.tmdbId ? tmdbHref(e.mediaType, e.tmdbId) : undefined;
 }

@@ -5,12 +5,18 @@
 // per device (its name and platform, opening a route, asking to confirm) are
 // passed in by the app.
 export * from "./arr";
+export * from "./calendar";
 export * from "./connectCode";
+export * from "./details";
 export * from "./downloads";
 export * from "./home";
+export * from "./hooks";
 export * from "./indexerSearch";
 export * from "./itemActions";
 export * from "./languageList";
+export * from "./library";
+export * from "./libraryFilters";
+export * from "./librarySelection";
 export * from "./libraryView";
 export * from "./media";
 export * from "./nearby";
@@ -22,5 +28,6 @@ export * from "./recentServers";
 export * from "./sections";
 export * from "./servers";
 export * from "./session";
+export * from "./tmdbTitle";
 export * from "./users";
 export * from "./watchlist";

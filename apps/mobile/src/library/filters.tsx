@@ -3,13 +3,14 @@
 // control that fits each field, the filters in use as chips, and the sheet
 // that edits them all at once with a count of what they match. The rule editor
 // is shared with the smart list sheet.
-import {type ReactNode, useEffect, useMemo, useState} from "react";
+import {type ReactNode, useMemo, useState} from "react";
 import {ActivityIndicator, FlatList, Pressable, ScrollView, Text, useWindowDimensions, View} from "react-native";
 import {useQuery} from "@tanstack/react-query";
-import {browseApi, type FilterCatalog, type FilterField, type LibraryView, smartApi, type SmartItemType, type SmartRule} from "@playarr/core";
+import {browseApi, type FilterCatalog, type FilterField, type LibraryView, type SmartItemType, type SmartRule} from "@playarr/core";
 import {ScrollView as SideScroll} from "react-native-gesture-handler";
 import {colors} from "@playarr/theme";
 import {Button, Icon, Input, Sheet, Tabs} from "@playarr/ui-native";
+import {blankRule, hasValues, opsFor, opTitle, useDebounced, useFilterCatalog, useFilterValues, useRuleLabel} from "@playarr/app-native";
 
 /**
  * The scrolling body of a sheet. A list of choices (`picking`) scrolls on its
@@ -19,70 +20,6 @@ export function SheetBody({picking, max, children}: { picking: boolean; max: num
     return picking ? <View className="gap-4">{children}</View> : (
         <ScrollView style={{maxHeight: max}} keyboardShouldPersistTaps="handled" contentContainerClassName="gap-4">{children}</ScrollView>
     );
-}
-
-/** Tags and Plex's own choice types (resolution, languages) have a list of values. */
-export const hasValues = (type: string) => !["string", "integer", "date", "boolean"].includes(type);
-
-/** Plex's operators read as words when the field is a date. */
-export const DATE_OPS: Record<string, string> = {"<<=": "is before", ">>=": "is after", "=": "is", "!=": "is not"};
-
-const FALLBACK_OPS = [{key: "=", title: "is"}, {key: "!=", title: "is not"}];
-
-export function useFilterCatalog(sectionId: string, itemType: SmartItemType, enabled = true) {
-    return useQuery({
-        queryKey: ["plex", "filter-catalog", sectionId, itemType],
-        queryFn: () => smartApi.catalog(sectionId, itemType),
-        enabled: enabled && !!sectionId,
-        staleTime: 300_000,
-    });
-}
-
-/** The values a library has for a tag field; pass an empty field to skip. */
-export function useFilterValues(sectionId: string, itemType: SmartItemType, field: string) {
-    return useQuery({
-        queryKey: ["plex", "filter-values", sectionId, itemType, field],
-        queryFn: () => smartApi.values(sectionId, itemType, field),
-        enabled: !!field && !!sectionId,
-        retry: false,
-        staleTime: 300_000,
-    });
-}
-
-/** Waits until `value` stops changing for `ms`. */
-export function useDebounced<T>(value: T, ms: number): T {
-    const [out, setOut] = useState(value);
-    useEffect(() => {
-        const t = setTimeout(() => setOut(value), ms);
-        return () => clearTimeout(t);
-    }, [value, ms]);
-    return out;
-}
-
-/** A new rule on the first field (genre when there is one). */
-export function blankRule(catalog: FilterCatalog | undefined, preferGenre = false): SmartRule {
-    const first = (preferGenre ? catalog?.fields.find(f => /(^|\.)genre$/.test(f.key)) : undefined) ?? catalog?.fields[0];
-    return {field: first?.key ?? "", op: (catalog?.operators[first?.type ?? ""] ?? FALLBACK_OPS)[0].key, value: ""};
-}
-
-const opsFor = (catalog: FilterCatalog | undefined, type: string) => catalog?.operators[type] ?? FALLBACK_OPS;
-const opTitle = (type: string, o: { key: string; title: string }) => (type === "date" ? DATE_OPS[o.key] : undefined) ?? o.title;
-
-/** A rule in words: "Genre is Comedy", "Not watched". */
-export function useRuleLabel(rule: SmartRule, catalog: FilterCatalog | undefined, sectionId: string, itemType: SmartItemType) {
-    const field = catalog?.fields.find(f => f.key === rule.field);
-    const type = field?.type ?? "";
-    const {data: values} = useFilterValues(sectionId, itemType, field && hasValues(type) ? rule.field : "");
-    const name = field?.title ?? rule.field;
-    if (type === "boolean") return (rule.op === "=") === (rule.value === "1") ? name : `Not ${name.toLowerCase()}`;
-    const op = (type === "date" ? DATE_OPS[rule.op] : undefined) ?? catalog?.operators[type]?.find(o => o.key === rule.op)?.title ?? rule.op;
-    let value = rule.value;
-    // Plex hands out some values escaped, studios even twice
-    try {
-        value = decodeURIComponent(decodeURIComponent(value));
-    } catch { /* show it as it is */ }
-    value = values?.find(v => v.value === rule.value)?.title ?? value;
-    return `${name} ${op} ${value}`;
 }
 
 /* The filters in use ─────────────────────────────────────────────────────── */

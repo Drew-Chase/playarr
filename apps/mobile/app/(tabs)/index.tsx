@@ -17,10 +17,12 @@ import {colors} from "@playarr/theme";
 import {Button, HubRow, Icon, PosterCard, Sheet, Skeleton} from "@playarr/ui-native";
 import {HomeRowsList, useHomeRows} from "../../src/settings/personal/customize";
 import {useItemMenu} from "../../src/item/ItemMenuProvider";
-import {art, homeLayout, itemHref, posterOf, progressOf, subtitleOf, tmdbArt, useHomeData, useUser, useWatchlist} from "@playarr/app-native";
+import {
+    art, entryImage, entrySubtitle, homeLayout, itemHref, posterOf, progressOf, subtitleOf, tmdbArt, useHomeData, useUser, useWatchlist,
+} from "@playarr/app-native";
 import {Empty} from "../../src/Page";
 import {PartiesRow} from "../../src/PartiesRow";
-import {entryImage, entrySubtitle, useOpenEntry} from "../../src/WatchlistGrid";
+import {useOpenEntry} from "../../src/WatchlistGrid";
 
 function RowSkeleton() {
     return (

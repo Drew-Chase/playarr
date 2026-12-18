@@ -5,7 +5,7 @@ import {useMemo, useState} from "react";
 import {ActivityIndicator, FlatList, Image, Pressable, ScrollView, type ScrollViewProps, Text, useWindowDimensions, View} from "react-native";
 import {ScrollView as SideScroll} from "react-native-gesture-handler";
 import {useRouter} from "expo-router";
-import {useInfiniteQuery, useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
+import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {
     browseApi, type CleanupKind, type Folder, plexApi, type PlexLibrary, type PlexMediaItem, type PlexPlaylist, smartApi,
     useLibraryCollections, useLibraryPlaylists, versionName,
@@ -14,7 +14,10 @@ import {colors, radius} from "@playarr/theme";
 import {Button, HubRow, Icon, Input, PosterCard, ScrollRow, Tabs, toast} from "@playarr/ui-native";
 import {useItemMenu} from "../item/ItemMenuProvider";
 import {MatchSheet} from "../item/dialogs";
-import {art, formatBytes, formatDuration, itemHref, posterOf, progressOf, subtitleOf, useCan} from "@playarr/app-native";
+import {
+    art, type Category, CATEGORY_MOST, CLEANUP_EMPTY, formatBytes, formatDuration, itemHref, LIBRARY_CATEGORIES, posterOf, progressOf, subtitleOf, useCan,
+    useCleanup,
+} from "@playarr/app-native";
 import {Empty} from "../Page";
 
 const Loading = () => <ActivityIndicator className="py-16" color={colors.primary.DEFAULT}/>;
@@ -141,28 +144,6 @@ export function PlaylistsTab({library, onNewSmart}: { library: PlexLibrary; onNe
 
 /* Categories ────────────────────────────────────────────────────────────── */
 
-const CATEGORIES: Record<string, { field: string; title: string }[]> = {
-    movie: [
-        {field: "genre", title: "Genre"}, {field: "decade", title: "Decade"}, {field: "year", title: "Year"},
-        {field: "contentRating", title: "Content rating"}, {field: "collection", title: "Collection"}, {field: "director", title: "Director"},
-        {field: "actor", title: "Actor"}, {field: "studio", title: "Studio"}, {field: "country", title: "Country"}, {field: "resolution", title: "Resolution"},
-    ],
-    show: [
-        {field: "show.genre", title: "Genre"}, {field: "show.network", title: "Network"}, {field: "show.decade", title: "Decade"}, {field: "show.year", title: "Year"},
-        {field: "show.contentRating", title: "Content rating"}, {field: "show.actor", title: "Actor"}, {field: "show.studio", title: "Studio"},
-        {field: "show.country", title: "Country"},
-    ],
-};
-/** Lists of people run to thousands; past this many, searching is quicker than scrolling. */
-const MOST = 300;
-
-/** A category value chosen here: the library shows what has it. */
-export interface Category {
-    field: string;
-    value: string;
-    title: string;
-}
-
 /** Browse by genre, year, cast and so on; a value opens the library filtered by it. */
 /** ui-native's Tabs, in a scroller that keeps its swipes inside the swiping tabs */
 function SideTabs(props: { tabs: { key: string; title: string }[]; selected: string; onChange: (key: string) => void }) {
@@ -170,7 +151,7 @@ function SideTabs(props: { tabs: { key: string; title: string }[]; selected: str
 }
 
 export function CategoriesTab({library, onPick}: { library: PlexLibrary; onPick: (c: Category) => void }) {
-    const categories = CATEGORIES[library.type] ?? [];
+    const categories = LIBRARY_CATEGORIES[library.type] ?? [];
     const [field, setField] = useState(categories[0]?.field ?? "");
     const [search, setSearch] = useState("");
     const itemType = library.type === "show" ? "show" : "movie";
@@ -193,10 +174,10 @@ export function CategoriesTab({library, onPick}: { library: PlexLibrary; onPick:
             }}/></View>
             {(values?.length ?? 0) > 40 ? <View className="px-4"><Input placeholder="Find" value={search} onChangeText={setSearch}/></View> : null}
             {isLoading ? <Loading/> : error ? <Failed error={error} onRetry={() => void refetch()}/> : (
-                <FlatList data={found.slice(0, MOST)} keyExtractor={v => v.value} contentContainerClassName="pb-10"
+                <FlatList data={found.slice(0, CATEGORY_MOST)} keyExtractor={v => v.value} contentContainerClassName="pb-10"
                           ListEmptyComponent={<Empty icon={icon("mdi:shape-outline")} title={search ? "No matches" : "Nothing to browse"}/>}
-                          ListFooterComponent={found.length > MOST
-                              ? <Text className="text-default-500 text-xs text-center py-3">{found.length - MOST} more; search to find them</Text> : undefined}
+                          ListFooterComponent={found.length > CATEGORY_MOST
+                              ? <Text className="text-default-500 text-xs text-center py-3">{found.length - CATEGORY_MOST} more; search to find them</Text> : undefined}
                           renderItem={({item: v}) => (
                               <Pressable className="flex-row items-center px-4 py-3 border-b border-divider active:bg-content1" accessibilityRole="button"
                                          onPress={() => onPick({field, value: v.value, title: v.title})}>
@@ -264,24 +245,6 @@ export function FoldersTab({library}: { library: PlexLibrary }) {
 /* Clean up ──────────────────────────────────────────────────────────────── */
 
 const pad = (n?: number) => String(n ?? 0).padStart(2, "0");
-const CLEANUP_PAGE = 50;
-const EMPTY: Record<CleanupKind, [string, string]> = {
-    unmatched: ["Everything is matched", "Plex knows every title in this library."],
-    duplicates: ["No duplicates", "No title in this library has more than one version."],
-};
-
-function useCleanup(section: string, kind: CleanupKind) {
-    return useInfiniteQuery({
-        queryKey: ["plex", "library", section, "cleanup", kind],
-        queryFn: ({pageParam}) => plexApi.cleanup(section, kind, pageParam, CLEANUP_PAGE),
-        initialPageParam: 0,
-        getNextPageParam: (last, pages) => {
-            const loaded = pages.reduce((n, p) => n + p.items.length, 0);
-            return last.items.length && loaded < last.total ? loaded : undefined;
-        },
-    });
-}
-
 function CleanupRow({item, kind}: { item: PlexMediaItem; kind: CleanupKind }) {
     const router = useRouter();
     const menu = useItemMenu();
@@ -343,7 +306,7 @@ export function CleanupTab({library}: { library: PlexLibrary }) {
             {list.isLoading ? <Loading/> : list.error ? <Failed error={list.error} onRetry={() => void list.refetch()}/> : (
                 <FlatList data={items} keyExtractor={i => i.ratingKey} contentContainerClassName="pb-10"
                           ListEmptyComponent={<Empty icon={<Icon icon="mdi:check-circle-outline" size={40} color={colors.primary.DEFAULT}/>}
-                                                     title={EMPTY[kind][0]} text={EMPTY[kind][1]}/>}
+                                                     title={CLEANUP_EMPTY[kind][0]} text={CLEANUP_EMPTY[kind][1]}/>}
                           onEndReachedThreshold={1}
                           onEndReached={() => list.hasNextPage && !list.isFetchingNextPage && void list.fetchNextPage()}
                           ListFooterComponent={list.isFetchingNextPage ? <Loading/> : undefined}

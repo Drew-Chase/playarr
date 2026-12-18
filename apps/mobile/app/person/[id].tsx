@@ -15,7 +15,7 @@ import {
 import {colors} from "@playarr/theme";
 import {Chip, HubRow, Icon, PosterCard, Tabs} from "@playarr/ui-native";
 import {Header} from "../../src/Header";
-import {tmdbArt} from "@playarr/app-native";
+import {plexKeyOf, tmdbArt, tmdbTitleHref} from "@playarr/app-native";
 import {Empty} from "../../src/Page";
 
 const key = (c: MergedCredit) => `${c.media_type}-${c.id}`;
@@ -60,7 +60,7 @@ function Person({personId}: { personId: string }) {
     const images = useMemo(() => person ? galleryImages(person) : [], [person]);
     const radarrIds = useMemo(() => new Set(radarr?.map(m => m.tmdbId)), [radarr]);
     const sonarrIds = useMemo(() => new Set(sonarr?.map(s => s.tmdbId)), [sonarr]);
-    const plexKey = (c: MergedCredit) => plexIndex?.[c.media_type]?.[String(c.id)];
+    const plexKey = (c: MergedCredit) => plexKeyOf(plexIndex, c.media_type, c.id);
     const allTitles = useMemo(() => {
         const byKey = new Map<string, MergedCredit>();
         [...acting, ...crew].filter(c => !isAppearance(c)).forEach(c => {
@@ -76,11 +76,7 @@ function Person({personId}: { personId: string }) {
     const credits = useMemo(() => sortCredits((shownRole === "crew" ? crew : acting).filter(c => !isAppearance(c)), sort),
         [shownRole, crew, acting, sort]);
 
-    const open = (c: MergedCredit) => {
-        const key = plexKey(c);
-        if (key) router.push({pathname: "/item/[id]", params: {id: key}});
-        else router.push({pathname: "/tmdb/[type]/[id]", params: {type: c.media_type, id: String(c.id)}});
-    };
+    const open = (c: MergedCredit) => router.push(tmdbTitleHref(plexIndex, c.media_type, c.id));
 
     if (isLoading) return <View className="flex-1 bg-background items-center justify-center"><ActivityIndicator color={colors.primary.DEFAULT}/></View>;
     if (error || !person) {

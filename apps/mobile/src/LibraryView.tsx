@@ -13,12 +13,12 @@ import {colors} from "@playarr/theme";
 import {Button, Icon, ScrollRow, Skeleton, Tabs} from "@playarr/ui-native";
 import {Header} from "./Header";
 import {Empty} from "./Page";
-import {fromQuery, plainView, useCan, useUser} from "@playarr/app-native";
+import {type Category, fromQuery, plainView, useCan, useLibraryActivity, useUser} from "@playarr/app-native";
 import {WatchlistGrid} from "./WatchlistGrid";
 import {LibraryGrid} from "./library/grid";
-import {ManageSheet, useLibraryActivity} from "./library/manage";
+import {ManageSheet} from "./library/manage";
 import {SmartListSheet, type SmartKind} from "./library/smart";
-import {CategoriesTab, type Category, CleanupTab, CollectionsTab, FoldersTab, PlaylistsTab, RecommendedTab} from "./library/tabs";
+import {CategoriesTab, CleanupTab, CollectionsTab, FoldersTab, PlaylistsTab, RecommendedTab} from "./library/tabs";
 
 type Tab = "recommended" | "library" | "collections" | "playlists" | "watchlist" | "categories" | "folders" | "cleanup";
 
