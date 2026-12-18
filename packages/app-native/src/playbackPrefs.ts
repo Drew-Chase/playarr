@@ -3,7 +3,7 @@
 // The phone lists them under "This phone", the TV under "This TV".
 import {useEffect, useSyncExternalStore} from "react";
 import * as SecureStore from "expo-secure-store";
-import {QUALITIES, type Quality} from "@playarr/player-native";
+import {MAX_HEIGHTS, type MaxHeight, QUALITIES, type Quality} from "@playarr/player-native";
 
 export interface PlaybackPrefs {
     /** The quality a video starts in; the player still falls back when the device can't play it. */
@@ -12,14 +12,21 @@ export interface PlaybackPrefs {
     autoSkipIntro: boolean;
     /** Go on to the next episode or queued title when one ends. */
     autoNext: boolean;
+    /**
+     * The tallest picture this device plays as it is (pixels); a taller file
+     * is transcoded down. The TV offers it ("This TV"); the phone leaves it
+     * unset, so it plays what it decodes.
+     */
+    maxHeight: MaxHeight;
 }
 
-export const DEFAULT_PLAYBACK: PlaybackPrefs = {quality: "original", autoSkipIntro: false, autoNext: true};
+export const DEFAULT_PLAYBACK: PlaybackPrefs = {quality: "original", autoSkipIntro: false, autoNext: true, maxHeight: null};
 
 const KEY = "playarr.playback";
 
 let current = DEFAULT_PLAYBACK;
 let loading: Promise<PlaybackPrefs> | null = null;
+let loaded = false;
 const listeners = new Set<() => void>();
 
 const emit = () => listeners.forEach(l => l());
@@ -31,6 +38,7 @@ function parse(text: string | null): PlaybackPrefs {
             quality: QUALITIES.some(q => q.key === raw.quality) ? raw.quality as Quality : DEFAULT_PLAYBACK.quality,
             autoSkipIntro: raw.autoSkipIntro === true,
             autoNext: raw.autoNext !== false,
+            maxHeight: MAX_HEIGHTS.find(h => h.key === raw.maxHeight)?.key ?? null,
         };
     } catch {
         return DEFAULT_PLAYBACK;
@@ -43,8 +51,15 @@ export function loadPlaybackPrefs(): Promise<PlaybackPrefs> {
         current = parse(text);
         emit();
         return current;
-    }).catch(() => current);
+    }).catch(() => current).finally(() => {
+        loaded = true;
+    });
     return loading;
+}
+
+/** Whether the saved options have been read, so a screen needs no wait for them. */
+export function playbackPrefsLoaded(): boolean {
+    return loaded;
 }
 
 /** Change some options: they apply at once and are written to storage. */

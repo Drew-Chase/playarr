@@ -3,13 +3,14 @@
 // progress reports, tracks, versions, speed, what plays next and the watch
 // party. The phone's touch screen and the TV's remote both drive it.
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
+import {Platform} from "react-native";
 import type {PlayerError, VideoPlayer, VideoPlayerStatus} from "expo-video";
 import {
     errorText, findVersion, plexApi, type PlexMediaItem, type PlexStream, type StreamInfo, useIntroDb, useMetadata, versionId,
 } from "@playarr/core";
 import {creditsStart, skipSegments, type SkipSegment} from "./markers";
 import {usePartySync, type PartyLink, type PartySync} from "./partySync";
-import {deviceProfile, type DeviceProfile, FALLBACK_QUALITY, playDecision, type PlayDecision, qualitiesFor, type Quality, QUALITIES, startQuality} from "./profile";
+import {capQuality, deviceProfile, type DeviceProfile, FALLBACK_QUALITY, playDecision, type PlayDecision, qualitiesFor, type Quality, QUALITIES, startQuality} from "./profile";
 import {type Progress, useProgress} from "./progress";
 import type {Queue} from "./queue";
 import {requestStream, streamSource} from "./stream";
@@ -76,19 +77,27 @@ export interface Playback {
     version: number | null;
     /** The stream the server gave, once it did. */
     info: StreamInfo | undefined;
+    /**
+     * The quality that stream was asked in. `quality` changes as soon as
+     * another is picked, while the old stream still plays until the new one
+     * comes, so labels for what plays now read this.
+     */
+    infoQuality: Quality | undefined;
     decision: PlayDecision;
     quality: Quality;
     qualities: readonly (typeof QUALITIES)[number][];
     /** Waiting for the stream or for data. */
     loading: boolean;
-    /** Why the title can't play, once retries ran out. */
+    /** Why the title can't play, once retries ran out, or why it couldn't be found. */
     failed: string | undefined;
-    /** Try again where it stopped. */
+    /** Try again where it stopped (or look the title up again). */
     retry: () => void;
     isPlaying: boolean;
     /** The length (seconds), Plex's while the stream doesn't know it yet. */
     duration: number;
     length: () => number;
+    /** Where the viewer is (seconds): the start point a stream is still on its way to counts. */
+    position: () => number;
     play: () => void;
     pause: () => void;
     toggle: () => void;
@@ -121,18 +130,40 @@ export function usePlayback(player: VideoPlayer, options: PlaybackOptions): Play
     const {id, versionParam, startMs, server, user, party, queue, open, finish} = options;
     const optionsRef = useRef(options);
     optionsRef.current = options;
-    const {data: item} = useMetadata(id);
+    const metadata = useMetadata(id);
+    const item = metadata.data;
+    // The resume point must come from a fresh lookup: the cached copy can be from
+    // before this title was last left (the player that left it marks it stale
+    // only once it is gone, with nothing watching it). Ask again on opening and
+    // start from that answer, or from the cached one if the lookup fails
+    const opened = useRef({id, at: Date.now()});
+    if (opened.current.id !== id) opened.current = {id, at: Date.now()};
+    const refetchMetadata = metadata.refetch;
+    useEffect(() => {
+        void refetchMetadata({cancelRefetch: false});
+    }, [id, refetchMetadata]);
+    const startItem = item && (metadata.dataUpdatedAt >= opened.current.at || (!metadata.isFetching && metadata.isError)) ? item : undefined;
+    // A title that can't be looked up (gone from Plex, a bad link) never
+    // starts: say so rather than waiting for it
+    const lookupFailed = !item && metadata.isError ? lookupError(metadata.error) : undefined;
     // The version playing, as the server and watch parties count it: null for the first
     const version = item ? versionId(item, versionParam) : versionParam ? Number(versionParam) : null;
     const media = item ? findVersion(item, version) : undefined;
+    const itemRef = useRef(item);
+    itemRef.current = item;
     const profile = useMemo(() => options.profile ?? deviceProfile(), [options.profile]);
     const decision = playDecision(media, profile);
     const decisionRef = useRef(decision);
     decisionRef.current = decision;
+    /** The device's height limit (the TV's setting); none on the phone. */
+    const maxHeight = profile.maxHeight ?? null;
+    const maxHeightRef = useRef(maxHeight);
+    maxHeightRef.current = maxHeight;
 
     const [info, setInfo] = useState<StreamInfo>();
     const infoRef = useRef(info);
     infoRef.current = info;
+    const [infoQuality, setInfoQuality] = useState<Quality>();
     const [failed, setFailed] = useState<string>();
     const [quality, setQuality] = useState<Quality>("original");
     const qualityRef = useRef(quality);
@@ -166,6 +197,12 @@ export function usePlayback(player: VideoPlayer, options: PlaybackOptions): Play
     const lastTime = useRef(0);
     /** The stream being loaded has played: a later error is the connection, not the file. */
     const ready = useRef(false);
+    /**
+     * The original has played on this device: when it fails again later (the
+     * network, a retry while it is still down) it is not switched for a
+     * transcode, so the viewer's choice survives Try again.
+     */
+    const originalPlayed = useRef(false);
     /** Where the stream being loaded started playing (seconds). */
     const readyAt = useRef<number | null>(null);
     /** This player has moved on to another title: a second ending or countdown does nothing. */
@@ -177,9 +214,13 @@ export function usePlayback(player: VideoPlayer, options: PlaybackOptions): Play
     useEffect(() => {
         player.timeUpdateEventInterval = TIME_UPDATE_S;
         // Sound goes on with the screen locked, and the lock screen and
-        // notification shade get the title and its controls
-        player.staysActiveInBackground = true;
-        player.showNowPlayingNotification = true;
+        // notification shade get the title and its controls. Not on a TV: it
+        // has no background playback (app.json), so expo-video's playback
+        // service isn't there to bind to, and leaving the app stops the video
+        if (!Platform.isTV) {
+            player.staysActiveInBackground = true;
+            player.showNowPlayingNotification = true;
+        }
     }, [player]);
 
     const {status, error, change, isPlaying} = usePlayerState(player);
@@ -204,7 +245,10 @@ export function usePlayback(player: VideoPlayer, options: PlaybackOptions): Play
             lastTime.current = e.currentTime;
             // A few seconds played: the file works on this device
             readyAt.current ??= e.currentTime;
-            if (e.currentTime - readyAt.current > 3) ready.current = true;
+            if (e.currentTime - readyAt.current > 3) {
+                ready.current = true;
+                if (qualityRef.current === "original" && infoRef.current?.type !== "hls") originalPlayed.current = true;
+            }
         });
         return () => sub.remove();
     }, [player]);
@@ -226,6 +270,7 @@ export function usePlayback(player: VideoPlayer, options: PlaybackOptions): Play
             const stream = await requestStream(id, q, decisionRef.current, version);
             if (n !== loads.current) return;
             setInfo(stream);
+            setInfoQuality(q);
             const source = await streamSource(server, stream, item);
             if (n !== loads.current) return;
             playWhenReady.current = syncRef.current.mayAutoPlay();
@@ -259,10 +304,11 @@ export function usePlayback(player: VideoPlayer, options: PlaybackOptions): Play
         // Until the stream is back, this is where the viewer is: a report or a
         // reload while waiting mustn't take a failed player's position (often 0)
         pendingStart.current = from;
-        if (qualityRef.current === "original" && !ready.current) {
-            setQuality(FALLBACK_QUALITY);
-            qualityRef.current = FALLBACK_QUALITY;
-            void load(FALLBACK_QUALITY, from);
+        if (qualityRef.current === "original" && !ready.current && !originalPlayed.current) {
+            const fallback = capQuality(FALLBACK_QUALITY, maxHeightRef.current);
+            setQuality(fallback);
+            qualityRef.current = fallback;
+            void load(fallback, from);
             return;
         }
         const at = Date.now();
@@ -302,14 +348,15 @@ export function usePlayback(player: VideoPlayer, options: PlaybackOptions): Play
     // Start once the title is known (for its resume point and its file), in
     // the quality from the settings, unless the device can't take the original
     useEffect(() => {
-        if (!item || !server) return;
+        if (!startItem || !server) return;
         let cancelled = false;
-        const from = syncRef.current.startMs(startMs ?? item.viewOffset ?? 0);
+        const from = syncRef.current.startMs(startMs ?? startItem.viewOffset ?? 0);
         setFailed(undefined);
         failures.current = [];
+        originalPlayed.current = false;
         optionsRef.current.quality().catch(() => "original" as Quality).then(saved => {
             if (cancelled) return;
-            const q = startQuality(saved, decisionRef.current);
+            const q = startQuality(saved, decisionRef.current, maxHeightRef.current);
             setQuality(q);
             qualityRef.current = q;
             return load(q, from);
@@ -318,7 +365,7 @@ export function usePlayback(player: VideoPlayer, options: PlaybackOptions): Play
             cancelled = true;
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [item?.ratingKey, version, server]);
+    }, [startItem?.ratingKey, version, server]);
 
     // The tracks Plex chose: text subtitles come as a track of the stream, and
     // a file played as it is plays its first audio track (the server only
@@ -486,11 +533,16 @@ export function usePlayback(player: VideoPlayer, options: PlaybackOptions): Play
         open({id, startMs: here(), version: mediaId});
     }, [item, version, id, open, here]);
 
+    const refetchItem = metadata.refetch;
     const retry = useCallback(() => {
+        if (!itemRef.current) {
+            void refetchItem();
+            return;
+        }
         failures.current = [];
         setFailed(undefined);
         reload(qualityRef.current);
-    }, [reload]);
+    }, [reload, refetchItem]);
 
     const {data: introDb} = useIntroDb(id, item?.type === "episode");
     const segments = useMemo(() => skipSegments(item, introDb), [item, introDb]);
@@ -498,16 +550,26 @@ export function usePlayback(player: VideoPlayer, options: PlaybackOptions): Play
 
     // The status can stay "loading" after playback has started again, while
     // isPlaying is false whenever the player waits for data
-    const loading = !failed && (!info || pendingStart.current != null || (status !== "readyToPlay" && !isPlaying));
+    const position = useCallback(() => here() / 1000, [here]);
+    const failedNow = failed ?? lookupFailed;
+    const loading = !failedNow && (!info || pendingStart.current != null || (status !== "readyToPlay" && !isPlaying));
 
     return {
-        item, version, info, decision, quality, qualities: qualitiesFor(decision), loading, failed, retry,
-        isPlaying, duration: length(), length,
+        item, version, info, infoQuality, decision, quality, qualities: qualitiesFor(decision, maxHeight), loading, failed: failedNow, retry,
+        isPlaying, duration: length(), length, position,
         play, pause, toggle: () => (isPlaying ? pause() : play()),
         seekTo, seekBy: (s: number) => seekTo((pendingStart.current != null ? pendingStart.current / 1000 : player.currentTime) + s),
         speed, setSpeed, streams, pickAudio, pickSubtitle, pickQuality, pickVersion,
         segments, credits, neighbours, playNext, playPrevious, autoplayNext, progress, sync,
     };
+}
+
+/** Why a title couldn't be looked up, in words: Plex answers a missing one with a page of HTML. */
+function lookupError(e: unknown): string {
+    const message = e instanceof Error ? e.message : String(e);
+    return /\b404\b|not found/i.test(message)
+        ? "This title isn't on the Plex server. It may have been removed or replaced."
+        : "Couldn't look this title up on the Plex server. Check that the server is running, then try again.";
 }
 
 function errorMessage(e: unknown): string {

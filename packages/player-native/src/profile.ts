@@ -15,13 +15,21 @@ export interface DeviceProfile {
     containers: ReadonlySet<string>;
     video: ReadonlySet<string>;
     audio: ReadonlySet<string>;
+    /**
+     * The tallest picture this device should get (pixels), from its own
+     * playback settings: a taller file is transcoded down. Unset, any height
+     * the decoder takes plays as it is (the phone sets none).
+     */
+    maxHeight?: number | null;
 }
 
 /**
  * What the player on this device decodes. Android plays most containers and
  * the common codecs; AV1 needs Android 10's decoder. Dolby audio goes to a TV's
- * receiver, but few phones decode it. iOS plays MP4 and MOV only, with Dolby
- * audio built in.
+ * receiver, but few phones decode it. DTS and TrueHD are in neither list: the
+ * server converts the audio and leaves the video as it is (directstream), on
+ * the TV too, as ExoPlayer can't be relied on to pass them through. iOS plays
+ * MP4 and MOV only, with Dolby audio built in.
  */
 export function deviceProfile(os: string = Platform.OS, version: string | number = Platform.Version, tv: boolean = Platform.isTV): DeviceProfile {
     if (os === "ios") {
@@ -52,6 +60,8 @@ export function playDecision(media: PlexMedia | undefined, profile: DeviceProfil
     const audio = media.audioCodec?.toLowerCase() ?? "";
     const container = (media.container || media.Part?.[0]?.container || "").toLowerCase();
     if (!profile.video.has(video) || needsDolbyVision(media)) return "transcode";
+    // Taller than this device's limit: Plex scales it down
+    if (profile.maxHeight && media.height > profile.maxHeight) return "transcode";
     // No audio at all plays fine
     const audioOk = !audio || profile.audio.has(audio);
     return audioOk && profile.containers.has(container) ? "direct" : "directstream";
@@ -69,15 +79,47 @@ export type Quality = (typeof QUALITIES)[number]["key"];
 /** Where a stream falls back to when the original can't play. */
 export const FALLBACK_QUALITY: Quality = "1080p";
 
-/** The qualities this version can play in: Original only when the device can take the file or its video. */
-export function qualitiesFor(decision: PlayDecision): readonly (typeof QUALITIES)[number][] {
-    return decision === "transcode" ? QUALITIES.filter(q => q.key !== "original") : QUALITIES;
+/** The height of a transcode quality (pixels); null for Original. */
+export function qualityHeight(q: Quality): number | null {
+    return q === "original" ? null : Number(q.replace("p", ""));
 }
 
-/** The quality a video starts in: the saved choice, unless the device can't play the original. */
-export function startQuality(saved: Quality, decision: PlayDecision): Quality {
-    return saved === "original" && decision === "transcode" ? FALLBACK_QUALITY : saved;
+/**
+ * The best quality not above a device's height limit, starting from `q`:
+ * 1080p becomes 720p on a TV limited to 720p. Original stays (playDecision
+ * already sends a file taller than the limit to a transcode), and without a
+ * limit `q` stays too.
+ */
+export function capQuality(q: Quality, maxHeight?: number | null): Quality {
+    if (!maxHeight || q === "original") return q;
+    const from = QUALITIES.findIndex(x => x.key === q);
+    const fits = QUALITIES.slice(from).find(x => x.key !== "original" && (qualityHeight(x.key) ?? 0) <= maxHeight);
+    return fits?.key ?? "480p";
 }
+
+/**
+ * The qualities this version can play in: Original only when the device can
+ * take the file or its video, and none taller than the device's limit.
+ */
+export function qualitiesFor(decision: PlayDecision, maxHeight?: number | null): readonly (typeof QUALITIES)[number][] {
+    return QUALITIES.filter(q => q.key === "original"
+        ? decision !== "transcode"
+        : !maxHeight || (qualityHeight(q.key) ?? 0) <= maxHeight || q.key === "480p");
+}
+
+/** The quality a video starts in: the saved choice, unless the device can't play the original or is limited to less. */
+export function startQuality(saved: Quality, decision: PlayDecision, maxHeight?: number | null): Quality {
+    return capQuality(saved === "original" && decision === "transcode" ? FALLBACK_QUALITY : saved, maxHeight);
+}
+
+/** The heights a device can be limited to, for its playback settings; null plays any. */
+export const MAX_HEIGHTS = [
+    {key: null, title: "No limit", note: "Whatever the file is"},
+    {key: 2160, title: "4K", note: "2160p"},
+    {key: 1080, title: "1080p", note: "Full HD"},
+    {key: 720, title: "720p", note: "HD"},
+] as const;
+export type MaxHeight = (typeof MAX_HEIGHTS)[number]["key"];
 
 /** "1920×1080 HEVC · 12.4 Mbps", the note under Original. */
 export function originalNote(media: PlexMedia | undefined): string | undefined {

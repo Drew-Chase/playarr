@@ -173,7 +173,7 @@ export default function Player() {
     };
 
     const converting = info?.type === "hls"
-        ? `Converting to ${QUALITIES.find(q => q.key === playback.quality)?.title ?? "1080p"}`
+        ? `Converting to ${QUALITIES.find(q => q.key === (playback.infoQuality ?? playback.quality))?.title ?? "1080p"}`
         : info?.type === "directstream" ? "Converting the audio" : null;
     const {loading, failed} = playback;
     // Picture in picture shows the video alone
