@@ -27,3 +27,8 @@ export * from "./logs.ts";
 export * from "./backups.ts";
 export * from "./updates.ts";
 export * from "./tasks.ts";
+export * from "./users.ts";
+export * from "./usenet.ts";
+export * from "./headerIndex.ts";
+export * from "./releaseName.ts";
+export * from "./notifications.ts";

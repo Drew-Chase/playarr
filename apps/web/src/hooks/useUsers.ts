@@ -1,7 +1,7 @@
 import {keepPreviousData, useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {toast} from "sonner";
-import {sharesApi, usersApi} from "../lib/users.ts";
-import type {RoleInput, UserUpdate} from "../lib/users.ts";
+import {sharesApi, usersApi} from "@playarr/core";
+import type {RoleInput, UserUpdate} from "@playarr/core";
 import type {ShareRestrictions} from "@playarr/core";
 
 const errorText = (e: unknown) => e instanceof Error ? e.message : undefined;

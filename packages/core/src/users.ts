@@ -1,5 +1,5 @@
-import {api} from "@playarr/core";
-import type {AuditEntry, Permission, PlayarrUser, RolesResponse, ShareRestrictions, SharesResponse} from "@playarr/core";
+import {api} from "./api.ts";
+import type {AuditEntry, Permission, PlayarrUser, RolesResponse, ShareRestrictions, SharesResponse} from "./types.ts";
 
 export interface UserUpdate {
     /** null puts the user back on the default role. */
