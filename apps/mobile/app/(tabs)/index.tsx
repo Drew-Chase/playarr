@@ -14,11 +14,11 @@ import {
     useLibraryGenres, usePlaylists, usePreferences,
 } from "@playarr/core";
 import {colors} from "@playarr/theme";
-import {Button, HubRow, Icon, PosterCard, Sheet, Skeleton} from "@playarr/ui-native";
+import {Button, HubRow, Icon, LandscapeCard, PosterCard, Sheet, Skeleton} from "@playarr/ui-native";
 import {HomeRowsList, useHomeRows} from "../../src/settings/personal/customize";
 import {useItemMenu} from "../../src/item/ItemMenuProvider";
 import {
-    art, entryImage, entrySubtitle, homeLayout, itemHref, posterOf, progressOf, subtitleOf, tmdbArt, useHomeData, useUser, useWatchlist,
+    art, continueWatchingImage, entryImage, entrySubtitle, homeLayout, itemHref, posterOf, progressOf, subtitleOf, tmdbArt, useContinueWatchingArt, useHomeData, useUser, useWatchlist,
 } from "@playarr/app-native";
 import {Empty} from "../../src/Page";
 import {PartiesRow} from "../../src/PartiesRow";
@@ -35,18 +35,33 @@ function RowSkeleton() {
     );
 }
 
-/** A row of posters, as on the web: an episode shows its show's poster, then the episode's title and number. */
+/**
+ * A row of posters, as on the web: an episode shows its show's poster, then the
+ * episode's title and number. Continue Watching follows This phone ›
+ * Appearance: the show's poster (the default) or the episode's own still.
+ */
 function ItemRow({title, items, loading, onSeeAll, continueWatching}: {
     title: string; items: PlexMediaItem[] | undefined; loading?: boolean; onSeeAll?: () => void; continueWatching?: boolean;
 }) {
     const router = useRouter();
     const menu = useItemMenu();
+    const [cwArt] = useContinueWatchingArt();
     if (!items) return loading ? <RowSkeleton/> : null;
     if (!items.length) return null;
     return (
         <HubRow title={title} items={items} keyOf={i => i.ratingKey} onSeeAll={onSeeAll}
                 renderItem={item => {
                     const episode = item.type === "episode";
+                    if (continueWatching) {
+                        const image = continueWatchingImage(item, cwArt);
+                        if (image.wide) return (
+                            <LandscapeCard width={240} title={episode ? item.grandparentTitle ?? item.title : item.title}
+                                           subtitle={episode ? `${subtitleOf(item)} — ${item.title}` : subtitleOf(item)}
+                                           image={art(image.path, 560, 316)} progress={progressOf(item)}
+                                           onPress={() => router.push(itemHref(item))}
+                                           onLongPress={() => menu(item, {inContinueWatching: true})}/>
+                        );
+                    }
                     return (
                         <PosterCard title={episode ? item.grandparentTitle ?? item.title : item.title}
                                     subtitle={episode ? item.title : subtitleOf(item)}
