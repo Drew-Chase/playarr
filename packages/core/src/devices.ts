@@ -166,7 +166,12 @@ export type ScannedLink =
     /** The web UI's "Connect an app": sign in to `server` with `code`. */
     | { kind: "connect"; server: string; code: string }
     /** A TV waiting to be paired (`…/pair?code=…`), shown on `origin`. */
-    | { kind: "pair"; origin: string; code: string };
+    | { kind: "pair"; origin: string; code: string }
+    /**
+     * A TV with no server yet (`playarr://pair?tv=<address:port>&key=…`): send it this
+     * app's server at `tv` (its own small setup server), then approve the code it answers with.
+     */
+    | { kind: "tv"; tv: string; key: string };
 
 /** The parameters of a query string. React Native's URL and URLSearchParams can't be relied on. */
 function queryParams(text: string): Record<string, string> {
@@ -192,6 +197,11 @@ export function parseScannedLink(text: string): ScannedLink | null {
     const custom = !m[2];
     const path = m[4].replace(/\/+$/, "").toLowerCase();
     const params = queryParams(m[5]);
+    if (custom && path === "pair" && params.tv !== undefined) {
+        const tv = params.tv.trim(), key = (params.key ?? "").trim();
+        // An address and port on the local network (IPv4, a name, or bracketed IPv6), and the TV's key
+        return /^(\[[0-9a-f:.]+\]|[a-z0-9.-]+):\d{1,5}$/i.test(tv) && /^[A-Z0-9]{16}$/.test(key) ? {kind: "tv", tv, key} : null;
+    }
     const code = cleanCode(params.code ?? "");
     if (code.length !== DEVICE_CODE_LENGTH) return null;
     if (custom && path === "connect") {

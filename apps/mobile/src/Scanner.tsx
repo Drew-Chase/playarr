@@ -36,7 +36,7 @@ function Corners({size}: { size: number }) {
     );
 }
 
-function Camera({onClose, onPair, onTypeCode}: { onClose: () => void; onPair: (code: string) => void; onTypeCode?: () => void }) {
+function Camera({onClose, onPair, onTypeCode}: { onClose: () => void; onPair: (target: PairTarget) => void; onTypeCode?: () => void }) {
     const insets = useSafeAreaInsets();
     const {width} = useWindowDimensions();
     const {state} = useSession();
@@ -69,9 +69,9 @@ function Camera({onClose, onPair, onTypeCode}: { onClose: () => void; onPair: (c
             void Haptics.notificationAsync(link ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Warning);
             if (!link) {
                 reject("That isn't a Playarr code. Scan the one Playarr shows on a TV or in Settings.");
-            } else if (link.kind === "pair") {
+            } else if (link.kind === "pair" || link.kind === "tv") {
                 if (!signedIn) reject("Sign in first, then scan the TV's code.");
-                else onPair(link.code);
+                else onPair(link.kind === "pair" ? {code: link.code} : {tv: link.tv, key: link.key});
             } else if (signedIn) {
                 reject("This phone is already signed in. Sign out first to connect it as someone else.");
             } else {
@@ -166,18 +166,21 @@ function Camera({onClose, onPair, onTypeCode}: { onClose: () => void; onPair: (c
  * The scanner over the current screen. A TV's code goes to `onPair`, or to
  * the approval screen when there is none; a connect code signs in and closes.
  */
+/** A TV to approve: by its pairing code, or (one with no server yet) by its setup address and key. */
+export type PairTarget = { code: string } | { tv: string; key: string };
+
 export function Scanner({visible, onClose, onPair, onTypeCode}: {
     visible: boolean;
     onClose: () => void;
-    onPair?: (code: string) => void;
+    onPair?: (target: PairTarget) => void;
     /** Offer typing the TV's code instead; leaves it out when missing. */
     onTypeCode?: () => void;
 }) {
     const router = useRouter();
-    const pair = useCallback((code: string) => {
+    const pair = useCallback((target: PairTarget) => {
         onClose();
-        if (onPair) onPair(code);
-        else router.push({pathname: "/pair", params: {code}});
+        if (onPair) onPair(target);
+        else router.push({pathname: "/pair", params: target});
     }, [onClose, onPair, router]);
     return (
         <Modal visible={visible} animationType="slide" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>

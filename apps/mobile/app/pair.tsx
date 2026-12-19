@@ -3,7 +3,12 @@
 // (you or a Plex Home profile), then approve or turn it away. The TV is
 // polling and moves on by itself within a few seconds of approval. The web
 // does the same at /pair (apps/web/src/pages/Pair.tsx).
-import {type ReactNode, useEffect, useState} from "react";
+//
+// A TV with no server yet shows playarr://pair?tv=<address:port>&key=… instead:
+// this screen first sends it this phone's server (the TV's own small setup
+// server, apps/android-tv/src/signin/phoneSetup.ts), and the TV answers with
+// the pairing code it then shows, approved here as usual.
+import {type ReactNode, useEffect, useRef, useState} from "react";
 import {ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View} from "react-native";
 import {useLocalSearchParams, useRouter} from "expo-router";
 import {SafeAreaView} from "react-native-safe-area-context";
@@ -12,7 +17,7 @@ import {cleanCode, DEVICE_CODE_LENGTH, devicesApi, formatCode, plexApi, platform
 import {colors} from "@playarr/theme";
 import {Button, Icon, Input} from "@playarr/ui-native";
 import {Header} from "../src/Header";
-import {Scanner} from "../src/Scanner";
+import {type PairTarget, Scanner} from "../src/Scanner";
 import {useSession, useUser} from "@playarr/app-native";
 
 function Detail({icon, children}: { icon: string; children: ReactNode }) {
@@ -157,10 +162,87 @@ function Approve({code, onDone, onOther}: { code: string; onDone: (name: string)
     );
 }
 
+/** How long to wait for the TV to connect to the server and get its code. */
+const SETUP_TIMEOUT_MS = 45_000;
+
+/**
+ * Sends a TV with no server this phone's server, and hands on the pairing code
+ * it answers with. The phone and the TV must be on the same network.
+ */
+function SetUpTv({tv, setupKey, onCode, onOther}: { tv: string; setupKey: string; onCode: (code: string) => void; onOther: () => void }) {
+    const {state} = useSession();
+    const server = state.status === "signed-in" ? state.server.url : null;
+    const [error, setError] = useState<string>();
+    const [attempt, setAttempt] = useState(0);
+    const onCodeRef = useRef(onCode);
+    onCodeRef.current = onCode;
+    useEffect(() => {
+        if (!server) return;
+        const abort = new AbortController();
+        // Leaving the screen aborts too, and then nothing is shown
+        let live = true;
+        const timer = setTimeout(() => abort.abort(), SETUP_TIMEOUT_MS);
+        setError(undefined);
+        (async () => {
+            try {
+                const res = await fetch(`http://${tv}/setup`, {
+                    method: "POST",
+                    headers: {"Content-Type": "application/json"},
+                    body: JSON.stringify({key: setupKey, server}),
+                    signal: abort.signal,
+                });
+                const body = await res.json().catch(() => ({})) as { code?: string; error?: string };
+                const code = cleanCode(body.code ?? "");
+                if (!live) return;
+                if (res.ok && code.length === DEVICE_CODE_LENGTH) onCodeRef.current(code);
+                else setError(body.error || `The TV answered with an error (${res.status}).`);
+            } catch {
+                if (!live) return;
+                setError(abort.signal.aborted ? "The TV took too long to answer. Try again." : "Couldn't reach the TV. Check that your phone is on the same Wi-Fi as the TV, then try again.");
+            } finally {
+                clearTimeout(timer);
+            }
+        })();
+        return () => {
+            live = false;
+            clearTimeout(timer);
+            abort.abort();
+        };
+    }, [tv, setupKey, server, attempt]);
+
+    if (error) {
+        return (
+            <View className="gap-6">
+                <Lead icon="mdi:television-off" tone="muted" title="Couldn't set up the TV" text={error}/>
+                <Button color="primary" size="lg" icon="mdi:refresh" onPress={() => setAttempt(a => a + 1)}>Try again</Button>
+                <Button variant="flat" icon="mdi:qrcode-scan" onPress={onOther}>Scan again</Button>
+            </View>
+        );
+    }
+    return (
+        <View className="gap-6 items-center">
+            <Lead icon="mdi:television" title="Setting up the TV"
+                  text={`Sending it ${server ? server.replace(/^https?:\/\//, "") : "your server"}. It connects, then asks you to approve it.`}/>
+            <ActivityIndicator size="large" color={colors.primary.DEFAULT}/>
+        </View>
+    );
+}
+
 export default function PairScreen() {
-    const params = useLocalSearchParams<{ code?: string }>();
+    const params = useLocalSearchParams<{ code?: string; tv?: string; key?: string }>();
     const router = useRouter();
     const [code, setCode] = useState(cleanCode(params.code ?? ""));
+    // A TV with no server yet, from its QR code (or a playarr://pair?tv=… link)
+    const [setup, setSetup] = useState(params.tv && params.key ? {tv: params.tv, key: params.key} : null);
+    const scanned = (target: PairTarget) => {
+        if ("code" in target) {
+            setSetup(null);
+            setCode(target.code);
+        } else {
+            setCode("");
+            setSetup(target);
+        }
+    };
     const [done, setDone] = useState<string | null>(null);
     const [scanning, setScanning] = useState(false);
     const valid = code.length === DEVICE_CODE_LENGTH;
@@ -176,6 +258,16 @@ export default function PairScreen() {
                                   text="It finishes on its own in a few seconds. You can put your phone away."/>
                             <Button color="primary" size="lg" onPress={() => router.canGoBack() ? router.back() : router.replace("/")}>Done</Button>
                         </View>
+                    ) : setup && !valid ? (
+                        <SetUpTv key={`${setup.tv}/${setup.key}`} tv={setup.tv} setupKey={setup.key}
+                                 onCode={c => {
+                                     setSetup(null);
+                                     setCode(c);
+                                 }}
+                                 onOther={() => {
+                                     setSetup(null);
+                                     setScanning(true);
+                                 }}/>
                     ) : valid ? (
                         <Approve key={code} code={code} onDone={setDone} onOther={() => {
                             setCode("");
@@ -186,7 +278,7 @@ export default function PairScreen() {
                     )}
                 </ScrollView>
             </KeyboardAvoidingView>
-            <Scanner visible={scanning} onClose={() => setScanning(false)} onPair={setCode}/>
+            <Scanner visible={scanning} onClose={() => setScanning(false)} onPair={scanned}/>
         </SafeAreaView>
     );
 }
