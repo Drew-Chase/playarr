@@ -1,15 +1,16 @@
 // Playlists as a grid of 16:9 cards, as on the web's Playlists page: each
 // card is the playlist's artwork (Plex's composite of its titles), its name,
-// and smart or not with its length. OK opens it. Making a smart playlist
-// needs the rules editor, which comes with editing in a later phase.
-import type {ReactElement} from "react";
+// and smart or not with its length. OK opens it. New smart playlist (not for
+// the shared guest account) opens the rules editor in a side panel.
+import {type ReactElement, useState} from "react";
 import {View} from "react-native";
 import {type PlexPlaylist, usePlaylists} from "@playarr/core";
 import {Button, LandscapeCard} from "@playarr/ui-native";
 import {art, formatDuration, useUser} from "@playarr/app-native";
 import {Empty} from "../Page";
-import {comingLater, Failed, Loading, PosterGrid, useTvNav} from "../ui";
+import {Failed, Loading, PosterGrid, useTvNav} from "../ui";
 import {count, ListFrame} from "./parts";
+import {SmartListPanel} from "./SmartListPanel";
 
 /** "Smart · 12 items · 5 h 3 min". */
 export function playlistLine(p: PlexPlaylist) {
@@ -44,12 +45,13 @@ export function PlaylistsScreen() {
     const user = useUser();
     const {data, isLoading, error, refetch} = usePlaylists();
     const list = videoPlaylists(data);
+    const [making, setMaking] = useState(false);
     return (
         <ListFrame title="Playlists" icon="mdi:playlist-play" count={data ? count(list.length, "playlist") : undefined}
                    actions={user.isGuest ? undefined : (
                        // With no playlists to focus, the screen starts here
                        <Button size="lg" variant="flat" color="primary" icon="mdi:auto-fix" hasTVPreferredFocus={!!data && !list.length}
-                               onPress={() => comingLater("Making a smart playlist")}>
+                               onPress={() => setMaking(true)}>
                            New smart playlist
                        </Button>
                    )}>
@@ -57,9 +59,10 @@ export function PlaylistsScreen() {
                 <View className="flex-1" style={{paddingTop: 8}}>
                     <PlaylistGrid playlists={list} restoreKey="playlists" autoFocus
                                   empty={<Empty icon="mdi:playlist-plus" title="No playlists"
-                                                text="Add titles to a playlist from their menu on the web or the phone app, or make a smart one there."/>}/>
+                                                text={user.isGuest ? "The shared guest account can't keep playlists." : "Add titles to a playlist from their menu, or make a smart playlist that fills itself from rules."}/>}/>
                 </View>
             )}
+            {making ? <SmartListPanel kind="playlist" onClose={() => setMaking(false)}/> : null}
         </ListFrame>
     );
 }

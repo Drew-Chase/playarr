@@ -8,9 +8,10 @@
 import {type ComponentRef, type ReactNode, type Ref, useEffect, useImperativeHandle, useRef} from "react";
 import {findNodeHandle, Modal, Pressable, ScrollView, type ScrollViewInstance, Text, View} from "react-native";
 import {colors, radius, tv} from "@playarr/theme";
-import {Button, FocusLayer, Focusable, type FocusableHandle, Icon, isModalOpen, Keyboard} from "@playarr/ui-native";
+import {Button, FocusLayer, Focusable, type FocusableHandle, Icon, isModalOpen, Keyboard, useSidePanelScroll} from "@playarr/ui-native";
 import {textStyle} from "../Page";
 import {FocusRow, focusNode} from "../tv";
+import {SideScroll} from "../ui/SideScroll";
 
 /** A row of a list: an icon, a title with a line under it, and something at the right. */
 export function Row({icon, iconColor, title, detail, right, selected, danger, disabled, onPress, onLongPress, onFocus, onBlur, hasTVPreferredFocus, ref, height}: {
@@ -33,9 +34,13 @@ export function Row({icon, iconColor, title, detail, right, selected, danger, di
     height?: number;
 }) {
     const ink = danger ? colors.danger.DEFAULT : selected ? colors.primary.DEFAULT : colors.foreground;
+    // In a SidePanel, a row given first focus below the fold (a late chapter) is scrolled to
+    const scrollTo = useSidePanelScroll();
     return (
-        <Focusable ref={ref} onPress={onPress} onLongPress={onLongPress} onFocus={onFocus} onBlur={onBlur} disabled={disabled} rounded={radius.medium}
-                   hasTVPreferredFocus={hasTVPreferredFocus} accessibilityRole="button" accessibilityLabel={title}
+        // Not lifted: a row across a panel would grow past the panel's sides at the usual scale
+        <Focusable ref={ref} onPress={onPress} onLongPress={onLongPress} onFocus={onFocus} onBlur={onBlur} disabled={disabled} rounded={radius.medium} scale={1}
+                   hasTVPreferredFocus={hasTVPreferredFocus} accessibilityRole="button"
+                   onLayout={hasTVPreferredFocus && scrollTo ? e => scrollTo(e.nativeEvent.layout.y) : undefined} accessibilityLabel={title}
                    accessibilityState={{selected, disabled}} style={{opacity: disabled ? 0.4 : 1}}>
             {({focused}) => (
                 <View className="flex-row items-center gap-3 px-3 rounded-medium"
@@ -267,7 +272,10 @@ export function LibraryTabs({tabs, selected, onChange, ref}: {
     useImperativeHandle(ref, () => ({focus: key => focusNode(nodes.get(key))}), [nodes]);
     if (!tabs.length) return null;
     return (
-        <FocusRow style={{flexDirection: "row", gap: 8, paddingHorizontal: tv.safe.horizontal - 12}}>
+        // Scrolls sideways with focus: with every tab (Clean up last) the strip is wider than the screen.
+        // The padding keeps room for a focused tab's ring and lift, which the scroller would clip
+        <FocusRow style={{marginVertical: -6}}>
+            <SideScroll contentStyle={{gap: 8, paddingHorizontal: tv.safe.horizontal - 12, paddingVertical: 6}}>
             {tabs.map(t => {
                 const on = t.key === selected;
                 return (
@@ -296,6 +304,7 @@ export function LibraryTabs({tabs, selected, onChange, ref}: {
                     </Focusable>
                 );
             })}
+            </SideScroll>
         </FocusRow>
     );
 }

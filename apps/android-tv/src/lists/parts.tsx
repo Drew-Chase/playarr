@@ -1,15 +1,17 @@
 // What the lists screens share (the watchlist, playlists, a playlist, a
 // collection): the frame of a pushed grid screen with its title and count,
-// a note for sample mode, and starting playback in order or shuffled.
+// a note for sample mode, and playing a list through the play queue.
 import type {ReactNode} from "react";
 import {Text, View} from "react-native";
 import {useRouter} from "expo-router";
 import type {PlexMediaItem} from "@playarr/core";
+import {useQueue} from "@playarr/app-native";
+import {shuffled} from "@playarr/player-native";
 import {colors, tv} from "@playarr/theme";
 import {Button, Icon} from "@playarr/ui-native";
 import {Empty, textStyle} from "../Page";
 import {FocusRow} from "../tv";
-import type {TvNav} from "../ui";
+import {useTvNav} from "../ui";
 
 /**
  * A pushed screen whose content scrolls by itself (a grid): the title with an
@@ -64,13 +66,19 @@ export function SignInFirst({title, icon, text}: { title: string; icon: string; 
 export const playable = (item: PlexMediaItem) => item.type === "movie" || item.type === "episode";
 
 /**
- * Play a list from its first title, or a random one. The player takes one
- * title for now (a queue comes with the player phase), so Shuffle starts a
- * random title.
+ * Playing a list, as the web does: its movies and episodes go into the play
+ * queue in order (or shuffled), and the player starts on the first, or on
+ * `start` (Play from here); Up next then goes on through the list.
  */
-export function playList(nav: TvNav, items: PlexMediaItem[], shuffle = false) {
-    const list = items.filter(playable);
-    if (!list.length) return;
-    const pick = shuffle ? list[Math.floor(Math.random() * list.length)] : list[0];
-    nav.play(pick);
+export function usePlayList() {
+    const nav = useTvNav();
+    const queue = useQueue();
+    return (items: PlexMediaItem[], {shuffle = false, start = 0}: { shuffle?: boolean; start?: number } = {}) => {
+        const from = items.slice(start).filter(playable);
+        const list = shuffle ? shuffled(from) : from;
+        if (!list.length) return;
+        queue.clear();
+        queue.addToQueue(list);
+        nav.play(list[0]);
+    };
 }

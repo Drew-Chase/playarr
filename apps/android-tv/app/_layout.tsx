@@ -89,6 +89,8 @@ function Routes() {
                     <Stack.Screen name="collection/[id]"/>
                     {/* One player at a time: opening another title (a deep link, a party following the host) replaces it, so Back still leaves */}
                     <Stack.Screen name="player/[id]" dangerouslySingular={() => "player"}/>
+                    {/* Trailers and extras (src/trailer), pushed over the page they open from; signed out it says to sign in */}
+                    <Stack.Screen name="player/trailer"/>
                 </Stack.Protected>
                 <Stack.Protected guard={state.status === "signed-out"} redirectTo={home ? "index" : "connect"}>
                     <Stack.Screen name="sign-in"/>

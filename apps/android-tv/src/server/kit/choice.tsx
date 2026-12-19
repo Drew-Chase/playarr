@@ -4,7 +4,7 @@
 import {useMemo, useState} from "react";
 import {Text, View} from "react-native";
 import {colors, radius} from "@playarr/theme";
-import {Button, Focusable, Icon, SidePanel} from "@playarr/ui-native";
+import {Button, Focusable, Icon, SidePanel, useSidePanelScroll} from "@playarr/ui-native";
 import {textStyle} from "../../Page";
 import {Row} from "./rows";
 
@@ -19,9 +19,13 @@ export interface ChoiceOption<T> {
 function ChoiceCard({label, detail, on, multiple, onPress, hasTVPreferredFocus}: {
     label: string; detail?: string; on: boolean; multiple?: boolean; onPress: () => void; hasTVPreferredFocus?: boolean;
 }) {
+    // The first-focused card may sit below the fold (a 1-star rating, the last
+    // of a long list): scroll the panel to it once it has a place
+    const scrollTo = useSidePanelScroll();
     const icon = multiple ? (on ? "mdi:checkbox-marked" : "mdi:checkbox-blank-outline") : on ? "mdi:radiobox-marked" : "mdi:radiobox-blank";
     return (
         <Focusable onPress={onPress} scale={1} rounded={radius.medium} hasTVPreferredFocus={hasTVPreferredFocus}
+                   onLayout={hasTVPreferredFocus && scrollTo ? e => scrollTo(e.nativeEvent.layout.y) : undefined}
                    accessibilityRole={multiple ? "checkbox" : "radio"} accessibilityState={{checked: on}} accessibilityLabel={label}>
             {({focused}) => (
                 <View className="flex-row items-center gap-3 px-3 rounded-medium border"

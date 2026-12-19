@@ -1,6 +1,7 @@
 // A season's page: the header (the show's name over the season, Resume or
 // Play the next episode, Restart, the seasons before and after, Mark
-// watched, Watch together, the show's page and More), then its episodes as
+// watched, your rating, the theme music, Watch together, the show's page and
+// More), then its episodes as
 // a numbered vertical list, each opening the episode's page. Moving to the
 // season before or after swaps the page in place, as the phone's swipe does.
 import {useEffect} from "react";
@@ -15,6 +16,7 @@ import {useItemMenu} from "../menu";
 import {usePartyAction} from "../party/usePartyAction";
 import {FocusRow} from "../tv";
 import {DetailsHeader, Failed, type HeaderAction, PlexListRow, tvItemHref, useTvNav} from "../ui";
+import {useRatingAction, useThemeMusicAction} from "./headerExtras";
 import {Nothing} from "./parts";
 
 export function SeasonPage({id}: { id: string }) {
@@ -25,13 +27,16 @@ export function SeasonPage({id}: { id: string }) {
     const {item, isLoading, error, target, resumeAt, watched, markWatched, canMarkWatched, seasonEpisodes, siblings} = usePlexDetails(id);
     const partyAction = usePartyAction(target);
     const {prev, next} = neighbours(siblings, id);
+    const rating = useRatingAction(item?.type === "season" ? item : undefined);
+    const themeAction = useThemeMusicAction(item?.type === "season" ? item : undefined);
 
     // Anything but a season has the title page
     useEffect(() => {
         if (item && item.type !== "season") router.replace(tvItemHref({ratingKey: item.ratingKey, title: item.title}));
     }, [item, router]);
 
-    if (error) return <Page bleed><View style={{height: tv.safe.vertical * 3}}/><Failed title="Can't load this season" error={error} onRetry={() => void qc.invalidateQueries({queryKey: ["plex", "metadata", id]})}/></Page>;
+    // A failed refetch (offline after a change) keeps the page it already shows
+    if (error && !item) return <Page bleed><View style={{height: tv.safe.vertical * 3}}/><Failed title="Can't load this season" error={error} onRetry={() => void qc.invalidateQueries({queryKey: ["plex", "metadata", id]})}/></Page>;
 
     const code = target ? `E${target.index}` : "";
     // Play stays enabled while the episodes load: a disabled button can't take the page's first focus
@@ -48,6 +53,8 @@ export function SeasonPage({id}: { id: string }) {
             key: "watched", icon: watched ? "mdi:eye-check" : "mdi:eye-outline", label: watched ? "Watched: mark unwatched" : "Mark watched",
             active: watched, isLoading: markWatched.isPending, onPress: () => markWatched.mutate(),
         }] : [],
+        ...rating.action ? [rating.action] : [],
+        ...themeAction ? [themeAction] : [],
         partyAction,
         ...item.parentRatingKey ? [{
             key: "show", icon: "mdi:television-classic", label: `Go to ${item.parentTitle ?? "the show"}`,
@@ -62,7 +69,7 @@ export function SeasonPage({id}: { id: string }) {
             <DetailsHeader loading={isLoading || !item || item.type !== "season"}
                            eyebrow={item?.parentTitle} title={item?.title ?? ""}
                            meta={item ? metaParts(item) : undefined}
-                           badges={watched ? [{label: "Watched", icon: "mdi:check", color: "success"}] : undefined}
+                           badges={[...watched ? [{label: "Watched", icon: "mdi:check", color: "success" as const}] : [], ...rating.badge ? [rating.badge] : []]}
                            summary={item?.summary}
                            progress={target ? progressOf(target) : undefined}
                            progressLabel={left ? `${code}  ·  ${left} left` : resumeAt ? `${code} at ${clock(resumeAt)}` : undefined}
@@ -75,6 +82,7 @@ export function SeasonPage({id}: { id: string }) {
                     </FocusRow>
                 )
             ) : null}
+            {rating.panel}
         </Page>
     );
 }

@@ -5,6 +5,7 @@
 // show all of it with the D-pad.
 import {type ReactNode, useState} from "react";
 import {Text, View} from "react-native";
+import {useRouter} from "expo-router";
 import type {PlexExtra, PlexMediaItem, PlexReview, PlexRole, PlexTag, TmdbCastMember, TmdbCrewMember, TmdbEpisode, TmdbVideo} from "@playarr/core";
 import {colors, radius, tv, tvFocus} from "@playarr/theme";
 import {Button, Dialog, Focusable, LandscapeCard} from "@playarr/ui-native";
@@ -12,7 +13,8 @@ import {art, formatDuration, localDate, progressOf, tmdbArt} from "@playarr/app-
 import {textStyle} from "../Page";
 import {FocusGuide, FocusRow} from "../tv";
 import {useMenuTarget} from "../menu";
-import {CastCard, comingLater, LATER, Shelf, SideScroll, useTvNav} from "../ui";
+import {CastCard, Shelf, SideScroll, useTvNav} from "../ui";
+import {openTrailer, playExtra} from "../trailer/open";
 
 /** A day as "Mar 4, 2024". */
 export const longDate = (d: Date | null | undefined) =>
@@ -57,6 +59,8 @@ export function SummaryDialog({title, meta, text, onClose}: { title?: string; me
 export interface ChipOption {
     key: string;
     label: string;
+    /** A season Plex doesn't have: drawn faded, with a download mark. */
+    missing?: boolean;
 }
 
 /**
@@ -73,7 +77,9 @@ export function SeasonChips({options, selected, onSelect}: { options: ChipOption
             <SideScroll contentStyle={{gap: 10, paddingHorizontal: tv.safe.horizontal, paddingVertical: 10}}>
                 {options.map(o => (
                     <View key={o.key} collapsable={false} ref={o.key === selected ? setCurrent : undefined}>
-                        <Button pill size="md" variant={o.key === selected ? "solid" : "flat"} color={o.key === selected ? "primary" : "default"}
+                        <Button pill size="md" variant={o.key === selected ? "solid" : o.missing ? "light" : "flat"} color={o.key === selected ? "primary" : "default"}
+                                icon={o.missing ? "mdi:cloud-download-outline" : undefined}
+                                accessibilityLabel={o.missing ? `${o.label}, not in Plex` : undefined}
                                 onPress={() => o.key !== selected && onSelect(o.key)}>{o.label}</Button>
                     </View>
                 ))}
@@ -152,28 +158,30 @@ const extraRank = (e: PlexExtra) => {
     return at < 0 ? EXTRA_KINDS.length : at;
 };
 
-/** A Plex title's trailers, featurettes and scenes. Playing them comes with the player. */
+/** A Plex title's trailers, featurettes and scenes; OK plays one full screen (no progress kept). */
 export function PlexExtras({extras}: { extras: PlexExtra[] }) {
+    const router = useRouter();
     const sorted = [...extras].sort((a, b) => extraRank(a) - extraRank(b));
     return (
         <Shelf title="Extras" kind="landscape" items={sorted} keyOf={e => e.ratingKey}
                renderItem={e => (
                    <LandscapeCard width={tv.card.landscape} title={e.title} playMark
                                   subtitle={[EXTRA_LABEL.get(e.subtype) ?? "Extra", formatDuration(e.duration)].filter(Boolean).join("  ·  ")}
-                                  image={art(e.thumb, 528, 297)} onPress={() => comingLater("Playing extras")}/>
+                                  image={art(e.thumb, 528, 297)} onPress={() => playExtra(router, e.ratingKey, e.title, EXTRA_LABEL.get(e.subtype) ?? "Extra")}/>
                )}/>
     );
 }
 
-/** A TMDB title's videos on YouTube (trailers, teasers, clips). Playing them comes in a later phase. */
+/** A TMDB title's videos on YouTube (trailers, teasers, clips); OK plays one full screen through the server. */
 export function TmdbVideos({videos}: { videos: TmdbVideo[] }) {
+    const router = useRouter();
     const shown = videos.filter(v => v.site === "YouTube");
     if (!shown.length) return <Nothing text="No trailers or clips for this title."/>;
     return (
         <Shelf title="Trailers & clips" kind="landscape" items={shown} keyOf={v => v.id}
                renderItem={v => (
                    <LandscapeCard width={tv.card.landscape} title={v.name} subtitle={v.type} playMark
-                                  image={`https://img.youtube.com/vi/${v.key}/hqdefault.jpg`} onPress={() => comingLater(LATER.trailer)}/>
+                                  image={`https://img.youtube.com/vi/${v.key}/hqdefault.jpg`} onPress={() => openTrailer(router, {title: v.name, youtubeKey: v.key, label: v.type})}/>
                )}/>
     );
 }

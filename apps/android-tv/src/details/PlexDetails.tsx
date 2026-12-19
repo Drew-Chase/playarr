@@ -5,37 +5,42 @@
 // then a tab strip that switches as focus moves along it: Episodes (season
 // chips over a row of episode cards), Cast & crew, Extras, Related and
 // Details. The data is the phone's (usePlexDetails); the web's detail page
-// shows the same things.
+// shows the same things. As on the web: the trailer and extras play full
+// screen (src/trailer), the theme song plays quietly while the page is on
+// screen, you can rate the title and, when it has several files, choose
+// the version Play starts (headerExtras.tsx), and a show's Episodes tab
+// lists the seasons Plex lacks, with a way to get them (MissingSeason.tsx).
 import {useEffect, useMemo, useState} from "react";
 import {View} from "react-native";
 import {useRouter} from "expo-router";
 import {useQuery, useQueryClient} from "@tanstack/react-query";
-import {extractTmdbId, plexApi, type PlexMediaItem, useChildren, useLibraryCollections, useTmdbTrailer} from "@playarr/core";
+import {extractTmdbId, plexApi, type PlexMedia, type PlexMediaItem, resolutionLabel, useChildren, useLibraryCollections, useTmdbTrailer} from "@playarr/core";
 import {tv} from "@playarr/theme";
 import {Button, toast} from "@playarr/ui-native";
-import {art, clock, formatBytes, formatDuration, metaParts, progressOf, usePlexDetails} from "@playarr/app-native";
+import {art, clock, formatBytes, formatDuration, metaParts, progressOf, useMissingSeasons, usePlexDetails} from "@playarr/app-native";
 import {Page} from "../Page";
 import {useItemMenu} from "../menu";
 import {usePartyAction} from "../party/usePartyAction";
 import {FocusRow} from "../tv";
-import {comingLater, DetailsHeader, Failed, type HeaderAction, type HeaderBadge, LATER, PlexPoster, Shelf, TabStrip, tvItemHref, useTvNav} from "../ui";
+import {openTrailer} from "../trailer/open";
+import {DetailsHeader, Failed, type HeaderAction, type HeaderBadge, PlexPoster, Shelf, TabStrip, tvItemHref, useTvNav} from "../ui";
+import {useRatingAction, useThemeMusicAction, useVersionAction} from "./headerExtras";
+import {MissingSeason} from "./MissingSeason";
 import {EpisodeTile, FactCard, FactRow, Nothing, plexDate, PlexExtras, PlexPeople, Reviews, SeasonChips, SubHeading, Synopsis} from "./parts";
 
-/** "4K", "1080p"… from a version's height. */
-export function resolutionOf(height: number | undefined): string | undefined {
-    if (!height) return undefined;
-    return height >= 2160 ? "4K" : height >= 1080 ? "1080p" : height >= 720 ? "720p" : `${height}p`;
+/** "4K", "1080p"… as Plex names a version's picture (its height alone calls a wide 1920 x 800 film 720p). */
+export function resolutionOf(media: PlexMedia | undefined): string | undefined {
+    return (media && resolutionLabel(media)) || undefined;
 }
 
 /** "5.1", "Stereo"… */
 const channelsOf = (n: number | undefined) => !n ? undefined : n === 1 ? "Mono" : n === 2 ? "Stereo" : `${n - 1}.1`;
 
-/** The chips under a title: its edition, picture and sound, and whether it's watched. */
-function badgesOf(item: PlexMediaItem, watched: boolean): HeaderBadge[] {
-    const media = item.Media?.[0];
+/** The chips under a title: its edition, picture and sound (of the version Play starts), and whether it's watched. */
+function badgesOf(item: PlexMediaItem, watched: boolean, media: PlexMedia | undefined): HeaderBadge[] {
     const badges: HeaderBadge[] = [];
     if (item.editionTitle) badges.push({label: item.editionTitle, icon: "mdi:movie-star-outline", color: "primary"});
-    const resolution = resolutionOf(media?.height);
+    const resolution = resolutionOf(media);
     if (resolution) badges.push({label: resolution, icon: "mdi:high-definition"});
     const channels = channelsOf(media?.audioChannels);
     if (channels) badges.push({label: channels, icon: "mdi:surround-sound"});
@@ -44,9 +49,18 @@ function badgesOf(item: PlexMediaItem, watched: boolean): HeaderBadge[] {
     return badges;
 }
 
-/** A show's seasons as chips, and the chosen season's episodes as 16:9 cards; "See all" opens the season's page. */
-function Episodes({showKey, initialSeason, onEpisode}: {
+/** Chip keys of seasons Plex lacks. */
+const MISSING = "missing-";
+
+/**
+ * A show's seasons as chips, and the chosen season's episodes as 16:9 cards;
+ * "See all" opens the season's page. On the show's own page the seasons
+ * Plex lacks follow as faded chips, each showing what can be done about it.
+ */
+function Episodes({showKey, show, initialSeason, onEpisode}: {
     showKey: string;
+    /** The show, on its own page: its missing seasons are listed too. */
+    show?: PlexMediaItem;
     /** The season shown first: the next episode's, or the episode's own. */
     initialSeason?: string;
     /** Instead of pushing the episode's page (an episode's page replaces itself). */
@@ -55,16 +69,24 @@ function Episodes({showKey, initialSeason, onEpisode}: {
     const nav = useTvNav();
     const {data: seasons, isLoading} = useChildren(showKey);
     const [chosen, setChosen] = useState<string>();
-    const season = seasons?.find(s => s.ratingKey === (chosen ?? initialSeason)) ?? seasons?.[0];
+    const missing = useMissingSeasons(show, seasons);
+    // With no season in Plex yet, the first missing one shows rather than an empty row
+    const shown = chosen ?? (!isLoading && !seasons?.length && missing.missing.length ? `${MISSING}${missing.missing[0].number}` : undefined);
+    const lacking = shown?.startsWith(MISSING) ? missing.missing.find(m => `${MISSING}${m.number}` === shown) : undefined;
+    const season = lacking ? undefined : seasons?.find(s => s.ratingKey === (chosen ?? initialSeason)) ?? seasons?.[0];
     const {data: episodes, isLoading: loadingEpisodes} = useChildren(season?.ratingKey ?? "");
-    if (!isLoading && !seasons?.length) return <Nothing text="Plex has no episodes of this show yet."/>;
+    if (!isLoading && !seasons?.length && !missing.missing.length) return <Nothing text="Plex has no episodes of this show yet."/>;
+    const options = [
+        ...(seasons ?? []).map(s => ({key: s.ratingKey, label: s.title})),
+        ...missing.missing.map(m => ({key: `${MISSING}${m.number}`, label: m.name, missing: true})),
+    ];
     return (
         <View style={{gap: 4}}>
-            <SeasonChips options={(seasons ?? []).map(s => ({key: s.ratingKey, label: s.title}))} selected={season?.ratingKey} onSelect={setChosen}/>
-            <Shelf title={season ? `${season.title}${episodes ? `  ·  ${episodes.length} episode${episodes.length === 1 ? "" : "s"}` : ""}` : "Episodes"}
+            <SeasonChips options={options} selected={lacking ? shown : season?.ratingKey} onSelect={setChosen}/>
+            {lacking ? <MissingSeason key={lacking.number} season={lacking} missing={missing}/> : <Shelf title={season ? `${season.title}${episodes ? `  ·  ${episodes.length} episode${episodes.length === 1 ? "" : "s"}` : ""}` : "Episodes"}
                    kind="landscape" loading={isLoading || loadingEpisodes} items={episodes} keyOf={e => e.ratingKey}
                    empty="No episodes in this season." onSeeAll={season ? () => nav.item(season) : undefined}
-                   renderItem={e => <EpisodeTile episode={e} onPress={onEpisode ? () => onEpisode(e) : undefined}/>}/>
+                   renderItem={e => <EpisodeTile episode={e} onPress={onEpisode ? () => onEpisode(e) : undefined}/>}/>}
         </View>
     );
 }
@@ -99,9 +121,32 @@ function Collections({item}: { item: PlexMediaItem }) {
     );
 }
 
+/** Other editions of a movie (a director's cut, an extended one), each opening its own page, as the web lists them. */
+function Editions({item}: { item: PlexMediaItem }) {
+    const router = useRouter();
+    const {data} = useQuery({
+        queryKey: ["plex", "editions", item.ratingKey],
+        queryFn: () => plexApi.getEditions(item.ratingKey),
+        enabled: item.type === "movie",
+        staleTime: 5 * 60_000,
+    });
+    // The same movie in two libraries isn't an edition
+    if (!data?.length || (!item.editionTitle && !data.some(e => e.editionTitle))) return null;
+    return (
+        <View style={{gap: 4}}>
+            <SubHeading>Other editions</SubHeading>
+            <FocusRow style={{flexDirection: "row", flexWrap: "wrap", gap: 10, paddingHorizontal: tv.safe.horizontal - 3, paddingVertical: 8}}>
+                {data.map(e => (
+                    <Button key={e.ratingKey} pill variant="flat" icon="mdi:movie-star-outline"
+                            onPress={() => router.replace(tvItemHref({ratingKey: e.ratingKey, title: e.title}))}>{e.editionTitle || "Standard edition"}</Button>
+                ))}
+            </FocusRow>
+        </View>
+    );
+}
+
 /** The Details tab: about the title, who made it, the file, its collections and reviews. */
-function Details({item}: { item: PlexMediaItem }) {
-    const media = item.Media?.[0];
+function Details({item, media}: { item: PlexMediaItem; media: PlexMedia | undefined }) {
     const part = media?.Part?.[0];
     const audio = part?.Stream?.find(s => s.streamType === 2);
     const subtitles = part?.Stream?.filter(s => s.streamType === 3).length ?? 0;
@@ -125,13 +170,14 @@ function Details({item}: { item: PlexMediaItem }) {
                     {label: "Produced by", value: tags(item.Producer?.slice(0, 4))},
                 ]}/>
                 <FactCard title="Media" facts={[
-                    {label: "Video", value: media ? [resolutionOf(media.height), media.videoCodec?.toUpperCase(), media.videoProfile].filter(Boolean).join(" · ") : undefined},
+                    {label: "Video", value: media ? [resolutionOf(media), media.videoCodec?.toUpperCase(), media.videoProfile].filter(Boolean).join(" · ") : undefined},
                     {label: "Audio", value: audio?.displayTitle ?? media?.audioCodec?.toUpperCase()},
                     {label: "Subtitles", value: subtitles ? `${subtitles} track${subtitles === 1 ? "" : "s"}` : undefined},
                     {label: "File", value: media ? [media.container?.toUpperCase(), part?.size ? formatBytes(part.size) : undefined, formatDuration(media.duration)].filter(Boolean).join(" · ") : undefined},
                     {label: "Library", value: item.librarySectionTitle},
                 ]}/>
             </FactRow>
+            {item.type === "movie" ? <Editions item={item}/> : null}
             {item.type === "movie" || item.type === "show" ? <Collections item={item}/> : null}
             {item.Review?.length ? <Reviews reviews={item.Review}/> : null}
         </View>
@@ -151,6 +197,9 @@ export function PlexDetails({id}: { id: string }) {
     const plexTrailer = item?.Extras?.Metadata?.find(e => e.subtype === "trailer");
     const {data: tmdbTrailer} = useTmdbTrailer(item && (item.type === "movie" || item.type === "show") ? item : undefined);
     const [tab, setTab] = useState<TabKey>();
+    const rating = useRatingAction(item);
+    const version = useVersionAction(item);
+    const themeAction = useThemeMusicAction(item);
 
     // Seasons have their own page
     useEffect(() => {
@@ -169,14 +218,23 @@ export function PlexDetails({id}: { id: string }) {
     }, [item]);
     const selected = tabs.find(t => t.key === tab)?.key ?? tabs[0]?.key;
 
-    if (error) return <Page bleed><View style={{height: tv.safe.vertical * 3}}/><Failed title="Can't load this title" error={error} onRetry={() => void qc.invalidateQueries({queryKey: ["plex", "metadata", id]})}/></Page>;
+    // A failed refetch (offline after a change) keeps the page it already shows
+    if (error && !item) return <Page bleed><View style={{height: tv.safe.vertical * 3}}/><Failed title="Can't load this title" error={error} onRetry={() => void qc.invalidateQueries({queryKey: ["plex", "metadata", id]})}/></Page>;
 
     const episode = item?.type === "episode";
     const show = item?.type === "show";
     const playsEpisode = !!target && target.type === "episode" && target !== item;
     const code = target && target.type === "episode" ? `S${target.parentIndex} · E${target.index}` : "";
     // Play stays enabled while a show's next episode loads: a disabled button can't take the page's first focus
-    const play = (fromStart?: boolean) => target ? nav.play(target, {fromStart}) : toast("Nothing to play in this title yet");
+    // The chosen version only when Play plays this title itself (a show plays an episode)
+    const play = (fromStart?: boolean) => target
+        ? nav.play(target, {fromStart, version: target === item ? version.version : undefined})
+        : toast("Nothing to play in this title yet");
+    const trailer = () => {
+        if (!item) return;
+        if (plexTrailer) openTrailer(router, {title: item.title, plexKey: plexTrailer.ratingKey});
+        else if (tmdbTrailer) openTrailer(router, {title: item.title, youtubeKey: tmdbTrailer.key, tmdbType: show ? "tv" : "movie", tmdbId: extractTmdbId(item)});
+    };
 
     const actions: HeaderAction[] = !item ? [] : [
         {
@@ -186,7 +244,8 @@ export function PlexDetails({id}: { id: string }) {
         ...resumeAt ? [{key: "restart", icon: "mdi:restart", label: "Restart", onPress: () => play(true)}] : [],
     ];
     const icons: HeaderAction[] = !item ? [] : [
-        ...plexTrailer || tmdbTrailer ? [{key: "trailer", icon: "mdi:movie-play-outline", label: "Trailer", onPress: () => comingLater(LATER.trailer)}] : [],
+        ...version.action ? [version.action] : [],
+        ...plexTrailer || tmdbTrailer ? [{key: "trailer", icon: "mdi:movie-play-outline", label: "Trailer", onPress: trailer}] : [],
         ...watchlist.available && (item.type === "movie" || show) ? [{
             key: "watchlist", icon: watchlist.onList ? "mdi:bookmark-check" : "mdi:bookmark-plus-outline",
             label: watchlist.onList ? "On your watchlist" : "Add to watchlist", active: watchlist.onList, isLoading: watchlist.busy, onPress: watchlist.toggle,
@@ -196,6 +255,8 @@ export function PlexDetails({id}: { id: string }) {
             key: "watched", icon: watched ? "mdi:eye-check" : "mdi:eye-outline", label: watched ? "Watched: mark unwatched" : "Mark watched",
             active: watched, isLoading: markWatched.isPending, onPress: () => markWatched.mutate(),
         }] : [],
+        ...rating.action ? [rating.action] : [],
+        ...themeAction ? [themeAction] : [],
         ...episode && item.grandparentRatingKey ? [{
             key: "show", icon: "mdi:television-classic", label: `Go to ${item.grandparentTitle ?? "the show"}`,
             onPress: () => nav.item({ratingKey: item.grandparentRatingKey!, type: "show", title: item.grandparentTitle}),
@@ -217,7 +278,7 @@ export function PlexDetails({id}: { id: string }) {
                            title={item?.title ?? ""}
                            logo={logo ? art(logo, 720, 220) : undefined}
                            meta={item ? [...metaParts(item), ...(item.Genre ?? []).slice(0, 2).map(g => g.tag)] : undefined}
-                           badges={item ? badgesOf(item, watched) : undefined}
+                           badges={item ? [...badgesOf(item, watched, version.chosen), ...rating.badge ? [rating.badge] : []] : undefined}
                            summary={item?.summary || item?.tagline}
                            progress={progress}
                            progressLabel={left ? `${playsEpisode ? `${code}  ·  ` : ""}${left} left` : undefined}
@@ -226,7 +287,7 @@ export function PlexDetails({id}: { id: string }) {
                 <View style={{gap: 8}}>
                     <TabStrip tabs={tabs} selected={selected ?? ""} onChange={k => setTab(k as TabKey)}/>
                     {selected === "episodes" ? (
-                        show ? <Episodes key={item.ratingKey} showKey={item.ratingKey} initialSeason={onDeck?.parentRatingKey}/>
+                        show ? <Episodes key={item.ratingKey} showKey={item.ratingKey} show={item} initialSeason={onDeck?.parentRatingKey}/>
                             : <Episodes key={item.ratingKey} showKey={item.grandparentRatingKey ?? ""} initialSeason={item.parentRatingKey}
                                         onEpisode={e => e.ratingKey !== item.ratingKey && router.replace(tvItemHref(e))}/>
                     ) : selected === "cast" ? (
@@ -236,9 +297,11 @@ export function PlexDetails({id}: { id: string }) {
                         <PlexExtras extras={item.Extras?.Metadata ?? []}/>
                     ) : selected === "related" ? (
                         <Related id={item.ratingKey}/>
-                    ) : selected === "details" ? <Details item={item}/> : null}
+                    ) : selected === "details" ? <Details item={item} media={version.chosen}/> : null}
                 </View>
             ) : null}
+            {rating.panel}
+            {version.panel}
         </Page>
     );
 }

@@ -22,9 +22,9 @@ const SKIP_LABEL: Record<SkipKind, string> = {intro: "Skip intro", recap: "Skip 
 const bottom = (raised: boolean) => (raised ? 196 : tv.safe.vertical + 8);
 
 /**
- * Skip intro or recap while one plays, counting down first when intros skip
- * by themselves. Beside it, the timer button turns that on or off, as on the
- * phone and the web.
+ * Skip intro or recap while one plays, counting down first when that kind
+ * skips by itself (This TV › Playback has both). Beside it, the timer button
+ * turns that on or off for the kind showing, as on the web.
  */
 export const SkipButton = memo(function SkipButton({player, segments, autoSkip, onAutoSkip, raised, takeFocus, onSeek, onShown}: {
     player: VideoPlayer;
@@ -47,11 +47,9 @@ export const SkipButton = memo(function SkipButton({player, segments, autoSkip, 
     const auto = !!autoSkip[segment.kind];
     return (
         <View className="absolute flex-row items-center gap-3" style={{right: tv.safe.horizontal, bottom: bottom(raised)}}>
-            {segment.kind === "intro" ? (
-                <Button variant="flat" color={auto ? "primary" : "default"} pill size="lg" icon={auto ? "mdi:timer-off-outline" : "mdi:timer-outline"}
-                        accessibilityLabel={auto ? "Stop skipping intros by themselves" : "Skip intros by themselves"}
-                        onPress={() => onAutoSkip(segment.kind, !auto)}/>
-            ) : null}
+            <Button variant="flat" color={auto ? "primary" : "default"} pill size="lg" icon={auto ? "mdi:timer-off-outline" : "mdi:timer-outline"}
+                    accessibilityLabel={`${auto ? "Stop skipping" : "Skip"} ${segment.kind === "intro" ? "intros" : "recaps"} by themselves`}
+                    onPress={() => onAutoSkip(segment.kind, !auto)}/>
             <View className="overflow-hidden rounded-medium">
                 {/* Focused as the segment starts, or as the controls hide while it shows, so one OK skips */}
                 <Button color="primary" size="lg" icon="mdi:skip-forward" hasTVPreferredFocus={takeFocus} onPress={skip}>

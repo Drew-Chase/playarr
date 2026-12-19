@@ -5,6 +5,9 @@
 // server), Plex's transcode when it can't, when the file is taller than this
 // TV's limit, or when a lower quality is picked; it resumes, tells Plex how
 // far you got, skips intros, counts down to what's next and follows the queue.
+// Before a movie that starts from the beginning it plays cinema trailers
+// first when This TV › Playback asks for them (src/player/CinemaPreroll.tsx).
+// Chapters, when the file has them, are a panel of their own.
 //
 // The remote: the controls stay hidden until a key is pressed and hide again
 // 5 s after the last one while playing. With them hidden, Left and Right
@@ -33,15 +36,19 @@ import {
 } from "@playarr/player-native";
 import {colors} from "@playarr/theme";
 import {Button, Dialog, toast, useModalOpen} from "@playarr/ui-native";
-import {loadPlaybackPrefs, playbackPrefsLoaded, savePlaybackPrefs, useCan, useParty, usePlaybackPrefs, useQueue, useSession, useUser} from "@playarr/app-native";
+import {
+    loadPlaybackPrefs, loadPlayerPrefs, playbackPrefsLoaded, playerPrefsLoaded, savePlaybackPrefs, savePlayerPrefs, useCan, useCinema, useParty, usePlaybackPrefs,
+    usePlayerPrefs, useQueue, useSession, useUser,
+} from "@playarr/app-native";
 import {ComingLater} from "../../src/Page";
 import {PartyPanel, StartPanel} from "../../src/party";
 import {useItemMenu} from "../../src/menu";
 import {useFollowDetails} from "../../src/player/followDetails";
 import {useBackHandler, useRemote} from "../../src/tv";
+import {CinemaPreroll} from "../../src/player/CinemaPreroll";
 import {Controls} from "../../src/player/Controls";
 import {PausedMark, SkipButton, UpNextCard} from "../../src/player/Overlays";
-import {EpisodesPanel, type Fit, FIT_KEY, FITS, FitPanel, type PanelKind, QualityPanel, SpeedPanel, TracksPanel, UpNextPanel} from "../../src/player/Panels";
+import {ChaptersPanel, EpisodesPanel, type Fit, FIT_KEY, FITS, FitPanel, type PanelKind, QualityPanel, SpeedPanel, TracksPanel, UpNextPanel} from "../../src/player/Panels";
 import {Scrubber} from "../../src/player/Scrubber";
 import {STEP_S, useScrub} from "../../src/player/useScrub";
 
@@ -68,6 +75,7 @@ type Params = { id: string; title?: string; start?: string; v?: string; panel?: 
 // Read the playback options as the app starts (routes load with it), so
 // opening the player never waits on storage
 void loadPlaybackPrefs();
+void loadPlayerPrefs();
 
 export default function PlayerRoute() {
     const {id, title, start, v, panel} = useLocalSearchParams<Params>();
@@ -75,9 +83,10 @@ export default function PlayerRoute() {
     const {state} = useSession();
     // The TV's height limit decides how a title plays: read it before starting
     // (read already, as a rule, so the player starts at once)
-    const [prefsReady, setPrefsReady] = useState(playbackPrefsLoaded);
+    // (and whether trailers play first)
+    const [prefsReady, setPrefsReady] = useState(() => playbackPrefsLoaded() && playerPrefsLoaded());
     useEffect(() => {
-        if (!prefsReady) void loadPlaybackPrefs().finally(() => setPrefsReady(true));
+        if (!prefsReady) void Promise.allSettled([loadPlaybackPrefs(), loadPlayerPrefs()]).finally(() => setPrefsReady(true));
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
@@ -90,8 +99,30 @@ export default function PlayerRoute() {
         );
     }
     if (!prefsReady) return <View style={{flex: 1, backgroundColor: "black"}}/>;
+    return <Cinema key={id} id={id} start={start} v={v} server={state.server.url} partyPanel={panel === "party"}/>;
+}
+
+/**
+ * Cinema trailers first when the viewer's setting asks for them (This TV ›
+ * Playback): before a movie that starts from the beginning, outside a watch
+ * party, once per title opened (useCinema in @playarr/app-native, as the
+ * web's player page). Then, or at once, the movie.
+ */
+function Cinema({id, start, v, server, partyPanel}: { id: string; start?: string; v?: string; server: string; partyPanel?: boolean }) {
+    const router = useRouter();
+    const party = useParty();
+    const cinema = useCinema(id, start, !!party.room || !!partyPanel);
+    if (cinema.hold) {
+        return cinema.items
+            ? <CinemaPreroll items={cinema.items} server={server} onDone={cinema.finish} onExit={() => router.back()}/>
+            : (
+                <View style={{flex: 1, backgroundColor: "black"}} className="items-center justify-center">
+                    <ActivityIndicator size="large" color={colors.primary.DEFAULT}/>
+                </View>
+            );
+    }
     // A new title, version or start point is a new player
-    return <TvPlayer key={`${id}:${v ?? ""}:${start ?? ""}`} id={id} start={start} v={v} server={state.server.url} partyPanel={panel === "party"}/>;
+    return <TvPlayer key={`${id}:${v ?? ""}:${start ?? ""}`} id={id} start={start} v={v} server={server} partyPanel={partyPanel}/>;
 }
 
 function TvPlayer({id, start, v, server, partyPanel}: { id: string; start?: string; v?: string; server: string; partyPanel?: boolean }) {
@@ -102,6 +133,7 @@ function TvPlayer({id, start, v, server, partyPanel}: { id: string; start?: stri
     const queue = useQueue();
     const party = useParty();
     const prefs = usePlaybackPrefs();
+    const playerPrefs = usePlayerPrefs();
 
     const player = useVideoPlayer(null);
 
@@ -377,6 +409,7 @@ function TvPlayer({id, start, v, server, partyPanel}: { id: string; start?: stri
                 <Controls item={item} note={note} isPlaying={isPlaying} loading={loading} initialFocus={initialFocus} onInitialFocus={focusLanded}
                           hasEpisodes={item?.type === "episode" && !!item.parentRatingKey}
                           hasUpNext={!!next || !!previous || queue.queue.length > 0}
+                          hasChapters={(item?.Chapter?.length ?? 0) > 1}
                           hasTracks={!!info}
                           onToggle={() => {
                               playback.toggle();
@@ -408,8 +441,8 @@ function TvPlayer({id, start, v, server, partyPanel}: { id: string; start?: stri
             {!loading && !shown && !isPlaying && !failed ? <PausedMark/> : null}
 
             <SkipButton player={player} segments={playback.segments} raised={shown} takeFocus={overlayFocus} onSeek={playback.seekTo}
-                        autoSkip={{intro: prefs.autoSkipIntro}} onShown={setSkipShown}
-                        onAutoSkip={(kind, on) => kind === "intro" && savePlaybackPrefs({autoSkipIntro: on})}/>
+                        autoSkip={{intro: prefs.autoSkipIntro, recap: playerPrefs.autoSkipRecap}} onShown={setSkipShown}
+                        onAutoSkip={(kind, on) => (kind === "intro" ? savePlaybackPrefs({autoSkipIntro: on}) : savePlayerPrefs({autoSkipRecap: on}))}/>
 
             <UpNextCard player={player} credits={playback.credits} next={next} autoplay={playback.autoplayNext}
                         paused={!!panel || scrub.seeking || modalOpen} raised={shown} takeFocus={overlayFocus} onPlay={playback.playNext} onShown={setNextShown}/>
@@ -443,6 +476,13 @@ function TvPlayer({id, start, v, server, partyPanel}: { id: string; start?: stri
                               }}
                               quality={playback.quality} qualities={playback.qualities} originalNote={originalNote(media)} onQuality={pickQuality}
                               maxHeight={prefs.maxHeight} onMaxHeight={pickMaxHeight} onClose={() => setPanel(null)}/>
+            ) : null}
+            {panel === "chapters" && item?.Chapter ? (
+                <ChaptersPanel chapters={item.Chapter} now={playback.position()} onClose={() => setPanel(null)}
+                               onPick={seconds => {
+                                   setPanel(null);
+                                   playback.seekTo(seconds);
+                               }}/>
             ) : null}
             {panel === "speed" ? <SpeedPanel speed={playback.speed} onSpeed={pickSpeed} onClose={() => setPanel(null)}/> : null}
             {panel === "party" ? party.room

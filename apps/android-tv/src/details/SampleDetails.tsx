@@ -9,7 +9,7 @@ import {tv} from "@playarr/theme";
 import {PersonCard, PosterCard, toast} from "@playarr/ui-native";
 import {Page} from "../Page";
 import {SAMPLE_LIBRARY, SAMPLE_MOVIES} from "../home/sample";
-import {comingLater, DetailsHeader, type HeaderAction, LATER, sampleMenu, Shelf, TabStrip, useTvNav} from "../ui";
+import {DetailsHeader, type HeaderAction, sampleMenu, Shelf, TabStrip, useTvNav} from "../ui";
 import {FactCard, FactRow} from "./parts";
 
 const CAST = ["Ada Marsh", "Theo Lind", "Mira Okafor", "Jonas Petrov", "Lena Ruiz", "Sam Achebe"];
@@ -36,7 +36,7 @@ export function SampleDetails({id, title}: { id: string; title?: string }) {
         ...progress ? [{key: "restart", icon: "mdi:restart", label: "Restart", onPress: () => play(true)}] : [],
     ];
     const icons: HeaderAction[] = [
-        {key: "trailer", icon: "mdi:movie-play-outline", label: "Trailer", onPress: () => comingLater(LATER.trailer)},
+        {key: "trailer", icon: "mdi:movie-play-outline", label: "Trailer", onPress: () => toast("Sign in to watch trailers")},
         {
             key: "watchlist", icon: onList ? "mdi:bookmark-check" : "mdi:bookmark-plus-outline", label: onList ? "On your watchlist" : "Add to watchlist",
             active: onList, onPress: () => {

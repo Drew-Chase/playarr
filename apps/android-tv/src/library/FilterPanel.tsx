@@ -2,8 +2,8 @@
 // fields Plex reports for the library down the left (moving onto one shows
 // it), their values on the right. A value is a check: OK adds "Genre is
 // Comedy" or takes it away again, with "is / is not" above the list. Yes-or-no
-// fields are two choices; text, numbers and dates are typed on the on-screen
-// keyboard. "In use" lists every filter so far, with All or Any of them.
+// fields are two choices; text, numbers and dates are typed in the typing
+// dialog, and the ones added are listed in their field's pane. "In use" lists every filter so far, with All or Any of them.
 // Nothing changes until Show; Back leaves the library as it was. The same
 // rules as the phone's FilterSheet and the web's LibraryFilters.
 import {useMemo, useRef, useState} from "react";
@@ -11,11 +11,12 @@ import {ActivityIndicator, FlatList, type LayoutChangeEvent, ScrollView, type Sc
 import {useQuery} from "@tanstack/react-query";
 import {browseApi, type FilterCatalog, type FilterField, type LibraryView, type SmartItemType, type SmartRule} from "@playarr/core";
 import {colors, radius} from "@playarr/theme";
-import {Button, Focusable, Icon, Keyboard} from "@playarr/ui-native";
+import {Button, Focusable, Icon, toast} from "@playarr/ui-native";
 import {CATEGORY_MOST, hasValues, opsFor, opTitle, useDebounced, useFilterCatalog, useFilterValues, useRuleLabel} from "@playarr/app-native";
 import {textStyle} from "../Page";
 import {FocusRow} from "../tv";
-import {Check, Choice, Group, TypeDialog, useSticky, WidePanel} from "./ui";
+import {TextDialog} from "../server/kit";
+import {Check, Choice, Group, Row, TypeDialog, useSticky, WidePanel} from "./ui";
 
 /** The left pane's entry for every filter in use. */
 const IN_USE = "\u0000in-use";
@@ -202,52 +203,57 @@ function BooleanPane({field, rules, setRules}: { field: FilterField; rules: Smar
     );
 }
 
-/** Text, a number or a date, typed on the on-screen keyboard; the ones added so far are checks above it. */
+/**
+ * Text, a number or a date: the ones added so far are checks at the top (OK
+ * takes one away), then the operator, then a row that opens the typing
+ * dialog. The dialog's Add puts the value in. A keyboard drawn in the pane
+ * itself was taller than the panel, so typing on its lower rows scrolled the
+ * value, and the values added, out of sight.
+ */
 function TypedPane({field, rules, setRules, catalog, sectionId, itemType}: {
     field: FilterField; rules: SmartRule[]; setRules: SetRules; catalog?: FilterCatalog; sectionId: string; itemType: SmartItemType;
 }) {
     const ops = opsFor(catalog, field.type);
     const [op, setOp] = useState(ops[0].key);
-    const [text, setText] = useState("");
+    const [typing, setTyping] = useState(false);
     const mine = rules.filter(r => r.field === field.key);
     const shown = useSticky(mine, ruleKey);
     const date = field.type === "date";
-    const value = text.trim();
-    const valid = !!value && (field.type !== "integer" || /^-?\d+$/.test(value));
-    const add = () => {
-        if (!valid) return;
+    const integer = field.type === "integer";
+    const opName = opTitle(field.type, ops.find(o => o.key === op) ?? ops[0]);
+    const add = (typed: string) => {
+        const value = typed.trim();
+        if (!value) return;
+        if (integer && !/^-?\d+$/.test(value)) {
+            toast.error(`"${value}" isn't a whole number`);
+            return;
+        }
         const rule = {field: field.key, op, value};
         setRules(rs => rs.some(r => sameRule(r, rule)) ? rs : [...rs, rule]);
-        setText("");
     };
     return (
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{gap: 8, padding: 6}}>
-            {shown.map(r => {
-                const on = mine.some(x => sameRule(x, r));
-                return <RuleCheck key={ruleKey(r)} rule={r} on={on} catalog={catalog} sectionId={sectionId} itemType={itemType}
-                                  onPress={() => setRules(rs => on ? rs.filter(x => !sameRule(x, r)) : [...rs, r])}/>;
-            })}
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{gap: 4, padding: 6}}>
+            {shown.length ? (
+                <>
+                    <Group title={`${field.title} filters (OK takes one away)`}/>
+                    {shown.map(r => {
+                        const on = mine.some(x => sameRule(x, r));
+                        return <RuleCheck key={ruleKey(r)} rule={r} on={on} catalog={catalog} sectionId={sectionId} itemType={itemType}
+                                          onPress={() => setRules(rs => on ? rs.filter(x => !sameRule(x, r)) : [...rs, r])}/>;
+                    })}
+                    <Group title="Add another"/>
+                </>
+            ) : null}
             <Operators ops={ops} op={op} type={field.type} onChange={setOp}/>
-            <View className="flex-row gap-4">
-                <Keyboard value={text} onChange={setText} maxLength={60} symbols={date ? ["-"] : undefined}/>
-                <View className="flex-1 gap-3">
-                    <View className="rounded-medium bg-content2 px-3 justify-center" style={{height: 48}}>
-                        <Text numberOfLines={1} style={[textStyle("body"), {color: text ? colors.foreground : colors.default[500]}]}>
-                            {text || (field.type === "integer" ? "A number" : date ? "A date" : "Some text")}
-                        </Text>
-                    </View>
-                    {date ? (
-                        <Text className="text-default-500" style={textStyle("meta")}>
-                            As 2020-01-31, or -30d for the last 30 days.
-                        </Text>
-                    ) : null}
-                    {/* Never disabled: adding clears the text, and a button disabled under focus drops it */}
-                    <Button color={valid ? "primary" : "default"} variant={valid ? "solid" : "flat"} icon="mdi:plus" onPress={add}>
-                        Add filter
-                    </Button>
-                    {value && !valid ? <Text className="text-danger" style={textStyle("meta")}>Type a whole number.</Text> : null}
-                </View>
-            </View>
+            <Row icon="mdi:plus" title={`${field.title} ${opName}…`}
+                 detail={date ? "Type a date such as 2020-01-31, or -30d for the last 30 days" : integer ? "Type a whole number" : "Type the text to look for"}
+                 onPress={() => setTyping(true)}/>
+            {typing ? (
+                <TextDialog title={`${field.title} ${opName}`} value="" canBeEmpty={false} doneLabel="Add filter" maxLength={60}
+                            placeholder={integer ? "A number" : date ? "2020-01-31 or -30d" : "Some text"}
+                            detail={date ? "As 2020-01-31, or -30d for the last 30 days." : integer ? "A whole number." : undefined}
+                            onDone={add} onClose={() => setTyping(false)}/>
+            ) : null}
         </ScrollView>
     );
 }

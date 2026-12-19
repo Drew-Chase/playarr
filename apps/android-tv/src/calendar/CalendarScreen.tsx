@@ -1,31 +1,38 @@
-// What Sonarr and Radarr expect, like the phone's and the web's calendar: a
-// month (from today on in this one) or a week (every day of it) as rows of
-// days, each a row of episodes and movies to move along. The buttons at the
-// top take the place of the phone's swipes: Previous, Today and Next move
-// by the month or the week, Month and Week switch between them. The web's
-// status legend below them hides or shows each kind, and Subscribe shows the
-// private calendar link as a QR code to add to another calendar app. An
-// event opens its title: its Plex page once Plex has it, else its TMDB page.
+// What Sonarr and Radarr expect, in the web calendar's four views: Month (an
+// agenda of the month's days, from today on in this one, each a row of
+// episodes and movies), Week and Upcoming (seven day columns; Upcoming runs
+// from yesterday to five days on), and Day (that day's releases as wide
+// cards). The header's buttons take the place of the web's toolbar:
+// Previous, Today and Next move by the view's step, the switcher changes
+// the view (kept on the TV like the web keeps it), and Subscribe shows the
+// private calendar link as a QR code. The status legend below hides or
+// shows each kind, and is kept too. A day's heading in Week or Upcoming
+// opens it in the Day view. An event opens its title: its Plex page once
+// Plex has it, else its TMDB page.
 //
 // Signed out (sample mode) the same screen shows made-up events.
 import {useMemo, useRef, useState} from "react";
-import {ActivityIndicator, Image, Text, View} from "react-native";
-import type {CalendarEvent} from "@playarr/core";
+import {Image, Text, View} from "react-native";
+import {type CalendarEvent, useCalendarEvents, useRadarrCalendar, useSonarrCalendar} from "@playarr/core";
 import {colors, radius, tv} from "@playarr/theme";
-import {Button, Dialog, Focusable, Icon, QrCode, toast} from "@playarr/ui-native";
+import {Button, Focusable, Icon, toast} from "@playarr/ui-native";
 import {
-    CALENDAR_COLOR, CALENDAR_LEGEND, type CalendarDay, calendarDays, type CalendarPeriod, dayTitle, eventLine, eventTmdbId,
-    useCalendarAgenda, useCalendarLink, useCalendarPeriod, useUser,
+    CALENDAR_COLOR, CALENDAR_LEGEND, calendarViewContent, type CalendarViews, dayTitle, eventLine, eventTmdbId, releaseCount,
+    useCalendarViews, useUser,
 } from "@playarr/app-native";
 import {Empty, Page, textStyle} from "../Page";
 import {FocusRow} from "../tv";
 import {Failed, Loading, Shelf, useTvNav} from "../ui";
+import {DayColumns, DayList} from "./DayColumns";
+import {ViewSwitch} from "./parts";
 import {sampleEvents} from "./sample";
+import {SubscribeDialog} from "./Subscribe";
 
 /** An event card's width: a poster, and room for a show's name and an episode's title. */
 const EVENT_WIDTH = 312;
 const POSTER = 72;
 
+/** An event in the Month agenda's rows. */
 function EventCard({event, onPress, hasTVPreferredFocus}: { event: CalendarEvent; onPress: () => void; hasTVPreferredFocus?: boolean }) {
     const color = CALENDAR_COLOR[event.status];
     const line = eventLine(event);
@@ -70,36 +77,12 @@ function LegendChip({label, color, off, onPress}: { label: string; color: string
     );
 }
 
-/** The calendar link: make it, show it as a QR code to scan, or turn it off. */
-function SubscribeDialog({onClose}: { onClose: () => void }) {
-    const {link, isLoading, create, remove} = useCalendarLink();
-    return (
-        <Dialog isOpen onClose={onClose} title="Subscribe"
-                message="Add this calendar to Google Calendar, Apple Calendar or Outlook with a private link. Anyone with the link can see it, so keep it to yourself."
-                actions={link ? [
-                    {label: "Turn off", icon: "mdi:link-off", onPress: () => remove.mutate(), isLoading: remove.isPending},
-                    {label: "Done", onPress: onClose, primary: true},
-                ] : [
-                    {label: "Cancel", onPress: onClose},
-                    {label: "Make a link", icon: "mdi:link-plus", onPress: () => create.mutate(), primary: true, isLoading: create.isPending || isLoading},
-                ]}>
-            {isLoading ? <ActivityIndicator color={colors.primary.DEFAULT}/> : link ? (
-                <View className="flex-row items-center gap-5">
-                    <QrCode value={link} size={176} accessibilityLabel="The calendar link as a QR code"/>
-                    <View className="flex-1 gap-2">
-                        <Text className="text-foreground" style={textStyle("body")}>Scan it with your phone, then open it in your calendar app.</Text>
-                        <Text className="text-default-500" style={textStyle("meta")} numberOfLines={3}>{link}</Text>
-                    </View>
-                </View>
-            ) : null}
-        </Dialog>
-    );
-}
+const STEP_NAME = {month: "month", week: "week", forecast: "week", day: "day"} as const;
 
 /** The calendar itself, from live or sample events. */
-function CalendarView({period, days, isLoading, isError, onRetry, onOpen, onSubscribe}: {
-    period: CalendarPeriod;
-    days: CalendarDay[];
+function CalendarView({cal, events, isLoading, isError, onRetry, onOpen, onSubscribe}: {
+    cal: CalendarViews;
+    events: CalendarEvent[];
     isLoading?: boolean;
     isError?: boolean;
     onRetry?: () => void;
@@ -107,65 +90,114 @@ function CalendarView({period, days, isLoading, isError, onRetry, onOpen, onSubs
     /** Unset: no Subscribe (guests, sample mode). */
     onSubscribe?: () => void;
 }) {
-    // The first event takes focus when the calendar opens, and never again (moving
-    // to another month mustn't pull focus off the Next button)
-    const opened = useRef(false);
-    const week = period.span === "week";
-    const anything = days.some(d => d.data.length);
-    // The month or week is the page's title (the bar already says Calendar): on a
-    // line of its own, a week across two months or years ("December 27, 2026 –
-    // January 2, 2027") fits whole, which it wouldn't beside the buttons
+    const {view, date, days, hidden, today} = cal;
+    const content = useMemo(() => calendarViewContent(events, {view, date, days, hidden, today}), [events, view, date, days, hidden, today]);
+    // The first event takes focus when the calendar opens and when a day is
+    // opened from a column's heading (which goes away), and never otherwise:
+    // moving to another week mustn't pull focus off the Next button. It waits
+    // while the view loads, since focus lands somewhere in the meantime.
+    const want = useRef(true);
+    const loading = useRef(false);
+    loading.current = !!isLoading;
+    // The view a day was opened from, for the empty day's way back
+    const [from, setFrom] = useState<"week" | "forecast" | null>(null);
+    const openDay = (day: Date) => {
+        if (view === "week" || view === "forecast") setFrom(view);
+        want.current = true;
+        cal.openDay(day);
+    };
+    const step = STEP_NAME[view];
+    const focusFirst = want.current;
+    const anything = view === "month" ? content.agenda.some(d => d.data.length) : content.columns.length > 0;
+    const sub = releaseCount(content.count);
+
+    let body;
+    if (isError) body = <Failed title="Can't load the calendar" error={new Error("Sonarr or Radarr didn't answer.")} onRetry={onRetry}/>;
+    else if (isLoading && !events.length) body = <Loading/>;
+    else if (view === "month") {
+        body = !anything ? (
+            <Empty icon="mdi:calendar-blank-outline" title={cal.current ? "Nothing more this month" : "Nothing this month"}
+                   text={hidden.size ? "Some kinds are hidden." : undefined}/>
+        ) : content.agenda.map((d, row) => (
+            <Shelf key={d.day} title={dayTitle(d.day, today)} items={d.data} keyOf={e => e.id}
+                   renderItem={e => (
+                       <EventCard event={e} onPress={() => onOpen(e)}
+                                  hasTVPreferredFocus={focusFirst && row === 0 && e === d.data[0]}/>
+                   )}/>
+        ));
+    } else if (view === "day") {
+        const dayEvents = content.columns[0]?.events ?? [];
+        body = dayEvents.length ? <DayList events={dayEvents} onOpen={onOpen} focusFirst={focusFirst}/> : (
+            <Empty icon="mdi:calendar-blank-outline" title="Nothing scheduled"
+                   text={`No releases on ${date.toLocaleDateString(undefined, {month: "long", day: "numeric"})}.${hidden.size ? " Some kinds are hidden." : ""}`}>
+                {from ? (
+                    <Button size="lg" variant="flat" icon="mdi:arrow-left" hasTVPreferredFocus={focusFirst} onPress={() => cal.setView(from)}>
+                        {from === "week" ? "Back to the week" : "Back to Upcoming"}
+                    </Button>
+                ) : null}
+            </Empty>
+        );
+    } else {
+        body = <DayColumns columns={content.columns} today={today} relative={view === "forecast"} onOpen={onOpen} onOpenDay={openDay} focusFirst={focusFirst}/>;
+    }
+
+    // The period is the page's title (the bar already says Calendar): on a line
+    // of its own, a week across two years fits whole, which it wouldn't beside the buttons
     return (
-        <Page title={period.title}>
-            <View onFocusCapture={() => (opened.current = true)} style={{gap: tv.gap.row}}>
+        <Page title={cal.title} topOn={view}>
+            <View onFocusCapture={() => {
+                if (!loading.current) want.current = false;
+            }} style={{gap: tv.gap.row}}>
                 <View className="flex-row items-center" style={{paddingHorizontal: tv.safe.horizontal}}>
                     <FocusRow style={{flexDirection: "row", alignItems: "center", gap: 12}}>
-                        <Button size="lg" variant="flat" pill icon="mdi:chevron-left" accessibilityLabel={week ? "Previous week" : "Previous month"}
-                                onPress={() => period.shift(-1)}/>
-                        <Button size="lg" variant="flat" icon="mdi:calendar-today" onPress={period.reset}>Today</Button>
-                        <Button size="lg" variant="flat" pill icon="mdi:chevron-right" accessibilityLabel={week ? "Next week" : "Next month"}
-                                onPress={() => period.shift(1)}/>
+                        <Button size="lg" variant="flat" pill icon="mdi:chevron-left" accessibilityLabel={`Previous ${step}`} onPress={() => cal.step(-1)}/>
+                        <Button size="lg" variant={cal.current ? "flat" : "solid"} color={cal.current ? "default" : "primary"} icon="mdi:calendar-today"
+                                onPress={cal.reset}>Today</Button>
+                        <Button size="lg" variant="flat" pill icon="mdi:chevron-right" accessibilityLabel={`Next ${step}`} onPress={() => cal.step(1)}/>
                         <View className="w-px h-8 bg-divider mx-1"/>
-                        <Button size="lg" variant={week ? "flat" : "solid"} color={week ? "default" : "primary"} icon="mdi:calendar-month"
-                                onPress={() => period.setSpan("month")}>Month</Button>
-                        <Button size="lg" variant={week ? "solid" : "flat"} color={week ? "primary" : "default"} icon="mdi:calendar-week"
-                                onPress={() => period.setSpan("week")}>Week</Button>
+                        <ViewSwitch view={view} onChange={v => {
+                            setFrom(null);
+                            cal.setView(v);
+                        }}/>
                         {/* Named, not a bare icon: a remote has no hover to explain one */}
                         {onSubscribe ? <Button size="lg" variant="flat" icon="mdi:calendar-sync" onPress={onSubscribe}>Subscribe</Button> : null}
                     </FocusRow>
                 </View>
-                <FocusRow style={{flexDirection: "row", flexWrap: "wrap", gap: 12, paddingHorizontal: tv.safe.horizontal}}>
-                    {CALENDAR_LEGEND.map(l => (
-                        <LegendChip key={l.label} label={l.label} color={l.color} off={period.isHidden(l.statuses)} onPress={() => period.toggle(l.statuses)}/>
-                    ))}
-                </FocusRow>
-                {isError ? <Failed title="Can't load the calendar" error={new Error("Sonarr or Radarr didn't answer.")} onRetry={onRetry}/>
-                    : isLoading && !anything ? <Loading/>
-                        : !anything ? (
-                            <Empty icon="mdi:calendar-blank-outline" title={week ? "Nothing this week" : "Nothing this month"}
-                                   text={period.hidden.size ? "Some kinds are hidden." : undefined}/>
-                        ) : days.map((d, row) => (
-                            <Shelf key={d.day} title={dayTitle(d.day, period.today)} items={d.data} keyOf={e => e.id}
-                                   empty="Nothing on this day"
-                                   renderItem={e => (
-                                       <EventCard event={e} onPress={() => onOpen(e)}
-                                                  hasTVPreferredFocus={!opened.current && row === days.findIndex(x => x.data.length) && e === d.data[0]}/>
-                                   )}/>
+                <View className="flex-row items-center" style={{paddingHorizontal: tv.safe.horizontal, gap: 16}}>
+                    <FocusRow style={{flex: 1, flexDirection: "row", flexWrap: "wrap", gap: 12}}>
+                        {CALENDAR_LEGEND.map(l => (
+                            <LegendChip key={l.label} label={l.label} color={l.color} off={cal.isHidden(l.statuses)} onPress={() => cal.toggle(l.statuses)}/>
                         ))}
+                        {hidden.size ? <Button size="md" variant="light" color="primary" onPress={cal.showAll}>Show all</Button> : null}
+                    </FocusRow>
+                    <Text className="text-default-500" style={textStyle("meta")} numberOfLines={1}>{sub}</Text>
+                </View>
+                {body}
             </View>
         </Page>
     );
 }
 
 function LiveCalendar() {
+    const cal = useCalendarViews();
+    // Nothing is fetched until the kept view is known, or the month would be fetched first
+    return cal.ready ? <LiveView cal={cal}/> : <Page title="Calendar"><Loading/></Page>;
+}
+
+function LiveView({cal}: { cal: CalendarViews }) {
     const user = useUser();
     const nav = useTvNav();
-    const agenda = useCalendarAgenda("month");
+    const {events, isLoading, refetch} = useCalendarEvents(cal.start, cal.end, cal.pick);
+    // Failed only when neither answers, as the web shows whatever came back: a
+    // server with Radarr and no Sonarr (or the other way round) errors on one
+    // of the two every time. The same queries, so nothing is fetched twice.
+    const sonarr = useSonarrCalendar(cal.start, cal.end);
+    const radarr = useRadarrCalendar(cal.start, cal.end);
+    const isError = sonarr.isError && radarr.isError;
     const [subscribing, setSubscribing] = useState(false);
     return (
         <>
-            <CalendarView period={agenda} days={agenda.sections} isLoading={agenda.isLoading} isError={agenda.isError}
-                          onRetry={() => void agenda.refetch()}
+            <CalendarView cal={cal} events={events} isLoading={isLoading} isError={isError} onRetry={() => void refetch()}
                           onOpen={e => {
                               const tmdb = eventTmdbId(e);
                               if (tmdb) nav.tmdb(e.type, tmdb, e.title);
@@ -178,10 +210,10 @@ function LiveCalendar() {
 }
 
 function SampleCalendar() {
-    const period = useCalendarPeriod("month");
-    const {start, end, span, date, hidden, thisMonth, today} = period;
-    const days = useMemo(() => calendarDays(sampleEvents(start, end), {span, date, hidden, thisMonth, today}), [start, end, span, date, hidden, thisMonth, today]);
-    return <CalendarView period={period} days={days} onOpen={e => toast(`${e.title} is a sample. Connect to a server to see yours.`)}/>;
+    const cal = useCalendarViews();
+    const events = useMemo(() => sampleEvents(cal.start, cal.end), [cal.start, cal.end]);
+    if (!cal.ready) return <Page title="Calendar"><Loading/></Page>;
+    return <CalendarView cal={cal} events={events} onOpen={e => toast(`${e.title} is a sample. Connect to a server to see yours.`)}/>;
 }
 
 export function CalendarScreen({signedIn}: { signedIn: boolean }) {

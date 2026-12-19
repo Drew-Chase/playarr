@@ -6,31 +6,34 @@
 // title's page puts focus back on its card (NavProvider), and the grid
 // remembers its card when the library is opened again (lastFocused below; far
 // cards are scrolled to and focused after). Select mode picks many titles (OK one, hold OK everything
-// since the last one, or Select all); what can be done with them comes with
-// the item menu in a later phase.
+// since the last one, or Select all) and adds them to a playlist or a
+// collection, or marks, refreshes, analyzes or merges them (selection.tsx).
+// Views offers a new smart playlist or collection from the current filters.
 import {memo, type ReactNode, type RefObject, useEffect, useMemo, useRef, useState} from "react";
 import {Text, useWindowDimensions, View} from "react-native";
 import {useIsFocused} from "expo-router";
 import {DEFAULT_SORT, itemTypesFor, type LibraryView, type PlexLibrary, type PlexMediaItem} from "@playarr/core";
 import {colors, radius, tv} from "@playarr/theme";
-import {Button, type FocusGridHandle, Icon, PosterCard, Skeleton} from "@playarr/ui-native";
+import {Button, type FocusGridHandle, Icon, PosterCard, Skeleton, toast} from "@playarr/ui-native";
 import {
     fromQuery, LIBRARY_SORTS, posterOf, progressOf, subtitleOf, toQuery, useCan, useCurrentView, useFilterCatalog, useLibraryActivity,
-    useLibraryBrowse, useSelection, useUser, WATCH_FILTERS,
+    useLibraryBrowse, useSelection, useSelectionActions, useUser, WATCH_FILTERS,
 } from "@playarr/app-native";
 import {Empty, textStyle} from "../Page";
 import {FocusRow, useBackHandler} from "../tv";
 import {keyOfTarget, useItemMenu} from "../menu";
-import {cardWidth, comingLater, Failed, PosterGrid, useTvNav} from "../ui";
+import {cardWidth, Failed, PosterGrid, useTvNav} from "../ui";
 import {ManagePanel} from "../server/services/manage";
 import {FilterPanel, RulesLine} from "./FilterPanel";
 import {LetterRail, RAIL_WIDTH, railActive, railIndex} from "./LetterRail";
 import {ShowPanel, SortPanel, ViewsPanel} from "./panels";
+import {SelectionCollectionPanel, SelectionMorePanel, SelectionPlaylistPanel} from "./selection";
+import {SmartListPanel} from "../lists/SmartListPanel";
 
 const COLUMNS = 6;
 /** Rows past the ones on screen whose pages load ahead, so cards are filled before the D-pad reaches them. */
 const AHEAD_ROWS = 4;
-const SELECTED = "rgba(28,231,131,0.18)";
+const SELECTED = "rgba(255,255,255,0.16)";
 /**
  * A remembered card this many rows down or nearer starts focused as the grid
  * is drawn. The grid draws every row down to that one at once, so a card
@@ -45,22 +48,23 @@ const lastFocused = new Map<string, number>();
 
 const shorten = (text: string, most: number) => text.length > most ? `${text.slice(0, most - 1).trimEnd()}…` : text;
 
-type Open = "filters" | "sort" | "show" | "views" | null;
+type Open = "filters" | "sort" | "show" | "views" | "playlist" | "collection" | "more" | "smart-playlist" | "smart-collection" | null;
 
-/** What a library's grid says about its selection while choosing titles. */
-const LATER_SELECTED = "Acting on many titles";
-
-/** The check over a poster while selecting; inside the card's ring and lift. */
+/**
+ * The check over a poster while selecting; inside the card's ring and lift.
+ * White and square, a checkbox: green round checks already mean "watched"
+ * (top right), and the green ring means focus.
+ */
 function SelectMark({on, width}: { on: boolean; width: number }) {
     return (
         <View pointerEvents="none" className="absolute rounded-large"
               style={{
-                  left: 3, top: 3, width: width - 6, aspectRatio: 2 / 3, borderWidth: on ? 3 : 0, borderColor: colors.primary.DEFAULT,
+                  left: 3, top: 3, width: width - 6, aspectRatio: 2 / 3, borderWidth: on ? 3 : 0, borderColor: colors.foreground,
                   backgroundColor: on ? SELECTED : "rgba(0,0,0,0.25)",
               }}>
-            <View className="absolute top-2 left-2 w-7 h-7 rounded-full items-center justify-center"
-                  style={{backgroundColor: on ? colors.primary.DEFAULT : "rgba(0,0,0,0.55)", borderWidth: on ? 0 : 2, borderColor: "rgba(255,255,255,0.8)"}}>
-                {on ? <Icon icon="mdi:check-bold" size={18} color={colors.primary.foreground}/> : null}
+            <View className="absolute top-2 left-2 w-7 h-7 items-center justify-center"
+                  style={{borderRadius: 6, backgroundColor: on ? colors.foreground : "rgba(0,0,0,0.55)", borderWidth: on ? 0 : 2, borderColor: "rgba(255,255,255,0.8)"}}>
+                {on ? <Icon icon="mdi:check-bold" size={18} color={colors.background}/> : null}
             </View>
         </View>
     );
@@ -161,6 +165,13 @@ export function LibraryGrid({library, view, onChange, active, onCompact, focusFi
 
     const selection = useSelection(source);
     const {exit: exitSelection} = selection;
+    const chosenActions = useSelectionActions(selection.chosen);
+    /** Something picked, or say so (a button disabled under focus drops it, so they stay enabled). */
+    const withChosen = (next: Open) => () => {
+        if (!selection.chosen.length) toast("Pick some titles first");
+        else if (selection.loading) toast("Still selecting…");
+        else setOpen(next);
+    };
     useEffect(() => exitSelection(), [sectionId, query, exitSelection]);
     // Back leaves Select mode before it goes to the top bar (only while this screen is in front)
     const inFront = useIsFocused();
@@ -252,14 +263,14 @@ export function LibraryGrid({library, view, onChange, active, onCompact, focusFi
                                     onPress={selection.loading ? () => undefined : selection.chosen.length === total ? selection.clear : selection.selectAll}>
                                 {selection.loading ? "Selecting…" : selection.chosen.length === total ? "Clear" : "Select all"}
                             </Button>
-                            <Button key="playlist" variant="flat" pill icon="mdi:playlist-plus" isDisabled={!selection.chosen.length}
-                                    onPress={() => comingLater(LATER_SELECTED)}>Add to playlist</Button>
+                            <Button key="playlist" variant="flat" pill icon="mdi:playlist-plus" onPress={withChosen("playlist")}>Add to playlist</Button>
                             {can("collections.manage") ? (
-                                <Button key="collection" variant="flat" pill icon="mdi:folder-multiple-image" isDisabled={!selection.chosen.length}
-                                        onPress={() => comingLater(LATER_SELECTED)}>Add to collection</Button>
+                                <Button key="collection" variant="flat" pill icon="mdi:folder-multiple-image"
+                                        onPress={chosenActions.collectable || !selection.chosen.length ? withChosen("collection")
+                                            : () => toast("Pick movies or shows from one library to add to a collection")}>Add to collection</Button>
                             ) : null}
                             <Button key="more" variant="flat" pill icon="mdi:dots-horizontal" accessibilityLabel="More actions"
-                                    isDisabled={!selection.chosen.length} onPress={() => comingLater(LATER_SELECTED)}/>
+                                    onPress={withChosen("more")}/>
                         </>
                     ) : (
                         <>
@@ -386,8 +397,18 @@ export function LibraryGrid({library, view, onChange, active, onCompact, focusFi
                                 onChange(fromQuery(q, defaultType, types.map(t => t.key)));
                                 grid.current?.scrollToTop(false);
                             }}
+                            onNewSmart={kind => setOpen(kind === "playlist" ? "smart-playlist" : "smart-collection")}
                             onClose={() => setOpen(null)}/>
             ) : null}
+            {open === "smart-playlist" || open === "smart-collection" ? (
+                <SmartListPanel kind={open === "smart-playlist" ? "playlist" : "collection"} sectionId={sectionId}
+                                initial={{itemType: view.itemType, rules: view.rules, matchAny: view.matchAny,
+                                    sort: view.sort !== DEFAULT_SORT ? view.sort : undefined}}
+                                onClose={() => setOpen(null)}/>
+            ) : null}
+            {open === "playlist" ? <SelectionPlaylistPanel items={selection.chosen} onClose={() => setOpen(null)}/> : null}
+            {open === "collection" ? <SelectionCollectionPanel items={selection.chosen} sectionId={sectionId} onClose={() => setOpen(null)}/> : null}
+            {open === "more" ? <SelectionMorePanel items={selection.chosen} onExit={exitSelection} onClose={() => setOpen(null)}/> : null}
         </View>
     );
 }

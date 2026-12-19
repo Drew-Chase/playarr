@@ -1,6 +1,6 @@
 // Calendar, a top-level screen with the bar: what Sonarr and Radarr expect,
-// by month or by week. Before signing in it shows made-up events, so the
-// screen can be tried with no server.
+// by month, week, the days ahead (Upcoming) or one day. Before signing in
+// it shows made-up events, so the screen can be tried with no server.
 import {useSession} from "@playarr/app-native";
 import {CalendarScreen} from "../src/calendar/CalendarScreen";
 

@@ -59,17 +59,12 @@ export function TextDialog({title, detail, value, onDone, onClose, kind = "text"
             <FocusLayer>
                 <View className="flex-1 items-center justify-center">
                     <Pressable className="absolute inset-0 bg-black/70" onPress={back} accessibilityLabel="Close" focusable={false}/>
-                    <View className="bg-content1 rounded-large border border-divider p-6 gap-5 flex-row" accessibilityViewIsModal>
-                        <View className="gap-3">
-                            <Keyboard value={text} onChange={setText} autoFocus caps={caps} maxLength={maxLength} symbols={SYMBOLS[kind]}/>
-                            <View className="flex-row gap-2">
-                                <Button size="sm" variant={caps ? "solid" : "flat"} color={caps ? "primary" : "default"} icon="mdi:apple-keyboard-caps"
-                                        onPress={() => setCaps(c => !c)}>{caps ? "ABC" : "abc"}</Button>
-                                {webPath ? (
-                                    <Button size="sm" variant="flat" icon="mdi:qrcode" onPress={() => setPhone(true)}>Edit on your phone</Button>
-                                ) : null}
-                            </View>
-                        </View>
+                    {/* The keyboard alone sets the height, which fits inside the safe edges at 960 x 540: the
+                        caps and phone buttons sit in the right column, right under the field. With the hint between
+                        them, Down from the field went to the keyboard's top-right key, which starts beside the field
+                        and so counts as nearer (Android's focus search; nextFocusDown on the field is ignored) */}
+                    <View className="bg-content1 rounded-large border border-divider p-5 gap-5 flex-row" accessibilityViewIsModal>
+                        <Keyboard value={text} onChange={setText} autoFocus caps={caps} maxLength={maxLength} symbols={SYMBOLS[kind]}/>
                         <View className="gap-3" style={{width: 300}}>
                             <Text className="text-foreground font-semibold" style={textStyle("h2")}>{title}</Text>
                             {detail ? <Text className="text-default-500" style={textStyle("meta")} numberOfLines={4}>{detail}</Text> : null}
@@ -77,6 +72,13 @@ export function TextDialog({title, detail, value, onDone, onClose, kind = "text"
                             <Input value={text} onChangeText={setText} placeholder={placeholder} maxLength={maxLength} autoCapitalize="none"
                                    autoCorrect={false} keyboardType={kind === "url" ? "url" : kind === "email" ? "email-address" : "default"}
                                    accessibilityLabel={title}/>
+                            <View className="flex-row flex-wrap gap-2">
+                                <Button size="sm" variant={caps ? "solid" : "flat"} color={caps ? "primary" : "default"} icon="mdi:apple-keyboard-caps"
+                                        onPress={() => setCaps(c => !c)}>{caps ? "ABC" : "abc"}</Button>
+                                {webPath ? (
+                                    <Button size="sm" variant="flat" icon="mdi:qrcode" onPress={() => setPhone(true)}>Edit on your phone</Button>
+                                ) : null}
+                            </View>
                             <Text className="text-default-500" style={textStyle("meta")}>
                                 Type with the keys, or press OK on the field for the TV's own keyboard.
                             </Text>

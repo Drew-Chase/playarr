@@ -13,7 +13,8 @@ import {tv} from "@playarr/theme";
 import {localDate, REQUEST_STATUS, tmdbArt, useTmdbTitle} from "@playarr/app-native";
 import {useItemMenu} from "../menu";
 import {Page} from "../Page";
-import {comingLater, DetailsHeader, Failed, type HeaderAction, type HeaderBadge, LATER, Shelf, TabStrip, tvItemHref} from "../ui";
+import {openTrailer} from "../trailer/open";
+import {DetailsHeader, Failed, type HeaderAction, type HeaderBadge, Shelf, TabStrip, tvItemHref} from "../ui";
 import {FactCard, FactRow, longDate, Nothing, SeasonChips, SummaryDialog, Synopsis, TmdbEpisodeTile, TmdbPeople, TmdbVideos} from "./parts";
 
 /** A show's seasons as chips and the chosen season's episodes; OK on an episode shows its summary. */
@@ -52,7 +53,7 @@ export function TmdbDetails({type, id}: { type: "movie" | "tv"; id: string }) {
         if (inPlex) router.replace(tvItemHref({ratingKey: inPlex, title: title || undefined}));
     }, [inPlex, router, title]);
 
-    if (error) return <Page bleed><View style={{height: tv.safe.vertical * 3}}/><Failed title="Can't load this title" error={error} onRetry={() => void qc.invalidateQueries({queryKey: ["tmdb", type, id]})}/></Page>;
+    if (error && !detail) return <Page bleed><View style={{height: tv.safe.vertical * 3}}/><Failed title="Can't load this title" error={error} onRetry={() => void qc.invalidateQueries({queryKey: ["tmdb", type, id]})}/></Page>;
 
     const videos = detail?.videos?.results ?? [];
     const trailer = videos.find(v => v.site === "YouTube" && v.type === "Trailer");
@@ -69,7 +70,7 @@ export function TmdbDetails({type, id}: { type: "movie" | "tv"; id: string }) {
         {key: "request", icon: "mdi:plus", label: autoApproved ? "Add" : "Request", isLoading: request.isPending, onPress: () => request.mutate()},
     ];
     const icons: HeaderAction[] = !detail ? [] : [
-        ...trailer ? [{key: "trailer", icon: "mdi:movie-play-outline", label: "Trailer", onPress: () => comingLater(LATER.trailer)}] : [],
+        ...trailer ? [{key: "trailer", icon: "mdi:movie-play-outline", label: "Trailer", onPress: () => openTrailer(router, {title, youtubeKey: trailer.key, tmdbType: type, tmdbId: Number(id)})}] : [],
         ...watchlist.available ? [{
             key: "watchlist", icon: watchlist.onList ? "mdi:bookmark-check" : "mdi:bookmark-plus-outline",
             label: watchlist.onList ? "On your watchlist" : "Add to watchlist", active: watchlist.onList, isLoading: watchlist.busy, onPress: watchlist.toggle,

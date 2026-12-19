@@ -4,7 +4,7 @@
 import {type ComponentRef, type ReactNode, useEffect, useRef} from "react";
 import {type NativeScrollEvent, type NativeSyntheticEvent, ScrollView, type ScrollViewInstance, Text, View} from "react-native";
 import {colors, tv} from "@playarr/theme";
-import {Icon} from "@playarr/ui-native";
+import {Icon, useCoveredNow} from "@playarr/ui-native";
 import {useBarScroll, useNavScreen} from "./nav/NavProvider";
 
 /** Font size and line height from the TV type scale. */
@@ -45,11 +45,20 @@ function useReveal(padTop: number, edgeTop: number) {
     const height = useRef(0);
     const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
     const barScroll = useBarScroll();
+    // A panel or dialog the page opens is drawn in a Modal, yet its focus events
+    // still bubble here: measured against the page, its rows would scroll the page
+    const covered = useCoveredNow();
     useEffect(() => () => {
         if (pending.current) clearTimeout(pending.current);
     }, []);
     return {
         scroll, content,
+        toTop: () => {
+            if (pending.current) clearTimeout(pending.current);
+            pending.current = null;
+            y.current = 0;
+            scroll.current?.scrollTo({y: 0, animated: false});
+        },
         onLayout: (e: { nativeEvent: { layout: { height: number } } }) => (height.current = e.nativeEvent.layout.height),
         onScroll: (e: NativeSyntheticEvent<NativeScrollEvent>) => {
             y.current = e.nativeEvent.contentOffset.y;
@@ -57,18 +66,27 @@ function useReveal(padTop: number, edgeTop: number) {
         },
         onFocus: (e: { target?: unknown }) => {
             const target = e.target as Measurable | null | undefined;
-            if (!target?.measureLayout) return;
+            if (!target?.measureLayout || covered()) return;
             if (pending.current) clearTimeout(pending.current);
             pending.current = setTimeout(() => {
                 pending.current = null;
-                if (!content.current) return;
+                if (!content.current || covered()) return;
                 target.measureLayout?.(content.current, (_x, y0, _w, h) => {
                     // Measured inside the content, which starts below the scroller's top padding
                     const top = y0 + padTop;
                     const bottom = top + h + EDGE_BOTTOM;
                     let to: number | null = null;
-                    // Going up to something that shows with the page at its top (a header's buttons): back to the top, so the header shows whole
-                    if (top - edgeTop - padTop < y.current) to = bottom <= height.current ? 0 : Math.max(0, top - edgeTop - padTop);
+                    const atTop = top - edgeTop - padTop;
+                    if (top < height.current) {
+                        // On the page's first screen (a header's buttons, a calendar's
+                        // filters): as near the page's top as still shows it whole, so
+                        // the title, hero and logo above it show too. Android only
+                        // scrolls until the view itself shows, which left a details
+                        // page's Play at the top edge with the hero out of sight
+                        const best = Math.max(0, Math.min(bottom - height.current, atTop));
+                        if (best < y.current) to = best;
+                        else if (bottom > y.current + height.current) to = bottom - height.current;
+                    } else if (atTop < y.current) to = atTop;
                     else if (bottom > y.current + height.current) to = bottom - height.current;
                     if (to !== null && Math.abs(to - y.current) > 1) scroll.current?.scrollTo({y: to, animated: true});
                 }, () => {});
@@ -82,8 +100,14 @@ function useReveal(padTop: number, edgeTop: number) {
  * Under the top bar the page starts below it rather than scrolling beneath
  * it, so Android never scrolls a focused view up behind the bar.
  */
-export function Page({title, children, scroll = true, bleed = false}: {
+export function Page({title, children, scroll = true, bleed = false, topOn}: {
     title?: string;
+    /**
+     * Back to the top whenever this changes (the calendar's view): Android
+     * keeps the scroll of the old content, which can leave the new page's
+     * title under the top bar.
+     */
+    topOn?: unknown;
     children?: ReactNode;
     scroll?: boolean;
     /** Start the content at the screen's top edge (a details page's backdrop, which keeps its own safe margins). Pushed screens only. */
@@ -92,6 +116,16 @@ export function Page({title, children, scroll = true, bleed = false}: {
     const top = useNavScreen()?.topLevel ? tv.nav.top : bleed ? 0 : tv.safe.vertical;
     // A page from the screen's top edge keeps a focused view inside the overscan margin there
     const reveal = useReveal(top ? PAD_TOP : 0, top ? EDGE : Math.max(EDGE, tv.safe.vertical));
+    const first = useRef(true);
+    useEffect(() => {
+        if (first.current) {
+            first.current = false;
+            return;
+        }
+        reveal.toTop();
+        // reveal is new each render; only topOn matters
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [topOn]);
     const header = title ? (
         <Text className="text-foreground font-bold" style={[textStyle("h1"), {paddingHorizontal: tv.safe.horizontal, paddingBottom: 16}]}>
             {title}

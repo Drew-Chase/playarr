@@ -1,14 +1,13 @@
 // The library grid's side panels, the TV's versions of the phone's sheets
 // (apps/mobile/src/library/grid.tsx and views.tsx): Sort, Show (watch state,
 // and shows, seasons or episodes) and Views (open, save, pin and delete saved
-// views, which the web and the phone share). Smart lists come with editing in
-// a later phase, so their rows say so.
+// views, which the web and the phone share), and New smart playlist or
+// collection from the current filters (the grid opens the rules editor).
 import {useState} from "react";
 import {type LibraryView, type SavedView, type SmartItemType, usePreferences, useSavePreference} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Dialog, Icon, SidePanel, toast} from "@playarr/ui-native";
 import {type LibrarySort, sortValue, WATCH_FILTERS} from "@playarr/app-native";
-import {comingLater, LATER} from "../ui";
 import {Check, Choice, Group, Row, TypeDialog} from "./ui";
 
 /** Sort by a field, and which way. Choosing a field closes the panel; the direction stays open to flip back. */
@@ -90,7 +89,7 @@ const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).sli
  * Saved views of this library: open one, save the current view under a name
  * (typed with the on-screen keyboard), pin or unpin it, delete it.
  */
-export function ViewsPanel({sectionId, query, filtered, canPlaylist, canCollection, onOpen, onClose}: {
+export function ViewsPanel({sectionId, query, filtered, canPlaylist, canCollection, onOpen, onNewSmart, onClose}: {
     sectionId: string;
     /** The current view's query string ("" for the plain library). */
     query: string;
@@ -98,6 +97,8 @@ export function ViewsPanel({sectionId, query, filtered, canPlaylist, canCollecti
     canPlaylist: boolean;
     canCollection: boolean;
     onOpen: (query: string) => void;
+    /** Make a smart list, from the current filters: the panel closes first. */
+    onNewSmart: (kind: "playlist" | "collection") => void;
     onClose: () => void;
 }) {
     const {views, isLoading} = usePreferences();
@@ -170,11 +171,17 @@ export function ViewsPanel({sectionId, query, filtered, canPlaylist, canCollecti
             {canPlaylist || canCollection ? <Group title="Smart lists"/> : null}
             {canPlaylist ? (
                 <Row icon="mdi:playlist-star" title="New smart playlist" detail={filtered ? "From these filters" : "Fills itself from rules"}
-                     hasTVPreferredFocus={!mine.length && !query} onPress={() => comingLater(LATER.edit)}/>
+                     hasTVPreferredFocus={!mine.length && !query} onPress={() => {
+                         onClose();
+                         onNewSmart("playlist");
+                     }}/>
             ) : null}
             {canCollection ? (
                 <Row icon="mdi:auto-fix" title="New smart collection" detail={filtered ? "From these filters" : "Fills itself from rules"}
-                     hasTVPreferredFocus={!mine.length && !query && !canPlaylist} onPress={() => comingLater(LATER.edit)}/>
+                     hasTVPreferredFocus={!mine.length && !query && !canPlaylist} onPress={() => {
+                         onClose();
+                         onNewSmart("collection");
+                     }}/>
             ) : null}
         </SidePanel>
     );

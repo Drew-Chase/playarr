@@ -1,6 +1,6 @@
 // The TV's shared pieces for its browse screens: where things open
 // (useTvNav), the grid, the details header, the tab strip, shelves of cards,
-// and the "comes in a later phase" toast.
+// and the sample screens' item menu.
 export * from "./cards";
 export * from "./DetailsHeader";
 export * from "./later";

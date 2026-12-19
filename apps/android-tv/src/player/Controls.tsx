@@ -1,6 +1,6 @@
 // The TV player's controls, shown over the video while the viewer uses the
 // remote: what's playing at the top, and at the bottom the scrubber over one
-// row of round buttons. Episodes and Up next on the left; −10, Play/Pause
+// row of round buttons. Episodes, Up next and Chapters on the left; −10, Play/Pause
 // (focused first) and +10 in the centre; Audio & subtitles, Quality and
 // version, Speed, Fit, Watch together and More on the right. A focused button
 // shows its name under it, as TV players do.
@@ -82,6 +82,8 @@ export interface ControlsProps {
     onInitialFocus: () => void;
     hasEpisodes: boolean;
     hasUpNext: boolean;
+    /** The file has chapters to jump between. */
+    hasChapters: boolean;
     hasTracks: boolean;
     onToggle: () => void;
     onJump: (seconds: number) => void;
@@ -93,7 +95,7 @@ export interface ControlsProps {
     party?: { people: number; state: SyncState };
 }
 
-export function Controls({item, note, isPlaying, loading, scrubber, initialFocus, onInitialFocus, hasEpisodes, hasUpNext, hasTracks, onToggle, onJump, onPanel, onParty, onMore, party}: ControlsProps) {
+export function Controls({item, note, isPlaying, loading, scrubber, initialFocus, onInitialFocus, hasEpisodes, hasUpNext, hasChapters, hasTracks, onToggle, onJump, onPanel, onParty, onMore, party}: ControlsProps) {
     const episode = item?.type === "episode";
     // Keyed by what the button is, not its name: Play/Pause renamed (as
     // buffering after a seek stops playing for a moment) must stay the same
@@ -142,6 +144,7 @@ export function Controls({item, note, isPlaying, loading, scrubber, initialFocus
                         <View className="flex-1 flex-row items-start">
                             {hasEpisodes ? button("episodes", {icon: "mdi:format-list-numbered", label: "Episodes", onPress: () => onPanel("episodes")}) : null}
                             {hasUpNext ? button("next", {icon: "mdi:skip-next-circle-outline", label: "Up next", onPress: () => onPanel("next")}) : null}
+                            {hasChapters ? button("chapters", {icon: "mdi:bookmark-multiple-outline", label: "Chapters", onPress: () => onPanel("chapters")}) : null}
                         </View>
                         <View className="flex-row items-start">
                             {button("back", {icon: "mdi:rewind-10", label: "Back 10 seconds", onPress: () => onJump(-10)})}

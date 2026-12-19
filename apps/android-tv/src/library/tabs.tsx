@@ -2,8 +2,8 @@
 // (apps/mobile/src/library/tabs.tsx) and the web's: Recommended (Plex's rows),
 // Collections, Playlists, Watchlist, Categories (browse by genre, year, cast…
 // in two panes), Folders (the library as it is on disk; Back goes up a
-// folder) and Clean up (unmatched titles and duplicates). Making smart lists,
-// matching and the item menu come in later phases; their buttons say so.
+// folder) and Clean up (unmatched titles and duplicates). New smart
+// collection and New smart playlist open the rules editor (src/lists).
 import {useMemo, useState} from "react";
 import {ActivityIndicator, FlatList, Image, Text, View} from "react-native";
 import {useIsFocused} from "expo-router";
@@ -21,7 +21,8 @@ import {
 import {Empty, textStyle} from "../Page";
 import {FocusRow, useBackHandler} from "../tv";
 import {collectionItem, entryTarget, useItemMenu, useMenuTarget, WithMenu} from "../menu";
-import {comingLater, Failed, LATER, Loading, PlexPoster, PosterGrid, Shelf, useTvNav} from "../ui";
+import {Failed, Loading, PlexPoster, PosterGrid, Shelf, useTvNav} from "../ui";
+import {SmartListPanel} from "../lists/SmartListPanel";
 import {Row, RevealScroll, TypeDialog} from "./ui";
 
 /** A button over a tab's grid, such as New smart collection. */
@@ -55,16 +56,19 @@ export function RecommendedTab({library}: { library: PlexLibrary }) {
 
 /* Collections ───────────────────────────────────────────────────────────── */
 
-/** The collections of a library; people who manage collections get New smart collection (a later phase). */
+/** The collections of a library; people who manage collections get New smart collection. */
 export function CollectionsTab({library}: { library: PlexLibrary }) {
     const can = useCan();
     const nav = useTvNav();
     const {data, isLoading, error, refetch} = useLibraryCollections(library.key);
-    const action = can("collections.manage") ? <TabAction icon="mdi:auto-fix" title="New smart collection" onPress={() => comingLater(LATER.edit)}/> : null;
+    const [making, setMaking] = useState(false);
+    const panel = making ? <SmartListPanel kind="collection" sectionId={library.key} onClose={() => setMaking(false)}/> : null;
+    const action = can("collections.manage") ? <TabAction icon="mdi:auto-fix" title="New smart collection" onPress={() => setMaking(true)}/> : null;
     if (isLoading) return <Loading/>;
     if (error) return <Failed title="Couldn't load collections" error={error} onRetry={() => void refetch()}/>;
     if (!data?.length) {
-        return <>{action}<Empty icon="mdi:folder-multiple-image" title="No collections" text="Add titles to a collection from their menu on the web or the phone."/></>;
+        return <>{action}<Empty icon="mdi:folder-multiple-image" title="No collections"
+                                text="Add titles to a collection from their menu, or choose Select in the Library tab to add many at once."/>{panel}</>;
     }
     return (
         <View className="flex-1">
@@ -79,6 +83,7 @@ export function CollectionsTab({library}: { library: PlexLibrary }) {
                                 )}
                             </WithMenu>
                         )}/>
+            {panel}
         </View>
     );
 }
@@ -96,13 +101,14 @@ function PlaylistTile({playlist: p, width, focusRef, preferredFocus, onPress}: {
         <Focusable ref={focusRef} hasTVPreferredFocus={preferredFocus} onPress={onPress}
                    rounded={radius.large} accessibilityRole="button" accessibilityLabel={p.title} style={{width}}>
             {({focused}) => (
-                <View className="gap-1.5">
+                // In from the sides and above the bottom, as the poster cards: the focus ring goes round the text too
+                <View className="gap-1.5" style={{paddingBottom: 6}}>
                     <View className="bg-content2 rounded-large overflow-hidden items-center justify-center" style={{width: width - 6, aspectRatio: 1}}>
                         {image ? <Image source={art(image, 400, 400)} className="w-full h-full" resizeMode="cover"/>
                             : <Icon icon="mdi:playlist-play" size={40} color={colors.default[400]}/>}
                     </View>
-                    <Text className="font-medium" style={[textStyle("body"), {color: focused ? colors.foreground : colors.default[600]}]} numberOfLines={1}>{p.title}</Text>
-                    {detail ? <Text style={[textStyle("meta"), {color: colors.default[500]}]} numberOfLines={1}>{detail}</Text> : null}
+                    <Text className="font-medium" style={[textStyle("body"), {paddingHorizontal: 6, color: focused ? colors.foreground : colors.default[600]}]} numberOfLines={1}>{p.title}</Text>
+                    {detail ? <Text style={[textStyle("meta"), {paddingHorizontal: 6, color: colors.default[500]}]} numberOfLines={1}>{detail}</Text> : null}
                 </View>
             )}
         </Focusable>
@@ -114,12 +120,14 @@ export function PlaylistsTab({library}: { library: PlexLibrary }) {
     const user = useUser();
     const nav = useTvNav();
     const {data, isLoading, error, refetch} = useLibraryPlaylists(library.key);
-    const action = !user.isGuest ? <TabAction icon="mdi:auto-fix" title="New smart playlist" onPress={() => comingLater(LATER.edit)}/> : null;
+    const [making, setMaking] = useState(false);
+    const panel = making ? <SmartListPanel kind="playlist" sectionId={library.key} onClose={() => setMaking(false)}/> : null;
+    const action = !user.isGuest ? <TabAction icon="mdi:auto-fix" title="New smart playlist" onPress={() => setMaking(true)}/> : null;
     if (isLoading) return <Loading/>;
     if (error) return <Failed title="Couldn't load playlists" error={error} onRetry={() => void refetch()}/>;
     if (!data?.length) {
         return <>{action}<Empty icon="mdi:playlist-play" title="No playlists"
-                                text="Choose Select in the Library tab to pick titles for a playlist, or make a smart playlist that fills itself from rules."/></>;
+                                text="Choose Select in the Library tab to pick titles for a playlist, or make a smart playlist that fills itself from rules."/>{panel}</>;
     }
     return (
         <View className="flex-1">
@@ -129,6 +137,7 @@ export function PlaylistsTab({library}: { library: PlexLibrary }) {
                             <PlaylistTile playlist={p} width={width} focusRef={focusRef} preferredFocus={preferredFocus}
                                           onPress={() => nav.playlist(p.ratingKey, p.title)}/>
                         )}/>
+            {panel}
         </View>
     );
 }

@@ -1,19 +1,19 @@
 // The TV player's side panels, one per button of the control row, the TV's
 // versions of the phone's player panel (apps/mobile/src/player/Panel.tsx):
 // Episodes of the season, Up next (the next and previous titles, and the
-// queue), Audio & subtitles, Quality and version (with this TV's height
-// limit), Speed and Fit. Each is a SidePanel of radio rows, which keeps
+// queue), Chapters, Audio & subtitles, Quality and version (with this TV's
+// height limit), Speed and Fit. Each is a SidePanel of radio rows, which keeps
 // focus inside and closes on Back; the row chosen now takes focus first.
 import {Text} from "react-native";
-import {type PlexMedia, type PlexMediaItem, type PlexStream, useChildren, versionDetail, versionName} from "@playarr/core";
-import {MAX_HEIGHTS, type MaxHeight, QUALITIES, type Quality, SPEEDS} from "@playarr/player-native";
+import {type PlexChapter, type PlexMedia, type PlexMediaItem, type PlexStream, useChildren, versionDetail, versionNames} from "@playarr/core";
+import {clock, MAX_HEIGHTS, type MaxHeight, QUALITIES, type Quality, SPEEDS} from "@playarr/player-native";
 import {SidePanel} from "@playarr/ui-native";
 import {formatDuration} from "@playarr/app-native";
 import {textStyle} from "../Page";
 import {Choice, Group, Row} from "../library/ui";
 
 /** "party" is Watch together's panel (src/party): starting a party, or the party with its invite. */
-export type PanelKind = "episodes" | "next" | "tracks" | "quality" | "speed" | "fit" | "party";
+export type PanelKind = "episodes" | "next" | "chapters" | "tracks" | "quality" | "speed" | "fit" | "party";
 
 /** How the picture fills the screen, as the phone's and the web's Fit / Crop / Fill. */
 export const FITS = [
@@ -100,6 +100,33 @@ export function UpNextPanel({next, previous, fromQueue, queue, index, onPlay, on
     );
 }
 
+/** A chapter's name, as the web's chapter list gives it. */
+const chapterTitle = (c: PlexChapter, n: number) => c.tag?.trim() || `Chapter ${c.index ?? n + 1}`;
+
+/**
+ * The file's chapters, the web's Chapters in the player's settings menu: the
+ * one playing now is marked and focused first; picking one plays from its start.
+ */
+export function ChaptersPanel({chapters, now, onPick, onClose}: {
+    chapters: PlexChapter[];
+    /** Where playback is (seconds). */
+    now: number;
+    onPick: (seconds: number) => void;
+    onClose: () => void;
+}) {
+    const at = chapters.findIndex(c => now * 1000 >= c.startTimeOffset && now * 1000 < c.endTimeOffset);
+    return (
+        <SidePanel isOpen animated={false} onClose={onClose} title="Chapters">
+            {chapters.map((c, n) => (
+                <Row key={c.id ?? n} icon={n === at ? "mdi:volume-high" : "mdi:bookmark-outline"} title={chapterTitle(c, n)}
+                     detail={[n === at ? "Playing" : undefined, clock(c.startTimeOffset / 1000)].filter(Boolean).join(" · ")}
+                     selected={n === at} hasTVPreferredFocus={n === Math.max(0, at)}
+                     onPress={() => onPick(c.startTimeOffset / 1000)}/>
+            ))}
+        </SidePanel>
+    );
+}
+
 /** Audio, then subtitles (with Off), as Plex has them; choosing saves the choice in Plex and reloads where you are. */
 export function TracksPanel({streams, onAudio, onSubtitle, onAddSubtitles, onClose}: {
     streams: PlexStream[];
@@ -147,13 +174,14 @@ export function QualityPanel({versions, versionId, onVersion, quality, qualities
     onMaxHeight: (h: MaxHeight) => void;
     onClose: () => void;
 }) {
+    const names = versionNames(versions);
     return (
         <SidePanel isOpen animated={false} onClose={onClose} title="Quality and version">
             {versions.length > 1 ? (
                 <>
                     <Group title="Version"/>
-                    {versions.map(m => (
-                        <Choice key={m.id} title={versionName(m)} detail={versionDetail(m)} on={Number(m.id) === versionId}
+                    {versions.map((m, i) => (
+                        <Choice key={m.id} title={names[i]} detail={versionDetail(m)} on={Number(m.id) === versionId}
                                 onPress={() => (Number(m.id) === versionId ? onClose() : onVersion(Number(m.id)))}/>
                     ))}
                 </>
