@@ -33,8 +33,12 @@ export function useRadarrCalendar(start: string, end: string) {
     });
 }
 
-/** Episodes and movies between two ISO timestamps, by local day, with what state each is in. */
-export function useCalendarEvents(start: string, end: string) {
+/**
+ * Episodes and movies between two ISO timestamps, by local day, with what state each is in.
+ * `days` (local yyyy-MM-dd, both ends included) is the range a movie's date is chosen from
+ * when the fetched range is wider than the days drawn; it defaults to `start`..`end`.
+ */
+export function useCalendarEvents(start: string, end: string, days?: { from: string; to: string }) {
     const sonarr = useSonarrCalendar(start, end);
     const radarr = useRadarrCalendar(start, end);
 
@@ -78,7 +82,7 @@ export function useCalendarEvents(start: string, end: string) {
             // (digital first, then physical, then cinemas), not on a date outside the range
             const dates = [movie.digitalRelease, movie.physicalRelease, movie.inCinemas]
                 .filter((d): d is string => !!d).map(d => d.slice(0, 10));
-            const from = localDay(new Date(start)), to = localDay(new Date(end));
+            const from = days?.from ?? localDay(new Date(start)), to = days?.to ?? localDay(new Date(end));
             const releaseDate = dates.find(d => d >= from && d <= to) ?? dates[0] ?? null;
             if (!releaseDate) continue;
 
@@ -106,7 +110,7 @@ export function useCalendarEvents(start: string, end: string) {
 
         result.sort((a, b) => a.date.localeCompare(b.date) || a.type.localeCompare(b.type));
         return result;
-    }, [sonarr.data, radarr.data, start, end]);
+    }, [sonarr.data, radarr.data, start, end, days?.from, days?.to]);
 
     return {
         events,
