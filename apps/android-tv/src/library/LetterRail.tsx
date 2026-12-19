@@ -77,7 +77,7 @@ export function LetterRail({index, active, onPreview, onJump}: {
                 const down = i < 0 ? undefined : tags.get(live[Math.min(i + 1, live.length - 1)]);
                 const up = i > 0 ? tags.get(live[i - 1]) : undefined;
                 return (
-                    <Focusable key={l} disabled={at === undefined}
+                    <Focusable key={l} disabled={at === undefined} look="fill"
                                ref={node => {
                                    if (node) nodes.set(l, node);
                                    else nodes.delete(l);

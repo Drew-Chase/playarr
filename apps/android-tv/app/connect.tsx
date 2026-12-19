@@ -11,7 +11,7 @@ import {useEffect, useRef, useState} from "react";
 import {ActivityIndicator, ScrollView, Text, View} from "react-native";
 import {useRouter} from "expo-router";
 import {colors, radius, tv} from "@playarr/theme";
-import {Button, Focusable, Icon, Input, Keyboard} from "@playarr/ui-native";
+import {Button, Focusable, focusFill, Icon, Input, Keyboard} from "@playarr/ui-native";
 import {checkServer, isInsecureRemote, normalizeAddress, type Server, useNearbyServers, useRecentServers, useSession} from "@playarr/app-native";
 import {Page, textStyle} from "../src/Page";
 import {usePreview} from "../src/preview";
@@ -75,9 +75,9 @@ function TypeAddress({onConnect, onCancel}: { onConnect: (address: string) => Pr
 /** The small button after a recent server's row that takes it off the list. */
 function RemoveButton({label, onPress}: { label: string; onPress: () => void }) {
     return (
-        <Focusable onPress={onPress} rounded={radius.medium} accessibilityRole="button" accessibilityLabel={`Remove ${label}`}>
+        <Focusable onPress={onPress} rounded={radius.medium} look="fill" accessibilityRole="button" accessibilityLabel={`Remove ${label}`}>
             {({focused}) => (
-                <View className="items-center justify-center rounded-medium" style={{width: 64, height: 64, backgroundColor: focused ? colors.content3 : colors.content1}}>
+                <View key={focused ? "focused" : "rest"} className="items-center justify-center rounded-medium" style={{width: 64, height: 64, backgroundColor: focused ? "transparent" : colors.content1}}>
                     <Icon icon="mdi:close" size={22} color={focused ? colors.danger.DEFAULT : colors.default[400]}/>
                 </View>
             )}

@@ -46,7 +46,7 @@ export function SampleLibrary({libraryKey}: { libraryKey: string }) {
                 <Empty icon="mdi:lan-connect" title="Nothing here in the sample" text="Connect to a server to see this tab for your own library."/>
             ) : (
                 <View className="flex-1">
-                    <FocusRow style={{flexDirection: "row", gap: 12, paddingHorizontal: tv.safe.horizontal, paddingBottom: 4}}>
+                    <FocusRow trapRight style={{flexDirection: "row", gap: 12, paddingHorizontal: tv.safe.horizontal, paddingBottom: 4}}>
                         <Button variant="flat" pill icon="mdi:filter-variant" onPress={needsServer}>Filters</Button>
                         <Button variant="flat" pill icon="mdi:sort-ascending" onPress={needsServer}>Title</Button>
                         <Button variant="flat" pill icon="mdi:eye-outline" onPress={needsServer}>All</Button>

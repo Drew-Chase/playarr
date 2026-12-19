@@ -6,7 +6,7 @@
 // its title.
 import {Image, Text, useWindowDimensions, View} from "react-native";
 import {colors, radius, tv} from "@playarr/theme";
-import {Focusable, Icon} from "@playarr/ui-native";
+import {Focusable, focusFill, Icon} from "@playarr/ui-native";
 import type {CalendarEvent} from "@playarr/core";
 import {CALENDAR_COLOR, CALENDAR_LABEL, eventEpisode, relativeDayLabel, releaseCount} from "@playarr/app-native";
 import {textStyle} from "../Page";
@@ -58,21 +58,21 @@ function ColumnHeading({column, relative, onPress, hasTVPreferredFocus}: {
     const n = column.events.length;
     const long = column.date.toLocaleDateString(undefined, {weekday: "long", month: "long", day: "numeric"});
     return (
-        <Focusable onPress={onPress} hasTVPreferredFocus={hasTVPreferredFocus} rounded={radius.medium} scale={1.04}
+        <Focusable onPress={onPress} hasTVPreferredFocus={hasTVPreferredFocus} rounded={radius.medium} scale={1.04} look="fill"
                    accessibilityRole="button" accessibilityLabel={`${long}, ${n ? releaseCount(n) : "nothing scheduled"}. Opens the day.`}>
             {({focused}) => (
-                <View className="items-center rounded-medium py-1.5 gap-0.5" style={{backgroundColor: focused ? colors.content3 : "transparent"}}>
+                <View className="items-center rounded-medium py-1.5 gap-0.5">
                     <Text className="font-bold" numberOfLines={1}
-                          style={[textStyle("meta"), {color: isToday ? colors.primary.DEFAULT : colors.default[500], textTransform: "uppercase"}]}>
+                          style={[textStyle("meta"), {color: focused ? focusFill.ink : isToday ? colors.primary.DEFAULT : colors.default[500], textTransform: "uppercase"}]}>
                         {label}
                     </Text>
                     <View className="items-center justify-center rounded-full"
                           style={{width: 34, height: 34, backgroundColor: isToday ? colors.primary.DEFAULT : "transparent"}}>
-                        <Text className="font-bold" style={[textStyle("h2"), {color: isToday ? colors.primary.foreground : colors.foreground}]}>
+                        <Text className="font-bold" style={[textStyle("h2"), {color: isToday ? colors.primary.foreground : focused ? focusFill.ink : colors.foreground}]}>
                             {column.date.getDate()}
                         </Text>
                     </View>
-                    <Text className="text-default-400" style={textStyle("meta")} numberOfLines={1}>{n ? releaseCount(n) : " "}</Text>
+                    <Text className="text-default-400" style={[textStyle("meta"), focused ? {color: focusFill.muted} : null]} numberOfLines={1}>{n ? releaseCount(n) : " "}</Text>
                 </View>
             )}
         </Focusable>

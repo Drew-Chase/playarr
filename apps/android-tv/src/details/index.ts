@@ -5,3 +5,4 @@ export * from "./PlexDetails";
 export * from "./SampleDetails";
 export * from "./SeasonPage";
 export * from "./TmdbDetails";
+export * from "./MissingSeason";

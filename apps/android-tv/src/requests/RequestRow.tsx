@@ -9,7 +9,7 @@ import type {Ref} from "react";
 import {Image, Text, View} from "react-native";
 import type {TitleRequest} from "@playarr/core";
 import {colors, radius} from "@playarr/theme";
-import {Button, Focusable, type FocusableHandle, Icon} from "@playarr/ui-native";
+import {Button, Focusable, type FocusableHandle, focusFill, Icon} from "@playarr/ui-native";
 import {type RequestDecision, requestState, requestStory, tmdbArt, useDecideRequest} from "@playarr/app-native";
 import {textStyle} from "../Page";
 import {useTvNav} from "../ui";
@@ -42,22 +42,22 @@ export function RequestRow({request, manage, onDeny, onRemove, onApprove, focusR
         <View className="flex-row items-center gap-4">
             {/* No lift: the row is nearly as wide as the screen; the ring and the brighter row show focus */}
             <View className="flex-1">
-                <Focusable ref={focusRef} scale={1} rounded={radius.large} hasTVPreferredFocus={hasTVPreferredFocus} accessibilityRole="link"
+                <Focusable ref={focusRef} scale={1} rounded={radius.large} look="fill" hasTVPreferredFocus={hasTVPreferredFocus} accessibilityRole="link"
                            accessibilityLabel={`${title}, ${status.text}`}
                            onPress={() => nav.tmdb(request.mediaType, request.tmdbId, request.title)}>
                     {({focused}) => (
-                        <View className="flex-row items-center gap-4 p-2 rounded-large" style={{backgroundColor: focused ? colors.content2 : "transparent"}}>
+                        <View className="flex-row items-center gap-4 p-2 rounded-large">
                             <View className="rounded-medium overflow-hidden bg-content3 items-center justify-center" style={{width: POSTER, aspectRatio: 2 / 3}}>
                                 {request.poster ? <Image source={{uri: tmdbArt(request.poster)}} style={{width: "100%", height: "100%"}} resizeMode="cover"/>
                                     : <Icon icon={request.mediaType === "movie" ? "mdi:movie-outline" : "mdi:television"} size={28} color={colors.default[400]}/>}
                             </View>
                             <View className="flex-1 gap-1">
-                                <Text className="font-semibold" style={[textStyle("body"), {color: focused ? colors.foreground : colors.default[700]}]} numberOfLines={1}>
+                                <Text className="font-semibold" style={[textStyle("body"), {color: focused ? focusFill.ink : colors.default[700]}]} numberOfLines={1}>
                                     {title}
                                 </Text>
-                                <Text style={[textStyle("meta"), {color: status.color}]}>{status.text}</Text>
-                                {story ? <Text className="text-default-500" style={textStyle("meta")} numberOfLines={1}>{story}</Text> : null}
-                                {request.reason ? <Text className="text-default-500" style={textStyle("meta")} numberOfLines={2}>"{request.reason}"</Text> : null}
+                                <Text style={[textStyle("meta"), {color: focused ? focusFill.ink : status.color}]}>{status.text}</Text>
+                                {story ? <Text className="text-default-500" style={[textStyle("meta"), focused ? {color: focusFill.muted} : null]} numberOfLines={1}>{story}</Text> : null}
+                                {request.reason ? <Text className="text-default-500" style={[textStyle("meta"), focused ? {color: focusFill.muted} : null]} numberOfLines={2}>"{request.reason}"</Text> : null}
                             </View>
                         </View>
                     )}

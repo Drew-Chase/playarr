@@ -15,7 +15,7 @@ import {useMemo, useRef, useState} from "react";
 import {Image, Text, View} from "react-native";
 import {type CalendarEvent, useCalendarEvents, useRadarrCalendar, useSonarrCalendar} from "@playarr/core";
 import {colors, radius, tv} from "@playarr/theme";
-import {Button, Focusable, Icon, toast} from "@playarr/ui-native";
+import {Button, Focusable, focusFill, Icon, toast} from "@playarr/ui-native";
 import {
     CALENDAR_COLOR, CALENDAR_LEGEND, calendarViewContent, type CalendarViews, dayTitle, eventLine, eventTmdbId, releaseCount,
     useCalendarViews, useUser,
@@ -62,13 +62,13 @@ function EventCard({event, onPress, hasTVPreferredFocus}: { event: CalendarEvent
 /** A legend entry: OK hides or shows its statuses; a hidden one is dimmed with its dot hollow. */
 function LegendChip({label, color, off, onPress}: { label: string; color: string; off: boolean; onPress: () => void }) {
     return (
-        <Focusable onPress={onPress} rounded={radius.full} accessibilityRole="checkbox" accessibilityState={{checked: !off}}
+        <Focusable onPress={onPress} rounded={radius.full} look="fill" accessibilityRole="checkbox" accessibilityState={{checked: !off}}
                    accessibilityLabel={`${label}: ${off ? "hidden" : "shown"}`}>
             {({focused}) => (
-                <View className="flex-row items-center gap-2 h-10 px-4 rounded-full"
-                      style={{backgroundColor: focused ? colors.content3 : colors.content1, opacity: off && !focused ? 0.5 : 1}}>
+                <View key={focused ? "focused" : "rest"} className="flex-row items-center gap-2 h-10 px-4 rounded-full"
+                      style={{backgroundColor: focused ? "transparent" : colors.content1, opacity: off && !focused ? 0.5 : 1}}>
                     <View className="w-3 h-3 rounded-full" style={off ? {borderWidth: 2, borderColor: color} : {backgroundColor: color}}/>
-                    <Text style={[textStyle("meta"), {color: off ? colors.default[500] : colors.foreground, textDecorationLine: off ? "line-through" : "none"}]}>
+                    <Text style={[textStyle("meta"), {color: focused ? focusFill.ink : off ? colors.default[500] : colors.foreground, textDecorationLine: off ? "line-through" : "none"}]}>
                         {label}
                     </Text>
                 </View>
@@ -149,7 +149,7 @@ function CalendarView({cal, events, isLoading, isError, onRetry, onOpen, onSubsc
                 if (!loading.current) want.current = false;
             }} style={{gap: tv.gap.row}}>
                 <View className="flex-row items-center" style={{paddingHorizontal: tv.safe.horizontal}}>
-                    <FocusRow style={{flexDirection: "row", alignItems: "center", gap: 12}}>
+                    <FocusRow trapRight style={{flexDirection: "row", alignItems: "center", gap: 12}}>
                         <Button size="lg" variant="flat" pill icon="mdi:chevron-left" accessibilityLabel={`Previous ${step}`} onPress={() => cal.step(-1)}/>
                         <Button size="lg" variant={cal.current ? "flat" : "solid"} color={cal.current ? "default" : "primary"} icon="mdi:calendar-today"
                                 onPress={cal.reset}>Today</Button>
@@ -164,7 +164,7 @@ function CalendarView({cal, events, isLoading, isError, onRetry, onOpen, onSubsc
                     </FocusRow>
                 </View>
                 <View className="flex-row items-center" style={{paddingHorizontal: tv.safe.horizontal, gap: 16}}>
-                    <FocusRow style={{flex: 1, flexDirection: "row", flexWrap: "wrap", gap: 12}}>
+                    <FocusRow trapRight style={{flex: 1, flexDirection: "row", flexWrap: "wrap", gap: 12}}>
                         {CALENDAR_LEGEND.map(l => (
                             <LegendChip key={l.label} label={l.label} color={l.color} off={cal.isHidden(l.statuses)} onPress={() => cal.toggle(l.statuses)}/>
                         ))}

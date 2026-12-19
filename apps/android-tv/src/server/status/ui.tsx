@@ -10,7 +10,7 @@ import {Text, View} from "react-native";
 import Svg, {Line, Path} from "react-native-svg";
 import {useRouter} from "expo-router";
 import {colors, radius} from "@playarr/theme";
-import {Button, Dialog, Focusable, Icon, QrCode, SidePanel} from "@playarr/ui-native";
+import {Button, Dialog, Focusable, focusFill, Icon, QrCode, SidePanel} from "@playarr/ui-native";
 import {textStyle} from "../../Page";
 import {FocusRow} from "../../tv";
 import {Fact, type PanelAction} from "../kit";
@@ -26,17 +26,17 @@ export function Segments<K extends string>({options, value, onChange, label}: {
     label?: string;
 }) {
     return (
-        <FocusRow style={{flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap", paddingHorizontal: 6}}>
+        <FocusRow trapRight style={{flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap", paddingHorizontal: 6}}>
             {label ? <Text className="text-default-500 pr-2" style={textStyle("meta")}>{label}</Text> : null}
             {options.map(o => {
                 const on = o.key === value;
                 return (
-                    <Focusable key={o.key} onPress={() => onChange(o.key)} rounded={radius.full} scale={1.04}
+                    <Focusable key={o.key} onPress={() => onChange(o.key)} rounded={radius.full} scale={1.04} look="soft"
                                accessibilityRole="tab" accessibilityState={{selected: on}} accessibilityLabel={o.title}>
                         {({focused}) => (
-                            <View key={on ? "on" : "off"} className="items-center justify-center px-4"
+                            <View key={focused ? "focused" : on ? "on" : "off"} className="items-center justify-center px-4"
                                   style={{height: 38, borderRadius: radius.full,
-                                      backgroundColor: on ? colors.primary.DEFAULT : focused ? colors.content3 : colors.content2}}>
+                                      backgroundColor: on ? colors.primary.DEFAULT : focused ? "transparent" : colors.content2}}>
                                 <Text style={[textStyle("meta"), {color: on ? colors.background : colors.foreground, fontWeight: on ? "700" : "500"}]}>{o.title}</Text>
                             </View>
                         )}
@@ -207,7 +207,7 @@ export function Columns({values, labels, caption, colorsOf}: {
 export function Pager({page, pages, onChange}: { page: number; pages: number; onChange: (page: number) => void }) {
     if (pages <= 1) return null;
     return (
-        <FocusRow style={{flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 12}}>
+        <FocusRow trapRight style={{flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 12}}>
             <Button variant="flat" icon="mdi:chevron-left" onPress={() => page > 1 && onChange(page - 1)}>Previous</Button>
             <Text className="text-default-500" style={textStyle("meta")}>{`Page ${page} of ${pages}`}</Text>
             <Button variant="flat" icon="mdi:chevron-right" onPress={() => page < pages && onChange(page + 1)}>Next</Button>
@@ -242,15 +242,15 @@ export function PanelLine({title, detail, right, icon, iconColor, children}: {
 function ActionLine({action, first}: { action: PanelAction; first: boolean }) {
     const ink = action.danger ? colors.danger.DEFAULT : colors.foreground;
     return (
-        <Focusable onPress={action.onPress} disabled={action.disabled} scale={1} rounded={radius.medium} hasTVPreferredFocus={first}
+        <Focusable onPress={action.onPress} disabled={action.disabled} scale={1} rounded={radius.medium} look="fill" hasTVPreferredFocus={first}
                    accessibilityRole="button" accessibilityLabel={action.label} style={{opacity: action.disabled ? 0.45 : 1}}>
             {({focused}) => (
-                <View className="flex-row items-center gap-3 px-3 rounded-medium"
-                      style={{minHeight: 48, paddingVertical: 8, backgroundColor: focused ? colors.content2 : colors.content1}}>
-                    {action.icon ? <Icon icon={action.icon} size={22} color={action.danger ? ink : colors.default[500]}/> : null}
+                <View key={focused ? "focused" : "rest"} className="flex-row items-center gap-3 px-3 rounded-medium"
+                      style={{minHeight: 48, paddingVertical: 8, backgroundColor: focused ? "transparent" : colors.content1}}>
+                    {action.icon ? <Icon icon={action.icon} size={22} color={action.danger ? ink : focused ? focusFill.ink : colors.default[500]}/> : null}
                     <View className="flex-1">
-                        <Text style={[textStyle("body"), {color: ink}]}>{action.label}</Text>
-                        {action.detail ? <Text className="text-default-500" style={textStyle("meta")}>{action.detail}</Text> : null}
+                        <Text style={[textStyle("body"), {color: focused && !action.danger ? focusFill.ink : ink}]}>{action.label}</Text>
+                        {action.detail ? <Text className="text-default-500" style={[textStyle("meta"), focused ? {color: focusFill.muted} : null]}>{action.detail}</Text> : null}
                     </View>
                 </View>
             )}

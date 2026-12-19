@@ -30,7 +30,7 @@ import {ShowPanel, SortPanel, ViewsPanel} from "./panels";
 import {SelectionCollectionPanel, SelectionMorePanel, SelectionPlaylistPanel} from "./selection";
 import {SmartListPanel} from "../lists/SmartListPanel";
 
-const COLUMNS = 6;
+const COLUMNS = 5;
 /** Rows past the ones on screen whose pages load ahead, so cards are filled before the D-pad reaches them. */
 const AHEAD_ROWS = 4;
 const SELECTED = "rgba(255,255,255,0.16)";
@@ -255,7 +255,7 @@ export function LibraryGrid({library, view, onChange, active, onCompact, focusFi
     const toolbar = (
         <View style={{paddingHorizontal: tv.safe.horizontal, gap: 8, paddingBottom: 4}}>
             {/* The buttons wrap rather than run off the screen when their labels are long (a saved view, "Unwatched · Episodes") */}
-            <FocusRow style={{flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12}}>
+            <FocusRow trapRight style={{flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12}}>
                     {selection.active ? (
                         <>
                             {/* Not isLoading: a disabled button loses focus while the rest of the titles load */}

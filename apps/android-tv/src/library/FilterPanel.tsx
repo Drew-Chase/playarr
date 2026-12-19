@@ -36,13 +36,13 @@ function Entry({title, count, selected, onSelect, hasTVPreferredFocus, onLayout}
     onLayout?: (e: LayoutChangeEvent) => void;
 }) {
     return (
-        <Focusable rounded={radius.medium} onLayout={onLayout} onFocus={() => !selected && onSelect()} onPress={onSelect} hasTVPreferredFocus={hasTVPreferredFocus}
+        <Focusable rounded={radius.medium} look="soft" onLayout={onLayout} onFocus={() => !selected && onSelect()} onPress={onSelect} hasTVPreferredFocus={hasTVPreferredFocus}
                    accessibilityRole="tab" accessibilityState={{selected}} accessibilityLabel={count ? `${title}, ${count} in use` : title}>
             {({focused}) => (
                 <View className="flex-row items-center gap-2 px-3 rounded-medium"
-                      style={{height: 44, backgroundColor: focused ? colors.content2 : selected ? colors.content2 + "99" : "transparent"}}>
+                      key={focused ? "focused" : "rest"} style={{height: 44, backgroundColor: focused ? "transparent" : selected ? colors.content2 + "99" : "transparent"}}>
                     <Text className="flex-1" numberOfLines={1}
-                          style={[textStyle("body"), {color: selected || focused ? colors.foreground : colors.default[500], fontWeight: selected ? "600" : "400"}]}>
+                          style={[textStyle("body"), {color: focused || selected ? colors.foreground : colors.default[500], fontWeight: selected ? "600" : "400"}]}>
                         {title}
                     </Text>
                     {count ? (

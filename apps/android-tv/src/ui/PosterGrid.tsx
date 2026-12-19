@@ -70,7 +70,7 @@ function useFillers() {
 }
 
 export function PosterGrid<T>({
-    data, keyOf, renderItem, columns = 6, trailing = 0, inset = tv.safe.horizontal, restoreKey, autoFocus, initialFocusIndex,
+    data, keyOf, renderItem, columns = 5, trailing = 0, inset = tv.safe.horizontal, restoreKey, autoFocus, initialFocusIndex,
     onEndReached, onViewableRange, onScroll, onFocusItem, header, footer, empty, ref, extraData,
     safeTop = 0, safeBottom = tv.safe.vertical,
 }: {

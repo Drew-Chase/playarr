@@ -3,7 +3,7 @@
 import type {ReactNode} from "react";
 import {ActivityIndicator, Text, View} from "react-native";
 import {colors, radius} from "@playarr/theme";
-import {Focusable, Icon} from "@playarr/ui-native";
+import {Focusable, focusFill, Icon} from "@playarr/ui-native";
 import {textStyle} from "../Page";
 
 /**
@@ -28,20 +28,20 @@ export function PickRow({icon, title, detail, busy, disabled, onPress, onFocus, 
             <View className="flex-1">
                 <Focusable onPress={() => {
                     if (!busy) onPress();
-                }} onFocus={onFocus} disabled={disabled} rounded={radius.medium} accessibilityRole="button"
+                }} onFocus={onFocus} disabled={disabled} rounded={radius.medium} look="fill" accessibilityRole="button"
                            accessibilityLabel={detail ? `${title}, ${detail}` : title} hasTVPreferredFocus={hasTVPreferredFocus}
                            style={{opacity: disabled ? 0.5 : 1}}>
                     {({focused}) => (
-                        <View className="flex-row items-center gap-4 rounded-medium px-4"
-                              style={{height: 64, backgroundColor: focused ? colors.content3 : colors.content1}}>
-                            <Icon icon={icon} size={26} color={colors.primary.DEFAULT}/>
+                        <View key={focused ? "focused" : "rest"} className="flex-row items-center gap-4 rounded-medium px-4"
+                              style={{height: 64, backgroundColor: focused ? "transparent" : colors.content1}}>
+                            <Icon icon={icon} size={26} color={focused ? focusFill.ink : colors.primary.DEFAULT}/>
                             <View className="flex-1">
-                                <Text className="text-foreground font-semibold" style={textStyle("body")} numberOfLines={1}>{title}</Text>
-                                {detail ? <Text className="text-default-500" style={textStyle("meta")} numberOfLines={1}>{detail}</Text> : null}
+                                <Text className="text-foreground font-semibold" style={[textStyle("body"), focused ? {color: focusFill.ink} : null]} numberOfLines={1}>{title}</Text>
+                                {detail ? <Text className="text-default-500" style={[textStyle("meta"), focused ? {color: focusFill.muted} : null]} numberOfLines={1}>{detail}</Text> : null}
                             </View>
                             {busy
-                                ? <ActivityIndicator color={colors.primary.DEFAULT}/>
-                                : <Icon icon="mdi:chevron-right" size={22} color={focused ? colors.foreground : colors.default[400]}/>}
+                                ? <ActivityIndicator color={focused ? focusFill.ink : colors.primary.DEFAULT}/>
+                                : <Icon icon="mdi:chevron-right" size={22} color={focused ? focusFill.ink : colors.default[400]}/>}
                         </View>
                     )}
                 </Focusable>

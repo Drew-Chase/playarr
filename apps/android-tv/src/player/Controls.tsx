@@ -37,7 +37,7 @@ function ControlButton({icon, label, onPress, big, disabled, active, hasTVPrefer
     // doesn't reach its neighbour
     return (
         <View className="items-center" style={{width: size + 10}}>
-            <Focusable onPress={onPress} disabled={disabled} rounded={radius.full} hasTVPreferredFocus={hasTVPreferredFocus}
+            <Focusable onPress={onPress} disabled={disabled} rounded={radius.full} look="fill" hasTVPreferredFocus={hasTVPreferredFocus}
                        onFocus={() => {
                            setFocused(true);
                            onFocused?.();

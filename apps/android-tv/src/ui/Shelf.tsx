@@ -1,13 +1,14 @@
 // A titled row of cards on a TV page (a details page's Related or Extras, a
 // person's films, search results, Home-like rows elsewhere): ui-native's
 // HubRow inside a FocusRow, so coming back to the row lands on the card left
-// there. Inside a Page, the Page scrolls the row into view; Home has its own
+// there, and Right past its last card (or See all) does nothing instead of
+// jumping to whatever lies right of it further down the screen. Left of the
+// first card isn't held: search's shelves sit right of its keyboard. Inside a Page, the Page scrolls the row into view; Home has its own
 // Rows (src/home/Rows.tsx), which keep the focused row under the bar.
 import type {ReactNode} from "react";
-import {View} from "react-native";
+import {TVFocusGuideView, View} from "react-native";
 import {radius, tv} from "@playarr/theme";
 import {HubRow, Skeleton} from "@playarr/ui-native";
-import {FocusRow} from "../tv";
 
 /** The kinds of card a shelf holds, for its loading placeholders. */
 export type ShelfKind = "poster" | "landscape" | "person";
@@ -45,9 +46,10 @@ export function Shelf<T>({title, items, keyOf, renderItem, kind = "poster", load
     }
     if (!items?.length && !empty) return null;
     return (
-        <FocusRow onFocusEnter={onFocusEnter}>
+        // FocusRow's guide (autoFocus), also holding Right
+        <TVFocusGuideView autoFocus trapFocusRight onFocusEnter={onFocusEnter}>
             <HubRow inset={tv.safe.horizontal} title={title} items={items ?? []} keyOf={keyOf} renderItem={renderItem} onSeeAll={onSeeAll} empty={empty}/>
-        </FocusRow>
+        </TVFocusGuideView>
     );
 }
 

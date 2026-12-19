@@ -2,7 +2,8 @@
 // Play the next episode, Restart, the seasons before and after, Mark
 // watched, your rating, the theme music, Watch together, the show's page and
 // More), then its episodes as
-// a numbered vertical list, each opening the episode's page. Moving to the
+// a grid of 16:9 cards, several a row, each opening the episode's page;
+// coming down into the grid lands on the episode Play plays. Moving to the
 // season before or after swaps the page in place, as the phone's swipe does.
 import {useEffect} from "react";
 import {View} from "react-native";
@@ -14,10 +15,9 @@ import {art, clock, formatDuration, metaParts, neighbours, progressOf, usePlexDe
 import {Page} from "../Page";
 import {useItemMenu} from "../menu";
 import {usePartyAction} from "../party/usePartyAction";
-import {FocusRow} from "../tv";
-import {DetailsHeader, Failed, type HeaderAction, PlexListRow, tvItemHref, useTvNav} from "../ui";
+import {DetailsHeader, Failed, type HeaderAction, tvItemHref, useTvNav} from "../ui";
 import {useRatingAction, useThemeMusicAction} from "./headerExtras";
-import {Nothing} from "./parts";
+import {episodeCount, EpisodeTile, EpisodesView} from "./parts";
 
 export function SeasonPage({id}: { id: string }) {
     const router = useRouter();
@@ -76,11 +76,11 @@ export function SeasonPage({id}: { id: string }) {
                            backdrop={item ? art(item.art || item.thumb, 1280, 720) : undefined}
                            actions={actions} icons={icons}/>
             {item?.type === "season" ? (
-                seasonEpisodes && !seasonEpisodes.length ? <Nothing text="No episodes in this season."/> : (
-                    <FocusRow key={id} style={{paddingHorizontal: tv.safe.horizontal - 8, gap: 4}}>
-                        {seasonEpisodes?.map(e => <PlexListRow key={e.ratingKey} item={e} index={e.index} onPress={() => nav.item(e)}/>)}
-                    </FocusRow>
-                )
+                // Keyed by season: moving to the next one starts its grid afresh, on its next episode
+                <EpisodesView key={id} title={seasonEpisodes?.length ? `Episodes  ·  ${episodeCount(seasonEpisodes.length)}` : "Episodes"}
+                              items={seasonEpisodes} keyOf={e => e.ratingKey}
+                              loading={!seasonEpisodes} empty="No episodes in this season." initialKey={target?.ratingKey}
+                              renderItem={(e, width) => <EpisodeTile episode={e} width={width}/>}/>
             ) : null}
             {rating.panel}
         </Page>

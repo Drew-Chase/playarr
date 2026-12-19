@@ -10,7 +10,7 @@ import {Image, ScrollView, Text, View} from "react-native";
 import {useMutation, useQuery, useQueryClient} from "@tanstack/react-query";
 import {optimizeApi, type Preset, plexApi, type PlexMediaItem, versionDetail, versionName} from "@playarr/core";
 import {colors, radius} from "@playarr/theme";
-import {Button, Chip, Dialog, Focusable, toast} from "@playarr/ui-native";
+import {Button, Chip, Dialog, Focusable, focusFill, toast} from "@playarr/ui-native";
 import {EDIT_FIELDS, formatBytes, OPTIMIZE_PRESETS, settingChoices, settingText, STREAM_KIND, SUBTITLE_LANGUAGES} from "@playarr/app-native";
 import {textStyle} from "../Page";
 import {Busy, Check, Choice, errorText, Group, Note, Panel, Row, Spinner, TextDialog} from "./parts";
@@ -148,16 +148,16 @@ export function MatchDialog({item, onClose}: { item: PlexMediaItem; onClose: () 
                 <Row icon="mdi:calendar" title={year || "Any year"} detail="Year" onPress={() => setTyping("year")}/>
                 <Group title="Matches"/>
                 {isFetching ? <Busy/> : error ? <Note tone="danger">{errorText(error)}</Note> : (data ?? []).map(m => (
-                    <Focusable key={m.guid} rounded={radius.medium} accessibilityRole="button" accessibilityLabel={`${m.name}${m.year ? ` (${m.year})` : ""}`}
+                    <Focusable key={m.guid} rounded={radius.medium} look="fill" accessibilityRole="button" accessibilityLabel={`${m.name}${m.year ? ` (${m.year})` : ""}`}
                                onPress={() => !apply.isPending && apply.mutate({guid: m.guid, name: m.name, year: m.year})}>
                         {({focused}) => (
-                            <View className="flex-row gap-3 p-2 rounded-medium" style={{backgroundColor: focused ? colors.content2 : "transparent"}}>
+                            <View className="flex-row gap-3 p-2 rounded-medium">
                                 <View className="rounded-small overflow-hidden bg-content2" style={{width: 56, aspectRatio: 2 / 3}}>
                                     {m.thumb ? <Image source={{uri: m.thumb}} style={{width: "100%", height: "100%"}}/> : null}
                                 </View>
                                 <View className="flex-1 gap-1">
-                                    <Text className="text-foreground" style={textStyle("body")} numberOfLines={1}>{m.name}{m.year ? ` (${m.year})` : ""}</Text>
-                                    {m.summary ? <Text className="text-default-500" style={textStyle("meta")} numberOfLines={2}>{m.summary}</Text> : null}
+                                    <Text className="text-foreground" style={[textStyle("body"), focused ? {color: focusFill.ink} : null]} numberOfLines={1}>{m.name}{m.year ? ` (${m.year})` : ""}</Text>
+                                    {m.summary ? <Text className="text-default-500" style={[textStyle("meta"), focused ? {color: focusFill.muted} : null]} numberOfLines={2}>{m.summary}</Text> : null}
                                     <View className="flex-row gap-1.5">
                                         {m.score != null ? <Chip>{`${m.score}%`}</Chip> : null}
                                         {m.matched ? <Chip color="success">Current</Chip> : null}

@@ -1,11 +1,11 @@
 // The rows of a settings group: a label with a line under it, the value at
 // the right and a chevron when OK opens something. One focus stop per row,
 // as wide as the pane (no lift, so it stays inside the safe margins); the
-// focused row brightens and gets the ring.
+// focused row fills light, its text dark.
 import type {ReactNode, Ref} from "react";
 import {Text, View} from "react-native";
 import {colors, radius} from "@playarr/theme";
-import {Focusable, type FocusableHandle, Icon} from "@playarr/ui-native";
+import {Focusable, type FocusableHandle, focusFill, Icon} from "@playarr/ui-native";
 import {textStyle} from "../../Page";
 
 export interface RowProps {
@@ -34,25 +34,25 @@ export interface RowProps {
 export function Row({label, detail, value, icon, right, chevron, onPress, onLongPress, onFocus, danger, disabled, ref, hasTVPreferredFocus}: RowProps) {
     const showChevron = chevron ?? !!onPress;
     return (
-        <Focusable ref={ref} onPress={onPress} onLongPress={onLongPress} onFocus={onFocus} disabled={disabled} scale={1} rounded={radius.medium}
+        <Focusable ref={ref} onPress={onPress} onLongPress={onLongPress} onFocus={onFocus} disabled={disabled} scale={1} rounded={radius.medium} look="fill"
                    hasTVPreferredFocus={hasTVPreferredFocus} accessibilityRole="button"
                    accessibilityLabel={value ? `${label}, ${value}` : label} accessibilityState={{disabled}}
                    style={{opacity: disabled ? 0.45 : 1}}>
             {({focused}) => (
                 <View className="flex-row items-center gap-3 px-3 rounded-medium"
-                      style={{minHeight: 52, paddingVertical: 8, backgroundColor: focused ? colors.content2 : "transparent"}}>
-                    {icon ? <Icon icon={icon} size={22} color={danger ? colors.danger.DEFAULT : focused ? colors.foreground : colors.default[500]}/> : null}
+                      style={{minHeight: 52, paddingVertical: 8}}>
+                    {icon ? <Icon icon={icon} size={22} color={danger ? colors.danger.DEFAULT : focused ? focusFill.ink : colors.default[500]}/> : null}
                     <View className="flex-1 gap-0.5">
-                        <Text style={[textStyle("body"), {color: danger ? colors.danger.DEFAULT : focused ? colors.foreground : colors.default[800]}]}
+                        <Text style={[textStyle("body"), {color: danger ? colors.danger.DEFAULT : focused ? focusFill.ink : colors.default[800]}]}
                               numberOfLines={1}>{label}</Text>
-                        {detail ? <Text className="text-default-500" style={textStyle("meta")} numberOfLines={3}>{detail}</Text> : null}
+                        {detail ? <Text className="text-default-500" style={[textStyle("meta"), focused ? {color: focusFill.muted} : null]} numberOfLines={3}>{detail}</Text> : null}
                     </View>
                     {value ? (
-                        <Text style={[textStyle("body"), {color: focused ? colors.default[700] : colors.default[500], maxWidth: "45%", textAlign: "right"}]}
+                        <Text style={[textStyle("body"), {color: focused ? focusFill.muted : colors.default[500], maxWidth: "45%", textAlign: "right"}]}
                               numberOfLines={1}>{value}</Text>
                     ) : null}
                     {right}
-                    {showChevron ? <Icon icon="mdi:chevron-right" size={22} color={focused ? colors.foreground : colors.default[400]}/> : null}
+                    {showChevron ? <Icon icon="mdi:chevron-right" size={22} color={focused ? focusFill.ink : colors.default[400]}/> : null}
                 </View>
             )}
         </Focusable>

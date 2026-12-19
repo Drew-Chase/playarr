@@ -4,7 +4,7 @@
 import {useRef, useState} from "react";
 import {Modal, Pressable, Text, View} from "react-native";
 import {colors, radius, tv} from "@playarr/theme";
-import {Button, FocusLayer, Focusable, Icon} from "@playarr/ui-native";
+import {Button, FocusLayer, Focusable, focusFill, Icon} from "@playarr/ui-native";
 import {textStyle} from "../../Page";
 import {Row} from "./rows";
 
@@ -15,12 +15,12 @@ function PadKey({k, onPress}: { k: (typeof PAD)[number]; onPress: () => void }) 
     const icon = k === "delete" ? "mdi:backspace-outline" : undefined;
     const label = k === "clear" ? "Clear" : k === "delete" ? "Delete" : k;
     return (
-        <Focusable onPress={onPress} rounded={radius.small} accessibilityRole="button" accessibilityLabel={label}>
+        <Focusable onPress={onPress} rounded={radius.small} look="fill" accessibilityRole="button" accessibilityLabel={label}>
             {({focused}) => (
-                <View className="items-center justify-center rounded-small"
-                      style={{width: KEY * 1.4, height: KEY, backgroundColor: focused ? colors.foreground : colors.content2}}>
-                    {icon ? <Icon icon={icon} size={22} color={focused ? colors.background : colors.foreground}/>
-                        : <Text className="font-semibold" style={[textStyle(k === "clear" ? "meta" : "h2"), {color: focused ? colors.background : colors.foreground}]}>{label}</Text>}
+                <View key={focused ? "focused" : "rest"} className="items-center justify-center rounded-small"
+                      style={{width: KEY * 1.4, height: KEY, backgroundColor: focused ? "transparent" : colors.content2}}>
+                    {icon ? <Icon icon={icon} size={22} color={focused ? focusFill.ink : colors.foreground}/>
+                        : <Text className="font-semibold" style={[textStyle(k === "clear" ? "meta" : "h2"), {color: focused ? focusFill.ink : colors.foreground}]}>{label}</Text>}
                 </View>
             )}
         </Focusable>

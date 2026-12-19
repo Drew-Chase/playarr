@@ -38,7 +38,7 @@ export function ListFrame({title, icon, count, actions, children}: {
                     <Text className="text-foreground font-bold" style={textStyle("h1")} numberOfLines={1}>{title}</Text>
                     {count ? <Text className="text-default-500" style={textStyle("meta")}>{count}</Text> : null}
                 </View>
-                {actions ? <FocusRow style={{flexDirection: "row", gap: 12}}>{actions}</FocusRow> : null}
+                {actions ? <FocusRow trapRight style={{flexDirection: "row", gap: 12}}>{actions}</FocusRow> : null}
             </View>
             {children}
         </View>

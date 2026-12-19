@@ -2,8 +2,10 @@
 // web's (useHomeData and homeLayout in @playarr/app-native): the hero, then
 // Watch Together first, then the person's Home rows in the order they chose
 // (Customize Home on the phone, Home & navigation on the web), with the
-// Discover rows under their own heading. Continue Watching is landscape
-// cards, the rest posters. The focused row is scrolled to sit just under the
+// Discover rows under their own heading. Continue Watching shows show
+// posters, or episode stills in 16:9 cards when This TV › Appearance says
+// so (useContinueWatchingArt, the web's toggle on that row); the rest are
+// posters. The focused row is scrolled to sit just under the
 // bar. Holding OK or pressing Menu on a card is the item menu (src/menu).
 import {Fragment, type ReactNode, useMemo, useRef, useState} from "react";
 import {type NativeScrollEvent, type NativeSyntheticEvent, ScrollView, type ScrollViewInstance, View} from "react-native";
@@ -13,7 +15,7 @@ import {
 } from "@playarr/core";
 import {radius, tv} from "@playarr/theme";
 import {Button, Skeleton} from "@playarr/ui-native";
-import {homeLayout, useHomeData, useUser, useWatchlist} from "@playarr/app-native";
+import {homeLayout, useContinueWatchingArt, useHomeData, useUser, useWatchlist} from "@playarr/app-native";
 import {useBarScroll} from "../nav/NavProvider";
 import {Failed, useTvNav} from "../ui";
 import {CustomizeHome} from "./Customize";
@@ -21,7 +23,7 @@ import {useScrolledPast} from "./Hero";
 import {LiveHeroCarousel} from "./LiveHero";
 import {PartiesRow} from "./PartiesRow";
 import {DiscoverHeading, Row, Rows, useCardFocus} from "./Rows";
-import {HomeLandscape, HomePoster, HomeTmdbPoster, PlaylistPoster, WatchlistPoster} from "./cards";
+import {HomeContinue, HomePoster, HomeTmdbPoster, PlaylistPoster, WatchlistPoster} from "./cards";
 
 const keyOf = (i: PlexMediaItem) => i.ratingKey;
 const poster = (i: PlexMediaItem) => <HomePoster item={i}/>;
@@ -104,6 +106,8 @@ function HomeSkeleton() {
 export function LiveHome() {
     const user = useUser();
     const {home: prefs} = usePreferences();
+    // Show posters (the default) or episode stills, as This TV › Appearance says
+    const [continueArt] = useContinueWatchingArt();
     const {
         libraries, continueWatching, onDeck, recent, aired, released, recommendations, discoverRecent, trending, upcoming, discoverGenres,
         watching, featured, owned, videoLibraries,
@@ -146,8 +150,9 @@ export function LiveHome() {
     const rows: Record<string, ReactNode> = {
         "continue-watching": user.isGuest ? null : (
             <Row row={{
-                key: "continue", title: "Continue Watching", items: watching, keyOf, kind: "landscape", loading: continueWatching.isLoading,
-                renderItem: i => <HomeLandscape item={i}/>,
+                key: "continue", title: "Continue Watching", items: watching, keyOf, loading: continueWatching.isLoading,
+                kind: continueArt === "thumbnail" ? "landscape" : "poster",
+                renderItem: i => <HomeContinue item={i} look={continueArt}/>,
             }}/>
         ),
         "watchlist": <WatchlistRow/>,

@@ -73,7 +73,7 @@ export function PersonHeader({name, department, facts, chips, biography, portrai
                             ) : null}
                             {biography ? <Text className="text-default-600" style={textStyle("body")} numberOfLines={3}>{biography}</Text> : null}
                             {actions?.length ? (
-                                <FocusRow style={{flexDirection: "row", gap: 12, paddingTop: 4}}>
+                                <FocusRow trapRight style={{flexDirection: "row", gap: 12, paddingTop: 4}}>
                                     {actions.map((a, i) => (
                                         <Button key={a.key} size="lg" icon={a.icon} color={i === 0 ? "primary" : "default"} variant={i === 0 ? "solid" : "flat"}
                                                 hasTVPreferredFocus={i === 0} onPress={a.onPress}>{a.label}</Button>

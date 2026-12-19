@@ -10,7 +10,7 @@ import {Image, ScrollView, Text, View, type ViewStyle} from "react-native";
 import {type Href, useGlobalSearchParams, usePathname, useRouter} from "expo-router";
 import {LinearGradient} from "expo-linear-gradient";
 import {colors, radius, tv, tvFocus} from "@playarr/theme";
-import {Dialog, Focusable, Icon} from "@playarr/ui-native";
+import {Dialog, Focusable, focusFill, Icon} from "@playarr/ui-native";
 import {textStyle} from "../Page";
 import {FocusGuide, type GuideHandle} from "../tv";
 import {type NavData, useLiveNav, useSampleNav} from "./data";
@@ -21,6 +21,10 @@ import {useNav, useNavState} from "./NavProvider";
 import {leaveOr} from "./leaveGuard";
 
 /**
+ * Pills and round buttons fill light with dark text while focused
+ * (Focusable look="fill"); the current one keeps a faint tint otherwise.
+ * The avatar is a picture, so it keeps the ring.
+ *
  * Pills and round buttons are this tall. Their tints clip with
  * overflow-hidden: without it Android sometimes drew them square. The bar
  * (tv.nav.height) leaves room for their lift.
@@ -35,7 +39,6 @@ const AFTER_MODAL_MS = 120;
 
 const FILL = {position: "absolute", left: 0, right: 0, top: 0, bottom: 0} as const satisfies ViewStyle;
 const TINT_ACTIVE = `${colors.foreground}26`;
-const TINT_FOCUS = `${colors.foreground}1a`;
 
 const libraryHref = (key: string, title: string, view?: string): Href =>
     ({pathname: "/library/[key]", params: view ? {key, title, view} : {key, title}});
@@ -75,16 +78,16 @@ function Pill({itemKey, label, active, chevron, onPress}: {
 }) {
     const ref = useItemRef(itemKey);
     return (
-        <Focusable ref={ref} onPress={onPress} rounded={radius.full} accessibilityRole={chevron ? "button" : "link"}
+        <Focusable ref={ref} onPress={onPress} rounded={radius.full} look="fill" accessibilityRole={chevron ? "button" : "link"}
                    accessibilityLabel={label} accessibilityState={{selected: active}}>
             {({focused}) => (
                 <View className="flex-row items-center rounded-full overflow-hidden"
-                      style={{height: CONTROL, paddingHorizontal: 12, gap: 4, backgroundColor: active ? TINT_ACTIVE : focused ? TINT_FOCUS : "transparent"}}>
+                      style={{height: CONTROL, paddingHorizontal: 12, gap: 4, backgroundColor: active && !focused ? TINT_ACTIVE : "transparent"}}>
                     <Text className="font-semibold" numberOfLines={1}
-                          style={[textStyle("body"), {color: active || focused ? colors.foreground : colors.default[600]}]}>
+                          style={[textStyle("body"), {color: focused ? focusFill.ink : active ? colors.foreground : colors.default[600]}]}>
                         {label}
                     </Text>
-                    {chevron ? <Icon icon="mdi:chevron-down" size={18} color={active || focused ? colors.foreground : colors.default[600]}/> : null}
+                    {chevron ? <Icon icon="mdi:chevron-down" size={18} color={focused ? focusFill.ink : active ? colors.foreground : colors.default[600]}/> : null}
                 </View>
             )}
         </Focusable>
@@ -104,12 +107,12 @@ function IconButton({itemKey, icon, label, active, badge, onPress}: {
     return (
         // The badge is drawn after the button, so the focus ring passes under it rather than through its number
         <View>
-            <Focusable ref={ref} onPress={onPress} rounded={radius.full} accessibilityRole="button"
+            <Focusable ref={ref} onPress={onPress} rounded={radius.full} look="fill" accessibilityRole="button"
                        accessibilityLabel={badge ? `${label} (${badge} active)` : label} accessibilityState={{selected: active}}>
                 {({focused}) => (
                     <View className="items-center justify-center rounded-full overflow-hidden"
-                          style={{width: CONTROL, height: CONTROL, backgroundColor: focused ? TINT_FOCUS : "transparent"}}>
-                        <Icon icon={icon} size={22} color={active ? colors.primary.DEFAULT : focused ? colors.foreground : colors.default[700]}/>
+                          style={{width: CONTROL, height: CONTROL}}>
+                        <Icon icon={icon} size={22} color={focused ? focusFill.ink : active ? colors.primary.DEFAULT : colors.default[700]}/>
                     </View>
                 )}
             </Focusable>
@@ -131,20 +134,20 @@ function IconButton({itemKey, icon, label, active, badge, onPress}: {
 function ActivityButton({watching, active, onPress}: { watching: number; active: boolean; onPress: () => void }) {
     const ref = useItemRef("activity");
     return (
-        <Focusable ref={ref} onPress={onPress} rounded={radius.full} accessibilityRole="button"
+        <Focusable ref={ref} onPress={onPress} rounded={radius.full} look="fill" accessibilityRole="button"
                    accessibilityLabel={watching ? `Dashboard (${watching} watching)` : "Dashboard"} accessibilityState={{selected: active}}>
             {({focused}) => watching ? (
                 <View className="flex-row items-center rounded-full overflow-hidden"
-                      style={{height: CONTROL, paddingLeft: 10, paddingRight: 4, gap: 6, backgroundColor: focused ? TINT_FOCUS : "transparent"}}>
-                    <Text className="font-semibold" style={[textStyle("body"), {color: colors.primary.DEFAULT}]}>{watching}</Text>
+                      style={{height: CONTROL, paddingLeft: 10, paddingRight: 4, gap: 6}}>
+                    <Text className="font-semibold" style={[textStyle("body"), {color: focused ? focusFill.ink : colors.primary.DEFAULT}]}>{watching}</Text>
                     <View className="items-center justify-center rounded-full" style={{width: 28, height: 28, backgroundColor: colors.primary.DEFAULT}}>
                         <Icon icon="mdi:pulse" size={18} color={colors.primary.foreground}/>
                     </View>
                 </View>
             ) : (
                 <View className="items-center justify-center rounded-full overflow-hidden"
-                      style={{width: CONTROL, height: CONTROL, backgroundColor: focused ? TINT_FOCUS : "transparent"}}>
-                    <Icon icon="mdi:pulse" size={22} color={active ? colors.primary.DEFAULT : focused ? colors.foreground : colors.default[700]}/>
+                      style={{width: CONTROL, height: CONTROL}}>
+                    <Icon icon="mdi:pulse" size={22} color={focused ? focusFill.ink : active ? colors.primary.DEFAULT : colors.default[700]}/>
                 </View>
             )}
         </Focusable>

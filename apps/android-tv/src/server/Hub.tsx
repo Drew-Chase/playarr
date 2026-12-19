@@ -98,11 +98,11 @@ function Entry({section, selected, dirty, preferred, onFocus, onBlur, onPress, r
     ref: Ref<FocusableHandle>;
 }) {
     return (
-        <Focusable ref={ref} onFocus={onFocus} onBlur={onBlur} onPress={onPress} scale={1} rounded={radius.medium} hasTVPreferredFocus={preferred}
+        <Focusable ref={ref} onFocus={onFocus} onBlur={onBlur} onPress={onPress} scale={1} rounded={radius.medium} look="soft" hasTVPreferredFocus={preferred}
                    accessibilityRole="tab" accessibilityState={{selected}} accessibilityLabel={section.title}>
             {({focused}) => (
                 <View className="flex-row items-center gap-3 px-3 rounded-medium"
-                      style={{height: 44, backgroundColor: focused ? colors.content2 : selected ? colors.content1 : "transparent"}}>
+                      key={focused ? "focused" : "rest"} style={{height: 44, backgroundColor: focused ? "transparent" : selected ? colors.content1 : "transparent"}}>
                     <Icon icon={section.icon} size={20} color={selected ? colors.primary.DEFAULT : focused ? colors.foreground : colors.default[500]}/>
                     <Text className="flex-1" numberOfLines={1}
                           style={[textStyle("body"), {color: focused || selected ? colors.foreground : colors.default[600], fontWeight: selected ? "600" : "400"}]}>

@@ -7,9 +7,10 @@ import {useEffect, useState} from "react";
 import {useIsFocused} from "expo-router";
 import type {PlexMediaItem} from "@playarr/core";
 import {useMetadata} from "@playarr/core";
+import {useModalOpen} from "@playarr/ui-native";
 import {art, formatDuration, metaParts, progressOf, useOnWatchlist, type WatchlistTitle} from "@playarr/app-native";
 import {useTvNav} from "../ui";
-import {Hero, type HeroAction, type HeroSlide, type ScrolledPast, useRotation} from "./Hero";
+import {Hero, type HeroAction, type HeroSlide, type Rotation, type ScrolledPast, useRotation} from "./Hero";
 
 /** The show an episode or a season belongs to, or the item itself. */
 function ownerOf(item: PlexMediaItem): { key: string; title: string } {
@@ -33,13 +34,11 @@ function useLogo(item: PlexMediaItem) {
     return path ? art(path, 800, 400) : undefined;
 }
 
-function LiveHero({item, count, index, preferFocus, onFocusEnter, onFocusLeave}: {
+function LiveHero({item, rotation, preferFocus, onFocusEnter}: {
     item: PlexMediaItem;
-    count: number;
-    index: number;
+    rotation: Rotation;
     preferFocus: boolean;
     onFocusEnter: () => void;
-    onFocusLeave: () => void;
 }) {
     const nav = useTvNav();
     const owner = ownerOf(item);
@@ -78,14 +77,15 @@ function LiveHero({item, count, index, preferFocus, onFocusEnter, onFocusLeave}:
         primary,
         actions,
     };
-    return <Hero slide={slide} count={count} index={index} preferFocus={preferFocus} onFocusEnter={onFocusEnter} onFocusLeave={onFocusLeave}/>;
+    return <Hero slide={slide} rotation={rotation} preferFocus={preferFocus} onFocusEnter={onFocusEnter}/>;
 }
 
 /**
- * The featured titles taking turns. Which one shows, and whether focus is on
- * the hero, live here rather than in Home, so a turn re-renders the hero and
- * not every row under it. It waits while focus is on its buttons, while Home
- * is scrolled past it, and while another screen is in front.
+ * The featured titles taking turns. Which one shows lives here rather than
+ * in Home, so a turn re-renders the hero and not every row under it. It
+ * keeps turning while focus is on its buttons (the pills show the time
+ * left), and waits while Home is scrolled past it, a modal (the item menu,
+ * Customize Home) is open, or another screen such as the player is in front.
  */
 export function LiveHeroCarousel({featured, preferFocus, scrolled, onFocusEnter}: {
     featured: PlexMediaItem[];
@@ -95,18 +95,11 @@ export function LiveHeroCarousel({featured, preferFocus, scrolled, onFocusEnter}
     onFocusEnter: () => void;
 }) {
     const screenFocused = useIsFocused();
-    const [focused, setFocused] = useState(false);
+    const modalOpen = useModalOpen();
     const [past, setPast] = useState(false);
     useEffect(() => scrolled.subscribe(setPast), [scrolled]);
-    const index = useRotation(featured.length, focused || past || !screenFocused);
-    const item = featured[index];
+    const rotation = useRotation(featured.length, past || modalOpen || !screenFocused);
+    const item = featured[rotation.index];
     if (!item) return null;
-    return (
-        <LiveHero item={item} count={featured.length} index={index} preferFocus={preferFocus}
-                  onFocusEnter={() => {
-                      setFocused(true);
-                      onFocusEnter();
-                  }}
-                  onFocusLeave={() => setFocused(false)}/>
-    );
+    return <LiveHero item={item} rotation={rotation} preferFocus={preferFocus} onFocusEnter={onFocusEnter}/>;
 }

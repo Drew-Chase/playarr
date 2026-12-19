@@ -13,7 +13,7 @@ import {
     useLibraryCollections, useLibraryPlaylists, versionName, type WatchlistEntry,
 } from "@playarr/core";
 import {colors, radius, tv} from "@playarr/theme";
-import {Button, Focusable, Icon, PosterCard, toast} from "@playarr/ui-native";
+import {Button, Focusable, focusFill, Icon, PosterCard, toast} from "@playarr/ui-native";
 import {
     art, type Category, CATEGORY_MOST, CLEANUP_EMPTY, entryImage, entrySubtitle, formatBytes, formatDuration, LIBRARY_CATEGORIES, subtitleOf, useCan,
     useCleanup, useUser, useWatchlist,
@@ -240,13 +240,13 @@ export function CategoriesTab({library, onPick}: { library: PlexLibrary; onPick:
                                   ) : undefined}
                                   renderItem={({item: v}) => (
                                       <View style={{flex: 1 / VALUE_COLUMNS}}>
-                                          <Focusable rounded={radius.medium} accessibilityRole="button" accessibilityLabel={v.title}
+                                          <Focusable rounded={radius.medium} look="fill" accessibilityRole="button" accessibilityLabel={v.title}
                                                      onPress={() => onPick({field, value: v.value, title: v.title})}>
                                               {({focused}) => (
-                                                  <View className="flex-row items-center gap-2 px-4 rounded-medium"
-                                                        style={{height: 52, backgroundColor: focused ? colors.content3 : colors.content2}}>
-                                                      <Text className="flex-1" numberOfLines={1} style={[textStyle("body"), {color: colors.foreground}]}>{v.title}</Text>
-                                                      <Icon icon="mdi:chevron-right" size={20} color={colors.default[400]}/>
+                                                  <View key={focused ? "focused" : "rest"} className="flex-row items-center gap-2 px-4 rounded-medium"
+                                                        style={{height: 52, backgroundColor: focused ? "transparent" : colors.content2}}>
+                                                      <Text className="flex-1" numberOfLines={1} style={[textStyle("body"), {color: focused ? focusFill.ink : colors.foreground}]}>{v.title}</Text>
+                                                      <Icon icon="mdi:chevron-right" size={20} color={focused ? focusFill.ink : colors.default[400]}/>
                                                   </View>
                                               )}
                                           </Focusable>
@@ -296,7 +296,7 @@ export function FoldersTab({library, active}: { library: PlexLibrary; active: bo
     const crumbs = [{id: "", title: library.title}, ...trail];
     return (
         <View className="flex-1 gap-2">
-            <FocusRow style={{flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4, paddingHorizontal: tv.safe.horizontal}}>
+            <FocusRow trapRight style={{flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4, paddingHorizontal: tv.safe.horizontal}}>
                 {crumbs.map((c, i) => (
                     <View key={`${i}-${c.id}`} className="flex-row items-center gap-1">
                         {i ? <Icon icon="mdi:chevron-right" size={18} color={colors.default[400]}/> : null}
@@ -362,18 +362,18 @@ function CleanupRow({item, kind}: { item: PlexMediaItem; kind: CleanupKind }) {
         : [`${versions.length} versions`, formatBytes(size), versions.map(versionName).join(", ")].join(" · ");
     const title = episode ? `${item.grandparentTitle} · S${pad(item.parentIndex)}E${pad(item.index)} · ${item.title}` : `${item.title}${item.year ? ` (${item.year})` : ""}`;
     return (
-        <FocusRow style={{flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: tv.safe.horizontal - 4}}>
+        <FocusRow trapRight style={{flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: tv.safe.horizontal - 4}}>
             <View className="flex-1">
-                <Focusable rounded={radius.medium} accessibilityRole="link" accessibilityLabel={title}
+                <Focusable rounded={radius.medium} look="fill" accessibilityRole="link" accessibilityLabel={title}
                            onPress={() => nav.item(item)} {...target}>
                     {({focused}) => (
-                        <View className="flex-row items-center gap-3 px-2 py-2 rounded-medium" style={{backgroundColor: focused ? colors.content2 : "transparent"}}>
+                        <View className="flex-row items-center gap-3 px-2 py-2 rounded-medium">
                             <View className="rounded-small overflow-hidden bg-content2" style={episode ? {width: 96, aspectRatio: 16 / 9} : {width: 40, aspectRatio: 2 / 3}}>
                                 {item.thumb ? <Image source={art(item.thumb, 192, 192)} className="w-full h-full"/> : null}
                             </View>
                             <View className="flex-1">
-                                <Text className="text-foreground font-medium" style={textStyle("body")} numberOfLines={1}>{title}</Text>
-                                <Text className="text-default-500" style={textStyle("meta")} numberOfLines={1}>{detail}</Text>
+                                <Text className="text-foreground font-medium" style={[textStyle("body"), focused ? {color: focusFill.ink} : null]} numberOfLines={1}>{title}</Text>
+                                <Text className="text-default-500" style={[textStyle("meta"), focused ? {color: focusFill.muted} : null]} numberOfLines={1}>{detail}</Text>
                             </View>
                         </View>
                     )}
@@ -402,7 +402,7 @@ export function CleanupTab({library}: { library: PlexLibrary }) {
     if (!can("metadata.edit")) return null;
     return (
         <View className="flex-1 gap-2">
-            <FocusRow style={{flexDirection: "row", gap: 12, paddingHorizontal: tv.safe.horizontal}}>
+            <FocusRow trapRight style={{flexDirection: "row", gap: 12, paddingHorizontal: tv.safe.horizontal}}>
                 {(["unmatched", "duplicates"] as const).map(k => (
                     <Button key={k} pill variant={kind === k ? "solid" : "flat"} color={kind === k ? "primary" : "default"}
                             onPress={() => setKind(k)}>{label(k, k === "unmatched" ? "Unmatched" : "Duplicates")}</Button>

@@ -8,7 +8,7 @@
 import {type ComponentRef, type ReactNode, type Ref, useEffect, useImperativeHandle, useRef} from "react";
 import {findNodeHandle, Modal, Pressable, ScrollView, type ScrollViewInstance, Text, View} from "react-native";
 import {colors, radius, tv} from "@playarr/theme";
-import {Button, FocusLayer, Focusable, type FocusableHandle, Icon, isModalOpen, Keyboard, useSidePanelScroll} from "@playarr/ui-native";
+import {Button, FocusLayer, Focusable, type FocusableHandle, focusFill, Icon, isModalOpen, Keyboard, useSidePanelScroll} from "@playarr/ui-native";
 import {textStyle} from "../Page";
 import {FocusRow, focusNode} from "../tv";
 import {SideScroll} from "../ui/SideScroll";
@@ -38,17 +38,17 @@ export function Row({icon, iconColor, title, detail, right, selected, danger, di
     const scrollTo = useSidePanelScroll();
     return (
         // Not lifted: a row across a panel would grow past the panel's sides at the usual scale
-        <Focusable ref={ref} onPress={onPress} onLongPress={onLongPress} onFocus={onFocus} onBlur={onBlur} disabled={disabled} rounded={radius.medium} scale={1}
+        <Focusable ref={ref} onPress={onPress} onLongPress={onLongPress} onFocus={onFocus} onBlur={onBlur} disabled={disabled} rounded={radius.medium} scale={1} look="fill"
                    hasTVPreferredFocus={hasTVPreferredFocus} accessibilityRole="button"
                    onLayout={hasTVPreferredFocus && scrollTo ? e => scrollTo(e.nativeEvent.layout.y) : undefined} accessibilityLabel={title}
                    accessibilityState={{selected, disabled}} style={{opacity: disabled ? 0.4 : 1}}>
             {({focused}) => (
                 <View className="flex-row items-center gap-3 px-3 rounded-medium"
-                      style={{minHeight: height ?? 48, height, paddingVertical: height ? 0 : 8, backgroundColor: focused ? colors.content2 : "transparent"}}>
-                    {icon ? <Icon icon={icon} size={22} color={iconColor ?? (danger ? colors.danger.DEFAULT : selected ? colors.primary.DEFAULT : colors.default[500])}/> : null}
+                      style={{minHeight: height ?? 48, height, paddingVertical: height ? 0 : 8}}>
+                    {icon ? <Icon icon={icon} size={22} color={danger ? colors.danger.DEFAULT : focused ? focusFill.ink : iconColor ?? (selected ? colors.primary.DEFAULT : colors.default[500])}/> : null}
                     <View className="flex-1">
-                        <Text style={[textStyle("body"), {color: ink, fontWeight: selected ? "600" : "400"}]} numberOfLines={1}>{title}</Text>
-                        {detail ? <Text className="text-default-500" style={textStyle("meta")} numberOfLines={2}>{detail}</Text> : null}
+                        <Text style={[textStyle("body"), {color: focused && !danger ? focusFill.ink : ink, fontWeight: selected ? "600" : "400"}]} numberOfLines={1}>{title}</Text>
+                        {detail ? <Text className="text-default-500" style={[textStyle("meta"), focused ? {color: focusFill.muted} : null]} numberOfLines={2}>{detail}</Text> : null}
                     </View>
                     {right}
                 </View>
@@ -279,7 +279,7 @@ export function LibraryTabs({tabs, selected, onChange, ref}: {
             {tabs.map(t => {
                 const on = t.key === selected;
                 return (
-                    <Focusable key={t.key} ref={node => void nodes.set(t.key, node)} rounded={radius.medium}
+                    <Focusable key={t.key} ref={node => void nodes.set(t.key, node)} rounded={radius.medium} look="soft"
                                accessibilityRole="tab" accessibilityState={{selected: on}} accessibilityLabel={t.title}
                                onFocus={() => {
                                    const along = inside.current > 0 || Date.now() - blurAt.current < ALONG_TABS_MS;
@@ -295,7 +295,7 @@ export function LibraryTabs({tabs, selected, onChange, ref}: {
                                onPress={() => onChange(t.key)}>
                         {({focused}) => (
                             <View className="px-3 pt-1.5 pb-1 items-center gap-1">
-                                <Text className="font-semibold" style={[textStyle("h2"), {color: on || focused ? colors.foreground : colors.default[500]}]}>
+                                <Text className="font-semibold" style={[textStyle("h2"), {color: focused || on ? colors.foreground : colors.default[500]}]}>
                                     {t.title}
                                 </Text>
                                 <View style={{height: 3, alignSelf: "stretch", borderRadius: 2, backgroundColor: on ? colors.primary.DEFAULT : "transparent"}}/>

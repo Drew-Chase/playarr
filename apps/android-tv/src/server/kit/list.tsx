@@ -5,7 +5,7 @@
 import {type ReactNode, type Ref, useEffect, useRef} from "react";
 import {Text, View} from "react-native";
 import {colors, radius} from "@playarr/theme";
-import {Focusable, type FocusableHandle, Icon, SidePanel} from "@playarr/ui-native";
+import {Focusable, type FocusableHandle, focusFill, Icon, SidePanel, useOnFill} from "@playarr/ui-native";
 import {textStyle} from "../../Page";
 
 export type Tone = "default" | "primary" | "success" | "warning" | "danger";
@@ -19,8 +19,14 @@ const TONE: Record<Tone, string> = {
 };
 
 /** A small coloured label, such as "Downloading" or "This TV". */
-export function StatusChip({label, tone = "default"}: { label: string; tone?: Tone }) {
-    const color = TONE[tone];
+export function StatusChip({label, tone = "default", onFill}: {
+    label: string;
+    tone?: Tone;
+    /** Drawn on a focused row's light fill: dark text, so the tone's light colors stay readable. Found by itself inside a Focusable look="fill" (a settings Row's `right`). */
+    onFill?: boolean;
+}) {
+    const insideFill = useOnFill();
+    const color = (onFill ?? insideFill) ? focusFill.ink : TONE[tone];
     return (
         <View className="rounded-full px-2.5 py-0.5" style={{backgroundColor: `${color}26`}}>
             <Text style={[textStyle("meta"), {color, fontWeight: "600"}]} numberOfLines={1}>{label}</Text>
@@ -51,20 +57,20 @@ export function ListRow({title, subtitle, meta, icon, iconColor, status, progres
 }) {
     const facts = (meta ?? []).filter((m): m is string => !!m);
     return (
-        <Focusable ref={ref} onPress={onPress} onLongPress={onLongPress} onFocus={onFocus} scale={1} rounded={radius.medium}
+        <Focusable ref={ref} onPress={onPress} onLongPress={onLongPress} onFocus={onFocus} scale={1} rounded={radius.medium} look="fill"
                    accessibilityRole="button" accessibilityLabel={[title, status?.label].filter(Boolean).join(", ")}>
             {({focused}) => (
-                <View className="px-3 rounded-medium gap-1.5" style={{paddingVertical: 10, backgroundColor: focused ? colors.content2 : "transparent"}}>
+                <View className="px-3 rounded-medium gap-1.5" style={{paddingVertical: 10}}>
                     <View className="flex-row items-center gap-3">
-                        {icon ? <Icon icon={icon} size={24} color={iconColor ?? (focused ? colors.foreground : colors.default[500])}/> : null}
+                        {icon ? <Icon icon={icon} size={24} color={focused ? focusFill.ink : iconColor ?? colors.default[500]}/> : null}
                         <View className="flex-1 gap-0.5">
-                            <Text style={[textStyle("body"), {color: focused ? colors.foreground : colors.default[800]}]} numberOfLines={1}>{title}</Text>
-                            {subtitle ? <Text className="text-default-500" style={textStyle("meta")} numberOfLines={1}>{subtitle}</Text> : null}
-                            {facts.length ? <Text className="text-default-500" style={textStyle("meta")} numberOfLines={1}>{facts.join("  ·  ")}</Text> : null}
+                            <Text style={[textStyle("body"), {color: focused ? focusFill.ink : colors.default[800]}]} numberOfLines={1}>{title}</Text>
+                            {subtitle ? <Text className="text-default-500" style={[textStyle("meta"), focused ? {color: focusFill.muted} : null]} numberOfLines={1}>{subtitle}</Text> : null}
+                            {facts.length ? <Text className="text-default-500" style={[textStyle("meta"), focused ? {color: focusFill.muted} : null]} numberOfLines={1}>{facts.join("  ·  ")}</Text> : null}
                         </View>
-                        {status ? <StatusChip label={status.label} tone={status.tone}/> : null}
+                        {status ? <StatusChip label={status.label} tone={status.tone} onFill={focused}/> : null}
                         {right}
-                        {chevron ?? !!onPress ? <Icon icon="mdi:chevron-right" size={22} color={focused ? colors.foreground : colors.default[400]}/> : null}
+                        {chevron ?? !!onPress ? <Icon icon="mdi:chevron-right" size={22} color={focused ? focusFill.ink : colors.default[400]}/> : null}
                     </View>
                     {progress !== undefined ? (
                         <View className="h-1 rounded-full bg-default-200 overflow-hidden">
@@ -112,15 +118,15 @@ function ActionRow({action, first, openedAt}: { action: PanelAction; first: bool
         <Focusable onPress={() => {
             if (Date.now() - openedAt.current < SETTLE_MS) return;
             action.onPress();
-        }} disabled={action.disabled} scale={1} rounded={radius.medium} hasTVPreferredFocus={first}
+        }} disabled={action.disabled} scale={1} rounded={radius.medium} look="fill" hasTVPreferredFocus={first}
                    accessibilityRole="button" accessibilityLabel={action.label} style={{opacity: action.disabled ? 0.45 : 1}}>
             {({focused}) => (
-                <View className="flex-row items-center gap-3 px-3 rounded-medium"
-                      style={{minHeight: 48, paddingVertical: 8, backgroundColor: focused ? colors.content2 : colors.content1}}>
-                    {action.icon ? <Icon icon={action.icon} size={22} color={action.danger ? ink : colors.default[500]}/> : null}
+                <View key={focused ? "focused" : "rest"} className="flex-row items-center gap-3 px-3 rounded-medium"
+                      style={{minHeight: 48, paddingVertical: 8, backgroundColor: focused ? "transparent" : colors.content1}}>
+                    {action.icon ? <Icon icon={action.icon} size={22} color={action.danger ? ink : focused ? focusFill.ink : colors.default[500]}/> : null}
                     <View className="flex-1">
-                        <Text style={[textStyle("body"), {color: ink}]}>{action.label}</Text>
-                        {action.detail ? <Text className="text-default-500" style={textStyle("meta")}>{action.detail}</Text> : null}
+                        <Text style={[textStyle("body"), {color: focused && !action.danger ? focusFill.ink : ink}]}>{action.label}</Text>
+                        {action.detail ? <Text className="text-default-500" style={[textStyle("meta"), focused ? {color: focusFill.muted} : null]}>{action.detail}</Text> : null}
                     </View>
                 </View>
             )}

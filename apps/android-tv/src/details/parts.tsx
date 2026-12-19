@@ -1,19 +1,20 @@
 // The pieces a details page (Plex, TMDB, a season) is made of below its
-// header: the season chips over a row of 16:9 episode cards, cast and crew
+// header: grids of season posters and of 16:9 episode cards (CardGrid),
+// season chips over a row of episodes (a TMDB show), cast and crew
 // shelves, extras, fact cards for the Details tab, and reviews. Everything
 // here is a focus stop, so the page (which scrolls to what is focused) can
 // show all of it with the D-pad.
 import {type ReactNode, useState} from "react";
-import {Text, View} from "react-native";
+import {Text, useWindowDimensions, View} from "react-native";
 import {useRouter} from "expo-router";
 import type {OnlineExtra, PlexExtra, PlexMediaItem, PlexReview, PlexRole, PlexTag, TmdbCastMember, TmdbCrewMember, TmdbEpisode} from "@playarr/core";
 import {colors, radius, tv, tvFocus} from "@playarr/theme";
-import {Button, Dialog, Focusable, LandscapeCard} from "@playarr/ui-native";
-import {art, formatDuration, localDate, progressOf, tmdbArt} from "@playarr/app-native";
+import {Button, Dialog, Focusable, LandscapeCard, PosterCard, Skeleton} from "@playarr/ui-native";
+import {art, formatDuration, isWatched, localDate, progressOf, tmdbArt, useEpisodesLayout} from "@playarr/app-native";
 import {textStyle} from "../Page";
 import {FocusGuide, FocusRow} from "../tv";
 import {useMenuTarget} from "../menu";
-import {CastCard, Shelf, SideScroll, useTvNav} from "../ui";
+import {cardWidth, CastCard, Shelf, SideScroll, useTvNav} from "../ui";
 import {openTrailer, playExtra} from "../trailer/open";
 
 /** A day as "Mar 4, 2024". */
@@ -23,24 +24,154 @@ export const longDate = (d: Date | null | undefined) =>
 /** Plex's "YYYY-MM-DD" as "Mar 4, 2024". */
 export const plexDate = (date: string | undefined) => longDate(localDate(date));
 
-/** A Plex episode on a show's or an episode's page: its still, "4. Title", length and air date. Opens its page. */
-export function EpisodeTile({episode, onPress}: { episode: PlexMediaItem; onPress?: () => void }) {
+/** "3 episodes", "1 episode". */
+export const episodeCount = (n: number) => `${n} episode${n === 1 ? "" : "s"}`;
+
+/** Columns in a grid of season posters and of episode cards, inside the safe edges: few enough to read from the couch. */
+export const SEASON_COLUMNS = 5;
+export const EPISODE_COLUMNS = 3;
+
+/**
+ * Cards in rows inside the safe edges, `columns` across, for a list short
+ * enough to draw whole (a show's seasons, a season's episodes) inside a
+ * scrolling Page, which scrolls to the focused card. Coming into the grid
+ * lands on `initialKey`'s card the first time (the season or episode Play
+ * is on), then on the card last focused there. The last row's empty places
+ * lead back to its last card, so Right from it stays put rather than
+ * Android jumping up to the row above; Left from the first column and Right
+ * from a row's end are held in the grid (trapFocusLeft/Right), so they go
+ * nowhere rather than to whatever Android finds further left or right on
+ * the page (a tab, a button lower down).
+ */
+export function CardGrid<T>({title, items, keyOf, renderItem, columns, aspect, loading, empty, initialKey}: {
+    title?: string;
+    items: T[] | undefined;
+    keyOf: (item: T) => string;
+    /** A card at `width` (give it to the card's `width`). */
+    renderItem: (item: T, width: number) => ReactNode;
+    columns: number;
+    /** A card's picture, height over width, for the loading placeholders. */
+    aspect: number;
+    loading?: boolean;
+    /** Said when there are none; without it an empty grid is left out. */
+    empty?: string;
+    /** The card focus first goes to when it comes into the grid. */
+    initialKey?: string;
+}) {
+    const {width: screen} = useWindowDimensions();
+    const width = cardWidth(screen - 2 * tv.safe.horizontal, columns);
+    // State setters as refs: stable, so a draw doesn't detach and attach them again
+    const [last, setLast] = useState<object | null>(null);
+    const [initial, setInitial] = useState<object | null>(null);
+    const [entered, setEntered] = useState(false);
+    const heading = title ? <SubHeading>{title}</SubHeading> : null;
+    if (loading && !items?.length) {
+        return (
+            <View style={{gap: tv.gap.title}}>
+                {heading}
+                <View className="flex-row" style={{gap: tv.gap.card, paddingHorizontal: tv.safe.horizontal, paddingVertical: tv.rowPadding}}>
+                    {Array.from({length: columns}, (_, i) => <Skeleton key={i} width={width - 6} height={Math.round((width - 6) * aspect)} rounded={radius.large}/>)}
+                </View>
+            </View>
+        );
+    }
+    if (!items?.length) return empty ? <View style={{gap: tv.gap.title}}>{heading}<Nothing text={empty}/></View> : null;
+    const rows: T[][] = [];
+    for (let i = 0; i < items.length; i += columns) rows.push(items.slice(i, i + columns));
+    const lastKey = keyOf(items[items.length - 1]);
+    const gap = columns - rows[rows.length - 1].length;
+    return (
+        <View style={{gap: tv.gap.title}}>
+            {heading}
+            {/* One focus guide per row, never one around the whole grid: when focus
+                enters a guide taller than the screen, Android first scrolls the
+                guide's top to the screen's top, and the page then scrolls back to
+                the focused card, so moving Down into the grid panned far down and
+                back up. A row is short, so its guide never does that. Each row
+                keeps Left and Right inside it, and the first takes focus to the
+                card to come back to (initialKey) until the grid has been entered */}
+            <View onFocusCapture={() => entered || setEntered(true)} style={{paddingHorizontal: tv.safe.horizontal, paddingVertical: 8, gap: 12}}>
+                {rows.map((row, r) => (
+                    <FocusGuide key={keyOf(row[0])} trapFocusLeft trapFocusRight destinations={r === 0 && !entered && initial ? [initial] : []}
+                                style={{flexDirection: "row", gap: tv.gap.card}}>
+                        {row.map(item => {
+                            const key = keyOf(item);
+                            let card = renderItem(item, width);
+                            if (key === initialKey) card = <View collapsable={false} ref={setInitial}>{card}</View>;
+                            if (key === lastKey) card = <View collapsable={false} ref={setLast}>{card}</View>;
+                            return <View key={key} style={{width}}>{card}</View>;
+                        })}
+                        {r === rows.length - 1 && gap ? <FocusGuide style={{flex: 1, alignSelf: "stretch"}} destinations={last ? [last] : []}/> : null}
+                    </FocusGuide>
+                ))}
+            </View>
+        </View>
+    );
+}
+
+/**
+ * A season's episodes as this TV shows them (This TV › Appearance): a grid
+ * of cards (the default), or one row that scrolls sideways. A card gets its width.
+ */
+export function EpisodesView<T>({title, items, keyOf, renderItem, loading, empty, initialKey, onSeeAll}: {
+    title: string;
+    items: T[] | undefined;
+    keyOf: (item: T) => string;
+    renderItem: (item: T, width: number) => ReactNode;
+    loading?: boolean;
+    empty?: string;
+    /** The card focus first goes to in the grid (the next episode). */
+    initialKey?: string;
+    /** A See all at the row's end (the season's page), in the row layout. */
+    onSeeAll?: () => void;
+}) {
+    const [layout] = useEpisodesLayout();
+    if (layout === "row") {
+        return <Shelf title={title} kind="landscape" items={items} keyOf={keyOf} loading={loading} empty={empty} onSeeAll={onSeeAll}
+                      renderItem={item => renderItem(item, tv.card.landscape)}/>;
+    }
+    return <CardGrid title={title} items={items} keyOf={keyOf} columns={EPISODE_COLUMNS} aspect={9 / 16} loading={loading} empty={empty}
+                     initialKey={initialKey} renderItem={renderItem}/>;
+}
+
+/** A Plex season as a poster: its artwork, "Season 2", how many episodes, and how far you are. OK opens its page. */
+export function SeasonPoster({season, width, fallback}: {
+    season: PlexMediaItem;
+    width: number;
+    /** The show's poster, for a season without its own. */
+    fallback?: string;
+}) {
+    const nav = useTvNav();
+    const menu = useMenuTarget({kind: "plex", item: season});
+    const total = season.leafCount ?? 0;
+    const seen = Math.min(total, (season as PlexMediaItem & { viewedLeafCount?: number }).viewedLeafCount ?? 0);
+    const watched = isWatched(season);
+    return (
+        <PosterCard width={width} title={season.title} subtitle={total ? episodeCount(total) : undefined}
+                    detail={watched ? "Watched" : seen ? `${total - seen} unwatched` : undefined}
+                    image={art(season.thumb || fallback)} progress={!watched && seen && total ? seen / total : undefined} watched={watched}
+                    onPress={() => nav.item({ratingKey: season.ratingKey, type: "season", title: season.title})} {...menu}/>
+    );
+}
+
+/** A Plex episode in a grid or row: its still, "E4 · Title", length and air date, progress. Opens its page. */
+export function EpisodeTile({episode, width = tv.card.landscape, onPress}: { episode: PlexMediaItem; width?: number; onPress?: () => void }) {
     const nav = useTvNav();
     const menu = useMenuTarget({kind: "plex", item: episode});
     return (
-        <LandscapeCard width={tv.card.landscape} title={`${episode.index ?? ""}. ${episode.title}`}
+        <LandscapeCard width={width} title={episode.index !== undefined ? `E${episode.index} · ${episode.title}` : episode.title}
                        subtitle={[formatDuration(episode.duration), plexDate(episode.originallyAvailableAt)].filter(Boolean).join("  ·  ") || undefined}
                        image={art(episode.thumb, 528, 297)} progress={progressOf(episode)} watched={!!episode.viewCount && !episode.viewOffset}
                        onPress={onPress ?? (() => nav.item(episode))} {...menu}/>
     );
 }
 
-/** A TMDB episode (a title not in Plex): its still and air date, dimmed until it airs. OK shows its summary. */
-export function TmdbEpisodeTile({episode, onPress}: { episode: TmdbEpisode; onPress: () => void }) {
+/** A TMDB episode (a title or season not in Plex): its still and air date, dimmed until it airs. OK shows its summary. */
+export function TmdbEpisodeTile({episode, width = tv.card.landscape, onPress}: { episode: TmdbEpisode; width?: number; onPress: () => void }) {
     const aired = localDate(episode.air_date);
     const coming = !aired || aired > new Date();
     return (
-        <LandscapeCard width={tv.card.landscape} title={`${episode.episode_number}. ${episode.name}`}
+        <LandscapeCard width={width} title={`E${episode.episode_number} · ${episode.name}`}
                        subtitle={[longDate(aired), episode.runtime ? `${episode.runtime} min` : undefined].filter(Boolean).join("  ·  ") || undefined}
                        detail={coming ? "Coming soon" : undefined}
                        image={tmdbArt(episode.still_path, "w780")} onPress={onPress}/>
@@ -77,7 +208,7 @@ export function SeasonChips({options, selected, onSelect}: { options: ChipOption
             <SideScroll contentStyle={{gap: 10, paddingHorizontal: tv.safe.horizontal, paddingVertical: 10}}>
                 {options.map(o => (
                     <View key={o.key} collapsable={false} ref={o.key === selected ? setCurrent : undefined}>
-                        <Button pill size="md" variant={o.key === selected ? "solid" : o.missing ? "light" : "flat"} color={o.key === selected ? "primary" : "default"}
+                        <Button pill size="lg" variant={o.key === selected ? "solid" : o.missing ? "light" : "flat"} color={o.key === selected ? "primary" : "default"}
                                 icon={o.missing ? "mdi:cloud-download-outline" : undefined}
                                 accessibilityLabel={o.missing ? `${o.label}, not in Plex` : undefined}
                                 onPress={() => o.key !== selected && onSelect(o.key)}>{o.label}</Button>

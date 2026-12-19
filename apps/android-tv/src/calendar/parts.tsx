@@ -34,11 +34,11 @@ export function ViewSwitch({view, onChange}: { view: CalendarViewKind; onChange:
             {CALENDAR_VIEWS.map(v => {
                 const on = v.key === view;
                 return (
-                    <Focusable key={v.key} rounded={RING_RADIUS} onPress={() => onChange(v.key)} scale={1.04}
+                    <Focusable key={v.key} rounded={RING_RADIUS} look="soft" onPress={() => onChange(v.key)} scale={1.04}
                                accessibilityRole="tab" accessibilityState={{selected: on}} accessibilityLabel={`${v.label} view`}>
                         {({focused}) => (
-                            <View key={on ? "on" : "off"} className="items-center justify-center px-4"
-                                  style={{height: PILL, borderRadius: PILL_RADIUS, backgroundColor: on ? colors.primary.DEFAULT : focused ? colors.content3 : colors.content2}}>
+                            <View key={focused ? "focused" : on ? "on" : "off"} className="items-center justify-center px-4"
+                                  style={{height: PILL, borderRadius: PILL_RADIUS, backgroundColor: on ? colors.primary.DEFAULT : focused ? "transparent" : colors.content2}}>
                                 <Text className="font-semibold"
                                       style={[textStyle("body"), {color: on ? colors.primary.foreground : focused ? colors.foreground : colors.default[600]}]}>
                                     {v.label}

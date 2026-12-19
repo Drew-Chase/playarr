@@ -12,7 +12,7 @@ import {type ReactNode, useState} from "react";
 import {ActivityIndicator, Image, Text, useWindowDimensions, View} from "react-native";
 import {LinearGradient} from "expo-linear-gradient";
 import {colors, radius, tv} from "@playarr/theme";
-import {Button, Chip, Focusable, Icon, type ImageInput, Skeleton} from "@playarr/ui-native";
+import {Button, Chip, Focusable, focusFill, Icon, type ImageInput, Skeleton} from "@playarr/ui-native";
 import {textStyle} from "../Page";
 import {FocusRow} from "../tv";
 import {SideScroll} from "./SideScroll";
@@ -43,17 +43,18 @@ const HEIGHT = 0.66;
 /** A round button's size (dp): as tall as the wide ones. */
 const ROUND = 48;
 
-/** A round icon button: flat grey, or tinted green when on. Its name shows under the row (accessibilityLabel for TalkBack). */
+/** A round icon button: flat grey, or tinted green when on; filled light with a dark icon while focused. Its name shows under the row (accessibilityLabel for TalkBack). */
 function RoundButton({action, hasTVPreferredFocus}: { action: HeaderAction; hasTVPreferredFocus?: boolean }) {
     const ink = action.active ? colors.primary.DEFAULT : colors.foreground;
     return (
-        <Focusable onPress={action.onPress} disabled={action.isDisabled || action.isLoading} rounded={radius.full} fill={false}
+        <Focusable onPress={action.onPress} disabled={action.isDisabled || action.isLoading} rounded={radius.full} fill={false} look="fill"
                    accessibilityRole="button" accessibilityLabel={action.label} hasTVPreferredFocus={hasTVPreferredFocus}
                    accessibilityState={{disabled: action.isDisabled, busy: action.isLoading}} style={{opacity: action.isDisabled ? 0.3 : 1}}>
-            {({pressed}) => (
-                <View className={`items-center justify-center rounded-full ${action.active ? "bg-primary/20" : "bg-default-100"}`}
+            {({pressed, focused}) => (
+                <View key={focused ? "focused" : "rest"} className={`items-center justify-center rounded-full ${focused ? "bg-transparent" : action.active ? "bg-primary/20" : "bg-default-100"}`}
                       style={{width: ROUND, height: ROUND, opacity: pressed ? 0.8 : 1}}>
-                    {action.isLoading ? <ActivityIndicator size="small" color={ink}/> : <Icon icon={action.icon} size={22} color={ink}/>}
+                    {action.isLoading ? <ActivityIndicator size="small" color={focused ? focusFill.ink : ink}/>
+                        : <Icon icon={action.icon} size={22} color={focused ? focusFill.ink : ink}/>}
                 </View>
             )}
         </Focusable>
@@ -146,7 +147,7 @@ export function DetailsHeader({
                     // Edge to edge, so the row can scroll; its padding lines it up with the text
                     <View className="gap-1" style={{marginHorizontal: -tv.safe.horizontal}} onFocusCapture={() => opened || setOpened(true)}>
                         <FocusRow onFocusLeave={() => setFocusedIcon(null)}>
-                            <SideScroll contentStyle={{alignItems: "center", gap: 12, paddingHorizontal: tv.safe.horizontal, paddingVertical: 6}}>
+                            <SideScroll trapLeft contentStyle={{alignItems: "center", gap: 12, paddingHorizontal: tv.safe.horizontal, paddingVertical: 6}}>
                                 {actions?.map((a, i) => (
                                     <View key={a.key} onFocusCapture={() => setFocusedIcon(null)}>
                                         <Button size="lg" color={i === 0 ? "primary" : "default"} variant={i === 0 ? "solid" : "flat"}

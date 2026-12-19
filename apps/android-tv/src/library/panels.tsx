@@ -6,9 +6,14 @@
 import {useState} from "react";
 import {type LibraryView, type SavedView, type SmartItemType, usePreferences, useSavePreference} from "@playarr/core";
 import {colors} from "@playarr/theme";
-import {Dialog, Icon, SidePanel, toast} from "@playarr/ui-native";
+import {Dialog, focusFill, Icon, SidePanel, toast, useOnFill} from "@playarr/ui-native";
 import {type LibrarySort, sortValue, WATCH_FILTERS} from "@playarr/app-native";
 import {Check, Choice, Group, Row, TypeDialog} from "./ui";
+
+/** The open view's check: green, or dark on its focused row's light fill. */
+function CheckMark() {
+    return <Icon icon="mdi:check" color={useOnFill() ? focusFill.ink : colors.primary.DEFAULT}/>;
+}
 
 /** Sort by a field, and which way. Choosing a field closes the panel; the direction stays open to flip back. */
 export function SortPanel({sorts, sort, onChange, onShuffle, onClose}: {
@@ -148,7 +153,7 @@ export function ViewsPanel({sectionId, query, filtered, canPlaylist, canCollecti
             {mine.map(v => (
                 <Row key={v.id} icon={v.pinned ? "mdi:pin" : "mdi:bookmark-outline"} title={v.name} selected={v.id === current?.id}
                      hasTVPreferredFocus={current ? v.id === current.id : v.id === first}
-                     right={v.id === current?.id ? <Icon icon="mdi:check" color={colors.primary.DEFAULT}/> : null}
+                     right={v.id === current?.id ? <CheckMark/> : null}
                      onPress={() => {
                          onOpen(v.query);
                          onClose();

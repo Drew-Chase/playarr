@@ -87,7 +87,7 @@ export function LiveSearch() {
                                 <Text className="text-foreground font-bold" style={[textStyle("h2"), {paddingHorizontal: tv.safe.horizontal}]}>
                                     Recent searches
                                 </Text>
-                                <FocusRow style={{flexDirection: "row", flexWrap: "wrap", gap: 10, paddingHorizontal: tv.safe.horizontal, paddingVertical: 8}}>
+                                <FocusRow trapRight style={{flexDirection: "row", flexWrap: "wrap", gap: 10, paddingHorizontal: tv.safe.horizontal, paddingVertical: 8}}>
                                     {recent.map(r => (
                                         <Button key={r} variant="flat" icon="mdi:history" onPress={() => {
                                             // This row goes away once the search runs: focus waits on the keyboard

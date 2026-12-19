@@ -5,18 +5,22 @@
 import type {PlexMediaItem, PlexPlaylist, TmdbItem, WatchlistEntry} from "@playarr/core";
 import {tv} from "@playarr/theme";
 import {PosterCard} from "@playarr/ui-native";
-import {art, entryImage, entrySubtitle, tmdbArt} from "@playarr/app-native";
+import {art, type ContinueWatchingArt, entryImage, entrySubtitle, tmdbArt} from "@playarr/app-native";
 import {entryTarget, useMenuTarget} from "../menu";
-import {PlexLandscape, PlexPoster, useTvNav} from "../ui";
+import {PlexContinueCard, PlexPoster, useTvNav} from "../ui";
 import {useMarkCard} from "./Rows";
 
 export function HomePoster({item}: { item: PlexMediaItem }) {
     return <PlexPoster item={item} onFocus={useMarkCard()}/>;
 }
 
-/** Continue Watching: an episode's still or a movie's backdrop; its menu can take it off the row. */
-export function HomeLandscape({item}: { item: PlexMediaItem }) {
-    return <PlexLandscape item={item} onFocus={useMarkCard()} menu={{inContinueWatching: true}}/>;
+/**
+ * Continue Watching: the show's poster for an episode (a movie's poster), or
+ * the episode's still (a movie's backdrop) when This TV › Appearance says so;
+ * its menu can take it off the row.
+ */
+export function HomeContinue({item, look}: { item: PlexMediaItem; look: ContinueWatchingArt }) {
+    return <PlexContinueCard item={item} look={look} onFocus={useMarkCard()} menu={{inContinueWatching: true}}/>;
 }
 
 /** A Discover title: its Plex page when Plex has it, else its TMDB page (with Request). */

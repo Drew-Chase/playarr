@@ -7,7 +7,7 @@
 import {type ReactNode, type Ref, useCallback, useEffect, useState} from "react";
 import {ActivityIndicator, Image, Text, View} from "react-native";
 import {colors, radius} from "@playarr/theme";
-import {Button, Dialog, Focusable, type FocusableHandle, Icon} from "@playarr/ui-native";
+import {Button, Dialog, Focusable, type FocusableHandle, focusFill, Icon} from "@playarr/ui-native";
 import type {ArrService} from "@playarr/core";
 import {useArrSources, useCan} from "@playarr/app-native";
 import {textStyle} from "../../Page";
@@ -64,33 +64,33 @@ export function Line({title, subtitle, meta, chips, check, thumb, icon, iconColo
     const shownChips = (chips ?? []).filter((c): c is { label: string; tone?: Tone } => !!c);
     const ticked = check === true;
     return (
-        <Focusable ref={ref} onPress={onPress} onFocus={onFocus} scale={1} rounded={radius.medium} hasTVPreferredFocus={hasTVPreferredFocus}
+        <Focusable ref={ref} onPress={onPress} onFocus={onFocus} scale={1} rounded={radius.medium} look="fill" hasTVPreferredFocus={hasTVPreferredFocus}
                    accessibilityRole={check === undefined ? "button" : "checkbox"} accessibilityState={check === undefined ? undefined : {checked: ticked}}
                    accessibilityLabel={[title, subtitle, ...shownChips.map(c => c.label)].filter(Boolean).join(", ")}>
             {({focused}) => (
-                <View className="px-3 rounded-medium gap-1.5"
+                <View key={focused ? "focused" : "rest"} className="px-3 rounded-medium gap-1.5"
                       style={{paddingVertical: 8, opacity: dim && !focused ? 0.6 : 1,
-                          backgroundColor: focused ? colors.content2 : ticked ? `${colors.primary.DEFAULT}14` : "transparent"}}>
+                          backgroundColor: focused ? "transparent" : ticked ? `${colors.primary.DEFAULT}14` : "transparent"}}>
                     <View className="flex-row items-center gap-3">
                         {check !== undefined ? (
                             <Icon icon={ticked ? "mdi:checkbox-marked" : "mdi:checkbox-blank-outline"} size={24}
-                                  color={ticked ? colors.primary.DEFAULT : focused ? colors.foreground : colors.default[400]}/>
+                                  color={focused ? focusFill.ink : ticked ? colors.primary.DEFAULT : colors.default[400]}/>
                         ) : null}
                         {thumb ? <Thumb uri={thumb.uri} round={thumb.round} icon={thumb.icon} width={thumb.round ? 40 : 36}/> : null}
-                        {icon ? <Icon icon={icon} size={24} color={iconColor ?? (focused ? colors.foreground : colors.default[500])}/> : null}
+                        {icon ? <Icon icon={icon} size={24} color={focused ? focusFill.ink : iconColor ?? colors.default[500]}/> : null}
                         <View className="flex-1 gap-0.5">
-                            <Text style={[textStyle("body"), {color: focused ? colors.foreground : colors.default[800]}]} numberOfLines={1}>{title}</Text>
-                            {subtitle ? <Text className="text-default-500" style={textStyle("meta")} numberOfLines={1}>{subtitle}</Text> : null}
-                            {facts.length ? <Text className="text-default-500" style={textStyle("meta")} numberOfLines={1}>{facts.join("  ·  ")}</Text> : null}
+                            <Text style={[textStyle("body"), {color: focused ? focusFill.ink : colors.default[800]}]} numberOfLines={1}>{title}</Text>
+                            {subtitle ? <Text className="text-default-500" style={[textStyle("meta"), focused ? {color: focusFill.muted} : null]} numberOfLines={1}>{subtitle}</Text> : null}
+                            {facts.length ? <Text className="text-default-500" style={[textStyle("meta"), focused ? {color: focusFill.muted} : null]} numberOfLines={1}>{facts.join("  ·  ")}</Text> : null}
                         </View>
                         {shownChips.length ? (
                             <View className="flex-row items-center gap-1.5" style={{maxWidth: "40%", flexWrap: "wrap", justifyContent: "flex-end"}}>
-                                {shownChips.map(c => <StatusChip key={c.label} label={c.label} tone={c.tone}/>)}
+                                {shownChips.map(c => <StatusChip key={c.label} label={c.label} tone={c.tone} onFill={focused}/>)}
                             </View>
                         ) : null}
                         {right}
                         {chevron ?? (check === undefined && !!onPress)
-                            ? <Icon icon="mdi:chevron-right" size={22} color={focused ? colors.foreground : colors.default[400]}/> : null}
+                            ? <Icon icon="mdi:chevron-right" size={22} color={focused ? focusFill.ink : colors.default[400]}/> : null}
                     </View>
                     {progress !== undefined ? (
                         <View className="h-1 rounded-full bg-default-200 overflow-hidden">
@@ -98,7 +98,7 @@ export function Line({title, subtitle, meta, chips, check, thumb, icon, iconColo
                         </View>
                     ) : null}
                     {notes?.lines.slice(0, 3).map(m => (
-                        <Text key={m} style={[textStyle("meta"), {color: notes.tone === "danger" ? colors.danger.DEFAULT : colors.warning.DEFAULT}]} numberOfLines={2}>{m}</Text>
+                        <Text key={m} style={[textStyle("meta"), {color: notes.tone === "danger" ? colors.danger.DEFAULT : focused ? focusFill.ink : colors.warning.DEFAULT}]} numberOfLines={2}>{m}</Text>
                     ))}
                 </View>
             )}

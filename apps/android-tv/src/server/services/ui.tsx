@@ -8,7 +8,7 @@
 import {type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState} from "react";
 import {Modal, Pressable, Text, useWindowDimensions, View} from "react-native";
 import {colors, radius, tv} from "@playarr/theme";
-import {Button, Dialog, FocusLayer, Focusable, Icon, Toaster} from "@playarr/ui-native";
+import {Button, Dialog, FocusLayer, Focusable, focusFill, Icon, Toaster} from "@playarr/ui-native";
 import {type Field, sentence} from "@playarr/app-native";
 import {textStyle} from "../../Page";
 import {RevealScroll} from "../../library/ui";
@@ -178,15 +178,15 @@ export function CheckRow({label, detail, on, partly, indent, onPress, disabled}:
 }) {
     const icon = partly ? "mdi:minus-box" : on ? "mdi:checkbox-marked" : "mdi:checkbox-blank-outline";
     return (
-        <Focusable onPress={onPress} disabled={disabled} scale={1} rounded={radius.medium} accessibilityRole="checkbox"
+        <Focusable onPress={onPress} disabled={disabled} scale={1} rounded={radius.medium} look="fill" accessibilityRole="checkbox"
                    accessibilityState={{checked: partly ? "mixed" : on, disabled}} accessibilityLabel={label} style={{opacity: disabled ? 0.45 : 1}}>
             {({focused}) => (
                 <View className="flex-row items-center gap-3 pr-3 rounded-medium"
-                      style={{minHeight: 48, paddingVertical: 6, paddingLeft: indent ? 40 : 12, backgroundColor: focused ? colors.content2 : "transparent"}}>
-                    <Icon icon={icon} size={22} color={on || partly ? colors.primary.DEFAULT : colors.default[400]}/>
+                      style={{minHeight: 48, paddingVertical: 6, paddingLeft: indent ? 40 : 12}}>
+                    <Icon icon={icon} size={22} color={focused ? focusFill.ink : on || partly ? colors.primary.DEFAULT : colors.default[400]}/>
                     <View className="flex-1">
-                        <Text style={[textStyle("body"), {color: focused ? colors.foreground : colors.default[800]}]} numberOfLines={2}>{label}</Text>
-                        {detail ? <Text className="text-default-500" style={textStyle("meta")} numberOfLines={2}>{detail}</Text> : null}
+                        <Text style={[textStyle("body"), {color: focused ? focusFill.ink : colors.default[800]}]} numberOfLines={2}>{label}</Text>
+                        {detail ? <Text className="text-default-500" style={[textStyle("meta"), focused ? {color: focusFill.muted} : null]} numberOfLines={2}>{detail}</Text> : null}
                     </View>
                 </View>
             )}

@@ -4,7 +4,7 @@
 import {useMemo, useState} from "react";
 import {Text, View} from "react-native";
 import {colors, radius} from "@playarr/theme";
-import {Button, Focusable, Icon, SidePanel, useSidePanelScroll} from "@playarr/ui-native";
+import {Button, Focusable, focusFill, Icon, SidePanel, useSidePanelScroll} from "@playarr/ui-native";
 import {textStyle} from "../../Page";
 import {Row} from "./rows";
 
@@ -24,17 +24,17 @@ function ChoiceCard({label, detail, on, multiple, onPress, hasTVPreferredFocus}:
     const scrollTo = useSidePanelScroll();
     const icon = multiple ? (on ? "mdi:checkbox-marked" : "mdi:checkbox-blank-outline") : on ? "mdi:radiobox-marked" : "mdi:radiobox-blank";
     return (
-        <Focusable onPress={onPress} scale={1} rounded={radius.medium} hasTVPreferredFocus={hasTVPreferredFocus}
+        <Focusable onPress={onPress} scale={1} rounded={radius.medium} look="fill" hasTVPreferredFocus={hasTVPreferredFocus}
                    onLayout={hasTVPreferredFocus && scrollTo ? e => scrollTo(e.nativeEvent.layout.y) : undefined}
                    accessibilityRole={multiple ? "checkbox" : "radio"} accessibilityState={{checked: on}} accessibilityLabel={label}>
             {({focused}) => (
-                <View className="flex-row items-center gap-3 px-3 rounded-medium border"
-                      style={{minHeight: 52, paddingVertical: 8, backgroundColor: focused ? colors.content2 : colors.content1,
-                          borderColor: on ? colors.primary.DEFAULT : colors.divider}}>
-                    <Icon icon={icon} size={22} color={on ? colors.primary.DEFAULT : colors.default[500]}/>
+                <View key={focused ? "focused" : "rest"} className="flex-row items-center gap-3 px-3 rounded-medium border"
+                      style={{minHeight: 52, paddingVertical: 8, backgroundColor: focused ? "transparent" : colors.content1,
+                          borderColor: on ? colors.primary.DEFAULT : focused ? "transparent" : colors.divider}}>
+                    <Icon icon={icon} size={22} color={focused ? focusFill.ink : on ? colors.primary.DEFAULT : colors.default[500]}/>
                     <View className="flex-1">
-                        <Text style={[textStyle("body"), {color: on ? colors.primary.DEFAULT : colors.foreground, fontWeight: on ? "600" : "400"}]}>{label}</Text>
-                        {detail ? <Text className="text-default-500" style={textStyle("meta")}>{detail}</Text> : null}
+                        <Text style={[textStyle("body"), {color: focused ? focusFill.ink : on ? colors.primary.DEFAULT : colors.foreground, fontWeight: on ? "600" : "400"}]}>{label}</Text>
+                        {detail ? <Text className="text-default-500" style={[textStyle("meta"), focused ? {color: focusFill.muted} : null]}>{detail}</Text> : null}
                     </View>
                 </View>
             )}

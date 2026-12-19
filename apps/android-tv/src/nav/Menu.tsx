@@ -4,7 +4,7 @@
 // it; the entry that opened it gets focus back.
 import {Modal, Pressable, ScrollView, Text, useWindowDimensions, View} from "react-native";
 import {colors, radius, tv} from "@playarr/theme";
-import {Focusable, FocusLayer, Icon} from "@playarr/ui-native";
+import {Focusable, focusFill, FocusLayer, Icon} from "@playarr/ui-native";
 import {textStyle} from "../Page";
 
 export interface MenuEntry {
@@ -41,24 +41,26 @@ const TONE = {warning: colors.warning.DEFAULT, danger: colors.danger.DEFAULT};
 
 function Row({entry, first}: { entry: MenuEntry; first: boolean }) {
     const tint = entry.tone ? TONE[entry.tone] : undefined;
+    // On the light focus fill, danger stays red (it reads there); warning's yellow doesn't, so it turns dark
+    const onFill = entry.tone === "danger" ? tint : focusFill.ink;
     return (
-        <Focusable onPress={entry.onPress} rounded={radius.medium} hasTVPreferredFocus={entry.selected || first}
+        <Focusable onPress={entry.onPress} rounded={radius.medium} look="fill" hasTVPreferredFocus={entry.selected || first}
                    accessibilityRole="menuitem" accessibilityLabel={entry.badge ? `${entry.label}, ${entry.badge}` : entry.label}
                    accessibilityState={{selected: entry.selected}}>
             {({focused}) => (
                 <View className="flex-row items-center rounded-medium px-3"
-                      style={{height: 40, gap: 12, backgroundColor: focused ? colors.content3 : "transparent"}}>
-                    {entry.icon ? <Icon icon={entry.icon} size={20} color={tint ?? (focused ? colors.foreground : colors.default[600])}/> : null}
+                      style={{height: 40, gap: 12}}>
+                    {entry.icon ? <Icon icon={entry.icon} size={20} color={focused ? onFill : tint ?? colors.default[600]}/> : null}
                     <Text className="flex-1 font-medium" numberOfLines={1}
-                          style={[textStyle("body"), {color: tint ?? (focused || entry.selected ? colors.foreground : colors.default[700])}]}>
+                          style={[textStyle("body"), {color: focused ? onFill : tint ?? (entry.selected ? colors.foreground : colors.default[700])}]}>
                         {entry.label}
                     </Text>
                     {entry.badge ? (
-                        <View className="rounded-full px-2" style={{backgroundColor: `${colors.primary.DEFAULT}26`}}>
-                            <Text className="font-semibold" style={[textStyle("meta"), {color: colors.primary.DEFAULT}]}>{entry.badge}</Text>
+                        <View className="rounded-full px-2" style={{backgroundColor: focused ? `${focusFill.ink}1a` : `${colors.primary.DEFAULT}26`}}>
+                            <Text className="font-semibold" style={[textStyle("meta"), {color: focused ? focusFill.ink : colors.primary.DEFAULT}]}>{entry.badge}</Text>
                         </View>
                     ) : null}
-                    {entry.selected ? <Icon icon="mdi:check" size={20} color={colors.primary.DEFAULT}/> : null}
+                    {entry.selected ? <Icon icon="mdi:check" size={20} color={focused ? focusFill.ink : colors.primary.DEFAULT}/> : null}
                 </View>
             )}
         </Focusable>
