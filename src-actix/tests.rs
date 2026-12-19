@@ -132,6 +132,7 @@ macro_rules! test_app {
                         .configure(crate::plex::library_admin::configure)
                         .configure(crate::plex::server_maintenance::configure)
                         .configure(crate::plex::optimize::configure)
+                        .configure(crate::plex::online_extras::configure)
                         .configure(crate::plex::history::configure)
                         .configure(crate::plex::users::configure)
                         .configure(crate::plex::shares::configure)
@@ -4143,6 +4144,83 @@ async fn online_extras_play_through_the_proxy() {
     ] {
         assert_eq!(test::call_service(&app, get(uri)).await.status(), 400, "{uri}");
     }
+}
+
+#[actix_rt::test]
+async fn online_trailers_are_found_by_tmdb_id_and_stream_without_the_token() {
+    let provider = MockServer::start().await;
+    crate::plex::online_extras::PROVIDER_URL.with(|u| *u.borrow_mut() = Some(provider.uri()));
+    Mock::given(method("GET"))
+        .and(path("/library/metadata/matches"))
+        .and(query_param("type", "1"))
+        .and(query_param("guid", "tmdb://424242"))
+        .and(header("X-Plex-Token", "admin-token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Metadata": [
+            { "ratingKey": "abc123" },
+        ]}})))
+        .mount(&provider)
+        .await;
+    let clip = |title: &str, subtype: &str, id: &str| json!({
+        "title": title, "subtype": subtype, "duration": 1000,
+        "thumb": "https://metadata-static.plex.tv/extras/iva/1/x.jpg",
+        "Media": [
+            { "container": "mp4", "videoResolution": "1080", "Part": [{ "key": format!("/library/metadata/abc123/extras/{id}/parts/mp4-5000") }] },
+            { "container": "mp4", "videoResolution": "720", "Part": [{ "key": format!("/library/metadata/abc123/extras/{id}/parts/mp4-2500") }] },
+        ],
+    });
+    Mock::given(method("GET"))
+        .and(path("/library/metadata/abc123/extras"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Metadata": [
+            clip("Featurette", "featurette", "f1"),
+            clip("Trailer", "trailer", "t1"),
+            clip("Odd one", "trailer", "../../accounts"),
+        ]}})))
+        .mount(&provider)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/library/metadata/abc123/extras/t1/parts/mp4-5000"))
+        .and(header("X-Plex-Token", "admin-token"))
+        .respond_with(ResponseTemplate::new(302).insert_header("location", format!("{}/cdn/t1.mp4", provider.uri())))
+        .mount(&provider)
+        .await;
+    // The token never reaches the CDN
+    Mock::given(method("GET"))
+        .and(path("/cdn/t1.mp4"))
+        .and(header("X-Plex-Token", "admin-token"))
+        .respond_with(ResponseTemplate::new(500))
+        .expect(0)
+        .mount(&provider)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/cdn/t1.mp4"))
+        .and(header("Range", "bytes=2-5"))
+        .respond_with(ResponseTemplate::new(206).insert_header("content-range", "bytes 2-5/9").set_body_string("clip"))
+        .mount(&provider)
+        .await;
+
+    let plex = MockServer::start().await;
+    let app = test_app!(mock_config(&plex.uri(), "admin-token"));
+    let req = test::TestRequest::get().cookie(shared_user_cookie()).uri("/api/plex/online-extras/424242?type=movie").to_request();
+    let body: Value = test::read_body_json(test::call_service(&app, req).await).await;
+    let keys: Vec<&str> = body.as_array().unwrap().iter().map(|e| e["key"].as_str().unwrap()).collect();
+    assert_eq!(keys, ["abc123/t1/mp4-5000", "abc123/f1/mp4-5000"], "trailers first, the best file, odd ids dropped");
+    assert_eq!(body[0]["resolution"], "1080");
+
+    let req = test::TestRequest::get()
+        .cookie(shared_user_cookie())
+        .insert_header(("Range", "bytes=2-5"))
+        .uri("/api/plex/online-extras/stream/abc123/t1/mp4-5000")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 206);
+    assert_eq!(resp.headers().get("content-range").unwrap(), "bytes 2-5/9");
+    assert_eq!(test::read_body(resp).await, "clip");
+
+    for uri in ["/api/plex/online-extras/424242?type=music", "/api/plex/online-extras/stream/abc123/t1/mp4%2E%2E%2F5000"] {
+        let req = test::TestRequest::get().cookie(shared_user_cookie()).uri(uri).to_request();
+        assert_eq!(test::call_service(&app, req).await.status(), 400, "{uri}");
+    }
+    crate::plex::online_extras::PROVIDER_URL.with(|u| *u.borrow_mut() = None);
 }
 
 /// plex.tv with a Plex Home: the owner (0, PIN), Sam (42), a kid (50, PIN 1234)

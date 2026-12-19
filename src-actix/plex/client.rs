@@ -96,6 +96,11 @@ impl PlexClient {
         Ok(url)
     }
 
+    /// The HTTP client that hands redirects back instead of following them.
+    pub(crate) fn no_redirect(&self) -> &Client {
+        &self.http_no_redirect
+    }
+
     /// Get the auth token from config.
     pub fn token(&self) -> String {
         let cfg = self.config.read().unwrap();

@@ -1,0 +1,22 @@
+info:
+  name: "List Plex's online trailers for a title"
+  type: http
+  seq: 19
+
+http:
+  method: GET
+  url: "{{baseUrl}}/plex/online-extras/:tmdbId?type=movie"
+  params:
+    - name: type
+      value: movie
+      type: query
+    - name: tmdbId
+      value: "693134"
+      type: path
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

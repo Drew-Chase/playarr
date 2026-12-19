@@ -13780,6 +13780,175 @@
         }
       }
     },
+    "/plex/online-extras/{tmdbId}": {
+      "get": {
+        "tags": [
+          "Media"
+        ],
+        "operationId": "getOnlineExtras",
+        "summary": "Plex's online trailers and clips for a movie or show by its TMDB id",
+        "description": "Lists the licensed trailers and clips Plex streams to its own apps for a title, whether or not it is in the library, read from Plex's metadata service with the server's Plex token. Trailers come first. A title Plex doesn't know, or one without extras, gives an empty list. The TV app plays these instead of YouTube trailers, which YouTube cuts off after a minute without a token. Lists are kept for an hour.",
+        "parameters": [
+          {
+            "name": "tmdbId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "movie",
+                "tv"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The title's online extras, trailers first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "key",
+                      "title",
+                      "subtype"
+                    ],
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "description": "What the stream route takes: {title id}/{clip id}/{file}",
+                        "example": "5eb8f22237ccbe0041723253/6453e2785003fcccbc982d80/mp4-5000"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "subtype": {
+                        "type": "string",
+                        "description": "Plex's kind of extra: trailer, behindTheScenes, featurette…"
+                      },
+                      "duration": {
+                        "type": "integer",
+                        "nullable": true,
+                        "description": "Milliseconds"
+                      },
+                      "thumb": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "An absolute address on Plex's public image host"
+                      },
+                      "resolution": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "The file's height: 1080, 720 or sd"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "type is not movie or tv"
+          },
+          "502": {
+            "description": "Plex's metadata service didn't answer"
+          }
+        }
+      }
+    },
+    "/plex/online-extras/stream/{titleId}/{clipId}/{file}": {
+      "get": {
+        "tags": [
+          "Media"
+        ],
+        "operationId": "streamOnlineExtra",
+        "summary": "Play one of Plex's online trailers or clips",
+        "description": "Streams the MP4 of an online extra by the key the list gave. Playarr asks Plex where the file is with its token, then fetches it from the CDN without the token and passes it through chunk by chunk. Send a Range header to seek: it is passed on, and the answer is 206 with Content-Range.",
+        "parameters": [
+          {
+            "name": "titleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          {
+            "name": "clipId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          {
+            "name": "Range",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "example": "bytes=0-1023"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The whole file",
+            "content": {
+              "video/mp4": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The requested range",
+            "content": {
+              "video/mp4": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An id is not a Plex id"
+          },
+          "404": {
+            "description": "Plex has no such clip"
+          },
+          "416": {
+            "description": "The range is past the end of the file"
+          }
+        }
+      }
+    },
     "/plex/optimize": {
       "get": {
         "tags": [

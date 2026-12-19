@@ -1,0 +1,28 @@
+info:
+  name: "Play one of Plex's online trailers"
+  type: http
+  seq: 20
+
+http:
+  method: GET
+  url: "{{baseUrl}}/plex/online-extras/stream/:titleId/:clipId/:file"
+  params:
+    - name: titleId
+      value: ""
+      type: path
+    - name: clipId
+      value: ""
+      type: path
+    - name: file
+      value: ""
+      type: path
+  headers:
+    - name: Range
+      value: bytes=0-1023
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

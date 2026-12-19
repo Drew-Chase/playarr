@@ -8,6 +8,7 @@ pub mod media;
 pub mod metadata;
 pub mod maintenance;
 pub mod matching;
+pub mod online_extras;
 pub mod optimize;
 pub mod playlists;
 pub mod search;
