@@ -8,11 +8,12 @@ import {LinearGradient} from "expo-linear-gradient";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {extractTmdbId, type PlexMediaItem, useChildren} from "@playarr/core";
 import {colors} from "@playarr/theme";
-import {Button, Icon, ScrollRow, type ScrollRowHandle, Skeleton} from "@playarr/ui-native";
+import {Button, Icon, ScrollRow, type ScrollRowHandle, Skeleton, StarRow} from "@playarr/ui-native";
 import {Header} from "../../src/Header";
 import {useItemMenu} from "../../src/item/ItemMenuProvider";
 import {SwipeBetween} from "../../src/item/SwipeBetween";
-import {art, clock, formatDuration, metaLine, neighbours, progressOf, usePlexDetails, useWatchTogether} from "@playarr/app-native";
+import {art, clock, formatDuration, metaLine, neighbours, progressOf, starsText, usePlexDetails, useRating, useWatchTogether} from "@playarr/app-native";
+import {RatingDialog} from "../../src/item/RatingDialog";
 import {Empty} from "../../src/Page";
 
 /** An episode in a season's list: still, number and title, length and progress. */
@@ -141,6 +142,8 @@ export default function ItemScreen() {
     const {width} = useWindowDimensions();
     const {item, isLoading, error, target, resumeAt, watched, markWatched, canMarkWatched, watchlist, onDeck, seasonEpisodes, siblings} = usePlexDetails(id);
     const [expanded, setExpanded] = useState(false);
+    const rating = useRating(item);
+    const [rateOpen, setRateOpen] = useState(false);
 
     useEffect(() => setExpanded(false), [id]);
     const navigation = useNavigation();
@@ -183,6 +186,15 @@ export default function ItemScreen() {
                             <Text className="text-default-500 text-sm">{metaLine(item)}</Text>
                             {item.Genre?.length ? (
                                 <Text className="text-default-500 text-xs">{item.Genre.slice(0, 4).map(g => g.tag).join(" · ")}</Text>
+                            ) : null}
+                            {rating.canRate ? (
+                                // Your own rating, as the web shows it under the title; a tap opens the star dialog
+                                <Pressable className="flex-row items-center gap-2 self-start py-1" accessibilityRole="button" hitSlop={8}
+                                           accessibilityLabel={rating.stars ? `Your rating: ${starsText(rating.stars)}. Change it` : "Rate it"}
+                                           onPress={() => setRateOpen(true)}>
+                                    <StarRow value={rating.stars} size={22} gap={2}/>
+                                    <Text className="text-default-500 text-sm">{rating.stars ? "Your rating" : "Rate it"}</Text>
+                                </Pressable>
                             ) : null}
 
                             <View className="flex-row gap-2 items-center">
@@ -228,6 +240,7 @@ export default function ItemScreen() {
                 ) : null}
                 {item ? <Cast item={item}/> : null}
             </ScrollView>
+            {rateOpen ? <RatingDialog key={item?.ratingKey} stars={rating.stars} onRate={rating.rate} onClose={() => setRateOpen(false)}/> : null}
             <View className="absolute left-0 right-0" style={{top: insets.top}}>
                 <Header floating right={item ? (
                     <View className="flex-row items-center gap-2">
