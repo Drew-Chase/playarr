@@ -144,6 +144,8 @@ export default function ConnectScreen() {
                     </Card>
                 </ScrollView>
             </KeyboardAvoidingView>
+            {/* A connect code signs in, and the guards then move on to Home */}
+            <Scanner visible={scanning} onClose={() => setScanning(false)}/>
         </SafeAreaView>
     );
 }

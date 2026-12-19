@@ -145,7 +145,10 @@ function Camera({onClose, onPair, onTypeCode}: { onClose: () => void; onPair: (c
 
             <View className="absolute left-4 right-4 flex-row items-center justify-between" style={{top: insets.top + 12}}>
                 <Button variant="flat" pill icon="mdi:close" accessibilityLabel="Close" onPress={onClose}/>
-                <Text className="text-white text-base font-semibold">Scan QR code</Text>
+                {/* On a pill, so it reads over a bright picture */}
+                <View className="rounded-full bg-black/60 px-4 py-1.5">
+                    <Text className="text-white text-base font-semibold">Scan QR code</Text>
+                </View>
                 <Button variant="flat" pill icon={torch ? "mdi:flashlight" : "mdi:flashlight-off"}
                         accessibilityLabel={torch ? "Turn the light off" : "Turn the light on"} onPress={() => setTorch(t => !t)}/>
             </View>
