@@ -2,7 +2,7 @@
 // focus; the focused element gets the brand-green ring with a soft glow and
 // lifts a little, like the web's keyboard focus ring. On phones nothing is
 // focused, so nothing here changes what they draw.
-import {type ComponentRef, createContext, type ReactNode, type Ref, useContext, useEffect, useRef, useState, useSyncExternalStore} from "react";
+import {type ComponentRef, createContext, type ReactNode, type Ref, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore} from "react";
 import {AccessibilityInfo, Animated, Pressable, type PressableProps, type StyleProp, type ViewStyle} from "react-native";
 import {radius, tvFocus} from "@playarr/theme";
 
@@ -71,10 +71,27 @@ export function useModalOpen() {
     return useSyncExternalStore(subscribeLayers, () => topLayer > 0);
 }
 
-/** Whether a modal is open over the layer this is drawn in. */
-function useCovered() {
+/**
+ * Asks, when called, whether a modal is open over the layer this is drawn in.
+ * React events bubble out of a Modal to the components that render it, so a
+ * page's focus handler also hears focus moving inside a panel it opened; this
+ * tells it to leave those alone.
+ */
+export function useCoveredNow(): () => boolean {
     const layer = useContext(LayerContext);
-    return useSyncExternalStore(subscribeLayers, () => topLayer > layer);
+    return useCallback(() => topLayer > layer, [layer]);
+}
+
+/**
+ * Whether a modal is open over the layer this is drawn in, asked only while
+ * `focused`: the answer matters only to a focused view (it hides its ring).
+ * Every unfocused view on the page answers false whatever the layers do, so
+ * opening a panel draws again only the one focused view under it, not every
+ * card on the page, which held up the panel's own focus ring for a second or two.
+ */
+function useCovered(focused: boolean) {
+    const layer = useContext(LayerContext);
+    return useSyncExternalStore(subscribeLayers, () => focused && topLayer > layer);
 }
 
 // Asked once and kept current: the lift and fade are skipped when the system asks for less motion.
@@ -129,7 +146,7 @@ export interface FocusableProps extends Omit<PressableProps, "style" | "children
 export function Focusable({rounded = radius.medium, style, onFocus, onBlur, children, scale: lift = tvFocus.scale, fill = true, ...props}: FocusableProps) {
     const focus = useFocus();
     // Under an open modal the view keeps Android focus but is drawn as not focused
-    const covered = useCovered();
+    const covered = useCovered(focus.focused);
     const focused = focus.focused && !covered;
     const progress = useRef(new Animated.Value(0)).current;
     const scale = useRef(progress.interpolate({inputRange: [0, 1], outputRange: [1, lift]})).current;
