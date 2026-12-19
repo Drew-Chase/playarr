@@ -1,30 +1,29 @@
 // Loading a short video into a player that reports nothing to Plex: a
 // trailer or another extra (a Plex item, played without timeline reports or
 // scrobbles, so it never counts as watched or shows in Continue Watching), or
-// a YouTube trailer through the server's stream (`/discover/youtube-stream/{key}`,
-// which the web's TrailerModal plays too). The trailer player and the cinema
+// one of Plex's online trailers for any title through the server
+// (`/plex/online-extras/stream/{key}`). The trailer player and the cinema
 // trailers before a movie both use it.
 import {useEffect, useRef, useState} from "react";
 import type {VideoPlayer} from "expo-video";
 import {apiUrl, authHeaders, plexApi} from "@playarr/core";
 import {streamSource, TIME_UPDATE_S} from "@playarr/player-native";
 
-/** What to play: a Plex extra (or cinema trailer) by its rating key, or a YouTube video by its key. */
-export type Clip = { kind: "plex"; ratingKey: string } | { kind: "youtube"; key: string };
+/** What to play: a Plex extra (or cinema trailer) by its rating key, or one of Plex's online trailers by its key. */
+export type Clip = { kind: "plex"; ratingKey: string } | { kind: "online"; key: string };
 
 export type ClipStatus = "loading" | "ready" | "failed";
 
 /** The quality a Plex clip is converted to when the TV can't play its file. */
 const CONVERT_TO = "1080p";
 
-const clipKey = (clip: Clip | null) => (clip ? (clip.kind === "plex" ? `plex:${clip.ratingKey}` : `yt:${clip.key}`) : "");
+const clipKey = (clip: Clip | null) => (clip ? (clip.kind === "plex" ? `plex:${clip.ratingKey}` : `online:${clip.key}`) : "");
 
 /**
  * Play `clip` in `player`: a Plex clip as its file first and, when that
- * fails, converted by Plex; a YouTube one through the server. The status
- * says when it failed for good (the YouTube stream has no second way on a
- * TV: the web falls back to YouTube's own player, which a TV app can't
- * embed), and `offline` whether that was because Playarr didn't answer.
+ * fails, converted by Plex; an online one through the server (an MP4 that
+ * any TV plays, so there is no second way). The status says when it failed
+ * for good, and `offline` whether that was because Playarr didn't answer.
  * `retry` starts over from the file.
  */
 export function useClip(player: VideoPlayer, clip: Clip | null, server: string): { status: ClipStatus; offline: boolean; retry: () => void } {
@@ -32,7 +31,7 @@ export function useClip(player: VideoPlayer, clip: Clip | null, server: string):
     const [status, setStatus] = useState<ClipStatus>("loading");
     // Set with a failure: Playarr itself didn't answer, so the clip is not to blame
     const [offline, setOffline] = useState(false);
-    // 0: the file as it is (or the YouTube stream), 1: Plex converts it; a new clip starts from 0
+    // 0: the file as it is (or the online stream), 1: Plex converts it; a new clip starts from 0
     const [tried, setTried] = useState({key, n: 0});
     const attempt = tried.key === key ? tried.n : 0;
     const [tries, setTries] = useState(0);
@@ -70,7 +69,7 @@ export function useClip(player: VideoPlayer, clip: Clip | null, server: string):
                 ? await streamSource(server, await (attempt === 0
                     ? plexApi.getStreamUrl(c.ratingKey, undefined, true)
                     : plexApi.getStreamUrl(c.ratingKey, CONVERT_TO, false)), undefined)
-                : {uri: apiUrl(`/discover/youtube-stream/${encodeURIComponent(c.key)}`), headers: authHeaders(), contentType: "progressive" as const};
+                : {uri: plexApi.onlineExtraStreamUrl(c.key), headers: authHeaders(), contentType: "progressive" as const};
             if (cancelled) return;
             await player.replaceAsync(source);
             if (cancelled) return;

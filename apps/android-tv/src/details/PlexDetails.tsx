@@ -14,7 +14,7 @@ import {useEffect, useMemo, useState} from "react";
 import {View} from "react-native";
 import {useRouter} from "expo-router";
 import {useQuery, useQueryClient} from "@tanstack/react-query";
-import {extractTmdbId, plexApi, type PlexMedia, type PlexMediaItem, resolutionLabel, useChildren, useLibraryCollections, useTmdbTrailer} from "@playarr/core";
+import {extractTmdbId, plexApi, type PlexMedia, type PlexMediaItem, resolutionLabel, useChildren, useLibraryCollections, useOnlineExtras} from "@playarr/core";
 import {tv} from "@playarr/theme";
 import {Button, toast} from "@playarr/ui-native";
 import {art, clock, formatBytes, formatDuration, metaParts, progressOf, useMissingSeasons, usePlexDetails} from "@playarr/app-native";
@@ -26,7 +26,7 @@ import {openTrailer} from "../trailer/open";
 import {DetailsHeader, Failed, type HeaderAction, type HeaderBadge, PlexPoster, Shelf, TabStrip, tvItemHref, useTvNav} from "../ui";
 import {useRatingAction, useThemeMusicAction, useVersionAction} from "./headerExtras";
 import {MissingSeason} from "./MissingSeason";
-import {EpisodeTile, FactCard, FactRow, Nothing, plexDate, PlexExtras, PlexPeople, Reviews, SeasonChips, SubHeading, Synopsis} from "./parts";
+import {EpisodeTile, FactCard, FactRow, Nothing, OnlineExtras, plexDate, PlexExtras, PlexPeople, Reviews, SeasonChips, SubHeading, Synopsis} from "./parts";
 
 /** "4K", "1080p"… as Plex names a version's picture (its height alone calls a wide 1920 x 800 film 720p). */
 export function resolutionOf(media: PlexMedia | undefined): string | undefined {
@@ -195,7 +195,13 @@ export function PlexDetails({id}: { id: string }) {
     const {item, isLoading, error, target, resumeAt, watched, markWatched, canMarkWatched, watchlist, onDeck} = usePlexDetails(id);
     const partyAction = usePartyAction(target);
     const plexTrailer = item?.Extras?.Metadata?.find(e => e.subtype === "trailer");
-    const {data: tmdbTrailer} = useTmdbTrailer(item && (item.type === "movie" || item.type === "show") ? item : undefined);
+    // Without a trailer in the library: Plex's online ones for the title (none, no Trailer button),
+    // and its online clips for Extras when the library has no extras at all
+    const libraryExtras = item?.Extras?.Metadata?.length ?? 0;
+    const lookOnline = !!item && (item.type === "movie" || item.type === "show") && !plexTrailer;
+    const online = useOnlineExtras(lookOnline ? extractTmdbId(item) : undefined, item?.type === "show" ? "tv" : "movie");
+    const onlineTrailer = lookOnline ? online.data?.find(e => e.subtype === "trailer") : undefined;
+    const onlineExtras = lookOnline && !libraryExtras ? online.data ?? [] : [];
     const [tab, setTab] = useState<TabKey>();
     const rating = useRatingAction(item);
     const version = useVersionAction(item);
@@ -211,11 +217,11 @@ export function PlexDetails({id}: { id: string }) {
         const list: { key: TabKey; title: string }[] = [];
         if (item.type === "show" || item.type === "episode") list.push({key: "episodes", title: "Episodes"});
         if (item.Role?.length || item.Director?.length || item.Writer?.length || item.type !== "episode") list.push({key: "cast", title: "Cast & crew"});
-        if (item.Extras?.Metadata?.length) list.push({key: "extras", title: "Extras"});
+        if (item.Extras?.Metadata?.length || onlineExtras.length) list.push({key: "extras", title: "Extras"});
         if (item.type === "movie" || item.type === "show") list.push({key: "related", title: "Related"});
         list.push({key: "details", title: "Details"});
         return list;
-    }, [item]);
+    }, [item, onlineExtras.length]);
     const selected = tabs.find(t => t.key === tab)?.key ?? tabs[0]?.key;
 
     // A failed refetch (offline after a change) keeps the page it already shows
@@ -233,7 +239,7 @@ export function PlexDetails({id}: { id: string }) {
     const trailer = () => {
         if (!item) return;
         if (plexTrailer) openTrailer(router, {title: item.title, plexKey: plexTrailer.ratingKey});
-        else if (tmdbTrailer) openTrailer(router, {title: item.title, youtubeKey: tmdbTrailer.key, tmdbType: show ? "tv" : "movie", tmdbId: extractTmdbId(item)});
+        else if (onlineTrailer) openTrailer(router, {title: item.title, onlineKey: onlineTrailer.key});
     };
 
     const actions: HeaderAction[] = !item ? [] : [
@@ -245,7 +251,7 @@ export function PlexDetails({id}: { id: string }) {
     ];
     const icons: HeaderAction[] = !item ? [] : [
         ...version.action ? [version.action] : [],
-        ...plexTrailer || tmdbTrailer ? [{key: "trailer", icon: "mdi:movie-play-outline", label: "Trailer", onPress: trailer}] : [],
+        ...plexTrailer || onlineTrailer ? [{key: "trailer", icon: "mdi:movie-play-outline", label: "Trailer", onPress: trailer}] : [],
         ...watchlist.available && (item.type === "movie" || show) ? [{
             key: "watchlist", icon: watchlist.onList ? "mdi:bookmark-check" : "mdi:bookmark-plus-outline",
             label: watchlist.onList ? "On your watchlist" : "Add to watchlist", active: watchlist.onList, isLoading: watchlist.busy, onPress: watchlist.toggle,
@@ -294,7 +300,7 @@ export function PlexDetails({id}: { id: string }) {
                         <PlexPeople roles={item.Role} directors={item.Director} writers={item.Writer} producers={item.Producer}
                                     context={{tmdb, type: item.type === "movie" ? "movie" : "tv"}}/>
                     ) : selected === "extras" ? (
-                        <PlexExtras extras={item.Extras?.Metadata ?? []}/>
+                        libraryExtras ? <PlexExtras extras={item.Extras?.Metadata ?? []}/> : <OnlineExtras extras={onlineExtras}/>
                     ) : selected === "related" ? (
                         <Related id={item.ratingKey}/>
                     ) : selected === "details" ? <Details item={item} media={version.chosen}/> : null}

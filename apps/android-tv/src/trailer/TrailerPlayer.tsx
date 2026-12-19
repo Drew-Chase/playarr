@@ -1,6 +1,6 @@
 // The TV's trailer player, the web's TrailerModal (apps/web/src/components/
-// media/TrailerModal.tsx) full screen: a Plex trailer or other extra, or a
-// YouTube trailer through the server. Nothing is reported to Plex and there
+// media/TrailerModal.tsx) full screen: a Plex trailer or other extra, from the
+// library or Plex's online ones. Nothing is reported to Plex and there
 // is no Up next. Kept spare, as TV trailer players are: no buttons to move
 // between, so every key does one thing wherever focus is.
 //
@@ -184,8 +184,8 @@ export function TrailerPlayer({clip, title, label, server, missing, onExit}: {
             <Dialog isOpen={failed} onClose={onExit} title={missing ? "No trailer" : offline ? "Can't reach Playarr" : "Can't play this"}
                     message={missing ?? (offline
                         ? "The server didn't answer. Check that it is running and that this TV is on the same network."
-                        : clip?.kind === "youtube"
-                        ? "The server couldn't get this trailer from YouTube. Try again later."
+                        : clip?.kind === "online"
+                        ? "The server couldn't get this trailer from Plex. Try again later."
                         : "This video won't play, as it is or converted.")}
                     actions={missing ? [{label: "Back", icon: "mdi:arrow-left", primary: true, onPress: onExit}] : [
                         {label: "Back", icon: "mdi:arrow-left", onPress: onExit},

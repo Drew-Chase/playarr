@@ -1,5 +1,5 @@
 // Opening the trailer player (app/player/trailer.tsx) from anywhere: the
-// details pages' Trailer button and their Extras and Videos rows. Pushed
+// details pages' Trailer button and their Extras rows. Pushed
 // over the screen it opens from, so Back (or the clip ending) returns there.
 import type {Href, useRouter} from "expo-router";
 
@@ -7,13 +7,14 @@ type TvRouter = Pick<ReturnType<typeof useRouter>, "push">;
 
 export interface TrailerTarget {
     title: string;
-    /** A Plex trailer or extra, by its rating key; it wins over the others. */
+    /** A trailer or extra in the library, by its rating key; it wins over an online one. */
     plexKey?: string;
-    /** A YouTube video's key (TMDB's videos), played through the server's stream. */
-    youtubeKey?: string;
-    /** With neither key: the title on TMDB, whose trailer (or teaser) is looked up as the player opens. */
-    tmdbType?: "movie" | "tv";
-    tmdbId?: number;
+    /**
+     * One of Plex's online trailers or clips (any title, found by its TMDB id),
+     * by the key the server listed it with. YouTube trailers aren't played on
+     * the TV: YouTube cuts the server's stream off after a minute.
+     */
+    onlineKey?: string;
     /** Over the title in the player; "Trailer" by default. */
     label?: string;
 }
@@ -24,14 +25,13 @@ function trailerHref(t: TrailerTarget): Href {
         pathname: "/player/trailer",
         params: {
             title: t.title,
-            ...t.plexKey ? {plex: t.plexKey} : t.youtubeKey ? {yt: t.youtubeKey}
-                : t.tmdbType && t.tmdbId ? {tmdbType: t.tmdbType, tmdbId: String(t.tmdbId)} : {},
+            ...t.plexKey ? {plex: t.plexKey} : t.onlineKey ? {online: t.onlineKey} : {},
             ...t.label ? {label: t.label} : {},
         },
     };
 }
 
-/** Play a trailer full screen: a Plex trailer (an extra's rating key) or a YouTube one through the server. */
+/** Play a trailer full screen: one in the library (an extra's rating key) or one of Plex's online ones. */
 export function openTrailer(router: TvRouter, t: TrailerTarget): void {
     router.push(trailerHref(t));
 }

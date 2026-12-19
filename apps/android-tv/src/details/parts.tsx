@@ -6,7 +6,7 @@
 import {type ReactNode, useState} from "react";
 import {Text, View} from "react-native";
 import {useRouter} from "expo-router";
-import type {PlexExtra, PlexMediaItem, PlexReview, PlexRole, PlexTag, TmdbCastMember, TmdbCrewMember, TmdbEpisode, TmdbVideo} from "@playarr/core";
+import type {OnlineExtra, PlexExtra, PlexMediaItem, PlexReview, PlexRole, PlexTag, TmdbCastMember, TmdbCrewMember, TmdbEpisode} from "@playarr/core";
 import {colors, radius, tv, tvFocus} from "@playarr/theme";
 import {Button, Dialog, Focusable, LandscapeCard} from "@playarr/ui-native";
 import {art, formatDuration, localDate, progressOf, tmdbArt} from "@playarr/app-native";
@@ -172,17 +172,24 @@ export function PlexExtras({extras}: { extras: PlexExtra[] }) {
     );
 }
 
-/** A TMDB title's videos on YouTube (trailers, teasers, clips); OK plays one full screen through the server. */
-export function TmdbVideos({videos}: { videos: TmdbVideo[] }) {
+/**
+ * Plex's online trailers and clips for a title (useOnlineExtras), trailers
+ * first; OK plays one full screen through the server. TMDB's YouTube videos
+ * aren't offered: YouTube cuts the server's stream off after a minute.
+ */
+export function OnlineExtras({extras, loading}: { extras: OnlineExtra[] | undefined; loading?: boolean }) {
     const router = useRouter();
-    const shown = videos.filter(v => v.site === "YouTube");
-    if (!shown.length) return <Nothing text="No trailers or clips for this title."/>;
+    if (!loading && !extras?.length) return <Nothing text="Plex has no trailers or clips for this title."/>;
     return (
-        <Shelf title="Trailers & clips" kind="landscape" items={shown} keyOf={v => v.id}
-               renderItem={v => (
-                   <LandscapeCard width={tv.card.landscape} title={v.name} subtitle={v.type} playMark
-                                  image={`https://img.youtube.com/vi/${v.key}/hqdefault.jpg`} onPress={() => openTrailer(router, {title: v.name, youtubeKey: v.key, label: v.type})}/>
-               )}/>
+        <Shelf title="Trailers & clips" kind="landscape" loading={loading} items={extras} keyOf={e => e.key}
+               renderItem={e => {
+                   const label = EXTRA_LABEL.get(e.subtype) ?? "Extra";
+                   return (
+                       <LandscapeCard width={tv.card.landscape} title={e.title} playMark
+                                      subtitle={[label, formatDuration(e.duration ?? undefined)].filter(Boolean).join("  ·  ")}
+                                      image={e.thumb ? {uri: e.thumb} : undefined} onPress={() => openTrailer(router, {title: e.title, onlineKey: e.key, label})}/>
+                   );
+               }}/>
     );
 }
 

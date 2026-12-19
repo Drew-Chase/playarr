@@ -1,21 +1,21 @@
 // A movie or show that isn't in Plex, from TMDB: the same layout as a Plex
 // title's page. Request (Add when it skips approval) or where the request
 // stands, then Trailer, Watchlist and More; below, the tabs Episodes (season
-// chips over the season's episodes), Cast & crew, Extras (trailers and
-// clips) and Details. It replaces itself with the Plex page once Plex has
+// chips over the season's episodes), Cast & crew, Extras (Plex's online
+// trailers and clips) and Details. It replaces itself with the Plex page once Plex has
 // the title, as the phone's does (useTmdbTitle).
 import {useEffect, useState} from "react";
 import {View} from "react-native";
 import {useRouter} from "expo-router";
 import {useQueryClient} from "@tanstack/react-query";
-import {type TmdbEpisode, type TmdbTvDetail, useTmdbSeason} from "@playarr/core";
+import {type TmdbEpisode, type TmdbTvDetail, useOnlineExtras, useTmdbSeason} from "@playarr/core";
 import {tv} from "@playarr/theme";
 import {localDate, REQUEST_STATUS, tmdbArt, useTmdbTitle} from "@playarr/app-native";
 import {useItemMenu} from "../menu";
 import {Page} from "../Page";
 import {openTrailer} from "../trailer/open";
 import {DetailsHeader, Failed, type HeaderAction, type HeaderBadge, Shelf, TabStrip, tvItemHref} from "../ui";
-import {FactCard, FactRow, longDate, Nothing, SeasonChips, SummaryDialog, Synopsis, TmdbEpisodeTile, TmdbPeople, TmdbVideos} from "./parts";
+import {FactCard, FactRow, longDate, Nothing, SeasonChips, SummaryDialog, Synopsis, TmdbEpisodeTile, TmdbPeople, OnlineExtras} from "./parts";
 
 /** A show's seasons as chips and the chosen season's episodes; OK on an episode shows its summary. */
 function TmdbEpisodes({show}: { show: TmdbTvDetail }) {
@@ -47,6 +47,8 @@ export function TmdbDetails({type, id}: { type: "movie" | "tv"; id: string }) {
     const qc = useQueryClient();
     const {movie, tv: show, detail, error, title, meta, inPlex, existing, canRequest, autoApproved, request, watchlist} = useTmdbTitle(type, id);
     const [tab, setTab] = useState<TabKey>();
+    // Plex's own trailers: Trailer shows only when Plex has one
+    const online = useOnlineExtras(Number(id), type);
 
     // Plex has it now: show its own page
     useEffect(() => {
@@ -55,12 +57,12 @@ export function TmdbDetails({type, id}: { type: "movie" | "tv"; id: string }) {
 
     if (error && !detail) return <Page bleed><View style={{height: tv.safe.vertical * 3}}/><Failed title="Can't load this title" error={error} onRetry={() => void qc.invalidateQueries({queryKey: ["tmdb", type, id]})}/></Page>;
 
-    const videos = detail?.videos?.results ?? [];
-    const trailer = videos.find(v => v.site === "YouTube" && v.type === "Trailer");
+    const trailer = online.data?.find(e => e.subtype === "trailer");
     const tabs: { key: TabKey; title: string }[] = [
         ...type === "tv" ? [{key: "episodes" as const, title: "Episodes"}] : [],
         {key: "cast", title: "Cast & crew"},
-        {key: "extras", title: "Extras"},
+        // Only when Plex has trailers or clips for it
+        ...online.data?.length ? [{key: "extras" as const, title: "Extras"}] : [],
         {key: "details", title: "Details"},
     ];
     const selected = tabs.find(t => t.key === tab)?.key ?? tabs[0].key;
@@ -70,7 +72,7 @@ export function TmdbDetails({type, id}: { type: "movie" | "tv"; id: string }) {
         {key: "request", icon: "mdi:plus", label: autoApproved ? "Add" : "Request", isLoading: request.isPending, onPress: () => request.mutate()},
     ];
     const icons: HeaderAction[] = !detail ? [] : [
-        ...trailer ? [{key: "trailer", icon: "mdi:movie-play-outline", label: "Trailer", onPress: () => openTrailer(router, {title, youtubeKey: trailer.key, tmdbType: type, tmdbId: Number(id)})}] : [],
+        ...trailer ? [{key: "trailer", icon: "mdi:movie-play-outline", label: "Trailer", onPress: () => openTrailer(router, {title, onlineKey: trailer.key})}] : [],
         ...watchlist.available ? [{
             key: "watchlist", icon: watchlist.onList ? "mdi:bookmark-check" : "mdi:bookmark-plus-outline",
             label: watchlist.onList ? "On your watchlist" : "Add to watchlist", active: watchlist.onList, isLoading: watchlist.busy, onPress: watchlist.toggle,
@@ -104,7 +106,7 @@ export function TmdbDetails({type, id}: { type: "movie" | "tv"; id: string }) {
                     <TabStrip tabs={tabs} selected={selected} onChange={k => setTab(k as TabKey)}/>
                     {selected === "episodes" && show.data ? <TmdbEpisodes show={show.data}/>
                         : selected === "cast" ? <TmdbPeople cast={detail.credits?.cast ?? []} crew={detail.credits?.crew ?? []}/>
-                            : selected === "extras" ? <TmdbVideos videos={videos}/>
+                            : selected === "extras" ? <OnlineExtras extras={online.data} loading={online.isLoading}/>
                                 : selected === "details" ? (
                                     <View style={{gap: tv.gap.row}}>
                                         <Synopsis title={title} text={detail.overview} tagline={detail.tagline}/>
