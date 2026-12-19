@@ -199,6 +199,16 @@ export function useSearch(query: string, section?: string) {
     });
 }
 
+/** Plex's online trailers and clips for a title by its TMDB id; none without an id. */
+export function useOnlineExtras(tmdbId: number | null | undefined, mediaType: "movie" | "tv") {
+    return useQuery({
+        queryKey: ["plex", "online-extras", mediaType, tmdbId],
+        queryFn: () => plexApi.getOnlineExtras(tmdbId!, mediaType),
+        enabled: !!tmdbId && tmdbId > 0,
+        staleTime: 60 * 60 * 1000,
+    });
+}
+
 export function useTmdbTrailer(item: PlexMediaItem | undefined) {
     const tmdbGuid = item?.Guid?.find(g => g.id.startsWith("tmdb://"));
     const tmdbId = tmdbGuid ? parseInt(tmdbGuid.id.replace("tmdb://", ""), 10) : null;

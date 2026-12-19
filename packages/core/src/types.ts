@@ -193,6 +193,24 @@ export interface PlexExtra {
     thumb?: string;
 }
 
+/**
+ * One of Plex's online trailers or clips for a movie or show, found by its
+ * TMDB id whether or not it is in the library (`/plex/online-extras`).
+ */
+export interface OnlineExtra {
+    /** What the stream route takes: `{title id}/{clip id}/{file}`. */
+    key: string;
+    title: string;
+    /** Plex's kind of extra: trailer, behindTheScenes, featurette… */
+    subtype: string;
+    /** In milliseconds. */
+    duration?: number | null;
+    /** An absolute address on Plex's public image host. */
+    thumb?: string | null;
+    /** The file's height: "1080", "720" or "sd". */
+    resolution?: string | null;
+}
+
 export interface PlexMediaItem {
     ratingKey: string;
     key: string;

@@ -1,5 +1,5 @@
 import {api, apiFetch, apiUrl, authHeaders, coreConfig} from "./api.ts";
-import type {CinemaItem} from "./types.ts";
+import type {CinemaItem, OnlineExtra} from "./types.ts";
 import type {BandwidthRange, BandwidthSummary, ResourcePoint, WatchPartyRoomSummary, PlexDeletionPreview, PlexNowPlaying, WatchHistoryFilters, WatchHistoryPage, WatchStats} from "./types.ts";
 import type {
     HomeProfile,
@@ -140,6 +140,13 @@ export const plexApi = {
             tmdb_id: tmdbId.toString(),
             type: mediaType,
         }),
+
+    /** Plex's online trailers and clips for a movie or show by its TMDB id, trailers first (empty when Plex has none). */
+    getOnlineExtras: (tmdbId: number, mediaType: "movie" | "tv") =>
+        api.get<OnlineExtra[]>(`/plex/online-extras/${tmdbId}`, {type: mediaType}),
+
+    /** Where an online extra plays (an MP4 that answers range requests), by its `key`. */
+    onlineExtraStreamUrl: (key: string) => apiUrl(`/plex/online-extras/stream/${key.split("/").map(encodeURIComponent).join("/")}`),
 
     /** Cinema trailers and pre-roll videos Plex picks to play before a movie. */
     getCinema: (id: string, count: number) => api.get<CinemaItem[]>(`/media/${id}/cinema`, {count: String(count)}),
