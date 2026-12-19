@@ -223,3 +223,13 @@ export function useTmdbTrailer(item: PlexMediaItem | undefined) {
         select: (data) => data.results[0] ?? null,
     });
 }
+
+/** Titles like this one (Plex's related hubs), as the details pages and the credits screen show them. */
+export function useRelated(id: string) {
+    return useQuery({
+        queryKey: ["plex", "related", id],
+        queryFn: () => plexApi.getRelated(id),
+        enabled: !!id,
+        staleTime: 5 * 60 * 1000,
+    });
+}

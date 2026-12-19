@@ -60,8 +60,14 @@ export function useSkip(player: VideoPlayer, segments: SkipSegment[], autoSkip: 
 export interface UpNext {
     /** Shown: the credits are rolling and there is something next. */
     active: boolean;
-    /** Seconds before it plays by itself; null when it won't. */
+    /** Seconds before it plays by itself; null when it won't (or the count is held). */
     countdown: number | null;
+    /**
+     * Seconds left on the count, kept while it is held (a panel, a pause), so a
+     * bar can stay where it stopped and the count carries on from there, as on
+     * the web; null when it won't play by itself.
+     */
+    left: number | null;
     /** Hide the card and stay with the credits. */
     dismiss: () => void;
 }
@@ -88,16 +94,26 @@ export function useUpNext(player: VideoPlayer, {credits, next, autoplay, paused,
     const onPlayRef = useRef(onPlay);
     onPlayRef.current = onPlay;
     const [countdown, setCountdown] = useState<number | null>(null);
+    // The seconds left, kept across holds and started afresh each time the card shows
+    const [left, setLeft] = useState(UP_NEXT_S);
+    const leftRef = useRef(UP_NEXT_S);
+    useEffect(() => {
+        if (active) return;
+        leftRef.current = UP_NEXT_S;
+        setLeft(UP_NEXT_S);
+    }, [active, nextKey]);
     const counting = active && autoplay && !paused;
     useEffect(() => {
         if (!counting) {
             setCountdown(null);
             return;
         }
-        let n = UP_NEXT_S;
+        let n = leftRef.current;
         setCountdown(n);
         const timer = setInterval(() => {
             n -= 1;
+            leftRef.current = Math.max(n, 0);
+            setLeft(leftRef.current);
             if (n > 0) {
                 setCountdown(n);
                 return;
@@ -108,5 +124,5 @@ export function useUpNext(player: VideoPlayer, {credits, next, autoplay, paused,
         }, 1000);
         return () => clearInterval(timer);
     }, [counting]);
-    return {active, countdown, dismiss: () => setDismissed(true)};
+    return {active, countdown, left: active && autoplay ? left : null, dismiss: () => setDismissed(true)};
 }
