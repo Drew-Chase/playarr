@@ -15,22 +15,14 @@ import {type ReactNode, useState} from "react";
 import {Text, View} from "react-native";
 import {useIsFocused} from "expo-router";
 import type {PlexMediaItem} from "@playarr/core";
-import {colors, tv} from "@playarr/theme";
-import {Dialog, Focusable, Icon} from "@playarr/ui-native";
+import {tv} from "@playarr/theme";
+import {Dialog, Focusable, StarRow} from "@playarr/ui-native";
 import {starsText, useRating, useThemeMusic, useVersionChoice} from "@playarr/app-native";
 import {ChoicePanel} from "../server/kit";
 import {FocusGuide, useRemote} from "../tv";
 import type {HeaderAction, HeaderBadge} from "../ui";
 
-const STARS = [1, 2, 3, 4, 5];
 const STAR_SIZE = 64;
-
-/** Star `n` of five at `value`: full, half (an outline half filled) or an outline, as the web draws it. */
-function starIcon(value: number, n: number): string {
-    if (value >= n) return "mdi:star";
-    if (value >= n - 0.5) return "mdi:star-half-full";
-    return "mdi:star-outline";
-}
 
 /**
  * Five stars in a row, focused on opening, starting at the current rating.
@@ -60,9 +52,7 @@ function RatingDialog({stars, onRate, onClose}: { stars: number; onRate: (value:
                            accessibilityHint="Left and Right change it by half a star; OK saves it">
                     {({focused}) => (
                         <View className="items-center gap-3 py-5">
-                            <View className="flex-row gap-4">
-                                {STARS.map(n => <Icon key={n} icon={starIcon(value, n)} size={STAR_SIZE} color={colors.warning.DEFAULT}/>)}
-                            </View>
+                            <StarRow value={value} size={STAR_SIZE} gap={16}/>
                             <Text className="text-foreground font-semibold" style={{fontSize: tv.text.h2.size, lineHeight: tv.text.h2.lineHeight}}>
                                 {starsText(value)}
                             </Text>

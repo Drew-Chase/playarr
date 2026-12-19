@@ -20,3 +20,4 @@ export * from "./QrCode.tsx";
 export * from "./Keyboard.tsx";
 export * from "./CodePad.tsx";
 export * from "./FocusGrid.tsx";
+export * from "./Stars.tsx";

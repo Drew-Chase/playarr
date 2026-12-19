@@ -3,7 +3,7 @@
 // in halves, kept in Plex (which stores 0 to 10, two points a star). The
 // shared guest account is many people, so it has no rating of its own. Each
 // app draws the picker (the TV: a dialog of five stars that Left and Right
-// change by half a star).
+// change by half a star; the phone: the same dialog, tapped in halves).
 import {useEffect, useState} from "react";
 import {useMutation, useQueryClient} from "@tanstack/react-query";
 import {ApiError, errorText, plexApi, type PlexMediaItem} from "@playarr/core";
