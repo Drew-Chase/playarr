@@ -4,7 +4,7 @@
 // (apps/web/src/pages/Pair.tsx). The fallback is a Plex PIN entered at
 // plex.tv/link, as the phone's own sign-in does. Either way this screen moves
 // on by itself: the session signs in, and the guards open Home.
-import {useState} from "react";
+import {useEffect, useState} from "react";
 import {ActivityIndicator, Text, View} from "react-native";
 import {useRouter} from "expo-router";
 import {formatCode} from "@playarr/core";
@@ -15,6 +15,7 @@ import {Page, textStyle} from "../src/Page";
 import {useBackHandler} from "../src/tv";
 import {shortUrl} from "../src/signin/parts";
 import {expiresIn, useClock, usePairing, usePlexPin} from "../src/signin/codes";
+import {publishPairCode} from "../src/signin/phoneSetup";
 
 const QR_SIZE = 280;
 const PLEX_LINK = "https://plex.tv/link";
@@ -59,6 +60,12 @@ export default function SignIn() {
     const pairing = usePairing(!plex);
     const pin = usePlexPin(plex);
     const now = useClock();
+    // A phone that sent this TV its server waits for this code to approve it
+    const pairCode = pairing.code?.code;
+    const serverUrl = server?.url;
+    useEffect(() => {
+        if (pairCode && serverUrl) publishPairCode(serverUrl, pairCode);
+    }, [pairCode, serverUrl]);
     const serverName = server?.name ?? (server ? shortUrl(server.url) : "your server");
     const pairPage = server ? `${shortUrl(server.url)}/pair` : "/pair";
 

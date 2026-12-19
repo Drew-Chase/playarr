@@ -127,3 +127,21 @@ Two things can stop the native build on Windows:
   ```sh
   JAVA_TOOL_OPTIONS="-Djdk.net.unixdomain.tmpdir=D:\tmp -Djava.io.tmpdir=D:\tmp"
   ```
+
+## Setting a TV up from the phone
+
+The connect screen shows a QR code for the phone app, so nobody types the
+server's address on the TV. While that screen is open, the TV runs a small
+HTTP server on its network address (`modules/setup-server`, a local Expo
+module in Kotlin) and the QR code holds
+`playarr://pair?tv=<address:port>&key=<one-time key>`. The phone app, signed
+in, scans it (More › Sign in a TV) and posts its own server's address to the
+TV's `/setup`. The TV checks the key, connects to that server, goes on to
+sign-in, and answers with its pairing code, which the phone then approves as
+usual (`src/signin/phoneSetup.ts`, `apps/mobile/app/pair.tsx`). The token
+comes from the Playarr server, as in any pairing: nothing secret passes
+between the phone and the TV, and only someone who can see the TV's screen
+has the key. The phone and TV must be on the same network.
+
+The module is native code: a dev client built before it was added shows no QR
+code until it is rebuilt (`just tv android`).

@@ -1,7 +1,8 @@
 // Connecting this TV to a Playarr server, as the phone's connect screen does:
 // servers announcing themselves on the network, servers used before, and
 // typing the address with the on-screen keyboard (or the TV's own, from the
-// address field). Choosing one checks it (servers.ts), then pairing by QR
+// address field). First of all, a QR code for the phone app, which sends the
+// TV its server and approves it in one go (src/signin/phoneSetup.ts). Choosing one checks it (servers.ts), then pairing by QR
 // code follows on /sign-in. A TV that was signed out still knows its server
 // and offers to sign in to it first; one that couldn't reach its server at
 // start still holds its token and offers to reconnect with it, rather than
@@ -11,12 +12,41 @@ import {useEffect, useRef, useState} from "react";
 import {ActivityIndicator, ScrollView, Text, View} from "react-native";
 import {useRouter} from "expo-router";
 import {colors, radius, tv} from "@playarr/theme";
-import {Button, Focusable, focusFill, Icon, Input, Keyboard} from "@playarr/ui-native";
+import {Button, Focusable, focusFill, Icon, Input, Keyboard, QrCode} from "@playarr/ui-native";
 import {checkServer, isInsecureRemote, normalizeAddress, type Server, useNearbyServers, useRecentServers, useSession} from "@playarr/app-native";
 import {Page, textStyle} from "../src/Page";
 import {usePreview} from "../src/preview";
 import {useBackHandler, useRemote} from "../src/tv";
 import {Lead, PickRow, SectionTitle, shortUrl} from "../src/signin/parts";
+import {usePhoneSetup} from "../src/signin/phoneSetup";
+
+const SETUP_QR = 148;
+
+/** The QR code for the phone app, with what to do beside it; a spinner while a phone sets the TV up. */
+function PhoneSetup({link, busy, error}: { link: string | null; busy: boolean; error?: string }) {
+    if (!link) return null;
+    return (
+        <View className="gap-2">
+            <View className="flex-row items-center gap-4">
+                <QrCode value={link} size={SETUP_QR} accessibilityLabel="QR code to set up this TV from the Playarr phone app"/>
+                <View className="flex-1 gap-1">
+                    {busy ? (
+                        <>
+                            <ActivityIndicator color={colors.primary.DEFAULT} style={{alignSelf: "flex-start"}}/>
+                            <Text className="text-foreground font-semibold" style={textStyle("body")}>Setting up from your phone…</Text>
+                        </>
+                    ) : (
+                        <>
+                            <Text className="text-foreground font-semibold" style={textStyle("body")}>Set up with your phone</Text>
+                            <Text className="text-default-500" style={textStyle("meta")}>In the Playarr app, open More, choose Sign in a TV and scan this code.</Text>
+                        </>
+                    )}
+                </View>
+            </View>
+            {error ? <Text className="text-danger" style={textStyle("meta")} numberOfLines={3}>{error}</Text> : null}
+        </View>
+    );
+}
 
 /** Keys an address needs beyond letters and digits. */
 const ADDRESS_KEYS = [".", ":", "/", "-", "_"];
@@ -114,6 +144,9 @@ export default function Connect() {
         router.push("/sign-in");
     }, [chosen, state.status, router]);
 
+    // The phone app can send this TV its server at any time on this screen, also while typing
+    const phone = usePhoneSetup(true, () => setChosen(true));
+
     const use = async (address: string) => {
         await chooseServer(await checkServer(address, undefined, device.noun));
         setChosen(true);
@@ -181,6 +214,7 @@ export default function Connect() {
                 <View className="gap-6" style={{width: 320}}>
                     <Lead icon="mdi:server-network" title="Connect to Playarr"
                           text="This TV talks to your own Playarr server. Nothing goes anywhere else."/>
+                    <PhoneSetup link={phone.link} busy={phone.busy} error={phone.error}/>
                     {pickError ? <Text className="text-danger" style={textStyle("body")}>{pickError}</Text> : null}
                     <View className="flex-row">
                         <Button variant="flat" icon="mdi:television-play" onPress={() => {
