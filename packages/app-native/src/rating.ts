@@ -2,7 +2,8 @@
 // (apps/web/src/components/media/StarRating.tsx): half a star to five stars
 // in halves, kept in Plex (which stores 0 to 10, two points a star). The
 // shared guest account is many people, so it has no rating of its own. Each
-// app draws the picker (the TV: radio cards in a side panel).
+// app draws the picker (the TV: a dialog of five stars that Left and Right
+// change by half a star).
 import {useEffect, useState} from "react";
 import {useMutation, useQueryClient} from "@tanstack/react-query";
 import {ApiError, errorText, plexApi, type PlexMediaItem} from "@playarr/core";
