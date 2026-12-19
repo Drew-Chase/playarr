@@ -21,10 +21,12 @@ root, with the `Playarr_TV` emulator (see AGENTS.md) or a device connected:
 just tv prebuild        # generate android/ for TV (Leanback launcher, banner, no touch screen needed)
 just tv android         # build and install the dev client, then start it
 just tv                 # Metro alone, for a dev client that is already installed
-just tv launch          # open the installed dev client on Metro, without the dev menu's floating button
+just tv launch          # open the installed dev client on Metro (starting the TV emulator when nothing is connected)
 ```
 
-`launch` runs `adb reverse` for Metro (8081) and the backend (8080), so the
+With no device connected, `launch` starts the `Playarr_TV` emulator (or the
+one `PLAYARR_TV_AVD` names) and waits for it to boot; with several connected
+it uses the TV among them, or `ANDROID_SERIAL`. It then runs `adb reverse` for Metro (8081) and the backend (8080), so the
 emulator reaches both as `localhost`, then opens the app with
 `__expo_disable_fab=1` and `__expo_disable_onboarding=1`: screenshots and
 D-pad tests see only the app. The dev menu still opens with the remote's
