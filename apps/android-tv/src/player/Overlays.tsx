@@ -1,20 +1,17 @@
-// What the TV player shows over the video by itself, at the bottom right:
-// Skip intro (or recap) while one plays, and the next title's card once the
-// credits roll. Each takes focus as it appears (or as the controls hide, if
-// they were up: it never pulls focus out of the controls or a panel), so one
-// OK skips or plays next; Back dismisses the card. They follow the clock themselves (through
-// @playarr/player-native), so only they draw again as time goes by, and they
-// tell the screen when they show, so its own OK (pause) stays out of the way.
+// What the TV player shows over the video by itself: Skip intro (or recap)
+// at the bottom right while one plays, and the paused mark. (The credits
+// screen, once the credits roll, is src/player/Credits.tsx.) Skip takes focus
+// as it appears (or as the controls hide, if they were up: it never pulls
+// focus out of the controls or a panel), so one OK skips. It follows the clock
+// itself (through @playarr/player-native), so only it draws again as time
+// goes by, and it tells the screen when it shows, so its own OK (pause) stays
+// out of the way.
 import {memo, useEffect} from "react";
-import {Image, Text, View} from "react-native";
+import {View} from "react-native";
 import type {VideoPlayer} from "expo-video";
-import type {PlexMediaItem} from "@playarr/core";
-import {AUTO_SKIP_S, type SkipKind, type SkipSegment, UP_NEXT_S, useSkip, useUpNext} from "@playarr/player-native";
-import {colors, tv} from "@playarr/theme";
+import {AUTO_SKIP_S, type SkipKind, type SkipSegment, useSkip} from "@playarr/player-native";
+import {tv} from "@playarr/theme";
 import {Button, Icon} from "@playarr/ui-native";
-import {art} from "@playarr/app-native";
-import {textStyle} from "../Page";
-import {useBackHandler} from "../tv";
 
 const SKIP_LABEL: Record<SkipKind, string> = {intro: "Skip intro", recap: "Skip recap"};
 
@@ -60,66 +57,6 @@ export const SkipButton = memo(function SkipButton({player, segments, autoSkip, 
                           style={{width: `${((AUTO_SKIP_S - countdown + 1) / AUTO_SKIP_S) * 100}%`}}/>
                 ) : null}
             </View>
-        </View>
-    );
-});
-
-/**
- * The next title once the end credits roll: its picture and name, Play now
- * (focused, so OK plays it) with the countdown when it plays by itself, and
- * Back or the close button stays with the credits.
- */
-export const UpNextCard = memo(function UpNextCard({player, credits, next, autoplay, paused, raised, takeFocus, onPlay, onShown}: {
-    player: VideoPlayer;
-    credits: number | null;
-    next: PlexMediaItem | undefined;
-    autoplay: boolean;
-    /** Hold the count, as while a panel is open or the viewer seeks. */
-    paused: boolean;
-    raised: boolean;
-    /** Take focus, as Skip intro does. */
-    takeFocus: boolean;
-    onPlay: () => void;
-    onShown: (shown: boolean) => void;
-}) {
-    const {active, countdown, dismiss} = useUpNext(player, {credits, next, autoplay, paused, onPlay});
-    const shown = active && !!next;
-    useEffect(() => {
-        onShown(shown);
-        return () => onShown(false);
-    }, [shown, onShown]);
-    // Subscribed as the card shows, so it runs before the screen's own Back
-    useBackHandler(() => {
-        dismiss();
-        return true;
-    }, shown);
-    if (!shown || !next) return null;
-    const episode = next.type === "episode";
-    const picture = art(episode ? next.thumb : next.art || next.thumb, 320, 180);
-    return (
-        <View className="absolute rounded-large bg-content1/95 border border-divider overflow-hidden"
-              style={{right: tv.safe.horizontal, bottom: bottom(raised), width: 400}}>
-            <View className="flex-row gap-4 p-4">
-                <View className="rounded-medium overflow-hidden bg-default-100" style={{width: 150, aspectRatio: 16 / 9}}>
-                    {picture ? <Image source={picture} style={{width: "100%", height: "100%"}} resizeMode="cover"/> : null}
-                </View>
-                <View className="flex-1 justify-center gap-0.5">
-                    <Text className="text-default-500 font-semibold" style={textStyle("meta")}>Up next</Text>
-                    <Text className="text-white font-semibold" style={textStyle("body")} numberOfLines={2}>{next.title}</Text>
-                    {episode ? <Text className="text-default-400" style={textStyle("meta")} numberOfLines={1}>
-                        {next.grandparentTitle} · S{next.parentIndex} · E{next.index}</Text> : null}
-                </View>
-            </View>
-            <View className="flex-row items-center gap-3 px-4 pb-4">
-                <Button color="primary" icon="mdi:play" hasTVPreferredFocus={takeFocus} onPress={onPlay}>
-                    {countdown != null ? `Play now · ${countdown}` : "Play now"}
-                </Button>
-                <Button variant="flat" icon="mdi:close" onPress={dismiss}>Stay</Button>
-            </View>
-            {countdown != null ? (
-                <View className="absolute left-0 bottom-0 h-1" pointerEvents="none"
-                      style={{width: `${((UP_NEXT_S - countdown + 1) / UP_NEXT_S) * 100}%`, backgroundColor: colors.primary.DEFAULT}}/>
-            ) : null}
         </View>
     );
 });

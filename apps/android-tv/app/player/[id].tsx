@@ -12,9 +12,12 @@
 // The remote: the controls stay hidden until a key is pressed and hide again
 // 5 s after the last one while playing. With them hidden, Left and Right
 // seek 10 s (faster while held) and show the scrubber, OK pauses or plays and
-// shows them, Up and Down show them. Media keys work at any time. Back closes
-// a panel (the panels do that themselves), then the Up next card, then the
-// controls, then leaves the player; Plex hears where you stopped.
+// shows them, Up and Down show them. Media keys work at any time. Once the
+// end credits roll (with something next) the credits screen takes over
+// (src/player/Credits.tsx): the video shrinks to the top left, the controls
+// stay away and the arrows and OK are its own. Back closes a panel (the
+// panels do that themselves), then the credits screen, then the controls,
+// then leaves the player; Plex hears where you stopped.
 //
 // Pushed over the screen it opened from, without the top bar. Params: id
 // (the rating key), title, start (ms; "0" to start over), v (a version's
@@ -25,7 +28,7 @@
 // link, as on the phone); Watch together starts a party or shows it, with its
 // invite and who is watching, and the controls show whether this TV is in sync.
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
-import {ActivityIndicator, View} from "react-native";
+import {ActivityIndicator, Animated, View} from "react-native";
 import {useIsFocused, useLocalSearchParams, useRouter} from "expo-router";
 import {useVideoPlayer, VideoView} from "expo-video";
 import {activateKeepAwakeAsync, deactivateKeepAwake} from "expo-keep-awake";
@@ -47,7 +50,8 @@ import {useFollowDetails} from "../../src/player/followDetails";
 import {useBackHandler, useRemote} from "../../src/tv";
 import {CinemaPreroll} from "../../src/player/CinemaPreroll";
 import {Controls} from "../../src/player/Controls";
-import {PausedMark, SkipButton, UpNextCard} from "../../src/player/Overlays";
+import {PausedMark, SkipButton} from "../../src/player/Overlays";
+import {Credits, CreditsBackdrop, useCreditsFrame} from "../../src/player/Credits";
 import {ChaptersPanel, EpisodesPanel, type Fit, FIT_KEY, FITS, FitPanel, type PanelKind, QualityPanel, SpeedPanel, TracksPanel, UpNextPanel} from "../../src/player/Panels";
 import {Scrubber} from "../../src/player/Scrubber";
 import {STEP_S, useScrub} from "../../src/player/useScrub";
@@ -201,6 +205,8 @@ function TvPlayer({id, start, v, server, partyPanel}: { id: string; start?: stri
     }, [inRoom]);
     const keepShown = () => setNudge(n => n + 1);
     const show = (focus: "play" | "scrubber") => {
+        // The credits screen keeps them away
+        if (nextShownRef.current) return;
         // Already up, focus stays where the viewer put it
         if (!shown) {
             setInitialFocus(focus);
@@ -224,10 +230,22 @@ function TvPlayer({id, start, v, server, partyPanel}: { id: string; start?: stri
         else toggleRef.current();
     }, [scrubTarget, scrubCommit]);
 
-    // Skip intro and Up next have focus while they show: OK is theirs then
+    // Skip intro and the credits screen have focus while they show: OK is theirs then
     const [skipShown, setSkipShown] = useState(false);
     const [nextShown, setNextShown] = useState(false);
+    // A watch party member: the host moves the room on, so Next and Previous are not theirs
+    const member = playback.sync.inParty && !playback.sync.isHost;
     const overlay = skipShown || nextShown;
+    const nextShownRef = useRef(nextShown);
+    nextShownRef.current = nextShown;
+    // The credits screen shrinks the video and hides the controls (and a seek in progress)
+    const creditsFrame = useCreditsFrame(nextShown);
+    const cancelScrub = scrub.cancel;
+    useEffect(() => {
+        if (!nextShown) return;
+        cancelScrub();
+        setShown(false);
+    }, [nextShown, cancelScrub]);
     // They take focus while nothing else has it: with the controls up or a
     // panel open, focus stays where the viewer put it, and moves to them as
     // the controls hide
@@ -279,7 +297,17 @@ function TvPlayer({id, start, v, server, partyPanel}: { id: string; start?: stri
         else scrub.nudge(dir);
     };
 
-    useRemote({
+    // While the credits screen shows, the arrows and OK move focus and press there: only the media keys are the player's
+    const mediaKeys = {
+        playPause: playPauseKey,
+        play: () => playback.play(),
+        pause: () => playback.pause(),
+        next: () => next && !member && playback.playNext(),
+        previous: () => previous && !member && playback.playPrevious(),
+        // Rewind seeks back without the controls: before the credits, the video is full screen again
+        rewind: () => scrub.nudge(-1, STEP_S),
+    };
+    useRemote(nextShown ? mediaKeys : {
         left: () => seekKey(-1, false),
         right: () => seekKey(1, false),
         longLeft: () => seekKey(-1, true),
@@ -317,14 +345,14 @@ function TvPlayer({id, start, v, server, partyPanel}: { id: string; start?: stri
             else keepShown();
             scrub.nudge(1, STEP_S);
         },
-        next: () => next && playback.playNext(),
-        previous: () => previous && playback.playPrevious(),
+        next: () => next && !member && playback.playNext(),
+        previous: () => previous && !member && playback.playPrevious(),
         menu: () => show("play"),
         info: () => show("play"),
     }, isFocused && !panel && !failed, {underModals: false});
 
-    // Back: the panels and the error dialog close themselves; the Up next
-    // card's own handler runs first while it shows; then the controls (and a
+    // Back: the panels and the error dialog close themselves; the credits
+    // screen's own handler runs first while it shows; then the controls (and a
     // seek in progress) go; then the player is left
     useBackHandler(() => {
         // A panel that is still opening hasn't the keys yet: Back closes it, not the controls
@@ -396,7 +424,11 @@ function TvPlayer({id, start, v, server, partyPanel}: { id: string; start?: stri
 
     return (
         <View style={{flex: 1, backgroundColor: "black"}}>
-            <VideoView player={player} style={{flex: 1}} nativeControls={false} contentFit={fit} fullscreenOptions={{enable: false}}/>
+            {creditsFrame.backdrop ? <CreditsBackdrop item={item} progress={creditsFrame.progress} rect={creditsFrame.rect}/> : null}
+            {/* Laid out, not transformed, as the credits shrink it: the SurfaceView it draws into doesn't follow transforms */}
+            <Animated.View style={creditsFrame.style}>
+                <VideoView player={player} style={{flex: 1}} nativeControls={false} contentFit={creditsFrame.backdrop ? "contain" : fit} fullscreenOptions={{enable: false}}/>
+            </Animated.View>
 
             {/* With nothing on screen to focus, Android hands the keys to no
                 view and the remote handlers never hear them: this empty view
@@ -405,7 +437,8 @@ function TvPlayer({id, start, v, server, partyPanel}: { id: string; start?: stri
                 <View focusable hasTVPreferredFocus className="absolute inset-0" accessibilityLabel="Video"/>
             ) : null}
 
-            {shown && !failed ? (
+            {/* Never over the credits screen, not even for the render before they hide */}
+            {shown && !failed && !nextShown ? (
                 <Controls item={item} note={note} isPlaying={isPlaying} loading={loading} initialFocus={initialFocus} onInitialFocus={focusLanded}
                           hasEpisodes={item?.type === "episode" && !!item.parentRatingKey}
                           hasUpNext={!!next || !!previous || queue.queue.length > 0}
@@ -438,14 +471,15 @@ function TvPlayer({id, start, v, server, partyPanel}: { id: string; start?: stri
                     <ActivityIndicator size="large" color={colors.primary.DEFAULT}/>
                 </View>
             ) : null}
-            {!loading && !shown && !isPlaying && !failed ? <PausedMark/> : null}
+            {!loading && !shown && !isPlaying && !failed && !nextShown ? <PausedMark/> : null}
 
             <SkipButton player={player} segments={playback.segments} raised={shown} takeFocus={overlayFocus} onSeek={playback.seekTo}
                         autoSkip={{intro: prefs.autoSkipIntro, recap: playerPrefs.autoSkipRecap}} onShown={setSkipShown}
                         onAutoSkip={(kind, on) => (kind === "intro" ? savePlaybackPrefs({autoSkipIntro: on}) : savePlayerPrefs({autoSkipRecap: on}))}/>
 
-            <UpNextCard player={player} credits={playback.credits} next={next} autoplay={playback.autoplayNext}
-                        paused={!!panel || scrub.seeking || modalOpen} raised={shown} takeFocus={overlayFocus} onPlay={playback.playNext} onShown={setNextShown}/>
+            <Credits player={player} item={item} credits={playback.credits} next={next} autoplay={playback.autoplayNext}
+                     waitingForHost={playback.sync.inParty && !playback.sync.isHost} rect={creditsFrame.rect}
+                     paused={!!panel || scrub.seeking || modalOpen} takeFocus={overlayFocus} onPlay={playback.playNext} onShown={setNextShown}/>
 
             {panel === "episodes" && item ? (
                 <EpisodesPanel item={item} onClose={() => setPanel(null)} onPick={e => {
