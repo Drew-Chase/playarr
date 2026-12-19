@@ -30,6 +30,35 @@ emulator reaches both as `localhost`, then opens the app with
 D-pad tests see only the app. The dev menu still opens with the remote's
 Menu key or `adb shell input keyevent 82`.
 
+### On a real TV
+
+`just tv-device <address>` runs the app on a TV on your network rather than
+an emulator. It connects `adb` to the TV, waits while the TV asks to allow
+debugging from this computer, then builds, installs and opens the dev client
+there, with Metro. The TV reaches Metro at this computer's network address,
+so both must be on the same network.
+
+Turn on debugging on the TV first:
+
+1. **Settings › System › About** (on older TVs **Device Preferences ›
+   About**): select **Build** seven times to turn on Developer options.
+2. In **Developer options**, turn on **USB debugging**, and **Network
+   debugging** if the TV has it. Its address is under **Settings › Network &
+   Internet**.
+3. Newer Google TVs have **Wireless debugging** instead, on its own port.
+   Turn it on, choose **Pair device with pairing code**, run
+   `adb pair <address>:<pairing port> <code>` once, then give the address
+   and port that Wireless debugging shows.
+
+```sh
+just tv-device 192.168.1.50          # Network debugging (port 5555)
+just tv-device 192.168.1.50:37045    # Wireless debugging, on the port the TV shows
+```
+
+To try the app without building it, install the release's
+`playarr-<version>-android-tv.apk` instead: `adb install` it once `adb` is
+connected, or open it on the TV from a file manager.
+
 `android/` is generated and not committed; `prebuild` recreates it from
 `app.json`. Every script sets `EXPO_TV=1`; a prebuild without it makes a
 phone app.

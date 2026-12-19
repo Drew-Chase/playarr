@@ -71,6 +71,10 @@ mobile *args:
 tv *args="start":
     pnpm --filter @playarr/android-tv run {{ args }}
 
+# Build the TV app and run it on a real TV over the network (no emulator): just tv-device 192.168.1.50. Turn on debugging on the TV first (apps/android-tv/README.md)
+tv-device address *args:
+    pnpm --filter @playarr/android-tv run device {{ address }} {{ args }}
+
 # Run the backend tests (upstream services are mocked with wiremock)
 test *args:
     cargo test {{ args }}
