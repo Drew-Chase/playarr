@@ -115,17 +115,17 @@ export const tv = {
         body: {size: 16, lineHeight: 24},
         meta: {size: 14, lineHeight: 20},
     },
-    /** Card widths: about 5.8 posters or 3.3 landscape cards fit across the safe area. */
-    card: {poster: 148, landscape: 264, person: 112},
+    /** Card widths, read from across a living room: about 4.9 posters or 2.8 landscape cards fit across the safe area. */
+    card: {poster: 176, landscape: 312, person: 136},
     /** Space between cards in a row, between rows, and from a row's title to its cards. */
     gap: {card: 16, row: 24, title: 8},
     /**
      * Room kept above and below a row's cards, which a horizontal list clips
-     * to. The lift grows with the card's height: a poster card is about 300 dp
-     * tall (213 of art and three lines of text), so 1.06 lifts it about 9 dp
+     * to. The lift grows with the card's height: a poster card is about 350 dp
+     * tall (255 of art and three lines of text), so 1.06 lifts it about 11 dp
      * each way, and the focus glow (8 dp blur) reaches about 8 past that.
      */
-    rowPadding: 20,
+    rowPadding: 22,
     /**
      * The top bar, as on the web: `height` holds its pills and buttons with
      * room for their lift, and `top` is where a screen's content starts under

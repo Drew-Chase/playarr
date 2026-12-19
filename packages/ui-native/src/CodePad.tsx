@@ -5,7 +5,7 @@
 import {useRef} from "react";
 import {Text, View} from "react-native";
 import {colors, radius} from "@playarr/theme";
-import {Focusable} from "./focus.tsx";
+import {Focusable, focusFill} from "./focus.tsx";
 import {Icon} from "./Icon.tsx";
 
 const DIGITS = "1234567890".split("");
@@ -23,13 +23,13 @@ function PadKey({label, icon, onPress, accessibilityLabel, hasTVPreferredFocus}:
 }) {
     return (
         <Focusable onPress={onPress} rounded={radius.small} accessibilityRole="button"
-                   accessibilityLabel={accessibilityLabel ?? label} hasTVPreferredFocus={hasTVPreferredFocus}>
+                   accessibilityLabel={accessibilityLabel ?? label} hasTVPreferredFocus={hasTVPreferredFocus} look="fill">
             {({focused}) => (
-                <View className="items-center justify-center rounded-small"
-                      style={{width: KEY, height: KEY, backgroundColor: focused ? colors.foreground : colors.content2}}>
+                <View key={focused ? "focused" : "rest"} className="items-center justify-center rounded-small"
+                      style={{width: KEY, height: KEY, backgroundColor: focused ? "transparent" : colors.content2}}>
                     {icon
-                        ? <Icon icon={icon} size={22} color={focused ? colors.background : colors.foreground}/>
-                        : <Text className="text-xl font-semibold" style={{color: focused ? colors.background : colors.foreground}}>{label}</Text>}
+                        ? <Icon icon={icon} size={22} color={focused ? focusFill.ink : colors.foreground}/>
+                        : <Text className="text-xl font-semibold" style={{color: focused ? focusFill.ink : colors.foreground}}>{label}</Text>}
                 </View>
             )}
         </Focusable>

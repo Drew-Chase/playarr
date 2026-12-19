@@ -38,14 +38,21 @@ export function Tabs({tabs, selected, onChange, ScrollComponent}: {
                         places.current.set(t.key, {x: e.nativeEvent.layout.x, width: e.nativeEvent.layout.width});
                         if (on) reveal(false);
                     }}>
-                        <Focusable onPress={() => onChange(t.key)} rounded={radius.full}
+                        <Focusable onPress={() => onChange(t.key)} rounded={radius.full} look="soft"
                                    accessibilityRole="tab" accessibilityState={{selected: on}}>
-                            {/* Keyed by selection: Android drew the pill square when its background
-                                appeared after the first draw, so it is drawn afresh instead */}
-                            <View key={on ? "on" : "off"} className="h-9 px-4 items-center justify-center"
-                                  style={{borderRadius: radius.full, backgroundColor: on ? colors.default[200] : "transparent"}}>
-                                <Text className={`text-sm ${on ? "text-foreground font-semibold" : "text-default-500"}`}>{t.title}</Text>
-                            </View>
+                            {/* Keyed by its background: Android drew the pill square when its background
+                                appeared after the first draw, so it is drawn afresh instead. Focused (on a TV),
+                                the focus fill takes the chosen pill's place */}
+                            {({focused}) => {
+                                const tinted = on && !focused;
+                                return (
+                                    <View key={tinted ? "on" : "off"} className="h-9 px-4 items-center justify-center"
+                                          style={{borderRadius: radius.full, backgroundColor: tinted ? colors.default[200] : "transparent"}}>
+                                        <Text className={`text-sm ${on ? "text-foreground font-semibold" : "text-default-500"}`}
+                                              style={focused ? {color: colors.foreground} : undefined}>{t.title}</Text>
+                                    </View>
+                                );
+                            }}
                         </Focusable>
                     </View>
                 );

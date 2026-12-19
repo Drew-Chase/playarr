@@ -1,15 +1,63 @@
 // TV focus, built into every pressable component. On a TV the D-pad moves
-// focus; the focused element gets the brand-green ring with a soft glow and
-// lifts a little, like the web's keyboard focus ring. On phones nothing is
-// focused, so nothing here changes what they draw.
+// focus, and the focused element shows it one of two ways. Artwork (posters,
+// episode stills, cast photos) gets the brand-green ring with a soft glow and
+// lifts a little, like the web's keyboard focus ring. Controls (buttons, pills,
+// tabs, keys, menu and list rows) fill with a light surface, their text turns
+// dark and they grow a little, as TV apps draw a focused button: a thin ring
+// round a small button was hard to see. On phones nothing is focused, so
+// nothing here changes what they draw.
 import {type ComponentRef, createContext, type ReactNode, type Ref, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore} from "react";
-import {AccessibilityInfo, Animated, Pressable, type PressableProps, type StyleProp, type ViewStyle} from "react-native";
-import {radius, tvFocus} from "@playarr/theme";
+import {AccessibilityInfo, Animated, Pressable, type PressableProps, type StyleProp, View, type ViewStyle} from "react-native";
+import {colors, radius, tvFocus} from "@playarr/theme";
+
+/**
+ * What a focused control (Focusable look="fill") is drawn with: a light
+ * surface, and dark text and icons on it. The Keyboard's and CodePad's keys
+ * drew their focus this way already.
+ */
+export const focusFill = {
+    /** The surface Focusable draws under a focused control. */
+    background: colors.foreground,
+    /** Text and icons on it. */
+    ink: colors.background,
+    /** Secondary text on it (meta lines, summaries). */
+    muted: colors.default[300],
+    /** The quieter surface of look="soft" (tabs), under light text. */
+    soft: colors.content4,
+} as const;
+
+/**
+ * How a Focusable shows focus: the green ring (artwork), a light filled
+ * surface (controls), or a subtle grey one that keeps its light text (tabs).
+ */
+export type FocusLook = "ring" | "fill" | "soft";
+
+// Whether the nearest Focusable is a focused look="fill" control, for parts
+// drawn inside one that its render function doesn't colour itself (a status
+// chip or a check passed to a settings row as `right`).
+const OnFillContext = createContext(false);
+
+/**
+ * Whether this is drawn on a focused control's light fill: draw text and
+ * icons in focusFill.ink then, as brand and tone colours don't read on it.
+ * Always false on a phone.
+ */
+export function useOnFill() {
+    return useContext(OnFillContext);
+}
 
 /** Focus state and handlers for a pressable. */
 export function useFocus() {
     const [focused, setFocused] = useState(false);
     return {focused, onFocus: () => setFocused(true), onBlur: () => setFocused(false)};
+}
+
+/**
+ * The fill and lift of a focused control, for a view that isn't Focusable:
+ * put it on the control's own surface, and draw its text in focusFill.ink.
+ */
+export function fillFocusStyle(focused: boolean): ViewStyle {
+    return focused ? {backgroundColor: focusFill.background, transform: [{scale: tvFocus.scale}]} : {};
 }
 
 /**
@@ -136,14 +184,24 @@ export interface FocusableProps extends Omit<PressableProps, "style" | "children
      * ring is drawn around that, not around the button.
      */
     fill?: boolean;
+    /**
+     * How focus shows. "ring" (the default) is the green ring, for artwork:
+     * posters, episode stills, cast photos. "fill" is for controls (buttons,
+     * pills, tabs, keys, menu and list rows): no ring; a light surface
+     * (focusFill.background) shows under the children, which leave their
+     * own background off while focused and draw their text in focusFill.ink.
+     */
+    look?: FocusLook;
 }
 
 /**
  * A Pressable that shows TV focus. The ring is an overlay over the space a
  * transparent border keeps for it, so focusing never moves anything, and the
- * lift and ring fade over tvFocus.durationMs.
+ * lift and ring fade over tvFocus.durationMs. With look="fill" the same space
+ * stays (so the two looks lay out alike), and a filled surface shows under
+ * the children in place of the ring (at once, with their colors; the lift still eases).
  */
-export function Focusable({rounded = radius.medium, style, onFocus, onBlur, children, scale: lift = tvFocus.scale, fill = true, ...props}: FocusableProps) {
+export function Focusable({rounded = radius.medium, style, onFocus, onBlur, children, scale: lift = tvFocus.scale, fill = true, look = "ring", ...props}: FocusableProps) {
     const focus = useFocus();
     // Under an open modal the view keeps Android focus but is drawn as not focused
     const covered = useCovered(focus.focused);
@@ -185,8 +243,29 @@ export function Focusable({rounded = radius.medium, style, onFocus, onBlur, chil
         >
             {({pressed}) => (
                 <Animated.View style={{flexGrow: fill ? 1 : 0, transform: [{scale}]}}>
-                    {typeof children === "function" ? children({pressed, focused}) : children}
-                    {ringShown ? (
+                    {(ringShown || focused) && look !== "ring" ? (
+                        // Drawn first, so the children sit on it. It always has its color and only its opacity
+                        // changes: Android drew a rounded background square when it appeared after the first draw.
+                        // Not faded: the children switch their own ground and text color in the same render, and
+                        // a fade showed dark text on a dark ground (and light on light) for its length
+                        <View
+                            pointerEvents="none"
+                            style={{
+                                position: "absolute",
+                                top: 0,
+                                left: 0,
+                                right: 0,
+                                bottom: 0,
+                                backgroundColor: look === "soft" ? focusFill.soft : focusFill.background,
+                                borderRadius: rounded,
+                                opacity: focused ? 1 : 0,
+                            }}
+                        />
+                    ) : null}
+                    <OnFillContext.Provider value={look === "fill" && focused}>
+                        {typeof children === "function" ? children({pressed, focused}) : children}
+                    </OnFillContext.Provider>
+                    {ringShown && look === "ring" ? (
                         <Animated.View
                             pointerEvents="none"
                             style={{

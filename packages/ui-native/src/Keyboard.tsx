@@ -11,7 +11,7 @@
 import {memo, type RefObject, useRef} from "react";
 import {Text, View} from "react-native";
 import {colors, radius, tvFocus} from "@playarr/theme";
-import {Focusable} from "./focus.tsx";
+import {Focusable, focusFill} from "./focus.tsx";
 import {Icon} from "./Icon.tsx";
 
 const KEYS = "abcdefghijklmnopqrstuvwxyz1234567890".split("");
@@ -36,13 +36,13 @@ const Key = memo(function Key({label, icon, wide, size, action, press, accessibi
     const span = wide ?? 1;
     return (
         <Focusable onPress={() => press.current(action)} rounded={radius.small} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label}
-                   hasTVPreferredFocus={hasTVPreferredFocus}>
+                   hasTVPreferredFocus={hasTVPreferredFocus} look="fill">
             {({focused}) => (
-                <View className="items-center justify-center rounded-small"
-                      style={{width: size * span + (GAP + 2 * tvFocus.ringWidth) * (span - 1), height: size, backgroundColor: focused ? colors.foreground : colors.content2}}>
+                <View key={focused ? "focused" : "rest"} className="items-center justify-center rounded-small"
+                      style={{width: size * span + (GAP + 2 * tvFocus.ringWidth) * (span - 1), height: size, backgroundColor: focused ? "transparent" : colors.content2}}>
                     {icon
-                        ? <Icon icon={icon} size={22} color={focused ? colors.background : colors.foreground}/>
-                        : <Text className="text-lg font-semibold" style={{color: focused ? colors.background : colors.foreground}}>{label}</Text>}
+                        ? <Icon icon={icon} size={22} color={focused ? focusFill.ink : colors.foreground}/>
+                        : <Text className="text-lg font-semibold" style={{color: focused ? focusFill.ink : colors.foreground}}>{label}</Text>}
                 </View>
             )}
         </Focusable>

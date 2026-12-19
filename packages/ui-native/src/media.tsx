@@ -5,7 +5,7 @@ import {
     type NativeSyntheticEvent, Platform, Text, View,
 } from "react-native";
 import {colors, radius, tv} from "@playarr/theme";
-import {Focusable, type FocusableHandle} from "./focus.tsx";
+import {Focusable, type FocusableHandle, focusFill} from "./focus.tsx";
 import {Icon} from "./Icon.tsx";
 
 /** An image address, or an address with headers (the apps send their device token). */
@@ -23,14 +23,14 @@ function ink(focused: boolean) {
 }
 
 /**
- * A card's text sizes on a TV: text-xs (12) is too small at ten feet, so the
- * lines under the title use the TV meta step (14) and the title the body step.
- * Phones keep the class sizes.
+ * A card's text sizes on a TV, read from across a living room: the title
+ * uses the h2 step (20) and the lines under it the body step (16). Phones
+ * keep the class sizes.
  */
 const TV_TYPE = Platform.isTV ? {
     // A little in from the sides, so the focus ring around the card doesn't touch the text
-    title: {fontSize: tv.text.body.size, lineHeight: tv.text.body.lineHeight, paddingHorizontal: 4},
-    sub: {fontSize: tv.text.meta.size, lineHeight: tv.text.meta.lineHeight, paddingHorizontal: 4},
+    title: {fontSize: tv.text.h2.size, lineHeight: tv.text.h2.lineHeight, paddingHorizontal: 4},
+    sub: {fontSize: tv.text.body.size, lineHeight: tv.text.body.lineHeight, paddingHorizontal: 4},
 } : {title: undefined, sub: undefined};
 
 /** Room under a TV card's last line, inside its focus ring. */
@@ -329,12 +329,14 @@ function useRevealOnFocus<T>(inset: number) {
 function SeeAllTile({onPress, onFocusCapture}: { onPress: () => void; onFocusCapture?: () => void }) {
     return (
         <View style={{flex: 1}} onFocusCapture={onFocusCapture}>
-            <Focusable onPress={onPress} rounded={radius.large} accessibilityRole="link" accessibilityLabel="See all"
+            <Focusable onPress={onPress} rounded={radius.large} accessibilityRole="link" accessibilityLabel="See all" look="fill"
                        style={{flex: 1, width: 160}}>
-                <View className="flex-1 items-center justify-center bg-content2" style={{gap: 8, borderRadius: radius.large}}>
-                    <Icon icon="mdi:arrow-right" size={36} color={colors.primary.DEFAULT}/>
-                    <Text className="text-foreground font-medium" style={ROW_TYPE.link}>See all</Text>
-                </View>
+                {({focused}) => (
+                    <View key={focused ? "focused" : "rest"} className="flex-1 items-center justify-center" style={{gap: 8, borderRadius: radius.large, backgroundColor: focused ? "transparent" : colors.content2}}>
+                        <Icon icon="mdi:arrow-right" size={36} color={focused ? focusFill.ink : colors.primary.DEFAULT}/>
+                        <Text className="text-foreground font-medium" style={[ROW_TYPE.link, focused ? {color: focusFill.ink} : null]}>See all</Text>
+                    </View>
+                )}
             </Focusable>
         </View>
     );

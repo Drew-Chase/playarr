@@ -1,6 +1,6 @@
 import {ActivityIndicator, Platform, Text, View} from "react-native";
 import {colors, radius, tv} from "@playarr/theme";
-import {Focusable} from "./focus.tsx";
+import {Focusable, focusFill} from "./focus.tsx";
 import {Icon} from "./Icon.tsx";
 
 type Color = "primary" | "default" | "danger";
@@ -23,6 +23,14 @@ const SIZE: Record<Size, { box: string; text: string; icon: number }> = {
     md: {box: "h-10 px-4 gap-2", text: "text-sm", icon: 18},
     lg: {box: "h-12 px-6 gap-2", text: "text-base", icon: 20},
 };
+
+/**
+ * Focused on a TV, a button is filled (Focusable look="fill"): its own fill
+ * steps aside for the light focus surface and its label turns dark, whatever
+ * its color, so the focused one is plain to see among solid and flat ones.
+ * Its face is keyed by focus and drawn afresh: Android drew a rounded ground
+ * square when it came back after the first draw (on blur).
+ */
 
 /**
  * A small button's text-xs (12) is too small at ten feet: on a TV it uses the
@@ -52,25 +60,27 @@ export function Button({
     accessibilityLabel, hasTVPreferredFocus,
 }: ButtonProps) {
     const s = SIZE[size];
-    const ink = INK[variant][color];
     const rounded = pill ? radius.full : radius.medium;
     return (
         <Focusable onPress={onPress} disabled={isDisabled || isLoading} rounded={rounded}
                    accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? children}
                    accessibilityState={{disabled: isDisabled, busy: isLoading}}
-                   hasTVPreferredFocus={hasTVPreferredFocus} fill={false}
+                   hasTVPreferredFocus={hasTVPreferredFocus} fill={false} look="fill"
                    style={{opacity: isDisabled ? 0.3 : 1}}>
-            {({pressed}) => (
-                <View className={`flex-row items-center justify-center ${pill ? "rounded-full" : "rounded-medium"} ${s.box} ${FILL[variant][color]}`}
-                      style={{opacity: pressed ? 0.8 : 1}}>
-                    {isLoading
-                        ? <ActivityIndicator size="small" color={ink}/>
-                        : icon ? <Icon icon={icon} size={s.icon} color={ink}/> : null}
-                    {children ? (
-                        <Text className={`${size === "sm" && TV_SMALL ? "" : s.text} font-semibold`} style={[size === "sm" ? TV_SMALL : undefined, {color: ink}]}>{children}</Text>
-                    ) : null}
-                </View>
-            )}
+            {({pressed, focused}) => {
+                const ink = focused ? focusFill.ink : INK[variant][color];
+                return (
+                    <View key={focused ? "focused" : "rest"} className={`flex-row items-center justify-center ${pill ? "rounded-full" : "rounded-medium"} ${s.box} ${focused ? "bg-transparent" : FILL[variant][color]}`}
+                          style={{opacity: pressed ? 0.8 : 1}}>
+                        {isLoading
+                            ? <ActivityIndicator size="small" color={ink}/>
+                            : icon ? <Icon icon={icon} size={s.icon} color={ink}/> : null}
+                        {children ? (
+                            <Text className={`${size === "sm" && TV_SMALL ? "" : s.text} font-semibold`} style={[size === "sm" ? TV_SMALL : undefined, {color: ink}]}>{children}</Text>
+                        ) : null}
+                    </View>
+                );
+            }}
         </Focusable>
     );
 }
