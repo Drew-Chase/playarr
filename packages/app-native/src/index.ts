@@ -14,6 +14,8 @@ export * from "./connectCode";
 export * from "./details";
 export * from "./downloads";
 export * from "./home";
+export * from "./homeArt";
+export * from "./showLayout";
 export * from "./hooks";
 export * from "./indexerSearch";
 export * from "./itemActions";
