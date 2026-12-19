@@ -445,8 +445,10 @@ struct CollectionSettings {
     promoted_to_shared_home: Option<bool>,
 }
 
-fn setting_int(prefs: &Value, id: &str) -> Option<i64> {
-    let s = prefs["MediaContainer"]["Setting"]
+/// A setting from `Preferences.Setting` of a collection read with
+/// `includePreferences=1`.
+fn setting_int(meta: &Value, id: &str) -> Option<i64> {
+    let s = meta["Preferences"]["Setting"]
         .as_array()?
         .iter()
         .find(|s| s["id"] == id)?;
@@ -466,11 +468,25 @@ fn flag(v: &Value) -> Option<bool> {
     }
 }
 
-async fn section_of(plex: &PlexClient, id: &str) -> Result<String> {
-    let meta = plex
-        .send_admin(Method::GET, &format!("/library/metadata/{id}"), &[], None)
+/// The collection's metadata with its preferences. Plex answers 404 to
+/// `GET /library/metadata/{id}/prefs` for collections (regular and smart), so
+/// the settings are read here; writing them through `PUT …/prefs` still works.
+async fn collection_meta(plex: &PlexClient, id: &str) -> Result<Value> {
+    let body = plex
+        .send_admin(
+            Method::GET,
+            &format!("/library/metadata/{id}"),
+            &[("includePreferences", "1")],
+            None,
+        )
         .await?;
-    let m = &meta["MediaContainer"]["Metadata"][0];
+    match body["MediaContainer"]["Metadata"].get(0) {
+        Some(m) => Ok(m.clone()),
+        None => Err(Error::NotFound("That collection doesn't exist".into())),
+    }
+}
+
+fn section_of(m: &Value) -> Result<String> {
     m["librarySectionID"]
         .as_i64()
         .map(|n| n.to_string())
@@ -500,19 +516,12 @@ async fn get_collection_settings(
 ) -> Result<impl Responder> {
     crate::users::require(&req, crate::users::Permission::CollectionsManage).await?;
     let id = plex_id(&path)?;
-    let prefs = plex
-        .send_admin(
-            Method::GET,
-            &format!("/library/metadata/{id}/prefs"),
-            &[],
-            None,
-        )
-        .await?;
-    let section = section_of(&plex, id).await?;
+    let meta = collection_meta(&plex, id).await?;
+    let section = section_of(&meta)?;
     let hub = hub(&plex, &section, id).await.unwrap_or(Value::Null);
     Ok(HttpResponse::Ok().json(CollectionSettings {
-        collection_mode: setting_int(&prefs, "collectionMode"),
-        collection_sort: setting_int(&prefs, "collectionSort"),
+        collection_mode: setting_int(&meta, "collectionMode"),
+        collection_sort: setting_int(&meta, "collectionSort"),
         promoted_to_recommended: flag(&hub["promotedToRecommended"]).or(Some(false)),
         promoted_to_own_home: flag(&hub["promotedToOwnHome"]).or(Some(false)),
         promoted_to_shared_home: flag(&hub["promotedToSharedHome"]).or(Some(false)),
@@ -557,7 +566,7 @@ async fn put_collection_settings(
         ("promotedToSharedHome", body.promoted_to_shared_home),
     ];
     if promoted.iter().any(|(_, v)| v.is_some()) {
-        let section = section_of(&plex, id).await?;
+        let section = section_of(&collection_meta(&plex, id).await?)?;
         let values: Vec<(&str, &str)> = promoted
             .iter()
             .filter_map(|(k, v)| v.map(|b| (*k, if b { "1" } else { "0" })))

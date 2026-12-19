@@ -2427,6 +2427,76 @@ async fn collection_items_come_from_the_collection_endpoint() {
 }
 
 #[actix_rt::test]
+async fn collection_settings_come_from_the_metadata_preferences() {
+    // Plex answers 404 to GET /library/metadata/{id}/prefs for collections, so
+    // the settings are read from the metadata with includePreferences=1.
+    let mock_server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/library/metadata/80"))
+        .and(header("X-Plex-Token", "admin-token"))
+        .and(query_param("includePreferences", "1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "MediaContainer": { "Metadata": [{
+                "ratingKey": "80", "type": "collection", "librarySectionID": 3,
+                "Preferences": { "Setting": [
+                    { "id": "collectionMode", "type": "text", "value": "2" },
+                    { "id": "collectionSort", "type": "text", "value": "1" }
+                ] }
+            }] }
+        })))
+        .mount(&mock_server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/library/metadata/80/prefs"))
+        .respond_with(ResponseTemplate::new(404))
+        .expect(0)
+        .mount(&mock_server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/hubs/sections/3/manage"))
+        .and(query_param("metadataItemId", "80"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "MediaContainer": { "Hub": [{ "identifier": "custom.collection.3.80", "promotedToRecommended": true }] }
+        })))
+        .mount(&mock_server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/library/metadata/80/prefs"))
+        .and(query_param("collectionSort", "2"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/hubs/sections/3/manage/custom.collection.3.80"))
+        .and(query_param("promotedToOwnHome", "1"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+
+    let app = test_app!(mock_config(&mock_server.uri(), "admin-token"));
+    let req = test::TestRequest::get().cookie(admin_cookie()).uri("/api/collections/80/settings").to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(
+        body,
+        json!({
+            "collectionMode": 2, "collectionSort": 1, "promotedToRecommended": true,
+            "promotedToOwnHome": false, "promotedToSharedHome": false
+        })
+    );
+
+    let req = test::TestRequest::put()
+        .cookie(admin_cookie())
+        .uri("/api/collections/80/settings")
+        .set_json(json!({ "collectionSort": 2, "promotedToOwnHome": true }))
+        .to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 200);
+}
+
+#[actix_rt::test]
 async fn library_create_sends_every_folder_and_checked_settings() {
     let mock_server = MockServer::start().await;
     Mock::given(method("GET"))
