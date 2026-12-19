@@ -4,10 +4,11 @@
 // problem), Plex's transcode (HLS) when it can't or when you pick a lower
 // quality, and again by itself when the connection drops. It resumes where you
 // left off, tells Plex how far you got and marks it watched, skips intros and
-// recaps, counts down to the next episode or queued title in the credits, and
-// keeps in step with a watch party. Choosing audio or subtitles saves the
-// choice in Plex, as the web player does, and reloads where you are.
-import {useCallback, useEffect, useRef, useState} from "react";
+// recaps, and keeps in step with a watch party. Once the end credits start it
+// shrinks the video into the credits screen with the next title's countdown,
+// as the web does (src/player/Credits.tsx). Choosing audio or subtitles saves
+// the choice in Plex, as the web player does, and reloads where you are.
+import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {ActivityIndicator, BackHandler, Pressable, Text, useWindowDimensions, View} from "react-native";
 import {useLocalSearchParams, useRouter} from "expo-router";
 import {useVideoPlayer, VideoView} from "expo-video";
@@ -24,7 +25,8 @@ import {originalNote, type PlayTarget, type SyncState, usePlayback} from "@playa
 import {colors} from "@playarr/theme";
 import {Button, Icon, toast} from "@playarr/ui-native";
 import {loadPlaybackPrefs, savePlaybackPrefs, useCan, useParty, usePlaybackPrefs, useQueue, useSession, useUser} from "@playarr/app-native";
-import {SkipButton, Timeline, UpNextCard} from "../../src/player/Clocked";
+import {SkipButton, Timeline} from "../../src/player/Clocked";
+import {CreditsBackdrop, creditsFrame, CreditsScreen, SHRINK_MS, useCreditsFrame} from "../../src/player/Credits";
 import {type Fit, FITS, Panel, type PanelKind, QUALITIES} from "../../src/player/Panel";
 import {SubtitlesSheet} from "../../src/item/dialogs";
 
@@ -62,7 +64,7 @@ export default function Player() {
     const {state} = useSession();
     const user = useUser();
     const server = state.status === "signed-in" ? state.server.url : "";
-    const {width} = useWindowDimensions();
+    const {width, height} = useWindowDimensions();
     // In landscape the camera cutout sits on a side, and the system's swipe
     // area along the bottom would take drags meant for the seek bar
     const insets = useSafeAreaInsets();
@@ -74,6 +76,9 @@ export default function Player() {
     const [fit, setFit] = useState<Fit>("contain");
     const [pip, setPip] = useState(false);
     const [addingSubtitles, setAddingSubtitles] = useState(false);
+    // The credits screen is up: the video is small and the controls stay away
+    const [creditsOn, setCreditsOn] = useState(false);
+    const [screen, setScreen] = useState({width, height});
     const can = useCan();
     const queue = useQueue();
     const party = useParty();
@@ -178,21 +183,44 @@ export default function Player() {
     const {loading, failed} = playback;
     // Picture in picture shows the video alone
     const overlays = !pip;
+    const credits = creditsOn && overlays;
+    const frame = useMemo(() => creditsFrame(screen.width, edge.left), [screen.width, edge.left]);
+    // The picture keeps "contain" until it has grown back, so the small video isn't cropped on the way
+    const [containFit, setContainFit] = useState(false);
+    useEffect(() => {
+        if (credits) {
+            setContainFit(true);
+            return;
+        }
+        const timer = setTimeout(() => setContainFit(false), SHRINK_MS);
+        return () => clearTimeout(timer);
+    }, [credits]);
+    // The credits screen takes over: a panel closes (as the web closes its queue), and a drag on
+    // the seek bar it unmounts never reports its release, so it ends here
+    useEffect(() => {
+        if (!creditsOn) return;
+        setPanel(null);
+        setScrubbing(false);
+    }, [creditsOn]);
+    const videoBox = useCreditsFrame(credits, frame, screen);
 
     return (
-        <View className="flex-1 bg-black">
+        <View className="flex-1 bg-black" onLayout={e => setScreen({width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height})}>
             <StatusBar hidden/>
             <NavigationBar hidden/>
-            <VideoView player={player} style={{flex: 1}} nativeControls={false} contentFit={fit}
-                       allowsPictureInPicture startsPictureInPictureAutomatically
-                       onPictureInPictureStart={() => setPip(true)} onPictureInPictureStop={() => setPip(false)}
-                       fullscreenOptions={{enable: false}}/>
+            {credits ? <CreditsBackdrop item={item}/> : null}
+            <Animated.View style={videoBox}>
+                <VideoView player={player} style={{flex: 1}} nativeControls={false} contentFit={containFit ? "contain" : fit}
+                           allowsPictureInPicture startsPictureInPictureAutomatically
+                           onPictureInPictureStart={() => setPip(true)} onPictureInPictureStop={() => setPip(false)}
+                           fullscreenOptions={{enable: false}}/>
+            </Animated.View>
 
             {overlays ? (
                 <>
                     {/* Taps on the video: show or hide, and double taps to jump */}
-                    <Pressable className="absolute inset-0" accessibilityLabel={shown ? "Hide controls" : "Show controls"}
-                               onPress={e => onTap(e.nativeEvent.locationX)}/>
+                    {credits ? null : <Pressable className="absolute inset-0" accessibilityLabel={shown ? "Hide controls" : "Show controls"}
+                               onPress={e => onTap(e.nativeEvent.locationX)}/>}
 
                     {jump ? (
                         <Animated.View key={jump.key} entering={ZoomIn.duration(150)} exiting={FadeOut.duration(200)} pointerEvents="none"
@@ -205,7 +233,7 @@ export default function Player() {
                         </Animated.View>
                     ) : null}
 
-                    {shown && !failed ? (
+                    {shown && !failed && !credits ? (
                         <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(180)} pointerEvents="box-none"
                                        style={{position: "absolute", top: 0, left: 0, right: 0, bottom: 0}}>
                             <LinearGradient colors={["rgba(0,0,0,0.75)", "transparent"]} pointerEvents="none"
@@ -280,12 +308,13 @@ export default function Player() {
                         </View>
                     ) : null}
 
-                    <SkipButton player={player} segments={playback.segments} raised={shown} onSeek={seekTo}
+                    {credits ? null : <SkipButton player={player} segments={playback.segments} raised={shown} onSeek={seekTo}
                                 autoSkip={{intro: prefs.autoSkipIntro}}
-                                onAutoSkip={(kind, on) => kind === "intro" && savePlaybackPrefs({autoSkipIntro: on})}/>
+                                onAutoSkip={(kind, on) => kind === "intro" && savePlaybackPrefs({autoSkipIntro: on})}/>}
 
-                    <UpNextCard player={player} credits={playback.credits} next={next} autoplay={playback.autoplayNext}
-                                paused={!!panel || scrubbing} raised={shown} onPlay={playback.playNext}/>
+                    <CreditsScreen player={player} item={item} credits={playback.credits} next={next} autoplay={playback.autoplayNext}
+                                   waitingForHost={sync.inParty && !sync.isHost} paused={!!panel || scrubbing || addingSubtitles}
+                                   frame={frame} right={edge.right} onActive={setCreditsOn} onPlay={playback.playNext}/>
 
                     {panel ? (
                         <Panel kind={panel} streams={playback.streams} onAudio={pickAudio} onSubtitle={pickSubtitle}
