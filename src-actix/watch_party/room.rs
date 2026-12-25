@@ -12,6 +12,11 @@ pub const HEARTBEAT_WATCHING_MS: u64 = 500;
 /// carry the full playback state, so this bounds how long a client can stay out
 /// of sync after a lost message.
 pub const HEARTBEAT_IDLE_MS: u64 = 2_000;
+/// How long a room nobody is connected to is kept, so a dropped connection or
+/// a page reload can come back to it.
+pub const EMPTY_ROOM_TTL_MS: u64 = 5 * 60_000;
+/// The most titles a room's queue holds.
+pub const MAX_QUEUE_LEN: usize = 200;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
@@ -73,10 +78,36 @@ pub struct RoomState {
     /// to press play (a party started from a title's page). Cleared then.
     #[serde(skip)]
     pub hold_first_start: bool,
+    /// Users the host kicked; they can't come back to this room.
+    #[serde(skip)]
+    pub kicked_users: HashSet<i64>,
+    /// When someone was last seen connected, or when the room was created
+    /// (see `EMPTY_ROOM_TTL_MS`).
+    #[serde(skip)]
+    pub last_connected_ms: u64,
     pub created_at: chrono::DateTime<chrono::Utc>,
 }
 
 impl RoomState {
+    /// Whether a user may see and join this room.
+    fn admits(&self, user_id: i64) -> bool {
+        if self.host_user_id == user_id {
+            return true;
+        }
+        if self.kicked_users.contains(&user_id) {
+            return false;
+        }
+
+        match self.access_mode {
+            RoomAccessMode::Everyone => true,
+            RoomAccessMode::InviteOnly => {
+                self.participants.iter().any(|p| p.user_id == user_id)
+                    || self.allowed_user_ids.contains(&user_id)
+            }
+            RoomAccessMode::ByUser => self.allowed_user_ids.contains(&user_id),
+        }
+    }
+
     /// Current playback position, accounting for time elapsed while playing.
     pub fn current_position_ms(&self, now_ms: u64) -> u64 {
         if self.status == RoomStatus::Watching {
@@ -237,6 +268,8 @@ impl RoomManager {
             seq: 0,
             last_heartbeat_ms: 0,
             hold_first_start: false,
+            kicked_users: HashSet::new(),
+            last_connected_ms: now_ms(),
             created_at: chrono::Utc::now(),
         };
 
@@ -270,29 +303,14 @@ impl RoomManager {
     }
 
     pub fn can_user_join(&self, room_id: &Uuid, user_id: i64) -> bool {
-        let Some(room) = self.rooms.get(room_id) else {
-            return false;
-        };
-
-        if room.host_user_id == user_id {
-            return true;
-        }
-
-        match &room.access_mode {
-            RoomAccessMode::Everyone => true,
-            RoomAccessMode::InviteOnly => {
-                room.participants.iter().any(|p| p.user_id == user_id)
-                    || room.allowed_user_ids.contains(&user_id)
-            }
-            RoomAccessMode::ByUser => {
-                room.allowed_user_ids.contains(&user_id)
-            }
-        }
+        self.rooms.get(room_id).is_some_and(|room| room.admits(user_id))
     }
 
-    /// Grant a user access (used when they join via invite code).
+    /// Grant a user access (used when they join via invite code), unless the
+    /// host kicked them.
     pub fn grant_access(&self, room_id: &Uuid, user_id: i64) {
         if let Some(mut room) = self.rooms.get_mut(room_id)
+            && !room.kicked_users.contains(&user_id)
             && !room.allowed_user_ids.contains(&user_id) {
                 room.allowed_user_ids.push(user_id);
             }
@@ -322,6 +340,17 @@ impl RoomManager {
     }
 
     // ─── Connections ────────────────────────────────────────────────────────
+
+    /// Register a connection to a room the user may join (see
+    /// `register_presence`). Returns None if the room is gone or closed to them.
+    pub fn connect(&self, room_id: &Uuid, user_id: i64) -> Option<(Uuid, Option<Uuid>)> {
+        // Held while registering, so the room can't be deleted in between
+        let room = self.rooms.get(room_id)?;
+        if !room.admits(user_id) {
+            return None;
+        }
+        Some(self.register_presence(room_id, user_id))
+    }
 
     /// Record a new connection for a user. Returns the new connection id and
     /// the id of the connection it replaced (if the user was already
@@ -360,6 +389,18 @@ impl RoomManager {
         self.presence
             .get(room_id)
             .is_some_and(|users| users.contains_key(&user_id))
+    }
+
+    /// Whether a connection is still the user's current one: not replaced,
+    /// kicked or left over from a closed room.
+    pub fn is_current(&self, room_id: &Uuid, user_id: i64, conn_id: Uuid) -> bool {
+        self.presence
+            .get(room_id)
+            .is_some_and(|users| users.get(&user_id) == Some(&conn_id))
+    }
+
+    fn has_connections(&self, room_id: &Uuid) -> bool {
+        self.presence.get(room_id).is_some_and(|users| !users.is_empty())
     }
 
     fn connected_users(&self, room_id: &Uuid) -> HashSet<i64> {
@@ -407,7 +448,7 @@ impl RoomManager {
         false
     }
 
-    /// Remove a participant. Deletes the room when nobody is left.
+    /// Remove a participant. A room left empty stays for `EMPTY_ROOM_TTL_MS`.
     /// Returns the removed participant's username.
     pub fn remove_participant(&self, room_id: &Uuid, user_id: i64) -> Option<String> {
         let mut room = self.rooms.get_mut(room_id)?;
@@ -417,12 +458,26 @@ impl RoomManager {
         room.participants.retain(|p| p.user_id != user_id);
         room.buffering_users.remove(&user_id);
         room.ready_users.remove(&user_id);
-        if room.participants.is_empty() {
-            let invite_code = room.invite_code.clone();
-            drop(room);
-            self.delete_room(room_id, invite_code);
-        }
         username
+    }
+
+    /// Delete rooms nobody has been connected to for `EMPTY_ROOM_TTL_MS`,
+    /// including those whose host never connected.
+    fn remove_abandoned_rooms(&self, now: u64) {
+        let mut abandoned = Vec::new();
+        for mut room in self.rooms.iter_mut() {
+            if self.has_connections(room.key()) {
+                room.last_connected_ms = now;
+            } else if now.saturating_sub(room.last_connected_ms) >= EMPTY_ROOM_TTL_MS {
+                abandoned.push(*room.key());
+            }
+        }
+        for room_id in abandoned {
+            // Unless someone connected just now
+            if let Some((_, room)) = self.rooms.remove_if(&room_id, |id, _| !self.has_connections(id)) {
+                self.delete_room(&room_id, room.invite_code);
+            }
+        }
     }
 
     fn delete_room(&self, room_id: &Uuid, invite_code: Option<String>) {
@@ -643,32 +698,34 @@ impl RoomManager {
         outcome
     }
 
-    pub fn add_to_queue(&self, room_id: &Uuid, media_id: String) {
-        if let Some(mut room) = self.rooms.get_mut(room_id) {
-            room.episode_queue.push(media_id);
-        }
+    /// Returns false when the queue is full or the room is gone.
+    pub fn add_to_queue(&self, room_id: &Uuid, media_id: String) -> bool {
+        if let Some(mut room) = self.rooms.get_mut(room_id)
+            && room.episode_queue.len() < MAX_QUEUE_LEN {
+                room.episode_queue.push(media_id);
+                return true;
+            }
+        false
     }
 
-    pub fn remove_from_queue(&self, room_id: &Uuid, index: usize) {
+    /// Returns true if there was an item at `index`.
+    pub fn remove_from_queue(&self, room_id: &Uuid, index: usize) -> bool {
         if let Some(mut room) = self.rooms.get_mut(room_id)
             && index < room.episode_queue.len() {
                 room.episode_queue.remove(index);
+                return true;
             }
+        false
     }
 
     /// List rooms visible to a given user, each at its position now (a playing
     /// room's `position_ms` is otherwise where it last played or seeked from).
+    /// Rooms everyone has left, kept only for reconnects, aren't listed.
     pub fn list_rooms_for_user(&self, user_id: i64) -> Vec<RoomState> {
         let now = now_ms();
         self.rooms.iter().filter_map(|entry| {
             let room = entry.value();
-            let visible = room.host_user_id == user_id
-                || room.access_mode == RoomAccessMode::Everyone
-                || (room.access_mode == RoomAccessMode::InviteOnly
-                    && (room.participants.iter().any(|p| p.user_id == user_id)
-                        || room.allowed_user_ids.contains(&user_id)))
-                || (room.access_mode == RoomAccessMode::ByUser
-                    && room.allowed_user_ids.contains(&user_id));
+            let visible = !room.participants.is_empty() && room.admits(user_id);
             visible.then(|| {
                 let mut room = room.clone();
                 room.snapshot_position(now);
@@ -680,8 +737,11 @@ impl RoomManager {
     /// Called frequently by the heartbeat task. Returns snapshots for rooms
     /// with connected users whose heartbeat is due: every
     /// `HEARTBEAT_WATCHING_MS` while playing, every `HEARTBEAT_IDLE_MS`
-    /// otherwise. Also folds elapsed time into position_ms to prevent drift.
+    /// otherwise. Also folds elapsed time into position_ms to prevent drift,
+    /// and removes abandoned rooms.
     pub fn heartbeat_tick(&self, now: u64) -> Vec<(Uuid, PlaybackSnapshot)> {
+        self.remove_abandoned_rooms(now);
+
         let active: HashSet<Uuid> = self.presence
             .iter()
             .filter(|e| !e.value().is_empty())
@@ -755,8 +815,12 @@ impl RoomManager {
         }
     }
 
-    /// Host kicks a user: send kicked message, close their session, remove participant.
+    /// Host kicks a user: keep them out, send kicked message, close their session, remove participant.
     pub async fn kick_user(&self, room_id: &Uuid, user_id: i64, reason: Option<String>) {
+        if let Some(mut room) = self.rooms.get_mut(room_id) {
+            room.kicked_users.insert(user_id);
+            room.allowed_user_ids.retain(|id| *id != user_id);
+        }
         self.send_to_user(room_id, user_id, &WsMessage::Kicked { reason }).await;
 
         let conn_id = self.presence
@@ -777,5 +841,128 @@ impl RoomManager {
             super::websocket::broadcast_buffering_change(self, room_id, change).await;
         }
         self.broadcast(room_id, &WsMessage::Leave { user_id, username }).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HOST: i64 = 1;
+    const GUEST: i64 = 2;
+
+    fn room(mode: RoomAccessMode, allowed: Vec<i64>) -> (RoomManager, RoomState) {
+        let rooms = RoomManager::new();
+        let room = rooms.create_room(None, HOST, "host".into(), String::new(), mode, allowed);
+        (rooms, room)
+    }
+
+    fn join(rooms: &RoomManager, id: &Uuid, user_id: i64) -> Uuid {
+        let (conn, _) = rooms.connect(id, user_id).unwrap();
+        rooms.add_participant(id, Participant {
+            user_id,
+            username: format!("user {user_id}"),
+            thumb: String::new(),
+            joined_at: chrono::Utc::now(),
+        });
+        conn
+    }
+
+    #[test]
+    fn a_dropped_lone_participant_can_come_back() {
+        let (rooms, room) = room(RoomAccessMode::InviteOnly, vec![]);
+        let code = room.invite_code.unwrap();
+        let conn = join(&rooms, &room.id, HOST);
+        rooms.change_media(&room.id, "42".into(), None, None, 0, 60_000);
+        let t0 = now_ms();
+        rooms.heartbeat_tick(t0);
+
+        assert!(rooms.unregister_presence(&room.id, HOST, conn));
+        rooms.remove_participant(&room.id, HOST);
+        rooms.heartbeat_tick(t0 + EMPTY_ROOM_TTL_MS - 1);
+        assert_eq!(rooms.room_id_by_invite_code(&code), Some(room.id));
+        // Kept for them, but not offered to anyone as a party
+        assert!(rooms.list_rooms_for_user(HOST).is_empty());
+
+        join(&rooms, &room.id, HOST);
+        assert_eq!(rooms.get_room(&room.id).unwrap().media_id, "42");
+        assert_eq!(rooms.list_rooms_for_user(HOST).len(), 1);
+        // Connected again: the room stays however long that lasts
+        rooms.heartbeat_tick(t0 + 10 * EMPTY_ROOM_TTL_MS);
+        assert!(rooms.get_room(&room.id).is_some());
+    }
+
+    #[test]
+    fn abandoned_rooms_are_removed() {
+        // The host never connected
+        let (rooms, room) = room(RoomAccessMode::InviteOnly, vec![]);
+        let code = room.invite_code.unwrap();
+        let t0 = now_ms();
+        rooms.heartbeat_tick(t0);
+        assert!(rooms.get_room(&room.id).is_some());
+        rooms.heartbeat_tick(t0 + EMPTY_ROOM_TTL_MS);
+        assert!(rooms.get_room(&room.id).is_none());
+        assert_eq!(rooms.room_id_by_invite_code(&code), None);
+        assert!(rooms.presence.is_empty());
+    }
+
+    #[test]
+    fn a_deleted_room_takes_no_connections() {
+        let (rooms, room) = room(RoomAccessMode::Everyone, vec![]);
+        rooms.delete_room(&room.id, None);
+        assert!(rooms.connect(&room.id, HOST).is_none());
+        assert!(rooms.presence.is_empty());
+    }
+
+    #[test]
+    fn a_replaced_connection_is_no_longer_current() {
+        let (rooms, room) = room(RoomAccessMode::Everyone, vec![]);
+        let old = join(&rooms, &room.id, GUEST);
+        assert!(rooms.is_current(&room.id, GUEST, old));
+        let (new, replaced) = rooms.connect(&room.id, GUEST).unwrap();
+        assert_eq!(replaced, Some(old));
+        assert!(!rooms.is_current(&room.id, GUEST, old));
+        assert!(rooms.is_current(&room.id, GUEST, new));
+    }
+
+    #[actix_web::test]
+    async fn a_kicked_user_stays_out() {
+        for mode in [RoomAccessMode::Everyone, RoomAccessMode::InviteOnly, RoomAccessMode::ByUser] {
+            let (rooms, room) = room(mode, vec![GUEST]);
+            join(&rooms, &room.id, HOST);
+            let conn = join(&rooms, &room.id, GUEST);
+            rooms.kick_user(&room.id, GUEST, None).await;
+
+            assert!(!rooms.is_current(&room.id, GUEST, conn));
+            assert!(rooms.find_participant(&room.id, GUEST).is_none());
+            // The invite code doesn't let them back in either
+            rooms.grant_access(&room.id, GUEST);
+            assert!(!rooms.can_user_join(&room.id, GUEST));
+            assert!(rooms.connect(&room.id, GUEST).is_none());
+            assert!(rooms.list_rooms_for_user(GUEST).is_empty());
+            assert!(rooms.can_user_join(&room.id, HOST));
+        }
+    }
+
+    #[test]
+    fn invite_only_rooms_admit_only_those_invited() {
+        let (rooms, room) = room(RoomAccessMode::InviteOnly, vec![]);
+        assert!(rooms.can_user_join(&room.id, HOST));
+        assert!(!rooms.can_user_join(&room.id, GUEST));
+        assert!(rooms.connect(&room.id, GUEST).is_none());
+        rooms.grant_access(&room.id, GUEST);
+        assert!(rooms.can_user_join(&room.id, GUEST));
+    }
+
+    #[test]
+    fn the_queue_is_capped() {
+        let (rooms, room) = room(RoomAccessMode::Everyone, vec![]);
+        for i in 0..MAX_QUEUE_LEN {
+            assert!(rooms.add_to_queue(&room.id, i.to_string()));
+        }
+        assert!(!rooms.add_to_queue(&room.id, "one more".into()));
+        assert!(!rooms.remove_from_queue(&room.id, MAX_QUEUE_LEN));
+        assert!(rooms.remove_from_queue(&room.id, 0));
+        assert!(rooms.add_to_queue(&room.id, "one more".into()));
     }
 }

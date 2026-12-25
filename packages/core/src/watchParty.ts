@@ -2,7 +2,7 @@
 // reconnects, and the math that keeps a player on the room's position. Shared
 // by the web UI and the apps, so it uses no browser globals: the host passes
 // in how to open a socket.
-import {api} from "./api.ts";
+import {api, ApiError} from "./api.ts";
 import type {CreateWatchPartyRequest, WatchPartyStatus, WatchRoom, WsMessage} from "./types.ts";
 
 export const watchPartyApi = {
@@ -93,10 +93,17 @@ const PING_INTERVAL = 5_000;
 /** The server sends a heartbeat at least every 2 s; silence this long means the socket is dead (ms). */
 const DEAD_TIMEOUT = 10_000;
 const MAX_RECONNECT_DELAY = 15_000;
+/** The server's close code when this user connected from somewhere else (src-actix/watch_party/websocket.rs). */
+const CLOSE_REPLACED = 4001;
 
 export interface PartySocketOptions {
     /** Opens a socket to an API path such as `partySocketPath(id)`, signed for this user. */
     openSocket: (path: string) => SocketLike;
+    /**
+     * The room's messages. When this connection is over for good the socket
+     * disconnects and passes one of its own: "kicked" if the user connected
+     * from somewhere else or lost access, "room_closed" if the room is gone.
+     */
     onMessage: (msg: WsMessage) => void;
     onConnectedChange: (connected: boolean) => void;
     /** Called on every keepalive ping to attach the client's current state. */
@@ -107,7 +114,8 @@ export interface PartySocketOptions {
 
 /**
  * One room's connection. Reconnects with backoff when the socket closes or
- * goes quiet, and right away on `wake()` (network back, app or tab visible).
+ * goes quiet, and right away on `wake()` (network back, app or tab visible),
+ * until the room is gone or this user's connection was replaced.
  */
 export class PartySocket {
     private ws: SocketLike | null = null;
@@ -195,6 +203,26 @@ export class PartySocket {
         }, delay);
     }
 
+    /** Stop for good, and tell the owner why as the server would. */
+    private end(msg: WsMessage) {
+        this.disconnect();
+        this.options.onMessage(msg);
+    }
+
+    /**
+     * A socket that never opened doesn't say why, so ask the API whether the
+     * room still exists and lets this user in. Other errors keep reconnecting.
+     */
+    private async checkRoom(roomId: string) {
+        try {
+            await watchPartyApi.get(roomId);
+        } catch (e) {
+            if (!(e instanceof ApiError) || this.roomId !== roomId || this.isOpen) return;
+            if (e.status === 404) this.end({type: "room_closed"});
+            else if (e.status === 403) this.end({type: "kicked", reason: "You no longer have access to this watch party"});
+        }
+    }
+
     private connect() {
         const roomId = this.roomId;
         if (!roomId) return;
@@ -214,6 +242,7 @@ export class PartySocket {
 
         // Every handler ignores events from sockets that have been replaced.
         const isCurrent = () => this.ws === ws;
+        let opened = false;
         const dropAndReconnect = (immediate: boolean) => {
             if (!isCurrent()) return;
             this.retire(ws);
@@ -221,10 +250,12 @@ export class PartySocket {
             this.clearTimers();
             this.options.onConnectedChange(false);
             this.scheduleReconnect(immediate);
+            if (!opened) void this.checkRoom(roomId);
         };
 
         ws.onopen = () => {
             if (!isCurrent()) return;
+            opened = true;
             this.options.onConnectedChange(true);
             this.attempts = 0;
             this.lastMessage = Date.now();
@@ -249,7 +280,13 @@ export class PartySocket {
             }
             this.options.onMessage(msg);
         };
-        ws.onclose = () => dropAndReconnect(false);
+        ws.onclose = (event?: { code?: number }) => {
+            if (isCurrent() && event?.code === CLOSE_REPLACED) {
+                this.end({type: "kicked", reason: "You joined this watch party from another tab or device"});
+                return;
+            }
+            dropAndReconnect(false);
+        };
         ws.onerror = () => dropAndReconnect(false);
     }
 }

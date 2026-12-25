@@ -2,12 +2,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use actix_web::{web, HttpRequest, HttpResponse};
-use actix_ws::Message;
+use actix_ws::{CloseCode, CloseReason, Message};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::plex::client::{PlexClient, PlexUserInfo};
+use crate::users::Users;
 use super::room::{
     BufferingChange, Participant, PlaybackSnapshot, RoomManager, RoomStatus, Transition, now_ms,
 };
@@ -20,6 +21,10 @@ const LIVENESS_CHECK_INTERVAL: Duration = Duration::from_secs(5);
 /// How long a disconnected user stays in the room before others are told
 /// they left. A reconnect inside this window is silent.
 const LEAVE_GRACE: Duration = Duration::from_secs(5);
+/// Close code for a connection replaced by a newer one of the same user.
+/// Clients must not reconnect on it, or two tabs evict each other forever
+/// (mirrored in packages/core/src/watchParty.ts).
+const CLOSE_REPLACED: u16 = 4001;
 
 /// Why a playback transition happened. Clients use it for notifications.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Default)]
@@ -284,6 +289,37 @@ async fn broadcast_media_change(
     }).await;
 }
 
+/// The room's full state as a message, or None if the room is gone.
+fn room_state_message(rooms: &RoomManager, room_id: &Uuid) -> Option<WsMessage> {
+    let room = rooms.get_room(room_id)?;
+    let s = room.snapshot(now_ms());
+    Some(WsMessage::RoomStateSnapshot {
+        media_id: s.media_id,
+        media_version: s.media_version,
+        media_title: room.media_title.clone(),
+        position_ms: s.position_ms,
+        is_paused: s.is_paused,
+        status: s.status,
+        seq: s.seq,
+        buffering_user_ids: s.buffering_user_ids,
+        participants: room.participants.iter().map(|p| ParticipantInfo {
+            user_id: p.user_id,
+            username: p.username.clone(),
+            thumb: p.thumb.clone(),
+            is_host: p.user_id == room.host_user_id,
+        }).collect(),
+        episode_queue: room.episode_queue,
+    })
+}
+
+/// Tell everyone the queue changed. There is no message for the queue alone,
+/// so this sends the room state.
+async fn broadcast_queue(rooms: &RoomManager, room_id: &Uuid) {
+    if let Some(msg) = room_state_message(rooms, room_id) {
+        rooms.broadcast(room_id, &msg).await;
+    }
+}
+
 pub async fn ws_handler(
     req: HttpRequest,
     stream: web::Payload,
@@ -321,11 +357,16 @@ pub async fn ws_handler(
 
     // Register this connection. If the user already had one (a reconnect
     // that beat the old socket's close), close the old socket. Its cleanup
-    // will see it is no longer current and do nothing.
-    let (conn_id, replaced) = rooms.register_presence(&room_id, user_id);
+    // will see it is no longer current and do nothing. The room may have closed
+    // (or the user been kicked) while their profile was fetched.
+    let (conn_id, replaced) = rooms.connect(&room_id, user_id)
+        .ok_or_else(|| actix_web::error::ErrorNotFound("Room not found"))?;
     rooms.attach_session(conn_id, session.clone());
     if let Some(old) = replaced.and_then(|cid| rooms.detach_session(&cid)) {
-        let _ = old.close(None).await;
+        let _ = old.close(Some(CloseReason {
+            code: CloseCode::Other(CLOSE_REPLACED),
+            description: Some("Connected from somewhere else".to_string()),
+        })).await;
     }
 
     // A reconnect inside the grace period cancels the pending leave.
@@ -353,31 +394,14 @@ pub async fn ws_handler(
     }
 
     // Send the room state snapshot to the joining client.
-    if let Some(room) = rooms.get_room(&room_id) {
-        let s = room.snapshot(now_ms());
-        let snapshot = WsMessage::RoomStateSnapshot {
-            media_id: s.media_id,
-            media_version: s.media_version,
-            media_title: room.media_title.clone(),
-            position_ms: s.position_ms,
-            is_paused: s.is_paused,
-            status: s.status,
-            seq: s.seq,
-            buffering_user_ids: s.buffering_user_ids,
-            participants: room.participants.iter().map(|p| ParticipantInfo {
-                user_id: p.user_id,
-                username: p.username.clone(),
-                thumb: p.thumb.clone(),
-                is_host: p.user_id == room.host_user_id,
-            }).collect(),
-            episode_queue: room.episode_queue.clone(),
-        };
+    if let Some(snapshot) = room_state_message(&rooms, &room_id) {
         rooms.send_to_user(&room_id, user_id, &snapshot).await;
     }
 
     let rooms = rooms.into_inner();
+    let users = req.app_data::<web::Data<Users>>().cloned();
     actix_web::rt::spawn(async move {
-        handle_ws_messages(rooms, room_id, user_id, conn_id, user_info, session, msg_stream).await;
+        handle_ws_messages(rooms, users, room_id, conn_id, user_info, session, msg_stream).await;
     });
 
     Ok(resp)
@@ -385,13 +409,14 @@ pub async fn ws_handler(
 
 async fn handle_ws_messages(
     rooms: Arc<RoomManager>,
+    users: Option<web::Data<Users>>,
     room_id: Uuid,
-    user_id: i64,
     conn_id: Uuid,
     user_info: PlexUserInfo,
     mut session: actix_ws::Session,
     mut msg_stream: actix_ws::MessageStream,
 ) {
+    let user_id = user_info.user_id;
     let mut last_seen = Instant::now();
     let mut liveness = tokio::time::interval(LIVENESS_CHECK_INTERVAL);
 
@@ -399,6 +424,12 @@ async fn handle_ws_messages(
         tokio::select! {
             msg = msg_stream.next() => {
                 let Some(Ok(msg)) = msg else { break };
+                // Replaced, kicked or the room closed: this connection has no
+                // say any more. Whoever ended it closes it; if the client
+                // doesn't go along, the timeout below does.
+                if !matches!(msg, Message::Close(_)) && !rooms.is_current(&room_id, user_id, conn_id) {
+                    continue;
+                }
                 last_seen = Instant::now();
                 match msg {
                     Message::Text(text) => {
@@ -420,6 +451,12 @@ async fn handle_ws_messages(
                     log::debug!("watch party: closing silent connection for user {user_id} in room {room_id}");
                     break;
                 }
+                // The session guard only sees new requests, so check here
+                // whether the account was disabled since (cached by Users).
+                if let Some(users) = &users
+                    && users.access(user_id).await.is_ok_and(|a| a.disabled) {
+                        break;
+                    }
             }
         }
     }
@@ -491,6 +528,7 @@ async fn handle_client_message(
             if let Some((media_id, t)) = rooms.next_in_queue(room_id) {
                 let media = NewMedia { media_id, version: None, title: None, duration_ms: 0 };
                 broadcast_media_change(rooms, room_id, media, t, user_id, username).await;
+                broadcast_queue(rooms, room_id).await;
             }
         }
         WsMessage::Navigate { media_id, .. } if rooms.is_host(room_id, user_id) => {
@@ -525,8 +563,16 @@ async fn handle_client_message(
             rooms.send_to_user(room_id, user_id, &WsMessage::Pong).await;
             reconcile_client_status(rooms, room_id, user_id, media_id, buffering, loaded).await;
         }
-        WsMessage::QueueAdd { media_id } => rooms.add_to_queue(room_id, media_id),
-        WsMessage::QueueRemove { index } => rooms.remove_from_queue(room_id, index),
+        WsMessage::QueueAdd { media_id } => {
+            if rooms.add_to_queue(room_id, media_id) {
+                broadcast_queue(rooms, room_id).await;
+            }
+        }
+        WsMessage::QueueRemove { index } => {
+            if rooms.remove_from_queue(room_id, index) {
+                broadcast_queue(rooms, room_id).await;
+            }
+        }
         WsMessage::ChatMessage { message, .. } => {
             rooms.broadcast(room_id, &WsMessage::ChatMessage {
                 from: username.to_string(),

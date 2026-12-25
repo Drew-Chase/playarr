@@ -380,11 +380,17 @@ async fn check_download_clients(
         let base = client_cfg.url.trim_end_matches('/');
         let reachable = match client_cfg.client_type {
             DownloadClientType::Sabnzbd => {
+                // The queue, not the version: SABnzbd tells anyone its version, key or no key
                 let url = format!(
-                    "{}/api?mode=version&apikey={}&output=json",
+                    "{}/api?mode=queue&limit=1&apikey={}&output=json",
                     base, client_cfg.api_key
                 );
-                http.get(&url).send().await.is_ok_and(|r| r.status().is_success())
+                match http.get(&url).send().await {
+                    Ok(r) if r.status().is_success() => {
+                        r.json::<serde_json::Value>().await.is_ok_and(|v| v["queue"].is_object())
+                    }
+                    _ => false,
+                }
             }
             DownloadClientType::Nzbget => {
                 let url = format!("{}/jsonrpc", base);
@@ -398,8 +404,12 @@ async fn check_download_clients(
                 req.send().await.is_ok_and(|r| r.status().is_success())
             }
             DownloadClientType::Qbittorrent => {
-                let url = format!("{}/api/v2/app/version", base);
-                http.get(&url).send().await.is_ok_and(|r| r.status().is_success())
+                // Signs in when qBittorrent asks for it, as reading its queue does
+                crate::downloads::qbittorrent::send(client_cfg, |http, base| {
+                    http.get(format!("{base}/api/v2/app/version"))
+                })
+                .await
+                .is_ok_and(|r| r.status().is_success())
             }
             DownloadClientType::Transmission => {
                 let url = format!("{}/transmission/rpc", base);
@@ -460,7 +470,8 @@ async fn get_status(
         debug: crate::DEBUG,
         os: std::env::consts::OS,
         arch: std::env::consts::ARCH,
-        active_watch_parties: room_manager.rooms.len(),
+        // A room everyone has left is kept a few minutes for reconnects; it isn't active
+        active_watch_parties: room_manager.rooms.iter().filter(|room| !room.participants.is_empty()).count(),
         config_path: crate::config::config_path().display().to_string(),
         services,
     }))

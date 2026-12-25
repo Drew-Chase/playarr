@@ -501,6 +501,8 @@ async fn list_rooms(
     let mut list: Vec<RoomSummary> = rooms
         .rooms
         .iter()
+        // A room everyone has left is only kept for reconnects
+        .filter(|r| !r.participants.is_empty())
         .map(|r| RoomSummary {
             id: r.id,
             name: r.name.clone(),

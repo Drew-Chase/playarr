@@ -74,17 +74,22 @@ async fn get_room(
     rooms: web::Data<RoomManager>,
     path: web::Path<String>,
 ) -> Result<impl Responder> {
-    let _ = PlexClient::user_from_request(&req)
+    let (user_id, _) = PlexClient::user_from_request(&req)
         .ok_or_else(|| http_error::Error::Unauthorized("Not signed in".to_string()))?;
 
     let room_id: uuid::Uuid = path.into_inner()
         .parse()
         .map_err(|_| http_error::Error::BadRequest("Invalid room ID".to_string()))?;
 
-    match rooms.get_room(&room_id) {
-        Some(room) => Ok(HttpResponse::Ok().json(room)),
-        None => Err(http_error::Error::NotFound("Room not found".to_string())),
+    let room = rooms.get_room(&room_id)
+        .ok_or_else(|| http_error::Error::NotFound("Room not found".to_string()))?;
+
+    // An invite-only room's code is in the reply, so this also keeps it from others
+    if !rooms.can_user_join(&room_id, user_id) {
+        return Err(http_error::Error::Forbidden("You are not allowed to join this room".to_string()));
     }
+
+    Ok(HttpResponse::Ok().json(room))
 }
 
 #[delete("/rooms/{id}")]
@@ -156,6 +161,11 @@ async fn join_by_invite_code(
 
     let room = rooms.get_room(&room_id)
         .ok_or_else(|| http_error::Error::NotFound("Room no longer exists".to_string()))?;
+
+    // Someone the host kicked isn't let back in by the code
+    if !rooms.can_user_join(&room_id, user_id) {
+        return Err(http_error::Error::Forbidden("You are not allowed to join this room".to_string()));
+    }
 
     Ok(HttpResponse::Ok().json(room))
 }
