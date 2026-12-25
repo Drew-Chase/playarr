@@ -200,7 +200,8 @@ export function MatchSheet({item, onClose}: { item: PlexMediaItem; onClose: () =
 export function EditSheet({item, onClose}: { item: PlexMediaItem; onClose: () => void }) {
     const qc = useQueryClient();
     const fields = EDIT_FIELDS.filter(f => f.types.includes(item.type));
-    const initial = Object.fromEntries(fields.map(f => [f.key, String((item as unknown as Record<string, unknown>)[f.key] ?? "")]));
+    // As it was when the sheet opened: a field that arrives with the full metadata later isn't an edit
+    const [initial] = useState(() => Object.fromEntries(fields.map(f => [f.key, String((item as unknown as Record<string, unknown>)[f.key] ?? "")])));
     const [values, setValues] = useState(initial);
     const changed = Object.fromEntries(Object.entries(values).filter(([k, v]) => v !== initial[k]));
     const save = useMutation({

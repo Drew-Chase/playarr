@@ -66,7 +66,8 @@ export function SeasonPage({id}: { id: string }) {
 
     return (
         <Page bleed>
-            <DetailsHeader loading={isLoading || !item || item.type !== "season"}
+            {/* Keyed by season too: its buttons go while the next one loads, so the first of them takes focus again */}
+            <DetailsHeader key={`header-${id}`} loading={isLoading || !item || item.type !== "season"}
                            eyebrow={item?.parentTitle} title={item?.title ?? ""}
                            meta={item ? metaParts(item) : undefined}
                            badges={[...watched ? [{label: "Watched", icon: "mdi:check", color: "success" as const}] : [], ...rating.badge ? [rating.badge] : []]}

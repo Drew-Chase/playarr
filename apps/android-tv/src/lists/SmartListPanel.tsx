@@ -67,8 +67,8 @@ export function SmartListPanel({kind, sectionId, existing, initial, onClose}: {
                        </>}>
                 <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{gap: 4, padding: 6}}>
                     <Text className="text-default-500 px-3 pb-1" style={textStyle("meta")}>Plex keeps it up to date as your library changes.</Text>
-                    {existing && !existing.filter ? (
-                        <Note tone="warning">Playarr can't read this list's rules. Saving replaces them with the ones set here.</Note>
+                    {draft.unreadable ? (
+                        <Note tone="warning">Playarr can't read this list's rules, so they can't be changed here. Change them in Plex.</Note>
                     ) : null}
                     {!existing ? (
                         <Row label="Name" icon="mdi:form-textbox" value={draft.title || "Not set"} hasTVPreferredFocus onPress={() => setNaming(true)}/>

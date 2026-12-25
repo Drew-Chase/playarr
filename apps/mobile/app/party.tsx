@@ -4,7 +4,7 @@
 // code is a playarr://party?code=… link: it opens here and joins with the code.
 import {useEffect, useState} from "react";
 import {Image, RefreshControl, ScrollView, Share, Text, View} from "react-native";
-import {useLocalSearchParams, useRouter} from "expo-router";
+import {type Href, useLocalSearchParams, useNavigation, useRouter} from "expo-router";
 import {SafeAreaView} from "react-native-safe-area-context";
 import {useQuery, useQueryClient} from "@tanstack/react-query";
 import {partyHostName, type WatchPartyAccessMode, watchPartyApi, type WatchRoom} from "@playarr/core";
@@ -41,12 +41,19 @@ const STATUS: Record<string, string> = {
 
 function InParty() {
     const router = useRouter();
+    const navigation = useNavigation();
     const party = useParty();
     const room = party.room!;
     const [closing, setClosing] = useState(false);
     const share = () => {
         if (!room.invite_code) return;
         void Share.share({message: `Join my Playarr watch party with the code ${room.invite_code}`});
+    };
+    const watch = () => {
+        const player: Href = {pathname: "/player/[id]", params: {id: room.media_id, ...(room.media_version ? {v: String(room.media_version)} : {})}};
+        // Opened from the player: go back to it, never a second player over it
+        if (navigation.getState()?.routes.some(r => r.name === "player/[id]")) router.dismissTo(player);
+        else router.push(player);
     };
     return (
         <View className="gap-5">
@@ -77,7 +84,7 @@ function InParty() {
                     {room.media_id ? STATUS[room.status] ?? room.status : "Play any movie or episode and everyone here follows."}
                 </Text>
                 {room.media_id ? (
-                    <Button color="primary" icon="mdi:play" onPress={() => router.push({pathname: "/player/[id]", params: {id: room.media_id, ...(room.media_version ? {v: String(room.media_version)} : {})}})}>
+                    <Button color="primary" icon="mdi:play" onPress={watch}>
                         Watch with everyone
                     </Button>
                 ) : (

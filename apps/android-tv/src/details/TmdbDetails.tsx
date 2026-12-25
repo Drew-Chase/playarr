@@ -6,7 +6,7 @@
 // the title, as the phone's does (useTmdbTitle).
 import {useEffect, useState} from "react";
 import {View} from "react-native";
-import {useRouter} from "expo-router";
+import {useIsFocused, useRouter} from "expo-router";
 import {useQueryClient} from "@tanstack/react-query";
 import {type TmdbEpisode, type TmdbTvDetail, useOnlineExtras, useTmdbSeason} from "@playarr/core";
 import {tv} from "@playarr/theme";
@@ -50,10 +50,12 @@ export function TmdbDetails({type, id}: { type: "movie" | "tv"; id: string }) {
     // Plex's own trailers: Trailer shows only when Plex has one
     const online = useOnlineExtras(Number(id), type);
 
-    // Plex has it now: show its own page
+    // Plex has it now: show its own page. Only in front: replace would take
+    // the screen opened over this one (a trailer, a person)
+    const isFocused = useIsFocused();
     useEffect(() => {
-        if (inPlex) router.replace(tvItemHref({ratingKey: inPlex, title: title || undefined}));
-    }, [inPlex, router, title]);
+        if (inPlex && isFocused) router.replace(tvItemHref({ratingKey: inPlex, title: title || undefined}));
+    }, [inPlex, isFocused, router, title]);
 
     if (error && !detail) return <Page bleed><View style={{height: tv.safe.vertical * 3}}/><Failed title="Can't load this title" error={error} onRetry={() => void qc.invalidateQueries({queryKey: ["tmdb", type, id]})}/></Page>;
 

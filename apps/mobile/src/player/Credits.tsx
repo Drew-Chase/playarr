@@ -10,7 +10,7 @@
 // scaling it: useCreditsFrame. The art goes under the video (CreditsBackdrop)
 // and the rest over it (CreditsScreen).
 import {memo, useEffect, useRef, useState} from "react";
-import {BackHandler, FlatList, Image, Pressable, Text, View} from "react-native";
+import {BackHandler, FlatList, Image, Pressable, Text, useWindowDimensions, View} from "react-native";
 import Animated, {Easing, FadeIn, FadeOut, useAnimatedStyle, useSharedValue, withTiming} from "react-native-reanimated";
 import {useRouter} from "expo-router";
 import type {VideoPlayer} from "expo-video";
@@ -24,6 +24,8 @@ import {art, formatDuration, posterOf} from "@playarr/app-native";
 export const SHRINK_MS = 700;
 /** The most related titles shown, as on the web. */
 const RELATED = 12;
+/** The narrowest and widest a related poster gets; its height follows. */
+const POSTER_MIN = 40, POSTER_MAX = 160;
 
 /** Where the small video sits, in the player's coordinates. */
 export interface CreditsFrame {
@@ -33,9 +35,12 @@ export interface CreditsFrame {
     height: number;
 }
 
-/** The small video's place for a player `width` wide, inside the side insets. */
-export function creditsFrame(width: number, left: number): CreditsFrame {
-    const w = Math.round(width * 0.4);
+/**
+ * The small video's place in the player's screen, inside the side insets: a
+ * 16:9 box, at most half the height, so the related titles fit under it.
+ */
+export function creditsFrame(screen: { width: number; height: number }, left: number): CreditsFrame {
+    const w = Math.round(Math.min(screen.width * 0.4, (screen.height * 0.5 * 16) / 9));
     return {left, top: 16, width: w, height: Math.round((w * 9) / 16)};
 }
 
@@ -59,6 +64,8 @@ export function useCreditsFrame(on: boolean, frame: CreditsFrame, screen: { widt
         bottom: p.value * bottom,
         borderRadius: p.value * 12,
         overflow: "hidden",
+        // Around a picture that isn't 16:9, instead of the art behind it
+        backgroundColor: "black",
     }));
 }
 
@@ -160,11 +167,11 @@ function UpNext({next, countdown, left, autoplay, waitingForHost, held, onHold, 
 }
 
 /**
- * Everything over the small video. Always mounted while the player shows its
- * overlays, so it notices when the credits start; it says so through
+ * Everything over the small video. Always mounted while the player is, so it
+ * notices when the credits start; it says so through
  * `onActive`, and the player shrinks the video and hides its own controls.
  */
-export const CreditsScreen = memo(function CreditsScreen({player, item, credits, next, autoplay, waitingForHost, paused, frame, right, onActive, onPlay}: {
+export const CreditsScreen = memo(function CreditsScreen({player, item, credits, next, autoplay, waitingForHost, paused, hidden, frame, right, onActive, onPlay}: {
     player: VideoPlayer;
     /** What's playing: the related titles are its show's or its own. */
     item: PlexMediaItem | undefined;
@@ -176,6 +183,8 @@ export const CreditsScreen = memo(function CreditsScreen({player, item, credits,
     waitingForHost: boolean;
     /** Hold the count, as while a menu is open. */
     paused: boolean;
+    /** Draw nothing (picture in picture shows the video alone). */
+    hidden: boolean;
     frame: CreditsFrame;
     /** The inset from the right edge (the camera cutout's side). */
     right: number;
@@ -207,7 +216,7 @@ export const CreditsScreen = memo(function CreditsScreen({player, item, credits,
 
     const relatedId = active && item ? item.grandparentRatingKey || item.ratingKey : "";
     const {data: related} = useRelated(relatedId);
-    if (!active || !next) return null;
+    if (hidden || !active || !next) return null;
     const items = (related ?? []).filter(r => r.ratingKey !== item?.ratingKey).slice(0, RELATED);
 
     const rowTop = frame.top + frame.height + 12;
@@ -244,8 +253,9 @@ export const CreditsScreen = memo(function CreditsScreen({player, item, credits,
 /** The related titles' posters in a row that scrolls sideways. */
 function RelatedRow({items, onOpen}: { items: PlexMediaItem[]; onOpen: (id: string) => void }) {
     const [height, setHeight] = useState(0);
-    // Room for the poster and its title line
-    const width = Math.max(56, Math.floor(((height - 24) * 2) / 3) + 6);
+    const {fontScale} = useWindowDimensions();
+    // As tall as fits with its title line (20 at the usual text size), the gap above that and the card's edges
+    const width = Math.min(POSTER_MAX, Math.max(POSTER_MIN, Math.floor(((height - 20 * fontScale - 12) * 2) / 3) + 6));
     return (
         <View className="flex-1" onLayout={e => setHeight(e.nativeEvent.layout.height)}>
             {height ? (

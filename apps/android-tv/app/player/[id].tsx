@@ -262,18 +262,25 @@ function TvPlayer({id, start, v, server, partyPanel}: { id: string; start?: stri
 
     // When the player last started or stopped playing, for the Play/Pause key
     const playingChanged = useRef(0);
+    // The key's wait for the session, cleared as the player goes: touching a released player throws
+    const pendingToggles = useRef(new Set<ReturnType<typeof setTimeout>>());
     useEffect(() => {
         const sub = player.addListener("playingChange", () => {
             playingChanged.current = Date.now();
         });
-        return () => sub.remove();
+        return () => {
+            sub.remove();
+            pendingToggles.current.forEach(clearTimeout);
+            pendingToggles.current.clear();
+        };
     }, [player]);
     const playRef = useRef(playback);
     playRef.current = playback;
     const playPauseKey = () => {
         const pressed = Date.now();
         show("play");
-        setTimeout(() => {
+        const timer = setTimeout(() => {
+            pendingToggles.current.delete(timer);
             const p = playRef.current;
             if (playingChanged.current >= pressed - SESSION_BEFORE_MS) {
                 // The media session toggled it: say so to a watch party (playing
@@ -284,6 +291,7 @@ function TvPlayer({id, start, v, server, partyPanel}: { id: string; start?: stri
                 }
             } else p.toggle();
         }, SESSION_CHECK_MS);
+        pendingToggles.current.add(timer);
     };
 
     const seekKey = (dir: -1 | 1, held: boolean) => {
@@ -307,6 +315,13 @@ function TvPlayer({id, start, v, server, partyPanel}: { id: string; start?: stri
         // Rewind seeks back without the controls: before the credits, the video is full screen again
         rewind: () => scrub.nudge(-1, STEP_S),
     };
+    // A panel, dialog or screen that opens while Left or Right is held takes the
+    // keys, so letting go is never heard here: the hold ends as it opens
+    const keysAway = !isFocused || !!panel || !!failed || modalOpen;
+    const releaseScrub = scrub.release;
+    useEffect(() => {
+        if (keysAway) releaseScrub();
+    }, [keysAway, releaseScrub]);
     useRemote(nextShown ? mediaKeys : {
         left: () => seekKey(-1, false),
         right: () => seekKey(1, false),

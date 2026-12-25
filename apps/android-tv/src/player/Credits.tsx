@@ -86,6 +86,8 @@ export function useCreditsFrame(small: boolean) {
             height: lerp(height, rect.height),
             borderRadius: lerp(0, radius.large),
             overflow: "hidden" as const,
+            // Around a picture that isn't 16:9, instead of the art behind it
+            backgroundColor: "black",
         };
         return {progress, rect, style};
     }, [width, height, progress]);

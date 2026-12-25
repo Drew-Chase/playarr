@@ -6,7 +6,7 @@
 // @playarr/app-native, shared with the TV.
 import {useState} from "react";
 import {Image, Pressable, ScrollView, Text, useWindowDimensions, View} from "react-native";
-import {useRouter} from "expo-router";
+import {usePathname, useRouter} from "expo-router";
 import {type PlexMediaItem, useItemArr, useMetadata} from "@playarr/core";
 import {colors} from "@playarr/theme";
 import {Icon, Sheet} from "@playarr/ui-native";
@@ -30,6 +30,7 @@ export function ItemMenu({item: listed, isOpen, onClose, inContinueWatching}: {
     const {data: full} = useMetadata(isOpen || dialog ? listed.ratingKey : "");
     const item = full ?? listed;
     const router = useRouter();
+    const pathname = usePathname();
     const closeDialog = () => setDialog(null);
 
     return (
@@ -40,7 +41,9 @@ export function ItemMenu({item: listed, isOpen, onClose, inContinueWatching}: {
             }}/> : null}
             {dialog ? <DialogFor dialog={dialog} item={item} onClose={closeDialog} onDeleted={() => {
                 closeDialog();
-                if (router.canGoBack()) router.back();
+                // Deleted from its own page: that page is gone. From a card, the list it is in stays
+                const own = [`/item/${listed.ratingKey}`, `/collection/${listed.ratingKey}`];
+                if (own.includes(pathname) && router.canGoBack()) router.back();
             }}/> : null}
         </>
     );

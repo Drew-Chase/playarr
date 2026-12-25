@@ -101,6 +101,8 @@ export function useSmartListDraft({kind, sectionId: fixedSection, existing, init
         staleTime: 30_000,
     });
 
+    /** A saved list whose rules Playarr can't read: saving would replace them, so it can't be saved. */
+    const unreadable = !!existing && !existing.filter;
     const name = title.trim();
     const save = useMutation({
         mutationFn: async () => {
@@ -138,7 +140,8 @@ export function useSmartListDraft({kind, sectionId: fixedSection, existing, init
         dirty: (!existing && !!name) || limit !== (existing?.filter?.limit ?? null) || JSON.stringify({rules, matchAny, sort}) !== started,
         /** The library can't change: one was given (made from a library), or the list is saved. */
         libraryFixed: !!fixedSection || !!existing,
-        canSave: !!sectionId && (!!existing || !!name) && !preview.isError && !save.isPending,
+        unreadable,
+        canSave: !unreadable && !!sectionId && (!!existing || !!name) && !preview.isError && !save.isPending,
         save,
     };
 }

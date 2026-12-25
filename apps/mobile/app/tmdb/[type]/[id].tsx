@@ -3,7 +3,7 @@
 // Plex has it.
 import {useEffect, useState} from "react";
 import {FlatList, Image, Pressable, ScrollView, Text, useWindowDimensions, View} from "react-native";
-import {useLocalSearchParams, useRouter} from "expo-router";
+import {useIsFocused, useLocalSearchParams, useRouter} from "expo-router";
 import {LinearGradient} from "expo-linear-gradient";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {type TmdbCastMember, type TmdbTvDetail, useTmdbSeason} from "@playarr/core";
@@ -85,10 +85,12 @@ export default function TmdbScreen() {
     const {tv, detail, error, title, meta, inPlex, existing, canRequest, autoApproved, request, watchlist} = useTmdbTitle(type, id);
     const [expanded, setExpanded] = useState(false);
 
-    // Plex has it now: show its own page
+    // Plex has it now: show its own page. Only in front: replace would take
+    // the screen opened over this one (a cast member's page)
+    const isFocused = useIsFocused();
     useEffect(() => {
-        if (inPlex) router.replace({pathname: "/item/[id]", params: {id: inPlex}});
-    }, [inPlex, router]);
+        if (inPlex && isFocused) router.replace({pathname: "/item/[id]", params: {id: inPlex}});
+    }, [inPlex, isFocused, router]);
 
     if (error) return <View className="flex-1 bg-background" style={{paddingTop: insets.top}}><Header/><Empty title="Can't load this title" text={(error as Error).message}/></View>;
 

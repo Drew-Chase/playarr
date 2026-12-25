@@ -10,7 +10,7 @@
 // the choice in Plex, as the web player does, and reloads where you are.
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {ActivityIndicator, BackHandler, Pressable, Text, useWindowDimensions, View} from "react-native";
-import {useLocalSearchParams, useRouter} from "expo-router";
+import {useLocalSearchParams, useNavigation, useRouter} from "expo-router";
 import {useVideoPlayer, VideoView} from "expo-video";
 import * as ScreenOrientation from "expo-screen-orientation";
 import {StatusBar} from "expo-status-bar";
@@ -61,6 +61,7 @@ function PartyPill({people, state, onPress}: { people: number; state: SyncState;
 export default function Player() {
     const {id, start, v} = useLocalSearchParams<{ id: string; start?: string; v?: string }>();
     const router = useRouter();
+    const navigation = useNavigation();
     const {state} = useSession();
     const user = useUser();
     const server = state.status === "signed-in" ? state.server.url : "";
@@ -87,15 +88,21 @@ export default function Player() {
 
     const player = useVideoPlayer(null);
 
-    // Another title or version takes this one's place, so Back still leaves the player
-    const open = useCallback((t: PlayTarget) => router.replace({
-        pathname: "/player/[id]",
-        params: {
-            id: t.id,
-            ...(t.startMs != null ? {start: String(t.startMs)} : {}),
-            ...(t.version ? {v: String(t.version)} : {}),
+    // Another title or version takes this one's place, so Back still leaves the player.
+    // Aimed at this screen (it is the action's source): router.replace would
+    // replace the party screen instead while that is open over the player
+    const open = useCallback((t: PlayTarget) => navigation.dispatch({
+        type: "REPLACE",
+        target: navigation.getState()?.key,
+        payload: {
+            name: "player/[id]",
+            params: {
+                id: t.id,
+                ...(t.startMs != null ? {start: String(t.startMs)} : {}),
+                ...(t.version ? {v: String(t.version)} : {}),
+            },
         },
-    }), [router]);
+    }), [navigation]);
     const finish = useCallback(() => router.back(), [router]);
     const startQuality = useCallback(() => loadPlaybackPrefs().then(p => p.quality), []);
 
@@ -184,7 +191,7 @@ export default function Player() {
     // Picture in picture shows the video alone
     const overlays = !pip;
     const credits = creditsOn && overlays;
-    const frame = useMemo(() => creditsFrame(screen.width, edge.left), [screen.width, edge.left]);
+    const frame = useMemo(() => creditsFrame(screen, edge.left), [screen, edge.left]);
     // The picture keeps "contain" until it has grown back, so the small video isn't cropped on the way
     const [containFit, setContainFit] = useState(false);
     useEffect(() => {
@@ -215,6 +222,11 @@ export default function Player() {
                            onPictureInPictureStart={() => setPip(true)} onPictureInPictureStop={() => setPip(false)}
                            fullscreenOptions={{enable: false}}/>
             </Animated.View>
+
+            {/* Mounted in picture in picture too, so a credits screen that was cancelled stays away afterwards */}
+            <CreditsScreen player={player} item={item} credits={playback.credits} next={next} autoplay={playback.autoplayNext}
+                           waitingForHost={sync.inParty && !sync.isHost} paused={!!panel || scrubbing || addingSubtitles || pip} hidden={pip}
+                           frame={frame} right={edge.right} onActive={setCreditsOn} onPlay={playback.playNext}/>
 
             {overlays ? (
                 <>
@@ -311,10 +323,6 @@ export default function Player() {
                     {credits ? null : <SkipButton player={player} segments={playback.segments} raised={shown} onSeek={seekTo}
                                 autoSkip={{intro: prefs.autoSkipIntro}}
                                 onAutoSkip={(kind, on) => kind === "intro" && savePlaybackPrefs({autoSkipIntro: on})}/>}
-
-                    <CreditsScreen player={player} item={item} credits={playback.credits} next={next} autoplay={playback.autoplayNext}
-                                   waitingForHost={sync.inParty && !sync.isHost} paused={!!panel || scrubbing || addingSubtitles}
-                                   frame={frame} right={edge.right} onActive={setCreditsOn} onPlay={playback.playNext}/>
 
                     {panel ? (
                         <Panel kind={panel} streams={playback.streams} onAudio={pickAudio} onSubtitle={pickSubtitle}

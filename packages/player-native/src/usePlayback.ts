@@ -205,6 +205,8 @@ export function usePlayback(player: VideoPlayer, options: PlaybackOptions): Play
     const pendingStart = useRef<number | null>(null);
     /** Start playing once the stream is at its start point. */
     const playWhenReady = useRef(false);
+    /** The viewer paused it: a new stream (another quality or track, a retry) stays paused too. */
+    const paused = useRef(false);
     /** Each load's number: an older load that finishes late changes nothing. */
     const loads = useRef(0);
     /** The load whose stream the player holds: until it changes, events are the old stream's. */
@@ -284,6 +286,17 @@ export function usePlayback(player: VideoPlayer, options: PlaybackOptions): Play
         return () => sub.remove();
     }, [player]);
 
+    // Paused or started elsewhere too (the lock screen, the remote's media
+    // key). Waiting for data isn't a pause, nor is one stream giving way to
+    // the next
+    useEffect(() => {
+        const sub = player.addListener("playingChange", e => {
+            if (e.isPlaying) paused.current = false;
+            else if (player.status === "readyToPlay" && (pendingStart.current == null || sourceLoad.current !== loads.current)) paused.current = true;
+        });
+        return () => sub.remove();
+    }, [player]);
+
     /**
      * Start the stream at a quality, from a point in milliseconds. It never
      * rejects: a failure of the latest load goes to onFailure, and one of a
@@ -304,14 +317,14 @@ export function usePlayback(player: VideoPlayer, options: PlaybackOptions): Play
             setInfoQuality(q);
             const source = await within(streamSource(server, stream, item), REQUEST_MS);
             if (n !== loads.current) return;
-            playWhenReady.current = syncRef.current.mayAutoPlay();
+            playWhenReady.current = syncRef.current.mayAutoPlay() && !paused.current;
             // From here the player's events are the new stream's: until now
             // the old one went on playing, and its ready or error is not ours
             sourceLoad.current = n;
             syncRef.current.onLoad();
             await player.replaceAsync(source);
-            // From the start it can play at once; a resume point waits for the jump there
-            if (fromMs <= 0 && playWhenReady.current && n === loads.current) {
+            // From the start it can play at once; a resume point (or a seek made while loading) waits for the jump there
+            if ((pendingStart.current ?? 0) <= 0 && playWhenReady.current && n === loads.current) {
                 settle();
                 playWhenReady.current = false;
                 player.play();
@@ -416,6 +429,7 @@ export function usePlayback(player: VideoPlayer, options: PlaybackOptions): Play
         setFailed(undefined);
         failures.current = [];
         originalPlayed.current = false;
+        paused.current = false;
         optionsRef.current.quality().catch(() => "original" as Quality).then(saved => {
             if (cancelled) return;
             const q = startQuality(saved, decisionRef.current, maxHeightRef.current);
@@ -490,17 +504,21 @@ export function usePlayback(player: VideoPlayer, options: PlaybackOptions): Play
     const neighbours = useNeighbours(id, item, queue);
     const {next, previous} = neighbours;
     const queueSync = queue?.sync;
+    // Said by place, not only by title: the same title can be in the queue twice
+    const queueStep = neighbours.fromQueue ? queue?.step : undefined;
     useEffect(() => queueSync?.(id), [id, queueSync]);
     const playNext = useCallback(() => {
         if (!next || moved.current) return;
         moved.current = true;
+        queueStep?.(1);
         open({id: next.ratingKey, startMs: 0});
-    }, [next, open]);
+    }, [next, open, queueStep]);
     const playPrevious = useCallback(() => {
         if (!previous || moved.current) return;
         moved.current = true;
+        queueStep?.(-1);
         open({id: previous.ratingKey, startMs: 0});
-    }, [previous, open]);
+    }, [previous, open, queueStep]);
     const autoplayNext = options.autoNext && (!sync.inParty || sync.isHost);
 
     // The end: watched, then on to what's next (in a party only the host moves the room on)
@@ -540,10 +558,13 @@ export function usePlayback(player: VideoPlayer, options: PlaybackOptions): Play
     }, [player, length, progress]);
 
     const play = useCallback(() => {
+        paused.current = false;
         if (syncRef.current.inParty) syncRef.current.play();
         else player.play();
     }, [player]);
     const pause = useCallback(() => {
+        paused.current = true;
+        playWhenReady.current = false;
         if (syncRef.current.inParty) syncRef.current.pause();
         else player.pause();
     }, [player]);

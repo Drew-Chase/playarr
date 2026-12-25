@@ -9,7 +9,7 @@
 // of it in a grid, dimmed until they air. OK on an episode shows its summary.
 import {useEffect, useState} from "react";
 import {Image, Text, View} from "react-native";
-import {type Href, useRouter} from "expo-router";
+import {type Href, useIsFocused, useRouter} from "expo-router";
 import {useQueryClient} from "@tanstack/react-query";
 import {type TmdbEpisode, useChildren, useMetadata, useSonarrSeries, useTmdbSeason, useTmdbTvDetail} from "@playarr/core";
 import {colors, radius, tv} from "@playarr/theme";
@@ -69,12 +69,14 @@ export function MissingSeasonPage({showKey, number}: { showKey: string; number: 
     const season = missing.missing.find(m => m.number === number);
     const {data: tmdb, isLoading: loadingEpisodes} = useTmdbSeason(missing.tmdbId ? String(missing.tmdbId) : undefined, number);
     const [open, setOpen] = useState<TmdbEpisode | null>(null);
+    const isFocused = useIsFocused();
     const arrived = seasons?.find(s => s.index === number);
 
-    // The season came into Plex (on the way back to this page): its own page instead
+    // The season came into Plex (on the way back to this page): its own page instead.
+    // Only in front: replace would take the screen opened over this one
     useEffect(() => {
-        if (arrived) router.replace(tvItemHref({ratingKey: arrived.ratingKey, type: "season", title: arrived.title}));
-    }, [arrived, router]);
+        if (arrived && isFocused) router.replace(tvItemHref({ratingKey: arrived.ratingKey, type: "season", title: arrived.title}));
+    }, [arrived, isFocused, router]);
 
     if (error && !show) return <Page bleed><View style={{height: tv.safe.vertical * 3}}/><Failed title="Can't load this show" error={error} onRetry={() => void qc.invalidateQueries({queryKey: ["plex", "metadata", showKey]})}/></Page>;
 
