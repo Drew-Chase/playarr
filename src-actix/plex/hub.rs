@@ -2,7 +2,7 @@ use crate::http_error::Result;
 use crate::plex::client::PlexClient;
 use actix_web::{delete, get, web, HttpRequest, HttpResponse, Responder};
 use chrono::Utc;
-use super::libraries::{only_video_items, video_section_keys};
+use super::libraries::{is_video_library, only_video_items, video_section_keys};
 use serde::Deserialize;
 use std::collections::HashSet;
 
@@ -82,7 +82,7 @@ async fn recently_aired(req: HttpRequest, plex: web::Data<PlexClient>) -> Result
         .as_array()
         .unwrap_or(&Vec::new())
         .iter()
-        .filter(|s| s["type"].as_str() == Some("show"))
+        .filter(|s| s["type"].as_str() == Some("show") && is_video_library(s))
         .filter_map(|s| s["key"].as_str().map(|k| k.to_string()))
         .collect();
 
@@ -151,7 +151,7 @@ async fn recently_released_movies(
         .as_array()
         .unwrap_or(&Vec::new())
         .iter()
-        .filter(|s| s["type"].as_str() == Some("movie"))
+        .filter(|s| s["type"].as_str() == Some("movie") && is_video_library(s))
         .filter_map(|s| s["key"].as_str().map(|k| k.to_string()))
         .collect();
 
@@ -400,7 +400,7 @@ async fn playlist_metadata(
     plex: web::Data<PlexClient>,
     path: web::Path<String>,
 ) -> Result<impl Responder> {
-    let id = path.into_inner();
+    let id = super::plex_id(&path)?;
     let user_token = PlexClient::user_token_from_request(&req).unwrap_or_default();
     let body = plex
         .get_json_as_user(&format!("/playlists/{}", id), &user_token, &[])
@@ -416,7 +416,7 @@ async fn playlist_items(
     plex: web::Data<PlexClient>,
     path: web::Path<String>,
 ) -> Result<impl Responder> {
-    let id = path.into_inner();
+    let id = super::plex_id(&path)?;
     let user_token = PlexClient::user_token_from_request(&req).unwrap_or_default();
     let body = plex
         .get_json_as_user(&format!("/playlists/{}/items", id), &user_token, &[])

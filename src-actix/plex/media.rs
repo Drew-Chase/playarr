@@ -9,7 +9,7 @@ async fn get_metadata(
     plex: web::Data<PlexClient>,
     path: web::Path<String>,
 ) -> Result<impl Responder> {
-    let id = path.into_inner();
+    let id = super::plex_id(&path)?;
     let user_token = PlexClient::user_token_from_request(&req).unwrap_or_default();
     let body = plex.get_json_as_user(
         &format!("/library/metadata/{}", id),
@@ -28,7 +28,7 @@ async fn get_children(
     plex: web::Data<PlexClient>,
     path: web::Path<String>,
 ) -> Result<impl Responder> {
-    let id = path.into_inner();
+    let id = super::plex_id(&path)?;
     let user_token = PlexClient::user_token_from_request(&req).unwrap_or_default();
     let body = plex.get_json_as_user(&format!("/library/metadata/{}/children", id), &user_token, &[]).await?;
     Ok(HttpResponse::Ok().json(&body["MediaContainer"]["Metadata"]))
@@ -40,7 +40,7 @@ async fn get_all_leaves(
     plex: web::Data<PlexClient>,
     path: web::Path<String>,
 ) -> Result<impl Responder> {
-    let id = path.into_inner();
+    let id = super::plex_id(&path)?;
     let user_token = PlexClient::user_token_from_request(&req).unwrap_or_default();
     let body = plex.get_json_as_user(&format!("/library/metadata/{}/allLeaves", id), &user_token, &[]).await?;
     Ok(HttpResponse::Ok().json(&body["MediaContainer"]["Metadata"]))
@@ -54,7 +54,7 @@ async fn get_on_deck(
     plex: web::Data<PlexClient>,
     path: web::Path<String>,
 ) -> Result<impl Responder> {
-    let id = path.into_inner();
+    let id = super::plex_id(&path)?;
     let user_token = PlexClient::user_token_from_request(&req).unwrap_or_default();
 
     // Search continue-watching hub first (partially watched episodes)
@@ -68,8 +68,8 @@ async fn get_on_deck(
             .and_then(|hub| hub["Metadata"].as_array());
         if let Some(items) = items
             && let Some(ep) = items.iter().find(|item| {
-                item["grandparentRatingKey"].as_str() == Some(&*id)
-                    || item["parentRatingKey"].as_str() == Some(&*id)
+                item["grandparentRatingKey"].as_str() == Some(id)
+                    || item["parentRatingKey"].as_str() == Some(id)
             }) {
                 return Ok(HttpResponse::Ok().json(ep));
             }
@@ -81,8 +81,8 @@ async fn get_on_deck(
         .await
         && let Some(items) = body["MediaContainer"]["Metadata"].as_array()
             && let Some(ep) = items.iter().find(|item| {
-                item["grandparentRatingKey"].as_str() == Some(&*id)
-                    || item["parentRatingKey"].as_str() == Some(&*id)
+                item["grandparentRatingKey"].as_str() == Some(id)
+                    || item["parentRatingKey"].as_str() == Some(id)
             }) {
                 return Ok(HttpResponse::Ok().json(ep));
             }
@@ -97,7 +97,7 @@ async fn get_related(
     plex: web::Data<PlexClient>,
     path: web::Path<String>,
 ) -> Result<impl Responder> {
-    let id = path.into_inner();
+    let id = super::plex_id(&path)?;
     let user_token = PlexClient::user_token_from_request(&req).unwrap_or_default();
     let resp = plex
         .send_as_user(&format!("/library/metadata/{id}/similar"), &user_token, &[])
@@ -160,7 +160,7 @@ async fn get_bif(
     path: web::Path<String>,
     query: web::Query<VersionQuery>,
 ) -> Result<impl Responder> {
-    let id = path.into_inner();
+    let id = super::plex_id(&path)?;
 
     let user_token = PlexClient::user_token_from_request(&req).unwrap_or_default();
     let body = plex
@@ -250,7 +250,7 @@ async fn get_thumb(
     plex: web::Data<PlexClient>,
     path: web::Path<String>,
 ) -> Result<impl Responder> {
-    let id = path.into_inner();
+    let id = super::plex_id(&path)?;
     proxy_image(&plex, &format!("/library/metadata/{}/thumb", id)).await
 }
 
@@ -259,7 +259,7 @@ async fn get_art(
     plex: web::Data<PlexClient>,
     path: web::Path<String>,
 ) -> Result<impl Responder> {
-    let id = path.into_inner();
+    let id = super::plex_id(&path)?;
     proxy_image(&plex, &format!("/library/metadata/{}/art", id)).await
 }
 
@@ -332,6 +332,10 @@ pub(crate) async fn proxy_image(plex: &PlexClient, path: &str) -> Result<HttpRes
         .and_then(|v| v.to_str().ok())
         .unwrap_or("image/jpeg")
         .to_string();
+    // Fetched with the owner's token: never pass on anything but a picture.
+    if !content_type.to_ascii_lowercase().starts_with("image/") {
+        return Ok(HttpResponse::NotFound().finish());
+    }
 
     let bytes = resp.bytes().await
         .map_err(|e| color_eyre::eyre::eyre!("Failed to read image bytes: {}", e))?;
@@ -409,6 +413,10 @@ async fn stream_proxy(
         HttpResponse::PartialContent()
     } else if status.is_success() {
         HttpResponse::Ok()
+    } else if status == reqwest::StatusCode::RANGE_NOT_SATISFIABLE {
+        HttpResponse::RangeNotSatisfiable()
+    } else if status == reqwest::StatusCode::NOT_FOUND {
+        return Err(crate::http_error::Error::NotFound("Plex couldn't find this file".into()));
     } else {
         return Err(color_eyre::eyre::eyre!("Plex returned {}", status.as_u16()).into());
     };
@@ -537,17 +545,26 @@ async fn transcode_proxy(
         url.push_str(query);
     }
 
-    let resp = plex.http
+    // A slow player reads a segment for longer than the client's 30 s limit,
+    // so only the wait for Plex to answer is held to it.
+    let request = plex.http
         .get(&url)
+        .timeout(std::time::Duration::from_secs(60 * 60))
         .header("X-Plex-Token", &token)
         .header("X-Plex-Client-Identifier", &client_id)
         .header("X-Plex-Product", "Playarr")
-        .send()
+        .send();
+    let resp = tokio::time::timeout(std::time::Duration::from_secs(30), request)
         .await
+        .map_err(|_| color_eyre::eyre::eyre!("Transcode proxy failed: Plex took too long to answer"))?
         .map_err(|e| color_eyre::eyre::eyre!("Transcode proxy failed: {}", e))?;
 
     if !resp.status().is_success() {
         let status = resp.status();
+        // A segment of a session Plex has dropped (after a seek, say) is gone, not a server fault
+        if status == reqwest::StatusCode::NOT_FOUND {
+            return Err(crate::http_error::Error::NotFound("Plex no longer has this part of the stream".to_string()));
+        }
         return Err(color_eyre::eyre::eyre!("Plex transcode returned {}", status.as_u16()).into());
     }
 
@@ -571,13 +588,20 @@ async fn transcode_proxy(
             .content_type("application/vnd.apple.mpegurl")
             .body(rewritten))
     } else {
-        // For video segments, proxy the bytes directly
-        let bytes = resp.bytes().await
-            .map_err(|e| color_eyre::eyre::eyre!("Failed to read transcode data: {}", e))?;
-
-        Ok(HttpResponse::Ok()
-            .content_type(content_type)
-            .body(bytes))
+        // Video segments go on chunk by chunk as Plex sends them
+        let mut builder = HttpResponse::Ok();
+        builder.content_type(content_type);
+        if let Some(length) = resp.content_length() {
+            builder.no_chunking(length);
+        }
+        let body = futures_util::stream::unfold(resp, |mut resp| async move {
+            match resp.chunk().await {
+                Ok(Some(bytes)) => Some((Ok::<_, std::io::Error>(bytes), resp)),
+                Ok(None) => None,
+                Err(e) => Some((Err(std::io::Error::other(e.without_url())), resp)),
+            }
+        });
+        Ok(builder.streaming(body))
     }
 }
 

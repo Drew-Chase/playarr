@@ -212,7 +212,7 @@ pub async fn get_stream_url(
     path: web::Path<String>,
     query: web::Query<StreamQuery>,
 ) -> Result<impl Responder> {
-    let id = path.into_inner();
+    let id = super::plex_id(&path)?;
 
     // Read as the viewer: Plex refuses titles they have no access to, so
     // nobody streams from a library that isn't shared with them.

@@ -162,6 +162,7 @@ async fn library_tmdb(req: HttpRequest, plex: web::Data<PlexClient>) -> Result<i
         .as_array()
         .into_iter()
         .flatten()
+        .filter(|dir| super::libraries::is_video_library(dir))
         .filter_map(|dir| {
             let kind = match dir["type"].as_str()? {
                 "movie" => "movie",

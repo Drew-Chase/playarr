@@ -14,8 +14,8 @@ async fn get_segments(
     introdb: web::Data<IntroDbClient>,
     path: web::Path<String>,
 ) -> Result<impl Responder> {
-    let id = path.into_inner();
-    if let Some(data) = introdb.cached(&id) {
+    let id = crate::plex::plex_id(&path)?;
+    if let Some(data) = introdb.cached(id) {
         return Ok(HttpResponse::Ok().json(data));
     }
 
@@ -35,13 +35,13 @@ async fn get_segments(
 
     let show = plex.get_json_as_user(&format!("/library/metadata/{}", show_key), &user_token, &[]).await?;
     let Some(show_id) = show_id_from_guids(&show["MediaContainer"]["Metadata"][0]["Guid"]) else {
-        introdb.store(&id, SkipData::default());
+        introdb.store(id, SkipData::default());
         return Ok(HttpResponse::Ok().json(SkipData::default()));
     };
 
     let (data, cacheable) = introdb.episode(&show_id, season, number, duration_ms).await;
     if cacheable {
-        introdb.store(&id, data.clone());
+        introdb.store(id, data.clone());
     }
     Ok(HttpResponse::Ok().json(data))
 }
