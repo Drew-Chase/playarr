@@ -1,4 +1,6 @@
-FROM rust:1.90-alpine AS builder
+# Stable, as the release workflow uses for the other builds: Cargo.lock is not in the
+# repository, so a new dependency can need a newer Rust than a fixed version here.
+FROM rust:1-alpine AS builder
 ARG TMDB_API_KEY
 ARG OPENSUBTITLES_API_KEY
 ARG VERSION=""
