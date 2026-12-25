@@ -1030,7 +1030,7 @@
       "post": {
         "tags": ["Sonarr"],
         "operationId": "sonarrAddSeries",
-        "summary": "Add/request a TV show in Sonarr directly (needs the requests.auto permission)",
+        "summary": "Add a TV show to Sonarr directly, past the request limits (needs the arr.manage permission; everyone else adds titles through /requests)",
         "requestBody": {
           "required": true,
           "content": {
@@ -1850,7 +1850,7 @@
       "post": {
         "tags": ["Radarr"],
         "operationId": "radarrAddMovie",
-        "summary": "Add/request a movie in Radarr directly (needs the requests.auto permission)",
+        "summary": "Add a movie to Radarr directly, past the request limits (needs the arr.manage permission; everyone else adds titles through /requests)",
         "requestBody": {
           "required": true,
           "content": {
@@ -2845,7 +2845,7 @@
         "tags": ["Watch Party"],
         "operationId": "listRooms",
         "summary": "Watch Together rooms this user may join",
-        "description": "Rooms open to everyone, rooms the user hosts, invite-only rooms they are in or were invited to, and rooms limited to people that include them. Each room's position_ms is where it is at the time of the response, so a playing room can be followed from there (Home's watch party cards).",
+        "description": "Rooms open to everyone, rooms the user hosts, invite-only rooms they are in or were invited to, and rooms limited to people that include them. Rooms everyone has left (kept for five minutes so a dropped connection can come back) and rooms the user was removed from are left out. Each room's position_ms is where it is at the time of the response, so a playing room can be followed from there (Home's watch party cards).",
         "responses": {
           "200": {
             "description": "The rooms",
@@ -2888,6 +2888,7 @@
         "tags": ["Watch Party"],
         "operationId": "getRoom",
         "summary": "Get Watch Together room state",
+        "description": "Only for people who may join the room: its host, and whoever its access mode lets in. Someone the host removed gets 403. A room nobody is connected to is closed after five minutes and then gives 404.",
         "parameters": [
           {
             "name": "id",
@@ -2909,8 +2910,100 @@
             }
           },
           "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "description": "This user may not join the room, or was removed from it" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "delete": {
+        "tags": ["Watch Party"],
+        "operationId": "closeRoom",
+        "summary": "Close a Watch Together room (its host only)",
+        "description": "Everyone connected is told the room closed (room_closed) and disconnected.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Room UUID",
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": { "application/json": { "schema": { "type": "object", "properties": { "success": { "type": "boolean" } } } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "description": "Not signed in" },
+          "403": { "description": "Only the host can close the room" }
+        }
+      }
+    },
+    "/watch-party/rooms/{id}/kick": {
+      "post": {
+        "tags": ["Watch Party"],
+        "operationId": "kickFromRoom",
+        "summary": "Remove someone from a Watch Together room (its host only)",
+        "description": "The person is told (kicked, with the reason if one is given), disconnected and kept out of this room from then on: the room list, the room itself, its WebSocket and its invite code all refuse them.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Room UUID",
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["user_id"],
+                "properties": {
+                  "user_id": { "type": "integer", "format": "int64" },
+                  "reason": { "type": "string", "nullable": true }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": { "application/json": { "schema": { "type": "object", "properties": { "success": { "type": "boolean" } } } } }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "description": "Not signed in" },
+          "403": { "description": "Only the host can remove people" }
+        }
+      }
+    },
+    "/watch-party/join/{code}": {
+      "get": {
+        "tags": ["Watch Party"],
+        "operationId": "joinRoomByCode",
+        "summary": "Find a Watch Together room by its invite code",
+        "description": "Lets the user into the invite-only room the code belongs to and returns it; they then connect to its WebSocket. The code is not case sensitive.",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "description": "The room's invite code",
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The room",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RoomState" } } }
+          },
+          "401": { "description": "Not signed in" },
+          "403": { "description": "The host removed this user from the room" },
+          "404": { "description": "No room has this code" }
         }
       }
     },
@@ -2919,7 +3012,7 @@
         "tags": ["Watch Party"],
         "operationId": "roomWebSocket",
         "summary": "WebSocket connection for real-time room sync",
-        "description": "Upgrades to a WebSocket connection for synchronized playback. Messages use JSON with a `type` discriminator field. Supported types: play, pause, seek, sync_request, sync_response, next_episode, queue_add, queue_remove, chat, join, leave, media_change.",
+        "description": "Upgrades to a WebSocket connection for synchronized playback. Messages use JSON with a `type` discriminator field. Supported types: play, pause, seek, sync_request, sync_response, next_episode, queue_add, queue_remove, chat, join, leave, media_change. The room's state (room_state) is sent on connecting and again whenever the queue changes; the queue holds at most 200 titles. One connection per user: a newer one closes the older with close code 4001, and a client must not reconnect on that code. The host removing someone keeps them out of the room for good.",
         "parameters": [
           {
             "name": "id",
@@ -2933,7 +3026,9 @@
           "101": {
             "description": "WebSocket upgrade successful"
           },
-          "400": { "$ref": "#/components/responses/BadRequest" }
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "403": { "description": "This user may not join the room, or was removed from it" },
+          "404": { "description": "The room is closed" }
         }
       }
     },
@@ -2963,6 +3058,7 @@
         "tags": ["Settings"],
         "operationId": "updatePlex",
         "summary": "Update Plex server configuration (needs the settings.manage permission)",
+        "description": "The address can't be blank (400).",
         "requestBody": {
           "required": true,
           "content": {
@@ -3443,8 +3539,7 @@
         "tags": ["Users"],
         "operationId": "listUsers",
         "summary": "Everyone Playarr knows about, with their role and permissions (needs the users.manage permission)",
-        "description": "Syncs with plex.tv first when the last sync is over 15 minutes old, so everyone the server is shared with is listed.",
-        "description": "The owner first, then by most recently seen. permissions is what the user can do after the role and their exceptions.",
+        "description": "Syncs with plex.tv first when the last sync is over 15 minutes old, so everyone the server is shared with is listed. The owner first, then by most recently seen. permissions is what the user can do after the role and their exceptions.",
         "responses": {
           "200": { "description": "Users", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/PlayarrUser" } } } } },
           "403": { "$ref": "#/components/responses/Forbidden" }
@@ -5631,7 +5726,7 @@
         "tags": ["Devices"],
         "operationId": "mediaToken",
         "summary": "Get a media token",
-        "description": "For players that can't send the Authorization header. Only a request carrying a device token can ask. The token works as the `playarr_token` query parameter on any /api URL for 12 hours, as that device, and stops when the device is signed out.",
+        "description": "For players that can't send the Authorization header. Only a request carrying a device token can ask. The token works as the `playarr_token` query parameter on GET and HEAD requests to any /api URL for 12 hours, as that device, and stops when the device is signed out.",
         "responses": {
           "200": { "description": "The token", "content": { "application/json": { "schema": {
             "type": "object",
