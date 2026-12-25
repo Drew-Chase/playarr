@@ -9,6 +9,10 @@
     {
       "url": "http://localhost:8080/api",
       "description": "Local development server"
+    },
+    {
+      "url": "https://playarr.dclabs.app/api",
+      "description": "Production"
     }
   ],
   "tags": [
