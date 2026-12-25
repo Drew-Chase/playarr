@@ -3,7 +3,7 @@
     "name": "Playarr",
     "slug": "playarr",
     "scheme": "playarr",
-    "version": "2.4.1",
+    "version": "2.5.0",
     "orientation": "default",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#09090b",
