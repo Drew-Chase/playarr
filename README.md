@@ -70,7 +70,7 @@ pnpm install
 pnpm dev
 ```
 
-This runs `cargo run`, which starts the Actix backend on port **8080** and automatically launches the Vite dev server on port **3000** with HMR.
+This runs `cargo run`, which starts the Actix backend on port **8080** and automatically launches the Vite dev server on port **3000** with HMR (the next free port if 3000 is taken).
 
 ### Production build
 

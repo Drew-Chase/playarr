@@ -366,7 +366,8 @@ When reasoning about a change or answering a question about impact, work through
     (`cargo build --release`), `pnpm run run:api` (`cargo run --bin playarr`)
   - `cargo fmt`, `cargo clippy`, `pnpm run typecheck` (every app and package), `just apps-check`
   - `cargo test`
-  - `pnpm dev` runs the backend on :8080 and auto-starts Vite on :3000;
+  - `pnpm dev` runs the backend on :8080 and auto-starts Vite on :3000 (or the next
+    free port when another dev server has it);
     `just build` builds the frontend and the release binary and zips it into
     `target/dist`
   - `just dev` runs the dev server; `just watch` also restarts the backend when

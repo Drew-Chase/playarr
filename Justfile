@@ -31,7 +31,7 @@ setup: install
 
 # ── Development ───────────────────────────────────────────────────────────────
 
-# Run the dev server: backend on :8080, Vite with hot reload on :3000
+# Run the dev server: backend on :8080, Vite with hot reload on :3000 (or the next free port)
 dev:
     cargo run --bin {{ bin_name }}
 
