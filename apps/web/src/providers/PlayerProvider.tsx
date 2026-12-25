@@ -1,6 +1,8 @@
 import {createContext, ReactNode, useCallback, useContext, useMemo, useRef, useState} from "react";
 import type {PlexMediaItem, StreamInfo} from "@playarr/core";
+import {type PlayerOverlay, usePlayerOverlay} from "../hooks/usePlayerOverlay.ts";
 import {shuffleArray} from "../lib/utils.ts";
+import {useAuth} from "./AuthProvider.tsx";
 
 interface PlayerState {
     currentItem: PlexMediaItem | null;
@@ -14,7 +16,6 @@ interface PlayerState {
     selectedSubtitleId: number | null;
     selectedAudioId: number | null;
     quality: string;
-    isDrawerOpen: boolean;
 }
 
 /** A play request that would interrupt an active queue, waiting for the user's choice. */
@@ -46,7 +47,7 @@ interface QueueContextType {
     resolveQueueConflict: (choice: QueueConflictChoice) => void;
 }
 
-interface PlayerContextType extends PlayerState, QueueContextType {
+interface PlayerContextType extends PlayerState, QueueContextType, PlayerOverlay {
     setCurrentItem: (item: PlexMediaItem | null) => void;
     setStreamInfo: (info: StreamInfo | null) => void;
     setIsPlaying: (playing: boolean) => void;
@@ -58,7 +59,6 @@ interface PlayerContextType extends PlayerState, QueueContextType {
     setSelectedSubtitleId: (id: number | null) => void;
     setSelectedAudioId: (id: number | null) => void;
     setQuality: (q: string) => void;
-    setIsDrawerOpen: (open: boolean) => void;
 }
 
 const PlayerContext = createContext<PlayerContextType | undefined>(undefined);
@@ -75,7 +75,8 @@ export function PlayerProvider({children}: { children: ReactNode }) {
     const [selectedSubtitleId, setSelectedSubtitleId] = useState<number | null>(null);
     const [selectedAudioId, setSelectedAudioId] = useState<number | null>(null);
     const [quality, setQuality] = useState("original");
-    const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+    const {isAuthenticated} = useAuth();
+    const overlay = usePlayerOverlay(isAuthenticated);
 
     // Queue state
     const [queue, setQueue] = useState<PlexMediaItem[]>([]);
@@ -85,8 +86,19 @@ export function PlayerProvider({children}: { children: ReactNode }) {
 
     const isQueueActive = useMemo(() => queue.length > 0, [queue.length]);
 
+    // Keep the unshuffle snapshot in step, so unshuffling doesn't drop new items
+    // or bring back removed ones. It is empty while the queue isn't shuffled.
+    const insertInOriginal = useCallback((items: PlexMediaItem[]) => {
+        const orig = originalQueueRef.current;
+        if (orig.length === 0) return;
+        const current = orig.indexOf(queue[queueIndex]);
+        const insertAt = current >= 0 ? current + 1 : orig.length;
+        originalQueueRef.current = [...orig.slice(0, insertAt), ...items, ...orig.slice(insertAt)];
+    }, [queue, queueIndex]);
+
     const addToQueue = useCallback((items: PlexMediaItem[]) => {
         setQueue(prev => [...prev, ...items]);
+        if (originalQueueRef.current.length > 0) originalQueueRef.current = [...originalQueueRef.current, ...items];
     }, []);
 
     const playNext = useCallback((items: PlexMediaItem[]) => {
@@ -94,7 +106,8 @@ export function PlayerProvider({children}: { children: ReactNode }) {
             const insertAt = queueIndex >= 0 ? queueIndex + 1 : 0;
             return [...prev.slice(0, insertAt), ...items, ...prev.slice(insertAt)];
         });
-    }, [queueIndex]);
+        insertInOriginal(items);
+    }, [queueIndex, insertInOriginal]);
 
     const removeFromQueue = useCallback((index: number) => {
         setQueue(prev => prev.filter((_, i) => i !== index));
@@ -103,7 +116,9 @@ export function PlayerProvider({children}: { children: ReactNode }) {
             if (index === prev && prev >= queue.length - 1) return prev - 1;
             return prev;
         });
-    }, [queue.length]);
+        const at = originalQueueRef.current.indexOf(queue[index]);
+        if (at >= 0) originalQueueRef.current = originalQueueRef.current.filter((_, i) => i !== at);
+    }, [queue]);
 
     const clearQueue = useCallback(() => {
         setQueue([]);
@@ -135,9 +150,14 @@ export function PlayerProvider({children}: { children: ReactNode }) {
     }, [queue, queueIndex]);
 
     const syncQueueIndex = useCallback((ratingKey: string) => {
-        if (queue.length === 0) return;
-        const idx = queue.findIndex(item => item.ratingKey === ratingKey);
-        if (idx >= 0) setQueueIndex(idx);
+        const matches = (item: PlexMediaItem | undefined) => item?.ratingKey === ratingKey;
+        // A title can be queued twice: stay where the queue is, else look ahead before going back
+        setQueueIndex(prev => {
+            if (matches(queue[prev])) return prev;
+            const ahead = queue.findIndex((item, i) => i > prev && matches(item));
+            const idx = ahead >= 0 ? ahead : queue.findIndex(matches);
+            return idx >= 0 ? idx : prev;
+        });
     }, [queue]);
 
     const toggleShuffle = useCallback(() => {
@@ -146,15 +166,15 @@ export function PlayerProvider({children}: { children: ReactNode }) {
             const currentItem = queue[queueIndex];
             setQueue(originalQueueRef.current);
             if (currentItem) {
-                const newIdx = originalQueueRef.current.findIndex(i => i.ratingKey === currentItem.ratingKey);
+                const newIdx = originalQueueRef.current.indexOf(currentItem);
                 setQueueIndex(newIdx >= 0 ? newIdx : 0);
             }
             originalQueueRef.current = [];
             setIsShuffled(false);
         } else {
             // Shuffle: save original, shuffle items after current
+            // (the current item keeps its place, and with it the index)
             originalQueueRef.current = queue;
-            const currentItem = queue[queueIndex];
             const before = queue.slice(0, queueIndex + 1);
             const after = shuffleArray(queue.slice(queueIndex + 1));
             const newQueue = [...before, ...after];
@@ -164,10 +184,6 @@ export function PlayerProvider({children}: { children: ReactNode }) {
                 newQueue.splice(0, queueIndex, ...shuffledBefore);
             }
             setQueue(newQueue);
-            if (currentItem) {
-                const newIdx = newQueue.findIndex(i => i.ratingKey === currentItem.ratingKey);
-                setQueueIndex(newIdx >= 0 ? newIdx : queueIndex);
-            }
             setIsShuffled(true);
         }
     }, [isShuffled, queue, queueIndex]);
@@ -195,19 +211,13 @@ export function PlayerProvider({children}: { children: ReactNode }) {
             const insertAt = queueIndex >= 0 ? queueIndex + 1 : 0;
             setQueue(prev => [...prev.slice(0, insertAt), pending.item, ...prev.slice(insertAt)]);
             setQueueIndex(insertAt);
-            // Keep the unshuffle snapshot in step, so unshuffling doesn't drop the new item
-            if (originalQueueRef.current.length > 0) {
-                const orig = originalQueueRef.current;
-                const currentKey = queue[queueIndex]?.ratingKey;
-                const origIdx = orig.findIndex(i => i.ratingKey === currentKey);
-                const origInsertAt = origIdx >= 0 ? origIdx + 1 : orig.length;
-                originalQueueRef.current = [...orig.slice(0, origInsertAt), pending.item, ...orig.slice(origInsertAt)];
-            }
+            insertInOriginal([pending.item]);
         }
         pending.proceed();
-    }, [pendingPlay, queue, queueIndex, clearQueue]);
+    }, [pendingPlay, queueIndex, clearQueue, insertInOriginal]);
 
     const contextValue = useMemo<PlayerContextType>(() => ({
+        ...overlay,
         currentItem,
         streamInfo,
         isPlaying,
@@ -219,7 +229,6 @@ export function PlayerProvider({children}: { children: ReactNode }) {
         selectedSubtitleId,
         selectedAudioId,
         quality,
-        isDrawerOpen,
         setCurrentItem,
         setStreamInfo,
         setIsPlaying,
@@ -231,7 +240,6 @@ export function PlayerProvider({children}: { children: ReactNode }) {
         setSelectedSubtitleId,
         setSelectedAudioId,
         setQuality,
-        setIsDrawerOpen,
         queue,
         queueIndex,
         isQueueActive,
@@ -249,8 +257,8 @@ export function PlayerProvider({children}: { children: ReactNode }) {
         pendingQueueConflict: pendingPlay,
         resolveQueueConflict,
     }), [
-        currentItem, streamInfo, isPlaying, position, duration, volume,
-        isMuted, isFullscreen, selectedSubtitleId, selectedAudioId, quality, isDrawerOpen,
+        overlay, currentItem, streamInfo, isPlaying, position, duration, volume,
+        isMuted, isFullscreen, selectedSubtitleId, selectedAudioId, quality,
         queue, queueIndex, isQueueActive, isShuffled,
         addToQueue, playNext, removeFromQueue, clearQueue, playFromQueue,
         advanceQueue, retreatQueue, syncQueueIndex, toggleShuffle,

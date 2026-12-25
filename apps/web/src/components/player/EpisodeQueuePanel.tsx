@@ -272,18 +272,20 @@ function QueueTabContent({
                             {subtitle && <p className="text-xs text-default-400 truncate">{subtitle}</p>}
                         </div>
 
-                        {/* Remove button */}
-                        <Button
-                            isIconOnly
-                            size="sm"
-                            variant="light"
-                            className="self-center min-w-6 w-6 h-6"
-                            onPress={() => {
-                                onRemove(index);
-                            }}
-                        >
-                            <Icon icon="mdi:close" width="16" className="text-default-400"/>
-                        </Button>
+                        {/* Remove button; the row playing stays, as the queue goes on from it */}
+                        {!isCurrent && (
+                            <Button
+                                isIconOnly
+                                size="sm"
+                                variant="light"
+                                className="self-center min-w-6 w-6 h-6"
+                                onPress={() => {
+                                    onRemove(index);
+                                }}
+                            >
+                                <Icon icon="mdi:close" width="16" className="text-default-400"/>
+                            </Button>
+                        )}
                     </div>
                 );
             })}

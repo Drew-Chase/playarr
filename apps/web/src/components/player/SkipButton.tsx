@@ -5,8 +5,12 @@ import type {SkipKind, SkipSegment} from "../../lib/skipSegments.ts";
 import {useAutoSkip} from "../../hooks/usePlaybackPrefs.ts";
 
 interface SkipButtonProps {
+    /** False in the mini player, where only skipping by itself still works. */
+    visible: boolean;
     segments: SkipSegment[];
     currentTime: number;
+    /** The countdown waits while the video is paused. */
+    isPlaying: boolean;
     onSkip: (time: number) => void;
 }
 
@@ -17,11 +21,11 @@ const LABELS: Record<SkipKind, string> = {
     recap: "Skip Recap",
 };
 
-export default function SkipButton({segments, currentTime, onSkip}: SkipButtonProps) {
+export default function SkipButton({visible, segments, currentTime, isPlaying, onSkip}: SkipButtonProps) {
     const [autoSkipIntro, setAutoSkipIntro] = useAutoSkip("intro");
     const [autoSkipRecap, setAutoSkipRecap] = useAutoSkip("recap");
     const [counting, setCounting] = useState(false);
-    const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const remainingRef = useRef(AUTO_SKIP_DURATION * 1000);
     const onSkipRef = useRef(onSkip);
     onSkipRef.current = onSkip;
 
@@ -51,6 +55,7 @@ export default function SkipButton({segments, currentTime, onSkip}: SkipButtonPr
 
     // Start/stop countdown based on segment presence and auto-skip setting
     useEffect(() => {
+        remainingRef.current = AUTO_SKIP_DURATION * 1000;
         if (segmentKey && autoSkipEnabled) {
             setCounting(true);
         }
@@ -61,29 +66,22 @@ export default function SkipButton({segments, currentTime, onSkip}: SkipButtonPr
 
     // Fire skip after the duration — the progress bar is pure CSS
     useEffect(() => {
-        if (!counting) {
-            if (timerRef.current) {
-                clearTimeout(timerRef.current);
-                timerRef.current = null;
-            }
-            return;
-        }
+        if (!counting || !isPlaying) return;
 
-        timerRef.current = setTimeout(() => {
+        const startedAt = performance.now();
+        const timer = setTimeout(() => {
             setCounting(false);
             onSkipRef.current(segmentEndRef.current);
-        }, AUTO_SKIP_DURATION * 1000);
+        }, remainingRef.current);
 
         return () => {
-            if (timerRef.current) {
-                clearTimeout(timerRef.current);
-                timerRef.current = null;
-            }
+            clearTimeout(timer);
+            remainingRef.current = Math.max(0, remainingRef.current - (performance.now() - startedAt));
         };
         // segmentKey: restart the countdown when one segment runs straight into another (recap → intro)
-    }, [counting, segmentKey]);
+    }, [counting, segmentKey, isPlaying]);
 
-    if (!activeSegment) return null;
+    if (!activeSegment || !visible) return null;
 
     return (
         <div className="absolute bottom-24 right-6 z-20 flex flex-col items-end gap-1.5">
@@ -117,7 +115,7 @@ export default function SkipButton({segments, currentTime, onSkip}: SkipButtonPr
                         style={{
                             width: "100%",
                             transition: `width ${AUTO_SKIP_DURATION}s linear`,
-                            animation: `skip-progress ${AUTO_SKIP_DURATION}s linear forwards`,
+                            animation: `skip-progress ${AUTO_SKIP_DURATION}s linear forwards ${isPlaying ? "running" : "paused"}`,
                         }}
                     />
                 </div>

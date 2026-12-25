@@ -160,7 +160,7 @@ export default function SelectionBar({selection, total}: { selection: Selection;
                 {selection.active && (
                     <motion.div initial={{y: 40, opacity: 0}} animate={{y: 0, opacity: 1}} exit={{y: 40, opacity: 0}} transition={{duration: 0.18}}
                                 role="toolbar" aria-label="Selected items"
-                                className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1 rounded-full glass ring-1 ring-white/10 shadow-2xl px-2 py-1.5 max-w-[calc(100vw-2rem)]">
+                                className="fixed bottom-[var(--floating-bar-bottom)] left-1/2 -translate-x-1/2 z-40 flex items-center gap-1 rounded-full glass ring-1 ring-white/10 shadow-2xl px-2 py-1.5 max-w-[calc(100vw-2rem)]">
                         <Tooltip content="Stop selecting (Esc)" delay={500} closeDelay={0}>
                             <Button isIconOnly size="sm" radius="full" variant="light" aria-label="Stop selecting" onPress={selection.exit}>
                                 <Icon icon="mdi:close" width="18"/>

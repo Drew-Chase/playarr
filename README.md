@@ -5,7 +5,7 @@ A self-hosted media dashboard that unifies Plex, Sonarr, Radarr, TMDB, and popul
 ## Features
 
 - **Plex Integration** — Browse libraries, view metadata, continue watching, on deck, and recently added content
-- **Video Player** — HLS.js-based player with direct/transcoded stream support, subtitle & audio track selection, and keyboard shortcuts
+- **Video Player** — HLS.js-based player with direct/transcoded stream support, subtitle & audio track selection, keyboard shortcuts, and a mini player that keeps playing while you use the rest of the app
 - **Discovery** — TMDB-powered trending, upcoming, and recently released content
 - **Download Management** — Unified view across SABnzbd, NZBGet, qBittorrent, and Transmission with real-time progress
 - **Watch Party** — WebSocket-synchronized playback rooms with play/pause/seek sync and episode queues

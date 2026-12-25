@@ -290,7 +290,7 @@ function Importer({svc}: { svc: ArrService }) {
             <AnimatePresence>
                 {picked.length > 0 && !reviewing && (
                     <motion.div initial={{y: 40, opacity: 0}} animate={{y: 0, opacity: 1}} exit={{y: 40, opacity: 0}}
-                                className="fixed bottom-6 inset-x-0 z-40 flex justify-center px-4 pointer-events-none">
+                                className="fixed bottom-[var(--floating-bar-bottom)] inset-x-0 z-40 flex justify-center px-4 pointer-events-none">
                         <div role="toolbar" aria-label="Selection" className="pointer-events-auto flex items-center gap-2 rounded-2xl bg-content2 ring-1 ring-white/10 shadow-2xl pl-5 pr-2 py-2">
                             <span className="text-sm font-medium mr-2 whitespace-nowrap">{picked.length} selected</span>
                             <Button size="sm" variant="light" onPress={() => setTicked(new Map(folders.map(f => [f.path, false])))}>Clear</Button>

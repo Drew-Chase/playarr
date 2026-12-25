@@ -1,7 +1,6 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import Hls from "hls.js";
 import {Icon} from "@iconify-icon/react";
-import {useNavigate, useSearchParams} from "react-router-dom";
 import {plexApi} from "@playarr/core";
 import {checkDirectPlayability, type PlayRecommendation} from "../../lib/codec-support.ts";
 import {QUALITY_GROUPS, ALL_QUALITY_KEYS, SPEEDS} from "./PlayerSettingsMenu.tsx";
@@ -11,7 +10,7 @@ import AddSubtitlesModal from "../media/AddSubtitlesModal.tsx";
 import SubtitleOverlay from "./SubtitleOverlay.tsx";
 import {readOffset, saveOffset, useSubtitleStyle} from "../../lib/subtitles.ts";
 import type {SubtitleCue} from "../../lib/subtitles.ts";
-import {findVersion, playerPath} from "../../lib/versions.ts";
+import {findVersion} from "../../lib/versions.ts";
 import type {PlexMediaItem, StreamInfo, PlexStream, BifData, WsMessage} from "@playarr/core";
 import {useAuth} from "../../providers/AuthProvider.tsx";
 import {usePlayer} from "../../providers/PlayerProvider.tsx";
@@ -29,17 +28,28 @@ import CreditsOverlay from "./CreditsOverlay.tsx";
 
 import {plexImage} from "../../lib/utils.ts";
 import {createEnhanceChain, type EnhanceChain, useAudioEnhance} from "../../lib/audioEnhance.ts";
-import {cropScale, FRAME_MODES, type FrameMode, useDetection, useFrameMode, useLetterboxDetection} from "../../lib/letterbox.ts";
+import {cropScale, FRAME_MODES, type FrameMode, surveyThumbnails, useDetection, useFrameMode, useLetterboxDetection, watchSegments} from "../../lib/letterbox.ts";
+import type {Placement} from "../../lib/playerStage.ts";
+import type {PlayTarget} from "../../hooks/usePlayerOverlay.ts";
+import MiniPlayerControls, {nowPlaying} from "./MiniPlayerControls.tsx";
+import {playerLayer, PlayerStage} from "./PlayerFrame.tsx";
 
 // Firefox has an audio playback bug where frequent playbackRate changes cause
 // audible glitches, so rate changes are throttled to once every 2000ms.
 const IS_FIREFOX = navigator.userAgent.toLowerCase().includes("firefox");
 const RATE_CHANGE_INTERVAL_MS = 2000;
 
+// A stream that keeps failing is recovered this often, each within a minute of
+// the last, before the player falls back to a transcode or gives up.
+const MAX_RECOVERIES = 3;
+const RECOVERY_WINDOW_MS = 60_000;
+
 interface VideoPlayerProps {
     item: PlexMediaItem;
     /** Id of the version to play, or null for the first one. */
     version: number | null;
+    /** What was asked for: the version by its link, and where to start. */
+    target: PlayTarget;
     onNext?: () => void;
     onPrevious?: () => void;
     hasNext?: boolean;
@@ -47,15 +57,13 @@ interface VideoPlayerProps {
     episodes?: PlexMediaItem[];
 }
 
-export default function VideoPlayer({item, version, onNext, onPrevious, hasNext, hasPrevious, episodes}: VideoPlayerProps) {
-    const navigate = useNavigate();
-    const [searchParams] = useSearchParams();
-    const startTimeParam = searchParams.get("t");
-    const fromParam = searchParams.get("from");
-    const versionParam = searchParams.get("v");
-    const backPath = fromParam || "/";
+export default function VideoPlayer({item, version, target, onNext, onPrevious, hasNext, hasPrevious, episodes}: VideoPlayerProps) {
+    const {start: startTimeParam, version: versionParam} = target;
     const {isGuest, user, can} = useAuth();
-    const {isDrawerOpen, isQueueActive, isShuffled, toggleShuffle, clearQueue} = usePlayer();
+    const {
+        isQueueActive, queueIndex, isShuffled, toggleShuffle, clearQueue,
+        isMini, restarts, openTitle, minimizePlayer, expandPlayer, closePlayer,
+    } = usePlayer();
     const watchParty = useWatchPartyContext();
     const videoRef = useRef<HTMLVideoElement>(null);
     const hlsRef = useRef<Hls | null>(null);
@@ -63,6 +71,12 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
     const lastReportTimeRef = useRef<number>(0);
     const scrobbledRef = useRef(false);
     const isTransitioningRef = useRef(false);
+    // Where the current stream began (s). One that began further on can't show its very
+    // first seconds: hls.js drops them, so going back to 0 loads it again from there.
+    const streamStartRef = useRef(0);
+    const fromZeroRef = useRef(false);
+    // Whether the video was paused before its stream was reloaded, so it stays that way
+    const keepPausedRef = useRef(false);
     // True while a seek issued by applySync (to follow the room) is in flight,
     // so the resulting "waiting" isn't reported as this user buffering.
     const syncSeekRef = useRef(false);
@@ -119,6 +133,8 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
     const [frameMode, setFrameMode] = useFrameMode();
     const detection = useDetection();
     const letterboxSkipRef = useRef<(time: number) => boolean>(() => false);
+    /** One answer per title and version: another version may be framed differently. */
+    const letterboxKey = `${item.ratingKey}-${version ?? ""}`;
     const [frameAspects, setFrameAspects] = useState({video: 16 / 9, box: 16 / 9});
     // Playback speed, kept across episodes; a watch party sets its own rate to stay in sync
     const [speed, setSpeed] = useState(1);
@@ -132,6 +148,8 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
     const [streamReloadKey, setStreamReloadKey] = useState(0);
     const networkRetryCountRef = useRef(0);
     const lastNetworkErrorRef = useRef(0);
+    const recoveriesRef = useRef(0);
+    const lastRecoveryRef = useRef(0);
 
     // Subtitles: cues of the current stream, and how much later to show them
     const cuesRef = useRef(new Map<string, SubtitleCue>());
@@ -158,6 +176,7 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
     const isInPartyRef = useRef(isInParty);
     isInPartyRef.current = isInParty;
     const handleSeekRef = useRef<(time: number) => void>(() => {});
+    const offerTitleRef = useRef(() => {});
     const onNextRef = useRef(onNext);
     onNextRef.current = onNext;
     const onPreviousRef = useRef(onPrevious);
@@ -190,11 +209,12 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
 
     // Derive next episode for credits overlay
     const nextEpisode = useMemo(() => {
-        if (!episodes || !hasNext) return null;
+        // Titles queued while this plays come before the show's next episode
+        if (!episodes || !hasNext || (isQueueActive && queueIndex < 0)) return null;
         const idx = episodes.findIndex(e => e.ratingKey === item.ratingKey);
         if (idx < 0 || idx >= episodes.length - 1) return null;
         return episodes[idx + 1];
-    }, [episodes, item.ratingKey, hasNext]);
+    }, [episodes, item.ratingKey, hasNext, isQueueActive, queueIndex]);
 
     // Check if direct play / directstream is possible for this item
     const playRecommendation: PlayRecommendation = useMemo(() => {
@@ -247,10 +267,20 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
 
     const partId = streamInfo?.part?.id;
 
+    // Keep the position for a reload. While a stream loads the element says 0,
+    // so the last known position stands.
+    const rememberPosition = useCallback(() => {
+        const video = videoRef.current;
+        if (video && !isTransitioningRef.current && video.readyState >= 2) savedPositionRef.current = video.currentTime;
+    }, []);
+
     const handleSubtitleSelect = useCallback((streamId: number | null) => {
         if (!partId) return;
+        const ratingKey = currentRatingKeyRef.current;
         // 0 disables subtitles in Plex
         plexApi.setPartStreams(partId, { subtitleStreamId: streamId ?? 0 }).then(() => {
+            // Another title started meanwhile
+            if (currentRatingKeyRef.current !== ratingKey) return;
             // Update local stream state to reflect the selection
             setStreamInfo(prev => {
                 if (!prev?.part?.Stream) return prev;
@@ -269,10 +299,10 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
 
             // Reload the stream so Plex includes/excludes subtitles in the HLS manifest.
             // This mirrors how Plex Web handles subtitle changes.
-            savedPositionRef.current = videoRef.current?.currentTime ?? 0;
+            rememberPosition();
             setStreamReloadKey(k => k + 1);
         });
-    }, [partId]);
+    }, [partId, rememberPosition]);
 
     // Subtitles in the picture only change size with a new stream
     const burned = streamInfo?.subtitles === "burned";
@@ -281,25 +311,28 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
         if (burnedSizeRef.current === subtitleStyle.size) return;
         burnedSizeRef.current = subtitleStyle.size;
         if (!burned) return;
-        savedPositionRef.current = videoRef.current?.currentTime ?? 0;
+        rememberPosition();
         setStreamReloadKey(k => k + 1);
-    }, [subtitleStyle.size, burned]);
+    }, [subtitleStyle.size, burned, rememberPosition]);
 
     const handleAudioSelect = useCallback((streamId: number) => {
         if (!partId) return;
+        const ratingKey = currentRatingKeyRef.current;
         plexApi.setPartStreams(partId, { audioStreamId: streamId }).then(() => {
+            if (currentRatingKeyRef.current !== ratingKey) return;
             // Save position and reload stream so Plex applies the audio change
-            savedPositionRef.current = videoRef.current?.currentTime ?? 0;
+            rememberPosition();
             setStreamReloadKey(k => k + 1);
         });
-    }, [partId]);
+    }, [partId, rememberPosition]);
 
 
     // Report timeline to Plex (skip for guest users)
     const reportTimeline = useCallback((state: "playing" | "paused" | "stopped") => {
         if (isGuest) return;
         const video = videoRef.current;
-        if (!video) return;
+        // Between streams the element still shows the last one's position
+        if (!video || isTransitioningRef.current) return;
         lastReportTimeRef.current = Date.now();
 
         plexApi.updateTimeline({
@@ -363,16 +396,23 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
             gain.disconnect();
             gainNodeRef.current = null;
             enhanceRef.current = null;
+            // The element is gone from the page only on a real unmount; a remount
+            // (StrictMode) keeps it, and with it the context it is bound to
+            if (!video.isConnected) void ctx.close().catch(() => {});
         };
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Load BIF data for timeline previews
     useEffect(() => {
         let cancelled = false;
+        // The last title's thumbnails must not preview this one
+        setBifData(null);
         plexApi.getBifData(item.ratingKey, version).then((buffer) => {
             if (cancelled || !buffer) return;
             const parsed = parseBif(buffer);
             setBifData(parsed);
+            // The thumbnails also show where the picture has black bars, before anything plays
+            if (parsed) void surveyThumbnails(letterboxKey, parsed, t => letterboxSkipRef.current(t), (item.viewOffset ?? 0) / 1000);
         });
         return () => { cancelled = true; };
     }, [item.ratingKey, version]);
@@ -384,8 +424,11 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
     useEffect(() => {
         savedPositionRef.current = 0;
         scrobbledRef.current = false;
+        fromZeroRef.current = false;
+        keepPausedRef.current = false;
         networkRetryCountRef.current = 0;
         lastNetworkErrorRef.current = 0;
+        recoveriesRef.current = 0;
         setCurrentTime(0);
         setDuration(0);
         remoteRef.current = { t: 0, playing: false, m: performance.now() };
@@ -404,9 +447,15 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
     // Load stream
     useEffect(() => {
         const abortController = new AbortController();
+        isTransitioningRef.current = true;
         loadStream(abortController.signal);
         return () => {
+            const video = videoRef.current;
+            // While a stream is still loading the element is always paused, which says nothing
+            if (video && !isTransitioningRef.current) keepPausedRef.current = video.paused;
             isTransitioningRef.current = true;
+            // A file played directly would run on until the next stream is ready
+            video?.pause();
             abortController.abort();
             cleanup();
         };
@@ -424,12 +473,14 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
         // room's position when it is on this media (joining mid-stream, or the
         // start offset another user chose). Otherwise use the local resume point;
         // if this user is starting the media, that is the offset sent to the room.
-        const resumePosition = savedPositionRef.current > 0
+        const resumePosition = fromZeroRef.current ? 0 : savedPositionRef.current > 0
             ? savedPositionRef.current
             : (inParty && partyPlayback?.media_id === item.ratingKey
                 ? expectedPartyPosition(partyPlayback)
                 : localStartPosition());
         partyLoadedRef.current = false;
+        fromZeroRef.current = false;
+        streamStartRef.current = resumePosition;
 
         let info: StreamInfo;
         const options = {version, subtitleSize: subtitleSizeRef.current, textSubtitles: Hls.isSupported()};
@@ -446,10 +497,9 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
                 info = await plexApi.getStreamUrl(item.ratingKey, quality, false, false, options);
             }
         } catch (err) {
-            console.warn("Failed to get stream URL, falling back to transcode:", err);
-            if (quality === "original") {
-                setQuality("1080p");
-            }
+            if (signal?.aborted) return;
+            console.warn("Failed to get stream URL:", err);
+            giveUp();
             return;
         }
 
@@ -470,7 +520,8 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
         // server decides: the player loads paused, reports "ready" on its first
         // canplay, and starts when the server says everyone is ready (or
         // immediately via applySync if the room is already playing).
-        const shouldAutoPlay = !inParty;
+        // A video paused before a reload stays paused.
+        const mayAutoPlay = () => !inParty && !keepPausedRef.current;
 
         if ((info.type === "hls" || info.type === "directstream") && Hls.isSupported()) {
             const hls = new Hls({
@@ -480,6 +531,8 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
                 enableCEA708Captions: false,
             });
             hlsRef.current = hls;
+            // Without thumbnails, the frames it buffers show the picture's shape ahead of playback
+            watchSegments(hls, letterboxKey, letterboxSkipRef);
             if (info.playlist) {
                 // A playlist from a blob has no address for its paths to start from
                 const text = info.playlist.replace(/\/api\/media\/transcode\//g, `${window.location.origin}/api/media/transcode/`);
@@ -499,12 +552,18 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
             hls.attachMedia(video);
             hls.on(Hls.Events.MANIFEST_PARSED, () => {
                 isTransitioningRef.current = false;
-                if (shouldAutoPlay) {
+                if (mayAutoPlay()) {
                     video.play().catch(() => {});
                 }
             });
             hls.on(Hls.Events.ERROR, (_event, data) => {
                 if (data.fatal) {
+                    // Without a manifest there is nothing for hls.js to resume
+                    if (isTransitioningRef.current) {
+                        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && mayRecover()) setStreamReloadKey(k => k + 1);
+                        else giveUp();
+                        return;
+                    }
                     switch (data.type) {
                         case Hls.ErrorTypes.NETWORK_ERROR: {
                             const now = Date.now();
@@ -521,8 +580,12 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
                                 // Save position and reload with a fresh transcode session.
                                 console.warn("Transcode session expired, restarting stream...");
                                 networkRetryCountRef.current = 0;
-                                savedPositionRef.current = videoRef.current?.currentTime ?? savedPositionRef.current;
-                                setStreamReloadKey(k => k + 1);
+                                if (mayRecover()) {
+                                    rememberPosition();
+                                    setStreamReloadKey(k => k + 1);
+                                } else {
+                                    giveUp();
+                                }
                             } else {
                                 console.warn("HLS network error, attempting recovery...");
                                 hls.startLoad();
@@ -530,12 +593,15 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
                             break;
                         }
                         case Hls.ErrorTypes.MEDIA_ERROR:
-                            console.warn("HLS media error, attempting recovery...");
-                            hls.recoverMediaError();
+                            if (mayRecover()) {
+                                console.warn("HLS media error, attempting recovery...");
+                                hls.recoverMediaError();
+                            } else {
+                                giveUp();
+                            }
                             break;
                         default:
-                            console.error("Fatal HLS error, falling back to transcode");
-                            handleVideoError();
+                            giveUp();
                             break;
                     }
                 }
@@ -544,10 +610,35 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
             video.src = info.url;
             video.currentTime = resumePosition;
             isTransitioningRef.current = false;
-            if (shouldAutoPlay) {
+            if (mayAutoPlay()) {
                 video.play().catch(() => {});
             }
         }
+    };
+
+    /** Counts a recovery; false once they come too often to be helping. */
+    const mayRecover = () => {
+        const now = Date.now();
+        if (now - lastRecoveryRef.current > RECOVERY_WINDOW_MS) recoveriesRef.current = 0;
+        lastRecoveryRef.current = now;
+        return ++recoveriesRef.current <= MAX_RECOVERIES;
+    };
+
+    /** This stream won't play: a transcode instead of the original, or else say so. */
+    const giveUp = () => {
+        recoveriesRef.current = 0;
+        rememberPosition();
+        if (quality === "original") {
+            console.warn("The original won't play, falling back to transcode");
+            setQuality("1080p");
+            return;
+        }
+        console.error("The stream could not be played");
+        setIsSeeking(false);
+        toast.error("This video couldn't be loaded", {
+            id: "stream-failed",
+            action: {label: "Try again", onClick: () => setStreamReloadKey(k => k + 1)},
+        });
     };
 
     const cleanup = () => {
@@ -621,12 +712,21 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
     useEffect(() => {
         return () => {
             const wp = watchPartyRef.current;
+            if (bufferingTimerRef.current) {
+                clearTimeout(bufferingTimerRef.current);
+                bufferingTimerRef.current = null;
+            }
             if (
                 isInPartyRef.current && wp && savedPositionRef.current > 0
                 && wp.playbackRef.current?.media_id === currentRatingKeyRef.current
                 && wp.playbackRef.current?.status === "watching"
             ) {
                 wp.sendPause(Math.floor(savedPositionRef.current * 1000));
+            }
+            // Nobody is left here to recover: don't keep the room waiting
+            if (localBufferingRef.current) {
+                localBufferingRef.current = false;
+                if (isInPartyRef.current) wp?.sendBufferingEnd();
             }
             if (wp) wp.playerStatusRef.current = null;
         };
@@ -784,8 +884,9 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
         const diff = target - video.currentTime;
 
         // At the end of the media, wait for the room to move on. Calling play()
-        // on an ended video would restart it from 0:00.
-        if (video.ended || (video.duration && target >= video.duration - 0.25)) {
+        // on an ended video would restart it from 0:00, so an ended one follows
+        // only when the room is far enough back for the seek below.
+        if ((video.duration && target >= video.duration - 0.25) || (video.ended && diff >= -0.5)) {
             return;
         }
 
@@ -854,8 +955,15 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
             setRemote(seed.position_ms, seed.status === "watching", seed.receivedAt);
         }
 
+        // Loaded before there was a party: no first canplay will come to say so.
+        const loaded = videoRef.current;
+        if (loaded && loaded.readyState >= 3 && !isTransitioningRef.current && !partyLoadedRef.current) {
+            partyLoadedRef.current = true;
+            wp.sendReady(currentRatingKeyRef.current);
+        }
+
         const goToMedia = (mediaId: string, mediaVersion?: number | null) => {
-            navigate(playerPath(mediaId, {version: mediaVersion ? String(mediaVersion) : null, from: fromParam}), {replace: true});
+            openTitle(mediaId, {version: mediaVersion ? String(mediaVersion) : null});
         };
 
         // True while this user asked the room to switch to the current item
@@ -881,7 +989,14 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
                 case "heartbeat":
                 case "room_state":
                     bufferingIdsRef.current = msg.buffering_user_ids;
-                    if (msg.media_id && !isThisMedia(msg)) {
+                    if (!msg.media_id) {
+                        // A room with no title yet has no position to follow. Its first
+                        // message says this user may offer one: the title playing here.
+                        remoteRef.current.m = performance.now();
+                        if (msg.type === "room_state") offerTitleRef.current();
+                        break;
+                    }
+                    if (!isThisMedia(msg)) {
                         if (!awaitingOwnMediaChange()) goToMedia(msg.media_id, msg.media_version);
                         break;
                     }
@@ -927,7 +1042,7 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
         return () => {
             if (wp.onPlayerEvent.current === handlePartyEvent) wp.onPlayerEvent.current = null;
         };
-    }, [isInParty, applySync, navigate, fromParam]);
+    }, [isInParty, applySync, openTitle]);
 
     // Watch party: when this user starts different media, switch the room to
     // it, starting at this user's resume point. Members who arrived here
@@ -944,19 +1059,14 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
         wp.sendMediaChange(item.ratingKey, version, item.title, item.duration, Math.floor(start * 1000));
     }, [item.ratingKey, version]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // Nothing reaches a room before its connection is up, so the switch above
-    // is lost when the player opens first (a party started from a title's
-    // page). Once connected, a room with no title yet gets this one.
-    const partyConnected = !!watchParty?.connected;
-    useEffect(() => {
-        const wp = watchPartyRef.current;
-        if (!partyConnected || !isInPartyRef.current || !wp) return;
-        // (The lost switch still left a pending note, so that can't be the test; the
-        // server ignores a switch to what the room already plays)
-        if (wp.playbackRef.current?.media_id || wp.activeRoom?.media_id) return;
+    // Nothing reaches a room before its connection is up and synced, so the
+    // switch above is lost when the player opens first (a party started from a
+    // title's page). A room whose first state has no title yet gets this one
+    // (see room_state above); the server ignores a switch to what it already plays.
+    offerTitleRef.current = () => {
         const start = savedPositionRef.current > 0 ? savedPositionRef.current : localStartPosition();
-        wp.sendMediaChange(item.ratingKey, version, item.title, item.duration, Math.floor(start * 1000));
-    }, [partyConnected]); // eslint-disable-line react-hooks/exhaustive-deps
+        watchPartyRef.current?.sendMediaChange(item.ratingKey, version, item.title, item.duration, Math.floor(start * 1000));
+    };
 
     // Watch party: detect connection loss (heartbeats arrive at least every 2s)
     useEffect(() => {
@@ -995,6 +1105,13 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
         const video = videoRef.current;
         if (!video) return;
 
+        // Between streams the element can't play or pause yet: remember it for the new one
+        if (isTransitioningRef.current && !isInParty) {
+            keepPausedRef.current = isPlaying;
+            setIsPlaying(!isPlaying);
+            return;
+        }
+
         if (video.paused) {
             if (isInParty && watchParty) {
                 video.play().then(clearAutoplayBlock).catch(() => {});
@@ -1008,14 +1125,21 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
                 watchParty.sendPause(Math.floor(video.currentTime * 1000));
             }
         }
-    }, [isInParty, watchParty, clearAutoplayBlock]);
+    }, [isInParty, watchParty, clearAutoplayBlock, isPlaying]);
 
     const handleSeek = useCallback((time: number) => {
         const video = videoRef.current;
         if (!video) return;
 
         setCurrentTime(time);
-        video.currentTime = time;
+        if (time < 1 && streamStartRef.current >= 1 && hlsRef.current && !isInParty) {
+            streamStartRef.current = 0;
+            fromZeroRef.current = true;
+            setStreamReloadKey(k => k + 1);
+        } else {
+            video.currentTime = time;
+        }
+        savedPositionRef.current = time;
         reportTimeline(video.paused ? "paused" : "playing");
 
         if (isInParty && watchParty) {
@@ -1026,13 +1150,14 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
 
     const handleVolumeChange = useCallback((vol: number) => {
         const gain = gainNodeRef.current;
+        const video = videoRef.current;
         if (gain) {
             gain.gain.value = vol;
-        } else {
+        } else if (video) {
             // Fallback if AudioContext not yet ready
-            const video = videoRef.current;
-            if (video) video.volume = Math.min(1, vol);
+            video.volume = Math.min(1, vol);
         }
+        if (video) video.muted = vol === 0;
         setVolume(vol);
         setIsMuted(vol === 0);
         localStorage.setItem("playarr-volume", String(vol));
@@ -1210,10 +1335,19 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
         }
     }, [isPlaying]);
 
+    // Out of the full player: it goes on in the mini player, unless it is over
+    const leave = useCallback(() => {
+        if (videoRef.current?.ended && !isInPartyRef.current) closePlayer();
+        else minimizePlayer();
+    }, [closePlayer, minimizePlayer]);
+
     // Keyboard shortcuts
+    const queuePanelOpen = showQueue && (isInParty || isQueueActive || !!episodes?.length);
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
-            if (isDrawerOpen) return;
+            // Keys someone else handled, and the browser's own shortcuts
+            if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+            if (isMini) return;
             const video = videoRef.current;
             if (!video) return;
 
@@ -1232,7 +1366,7 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
                     handleMuteToggle();
                     break;
                 case "p":
-                    if (canPip && !e.ctrlKey && !e.metaKey) {
+                    if (canPip) {
                         e.preventDefault();
                         togglePip();
                     }
@@ -1285,13 +1419,15 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
                     }
                     break;
                 case "Escape":
-                    if (creditsActive) {
+                    if (queuePanelOpen) {
+                        setShowQueue(false);
+                    } else if (creditsActive) {
                         setCreditsActive(false);
                         creditsDismissedRef.current = true;
                     } else if (isFullscreen) {
                         document.exitFullscreen();
                     } else {
-                        navigate(backPath);
+                        leave();
                     }
                     break;
             }
@@ -1299,7 +1435,7 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
 
         document.addEventListener("keydown", handleKeyDown);
         return () => document.removeEventListener("keydown", handleKeyDown);
-    }, [volume, isPlaying, isFullscreen, isDrawerOpen, handleSeek, togglePlay, toggleFullscreen, handleMuteToggle, handleVolumeChange, frameMode, setFrameMode, canPip, togglePip, isInParty, changeSpeed]);
+    }, [volume, isPlaying, isFullscreen, isMini, handleSeek, togglePlay, toggleFullscreen, handleMuteToggle, handleVolumeChange, frameMode, setFrameMode, canPip, togglePip, isInParty, changeSpeed, queuePanelOpen, creditsActive, onNext, onPrevious, leave]);
 
     // TheIntroDB fills in intro/recap/credits that Plex markers and chapters don't cover
     const {data: introDb} = useIntroDb(item.ratingKey, item.type === "episode");
@@ -1312,9 +1448,46 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
         return markers;
     }, [skipSegments, creditsStart]);
 
+    // Where the video sits: the whole player, the credits screen's small box, or the
+    // corner of the page. A mini player has no credits screen: it plays to the end.
+    const creditsShown = creditsActive && !isMini;
+    const placement: Placement = isMini ? "mini" : creditsShown ? "credits" : "full";
+    /** The player's own controls and overlays belong to the full-size video only. */
+    const chrome = placement === "full";
+
+    useEffect(() => {
+        if (!isMini) return;
+        setShowQueue(false);
+        // The controls go without a mouse leaving them, or letting go of the seek bar
+        isOverControlsRef.current = false;
+        isDraggingRef.current = false;
+        if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+        // Nothing left to keep playing in the corner
+        if (videoRef.current?.ended && !isInPartyRef.current) closePlayer();
+    }, [isMini, closePlayer]);
+
+    // Asked to play this title from the beginning while it already plays
+    const restartsRef = useRef(restarts);
+    useEffect(() => {
+        if (restartsRef.current === restarts) return;
+        restartsRef.current = restarts;
+        handleSeekRef.current(0);
+        if (!isInPartyRef.current) videoRef.current?.play().catch(() => {});
+    }, [restarts]);
+
+    // Something else on the page wants to be heard, like a trailer
+    useEffect(() => {
+        const onPlayElsewhere = (e: Event) => {
+            const video = videoRef.current;
+            if (e.target instanceof HTMLVideoElement && e.target !== video && !isInPartyRef.current) video?.pause();
+        };
+        document.addEventListener("play", onPlayElsewhere, true);
+        return () => document.removeEventListener("play", onPlayElsewhere, true);
+    }, []);
+
     // Intros, recaps and credits often have their own framing: don't measure bars there.
     letterboxSkipRef.current = t => skipSegments.some(s => t >= s.start && t < s.end) || (creditsStart !== null && t >= creditsStart);
-    useLetterboxDetection(videoRef, frameMode === "crop" && !creditsActive, `${item.ratingKey}-${version ?? ""}`, letterboxSkipRef);
+    useLetterboxDetection(videoRef, frameMode === "crop" && placement === "full", letterboxKey, letterboxSkipRef);
 
     // The shapes of the frame and the screen, for the zoom
     useEffect(() => {
@@ -1341,17 +1514,19 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
     }, []);
 
     const frameStyle = useMemo<React.CSSProperties | undefined>(() => {
-        if (creditsActive) return undefined;
+        if (placement !== "full") return undefined;
         if (frameMode === "fill") return {objectFit: "cover"};
         const picture = frameMode === "scope" ? 2.39 : frameMode === "crop" && detection.state === "bars" ? detection.ratio : null;
         if (!picture) return undefined;
         const scale = cropScale(frameAspects.video, picture, frameAspects.box);
         return scale > 1.001 ? {transform: `scale(${scale.toFixed(4)})`} : undefined;
-    }, [creditsActive, frameMode, detection, frameAspects]);
+    }, [placement, frameMode, detection, frameAspects]);
 
     const handleTimeUpdate = () => {
         const video = videoRef.current;
-        if (!video) return;
+        // The last stream may still report while the next one loads, and an element
+        // that is being reset reports 0
+        if (!video || isTransitioningRef.current || video.readyState === 0) return;
         setCurrentTime(video.currentTime);
         savedPositionRef.current = video.currentTime;
 
@@ -1378,17 +1553,14 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
     return (
         <div
             ref={containerRef}
-            className="relative w-screen h-screen bg-black overflow-clip"
-            style={{cursor: (showControls || creditsActive) ? "default" : "none"}}
+            className={playerLayer(isMini)}
+            style={{cursor: (showControls || !chrome) ? undefined : "none"}}
         >
+            <PlayerStage placement={placement}>
             <video
                 ref={videoRef}
-                className={`transition-all duration-700 ease-in-out ${
-                    creditsActive
-                        ? "absolute top-8 left-8 min-w-[360px] w-[30%] aspect-video rounded-lg shadow-2xl z-[35]"
-                        : "w-full h-full"
-                }`}
-                style={creditsActive ? {aspectRatio: "16/9"} : frameStyle}
+                className={`h-full w-full transition-transform duration-300 ease-out motion-reduce:transition-none ${placement === "credits" ? "cursor-pointer" : ""}`}
+                style={frameStyle}
                 onTimeUpdate={handleTimeUpdate}
                 onDurationChange={() => {
                     const d = videoRef.current?.duration || 0;
@@ -1413,6 +1585,8 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
                     reportTimeline("playing");
                 }}
                 onPause={() => {
+                    // Stopped for a reload, not by anyone: it goes on when the new stream is ready
+                    if (isTransitioningRef.current && !isInParty) return;
                     setIsPlaying(false);
                     reportTimeline("paused");
                 }}
@@ -1465,8 +1639,12 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
                     }
                 }}
                 onEnded={() => {
+                    if (isTransitioningRef.current) return;
                     if (!isGuest) {
-                        plexApi.scrobble(item.ratingKey).catch(() => {});
+                        if (!scrobbledRef.current) {
+                            scrobbledRef.current = true;
+                            plexApi.scrobble(item.ratingKey).catch(() => {});
+                        }
                         plexApi.updateTimeline({
                             ratingKey: item.ratingKey,
                             key: item.key,
@@ -1479,12 +1657,15 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
                     // members navigate via the host's "navigate" broadcast
                     if (!isInParty || isHost) {
                         if (onNext) onNext();
-                        // The last item of a queue ended: drop the queue so it stops interrupting plays
-                        else if (isQueueActive) clearQueue();
+                        else {
+                            // The last item of a queue ended: drop the queue so it stops interrupting plays
+                            if (isQueueActive) clearQueue();
+                            if (isMini) closePlayer();
+                        }
                     }
                 }}
                 onClick={() => {
-                    if (creditsActive) {
+                    if (placement === "credits") {
                         setCreditsActive(false);
                         creditsDismissedRef.current = true;
                         return;
@@ -1497,7 +1678,7 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
                     }, 200);
                 }}
                 onDoubleClick={() => {
-                    if (creditsActive) return;
+                    if (placement === "credits") return;
                     // Cancel pending single-click and toggle fullscreen instead
                     if (clickTimerRef.current) {
                         clearTimeout(clickTimerRef.current);
@@ -1507,6 +1688,23 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
                 }}
             />
 
+            {streamInfo?.subtitles === "text" && placement !== "credits" && placement !== "mini" && (
+                <SubtitleOverlay videoRef={videoRef} cuesRef={cuesRef} offset={subtitleOffset} controlsVisible={showControls && chrome}/>
+            )}
+
+            {placement === "mini" && (
+                <MiniPlayerControls {...nowPlaying(item)} isPlaying={isPlaying} busy={isSeeking} currentTime={currentTime} duration={duration}
+                                    onTogglePlay={togglePlay} onPrevious={hasPrevious ? onPrevious : undefined} onNext={hasNext ? onNext : undefined}
+                                    onExpand={expandPlayer} onClose={closePlayer}/>
+            )}
+
+            {placement === "credits" && (
+                <div aria-hidden className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 transition-opacity group-hover/stage:opacity-100">
+                    <Icon icon="mdi:arrow-expand-all" width="32" className="text-white"/>
+                </div>
+            )}
+            </PlayerStage>
+
             {addingSubtitles && (
                 <AddSubtitlesModal item={item} onClose={() => setAddingSubtitles(false)} onAdded={({partId: added, streamId}) => {
                     // Show them right away; the reload brings the new list of tracks
@@ -1515,29 +1713,25 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
                 }}/>
             )}
 
-            {streamInfo?.subtitles === "text" && !creditsActive && (
-                <SubtitleOverlay videoRef={videoRef} cuesRef={cuesRef} offset={subtitleOffset} controlsVisible={showControls}/>
-            )}
-
-            <PlayerOverlay
+            {!isMini && <PlayerOverlay
                 item={item}
-                visible={showControls && !creditsActive}
-                onBack={() => navigate(backPath)}
+                visible={showControls && chrome}
+                onBack={leave}
                 isInParty={isInParty}
                 participantCount={watchParty?.activeRoom?.participants.length ?? 0}
                 isSeeking={isSeeking}
                 onMouseEnter={() => { isOverControlsRef.current = true; }}
                 onMouseLeave={() => { isOverControlsRef.current = false; }}
-            />
+            />}
 
-            {isInParty && (
+            {isInParty && !isMini && (
                 <BufferingCard
                     buffering={bufferingParticipants}
                     loading={watchParty?.activeRoom?.status === "loading"}
                 />
             )}
 
-            {isInParty && autoplayBlocked && (
+            {isInParty && !isMini && autoplayBlocked && (
                 <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
                     <button
                         type="button"
@@ -1551,12 +1745,14 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
             )}
 
             <SkipButton
+                visible={!isMini}
                 segments={skipSegments}
                 currentTime={currentTime}
+                isPlaying={isPlaying}
                 onSkip={handleSeek}
             />
 
-            <PlayerControls
+            {!isMini && <PlayerControls
                 isPlaying={isPlaying}
                 currentTime={currentTime}
                 bufferedTime={bufferedTime}
@@ -1564,7 +1760,7 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
                 volume={volume}
                 isMuted={isMuted}
                 isFullscreen={isFullscreen}
-                visible={showControls && !creditsActive}
+                visible={showControls && chrome}
                 subtitleStreams={subtitleStreams}
                 audioStreams={audioStreams}
                 quality={quality}
@@ -1572,8 +1768,8 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
                 versions={item.Media}
                 versionId={Number(findVersion(item, version)?.id)}
                 onVersionChange={id => {
-                    savedPositionRef.current = videoRef.current?.currentTime ?? 0;
-                    navigate(playerPath(item.ratingKey, {version: String(id), from: fromParam}), {replace: true});
+                    rememberPosition();
+                    openTitle(item.ratingKey, {version: String(id)});
                 }}
                 bifData={bifData}
                 onTogglePlay={togglePlay}
@@ -1594,7 +1790,7 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
                 chapters={item.Chapter}
                 markers={timelineMarkers}
                 onQualityChange={(q) => {
-                    savedPositionRef.current = videoRef.current?.currentTime ?? 0;
+                    rememberPosition();
                     setQuality(q);
                     localStorage.setItem("playarr-quality", q);
                 }}
@@ -1616,18 +1812,18 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
                 onSpeedChange={isInParty ? undefined : changeSpeed}
                 onTogglePip={canPip ? togglePip : undefined}
                 isPip={isPip}
+                onMinimize={minimizePlayer}
 
                 onMouseEnter={() => { isOverControlsRef.current = true; }}
                 onMouseLeave={() => { isOverControlsRef.current = false; }}
-            />
+            />}
 
-            {creditsActive && nextEpisode && (
+            {creditsShown && nextEpisode && (
                 <CreditsOverlay
                     nextEpisode={nextEpisode}
                     artUrl={plexImage(item.art, 1920, 1080)}
                     onPlayNext={handleCreditsAdvance}
                     canAutoplay={!isInParty || isHost}
-                    onCancel={() => { setCreditsActive(false); creditsDismissedRef.current = true; }}
                     relatedId={item.grandparentRatingKey || item.ratingKey}
                 />
             )}
@@ -1649,7 +1845,7 @@ export default function VideoPlayer({item, version, onNext, onPrevious, hasNext,
                     onClose={() => setShowQueue(false)}
                     episodes={episodes || []}
                     currentRatingKey={item.ratingKey}
-                    onSelectEpisode={(ratingKey) => navigate(`/player/${ratingKey}${fromParam ? `?from=${encodeURIComponent(fromParam)}` : ""}`, {replace: true})}
+                    onSelectEpisode={ratingKey => openTitle(ratingKey)}
                 />
             )}
 

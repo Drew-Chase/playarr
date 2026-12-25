@@ -18,7 +18,8 @@ export function parseBif(buffer: ArrayBuffer): BifData | null {
 
     for (let i = 0; i < imageCount; i++) {
         const entryOffset = indexStart + i * 8;
-        if (entryOffset + 12 > buffer.byteLength) break;
+        // The next entry's offset is read too
+        if (entryOffset + 16 > buffer.byteLength) break;
 
         const timestamp = view.getUint32(entryOffset, true);
         const offset = view.getUint32(entryOffset + 4, true);

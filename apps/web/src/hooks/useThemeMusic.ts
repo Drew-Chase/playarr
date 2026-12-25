@@ -91,6 +91,8 @@ export function useThemeMusic(item: PlexMediaItem | undefined): { playing: boole
     // A show's seasons and episodes share one song: keep playing while moving between them.
     useEffect(() => {
         if (!owner || !enabled) return;
+        // Not over something being watched while this page is browsed
+        if ([...document.querySelectorAll("video")].some(v => !v.paused && !v.ended)) return;
         const audio = new Audio(`/api/media/${owner}/theme`);
         audio.volume = 0;
         audioRef.current = audio;

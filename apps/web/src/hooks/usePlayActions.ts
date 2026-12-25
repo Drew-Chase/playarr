@@ -1,3 +1,4 @@
+import {useRef} from "react";
 import {useLocation, useNavigate} from "react-router-dom";
 import {toast} from "sonner";
 import type {PlayActions} from "../components/media/ItemMenu.tsx";
@@ -34,16 +35,19 @@ async function resolveQueueItems(item: PlexMediaItem): Promise<PlexMediaItem[]> 
 export function usePlayActions(item: PlexMediaItem, play?: () => void): PlayActions {
     const navigate = useNavigate();
     const location = useLocation();
-    const {addToQueue, playNext, clearQueue, requestPlay} = usePlayer();
+    const {addToQueue, playNext, clearQueue, requestPlay, playing} = usePlayer();
+    // Through a ref: fetching the episodes takes a while
+    const playingRef = useRef(playing);
+    playingRef.current = playing;
 
     const openPlayer = (ratingKey: string) => navigate(`/player/${ratingKey}?from=${encodeURIComponent(location.pathname)}`);
-    /** Run `add` with what the item stands for, then open the player unless it's open. */
+    /** Run `add` with what the item stands for, then open the player unless something plays. */
     const queue = async (add: (items: PlexMediaItem[]) => void, message: (what: string) => string) => {
         const items = await resolveQueueItems(item);
         if (items.length === 0) return;
         add(items);
         toast.success(message(items.length > 1 ? `${items.length} episodes` : item.title));
-        if (!location.pathname.startsWith("/player/")) openPlayer(items[0].ratingKey);
+        if (!playingRef.current) openPlayer(items[0].ratingKey);
     };
 
     return {

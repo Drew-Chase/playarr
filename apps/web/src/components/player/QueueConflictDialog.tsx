@@ -5,7 +5,7 @@ import type {PendingPlay} from "../../providers/PlayerProvider.tsx";
 
 /**
  * Asks what to do with an active queue when a new item is started.
- * Mounted in the app layout and on the player page, where play requests start.
+ * Mounted once, beside the pages and the player: play requests start in both.
  */
 export default function QueueConflictDialog() {
     const {pendingQueueConflict, resolveQueueConflict, queue} = usePlayer();

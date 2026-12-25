@@ -1,10 +1,10 @@
 import React, {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState} from "react";
-import {useNavigate, useLocation} from "react-router-dom";
 import {useDisclosure} from "@heroui/react";
 import {toast} from "sonner";
 import {useAuth} from "./AuthProvider.tsx";
 import {useWatchParty, type ClientStatus} from "../hooks/useWatchParty.ts";
 import {api, now, type PartyPlayback} from "@playarr/core";
+import {usePlayer} from "./PlayerProvider.tsx";
 import {clearPartyActivity, pushPartyActivity, type PartyActivityKind} from "../lib/partyActivity.ts";
 import type {
     WatchRoom,
@@ -71,8 +71,9 @@ const sameIds = (a: number[], b: number[]) => a.length === b.length && a.every((
 
 export default function WatchPartyProvider({children}: { children: React.ReactNode }) {
     const {user} = useAuth();
-    const navigate = useNavigate();
-    const location = useLocation();
+    const {playing, isMini, openTitle} = usePlayer();
+    const playingRef = useRef(playing);
+    playingRef.current = playing;
     const [activeRoom, setActiveRoom] = useState<WatchRoom | null>(null);
     const [bufferingUserIds, setBufferingUserIds] = useState<number[]>([]);
     const activeRoomRef = useRef<WatchRoom | null>(null);
@@ -300,9 +301,13 @@ export default function WatchPartyProvider({children}: { children: React.ReactNo
                 } : prev);
                 setBufferingUserIds(prev => prev.includes(msg.user_id) ? prev.filter(id => id !== msg.user_id) : prev);
                 break;
-            case "navigate":
-                navigate(msg.route);
+            case "navigate": {
+                const version = new URLSearchParams(msg.route.split("?")[1]).get("v");
+                const current = playingRef.current;
+                if (current?.id === msg.media_id && current.version === version) break;
+                openTitle(msg.media_id, {version});
                 break;
+            }
             case "room_closed":
                 setActiveRoom(null);
                 resetSession();
@@ -319,7 +324,7 @@ export default function WatchPartyProvider({children}: { children: React.ReactNo
                 toast.error(msg.message);
                 break;
         }
-    }, [navigate, notify, resetSession, updateBuffering, updateRoom]);
+    }, [openTitle, notify, resetSession, updateBuffering, updateRoom]);
 
     const getStatus = useCallback(() => playerStatusRef.current?.() ?? {}, []);
 
@@ -409,7 +414,7 @@ export default function WatchPartyProvider({children}: { children: React.ReactNo
     const removeFromQueue = useCallback((index: number) => send({type: "queue_remove", index}), [send]);
     const nextInQueue = useCallback(() => send({type: "next_episode"}), [send]);
 
-    const showOverlay = isInParty && !location.pathname.startsWith("/player");
+    const showOverlay = isInParty && (!playing || isMini);
 
     const value = useMemo<WatchPartyContextType>(() => ({
         activeRoom,

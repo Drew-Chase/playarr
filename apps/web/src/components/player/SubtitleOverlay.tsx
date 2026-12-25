@@ -58,7 +58,8 @@ export default memo(function SubtitleOverlay({videoRef, cuesRef, offset, control
     }, [videoRef, cuesRef, offset]);
 
     const atTop = (text: string) => style.position === "top" || cueLines(text).top;
-    const unit = "min(4.6vh, 2.9vw)";
+    // Sized from the video's box (the player's stage), which is not always the whole window
+    const unit = "min(4.6cqh, 2.9cqw)";
     const render = (texts: string[]) => texts.map((text, i) => <SubtitleText key={`${i}${text}`} text={text} style={style} unit={unit}/>);
     const top = shown.filter(atTop);
     const bottom = shown.filter(t => !atTop(t));
@@ -66,11 +67,11 @@ export default memo(function SubtitleOverlay({videoRef, cuesRef, offset, control
     return (
         <div aria-hidden className="pointer-events-none absolute inset-0 z-[5] px-[6%]" data-testid="subtitles">
             {top.length > 0 && (
-                <div className="absolute inset-x-[6%] transition-[top] duration-200" style={{top: controlsVisible ? "max(6vh, 88px)" : "6vh"}}>{render(top)}</div>
+                <div className="absolute inset-x-[6%] transition-[top] duration-200" style={{top: controlsVisible ? "max(6cqh, 88px)" : "6cqh"}}>{render(top)}</div>
             )}
             {bottom.length > 0 && (
                 <div className="absolute inset-x-[6%] transition-[bottom] duration-200"
-                     style={{bottom: `max(${style.position === "raised" ? "16vh" : "6vh"}, ${controlsVisible ? "120px" : "0px"})`}}>{render(bottom)}</div>
+                     style={{bottom: `max(${style.position === "raised" ? "16cqh" : "6cqh"}, ${controlsVisible ? "120px" : "0px"})`}}>{render(bottom)}</div>
             )}
         </div>
     );

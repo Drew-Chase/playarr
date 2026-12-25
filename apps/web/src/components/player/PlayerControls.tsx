@@ -6,13 +6,6 @@ import PlayerSettingsMenu, {type QualityGroup} from "./PlayerSettingsMenu.tsx";
 import SeekBar, {type TimelineMarker} from "./SeekBar.tsx";
 import ParticipantsPopover from "./ParticipantsPopover.tsx";
 import VolumeControl from "./VolumeControl.tsx";
-import {motion} from "framer-motion";
-import {createContext, memo, useContext, useEffect, useRef, useState} from "react";
-import {MemoryRouter, UNSAFE_LocationContext, UNSAFE_RouteContext, useLocation, useNavigate, useParams, useSearchParams} from "react-router-dom";
-import type {NavigateFunction, SetURLSearchParams} from "react-router-dom";
-import {HeroUIProvider} from "@heroui/react";
-import {AppRoutes} from "../../main.tsx";
-import {usePlayer} from "../../providers/PlayerProvider.tsx";
 
 /** The clock time playback reaches the end, e.g. "3:02 PM", to the minute. */
 function endTime(remainingSecs: number, rate = 1): string
@@ -75,6 +68,8 @@ interface PlayerControlsProps
     /** Absent where the browser has no picture-in-picture. */
     onTogglePip?: () => void;
     isPip?: boolean;
+    /** Back to the app, with the video still playing in the corner. */
+    onMinimize?: () => void;
 }
 
 export default function PlayerControls({
@@ -128,6 +123,7 @@ export default function PlayerControls({
                                            onSpeedChange,
                                            onTogglePip,
                                            isPip,
+                                           onMinimize,
                                        }: PlayerControlsProps)
 {
     return (
@@ -223,10 +219,6 @@ export default function PlayerControls({
                     )}
                 </div>
 
-                {/* Content Drawer */}
-                <ContentDrawer/>
-
-
                 {/* Right controls */}
                 <div className="flex items-center gap-1">
                     <PlayerSettingsMenu
@@ -275,6 +267,13 @@ export default function PlayerControls({
                             <Icon icon="mdi:playlist-play" width="20"/>
                         </Button>
                     )}
+                    {onMinimize && (
+                        <Tooltip content="Mini player (I)" delay={600} closeDelay={0}>
+                            <Button isIconOnly variant="light" size="sm" onPress={onMinimize} aria-label="Mini player" className="text-white">
+                                <Icon icon="mdi:arrow-collapse" width="20"/>
+                            </Button>
+                        </Tooltip>
+                    )}
                     {onTogglePip && (
                         <Tooltip content={isPip ? "Back to the player (P)" : "Picture in picture (P)"} delay={600} closeDelay={0}>
                             <Button isIconOnly variant="light" size="sm" onPress={onTogglePip}
@@ -298,116 +297,3 @@ export default function PlayerControls({
         </div>
     );
 }
-
-// Context to pass main BrowserRouter functions into the MemoryRouter tree
-const DrawerContext = createContext<{
-    mainNavigate: NavigateFunction;
-    mainSetSearchParams: SetURLSearchParams;
-}>(null!);
-
-// Syncs MemoryRouter location → main URL's "from" search param
-function DrawerLocationSync()
-{
-    const location = useLocation();
-    const {mainSetSearchParams} = useContext(DrawerContext);
-
-    useEffect(() =>
-    {
-        // Don't sync player routes — handled by DrawerPlayerRedirect
-        if (location.pathname.startsWith("/player/")) return;
-
-        mainSetSearchParams(prev =>
-        {
-            const params = new URLSearchParams(prev);
-            const newFrom = location.pathname + location.search;
-            if (params.get("from") === newFrom) return prev;
-            params.set("from", newFrom);
-            return params;
-        }, {replace: true});
-    }, [location.pathname, location.search, mainSetSearchParams]);
-
-    return null;
-}
-
-// Intercepts /player/:id navigation inside the drawer and redirects to the main router
-function DrawerPlayerRedirect()
-{
-    const {id} = useParams();
-    const drawerLocation = useLocation();
-    const drawerNavigate = useNavigate();
-    const {mainNavigate} = useContext(DrawerContext);
-    const handled = useRef(false);
-
-    useEffect(() =>
-    {
-        if (handled.current) return;
-        handled.current = true;
-
-        const fromInDrawer = new URLSearchParams(drawerLocation.search).get("from") || "/";
-        mainNavigate(`/player/${id}?from=${encodeURIComponent(fromInDrawer)}`, {replace: true});
-        drawerNavigate(fromInDrawer, {replace: true});
-    }, [id, drawerLocation.search, mainNavigate, drawerNavigate]);
-
-    return null;
-}
-
-// Drawer's independent route tree
-function DrawerRoutes()
-{
-    const navigate = useNavigate();
-    return (
-        <HeroUIProvider navigate={navigate}>
-            <AppRoutes playerElement={<DrawerPlayerRedirect/>}/>
-        </HeroUIProvider>
-    );
-}
-
-const ContentDrawer = memo(function ContentDrawer()
-{
-    const {isDrawerOpen: isOpen, setIsDrawerOpen: setIsOpen} = usePlayer();
-    const [searchParams, setSearchParams] = useSearchParams();
-    const mainNavigate = useNavigate();
-    const pageToLoad = searchParams.get("from") || "/";
-
-    // Only mount router content while open; unmount after close animation finishes
-    const [mounted, setMounted] = useState(false);
-
-    useEffect(() => {
-        if (isOpen) {
-            setMounted(true);
-        } else {
-            const timer = setTimeout(() => setMounted(false), 500);
-            return () => clearTimeout(timer);
-        }
-    }, [isOpen]);
-
-    return (
-        <motion.div
-            className={`fixed left-0 top-0 w-full h-full z-[20] items-center flex flex-col ${isOpen ? "" : "pointer-events-none"}`}
-            initial={{transform: "translateY(calc(100% - 40px))"}}
-            animate={{transform: isOpen ? "translateY(0px)" : "translateY(calc(100% - 40px))"}}
-            transition={{duration: 0.3}}
-        >
-            <Tooltip content={"Toggle content drawer"} delay={1000} closeDelay={0}>
-                <Button isIconOnly variant={"light"} onPress={() => setIsOpen(!isOpen)} className={"h-10 pointer-events-auto"}>
-                    <Icon icon="mdi:chevron-up" width="20" className={"data-[open=true]:rotate-180 transition-transform duration-500"} data-open={isOpen}/>
-                </Button>
-            </Tooltip>
-            <div className={"w-full h-full overflow-y-auto bg-black/30 backdrop-blur-lg data-[open=false]:opacity-0 transition-opacity duration-500 [&_nav]:!sticky"} data-open={isOpen}>
-                {mounted && (
-                    <DrawerContext.Provider value={{mainNavigate, mainSetSearchParams: setSearchParams}}>
-                        {/* Reset the parent BrowserRouter context so MemoryRouter can mount independently */}
-                        <UNSAFE_LocationContext.Provider value={null as any}>
-                            <UNSAFE_RouteContext.Provider value={{outlet: null, matches: [], isDataRoute: false}}>
-                                <MemoryRouter initialEntries={[pageToLoad]}>
-                                    <DrawerLocationSync/>
-                                    <DrawerRoutes/>
-                                </MemoryRouter>
-                            </UNSAFE_RouteContext.Provider>
-                        </UNSAFE_LocationContext.Provider>
-                    </DrawerContext.Provider>
-                )}
-            </div>
-        </motion.div>
-    );
-});

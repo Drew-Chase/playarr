@@ -189,17 +189,18 @@ export default function PlayerSettingsMenu({
         return () => document.removeEventListener("mousedown", handler);
     }, [isOpen]);
 
-    // Close on Escape
+    // Close on Escape, before the player takes the key as leaving
     useEffect(() => {
         if (!isOpen) return;
         const handler = (e: KeyboardEvent) => {
             if (e.key === "Escape") {
+                e.preventDefault();
                 setIsOpen(false);
                 setActivePanel("main");
             }
         };
-        document.addEventListener("keydown", handler);
-        return () => document.removeEventListener("keydown", handler);
+        document.addEventListener("keydown", handler, true);
+        return () => document.removeEventListener("keydown", handler, true);
     }, [isOpen]);
 
     // Derive current subtitle/audio display text
@@ -557,8 +558,12 @@ function PicturePanel() {
     const [mode, setMode] = useFrameMode();
     const detection = useDetection();
     const status = mode !== "crop" ? null
-        : detection.state === "bars" ? `Found bars: the film is ${ratioText(detection.ratio)}`
-        : detection.state === "none" ? "No black bars in this picture"
+        : detection.state === "bars" ? (detection.mixed
+            ? `This part is ${ratioText(detection.ratio)}. The shape changes during this title, and the crop follows it.`
+            : `Found bars: the film is ${ratioText(detection.ratio)}`)
+        : detection.state === "none" ? (detection.mixed
+            ? "No black bars in this part. The shape changes during this title, and the crop follows it."
+            : "No black bars in this picture")
         : detection.state === "unavailable" ? "This browser won't let Playarr look at the picture. Try Crop to 2.39:1."
         : "Looking for black bars…";
     return (

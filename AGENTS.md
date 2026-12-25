@@ -220,6 +220,16 @@ Provider stack (`main.tsx`): `QueryClientProvider` → `AuthProvider` →
 `PlayerProvider` → `WatchPartyProvider`, with `HeroUIProvider` wrapping the
 routes.
 
+The player is an overlay, not a page: `PlayerHost` sits beside the routes, so
+navigating never unmounts it. `usePlayerOverlay` (part of `PlayerProvider`)
+decides where it is: `/player/:id` is its full size, and at any other address
+what was playing goes on in the mini player. The page under the full player stays
+mounted (`page` in `usePlayer()` is its location), so dialogs that start playback
+have to close themselves. To change what plays, call `openTitle` instead of
+navigating, or a mini player would be pulled to full size; `closePlayer` is what
+stops it. `I` switches between the two sizes, and `useMiniPlayerDrag` lets the
+mini player be dragged and thrown.
+
 - `@tanstack/react-query` for all server data (30 s stale time, 1 retry by
   default)
 - `packages/core/src/api.ts`: generic fetch wrapper; `packages/core/src/plex.ts`: Plex API
@@ -241,7 +251,7 @@ Routes: `/` (Home), `/library/:key`, `/detail/:id` (Plex),
 `/detail/tmdb/:mediaType/:tmdbId` and
 `/detail/tmdb/tv/:tmdbId/season/:season` (titles not in Plex),
 `/person/:personId` and `/person/lookup` (cast profiles), `/search`,
-`/calendar`, `/watchlist`, `/playlists`, `/playlist/:id`, `/collection/:id`, `/player/:id`, `/pair` (approve a TV), and the Server area at
+`/calendar`, `/watchlist`, `/playlists`, `/playlist/:id`, `/collection/:id`, `/player/:id` (the player at full size), `/pair` (approve a TV), and the Server area at
 `/server/:section` (Status, Downloads, Requests, Users, Settings and This browser
 groups in a sidebar, with the library editor and the downloader's own pages;
 `/activity?tab=` and `/users?tab=` redirect into it). The legacy

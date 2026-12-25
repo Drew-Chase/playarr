@@ -14,6 +14,29 @@
   scrollbar-width: thin;
 }
 
+/* The mini player (lib/playerStage.ts). PlayerHost says on <html> whether the player
+   is full size or mini, so pages, floating bars and toasts can make room for it. */
+:root {
+  --mini-player-margin: 16px;
+  --mini-player-right: var(--mini-player-margin);
+  --mini-player-width: min(clamp(280px, 26vw, 480px), calc(100vw - 2 * var(--mini-player-margin)));
+  --mini-player-height: calc(var(--mini-player-width) * 9 / 16);
+  /* How high the floating bars at the bottom of a page sit */
+  --floating-bar-bottom: 1.5rem;
+}
+@media (min-width: 768px) {
+  :root { --mini-player-margin: 24px; }
+}
+/* Beside a library's A-Z rail, not over it */
+@media (min-width: 768px) {
+  :root:has(.letter-rail) { --mini-player-right: 48px; }
+}
+html[data-player="full"] { overflow: hidden !important; }
+html[data-player="mini"] .app-main { padding-bottom: calc(var(--mini-player-height) + 2 * var(--mini-player-margin)); }
+@media (max-width: 1535px) {
+  html[data-player="mini"] { --floating-bar-bottom: calc(var(--mini-player-height) + 2 * var(--mini-player-margin)); }
+}
+
 body{
   font-family: 'Plus Jakarta Sans', Inter, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;

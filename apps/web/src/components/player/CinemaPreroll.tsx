@@ -4,31 +4,33 @@ import Hls from "hls.js";
 import {useEffect, useRef, useState} from "react";
 import type {CinemaItem} from "../../lib/cinema.ts";
 import {plexApi} from "@playarr/core";
+import {usePlayer} from "../../providers/PlayerProvider.tsx";
+import MiniPlayerControls from "./MiniPlayerControls.tsx";
+import PlayerFrame from "./PlayerFrame.tsx";
 
 /**
  * Plays Plex's cinema trailers and pre-roll videos one after another before a
  * movie, like a cinema does, then hands over to the movie. Any one that won't
  * play is skipped.
  */
-export default function CinemaPreroll({items, onDone, onExit}: {
+export default function CinemaPreroll({items, onDone}: {
     items: CinemaItem[];
     /** All played or skipped: start the movie. */
     onDone: () => void;
-    /** Escape: leave the player. */
-    onExit: () => void;
 }) {
+    const {isMini, minimizePlayer, expandPlayer, closePlayer} = usePlayer();
     const videoRef = useRef<HTMLVideoElement>(null);
     const [index, setIndex] = useState(0);
     const [transcode, setTranscode] = useState(false);
     const [paused, setPaused] = useState(false);
-    const [progress, setProgress] = useState(0);
+    const [progress, setProgress] = useState({time: 0, duration: 0});
     const current = items[index];
     const onDoneRef = useRef(onDone);
     onDoneRef.current = onDone;
 
     const next = () => {
         setTranscode(false);
-        setProgress(0);
+        setProgress({time: 0, duration: 0});
         if (index + 1 >= items.length) onDoneRef.current();
         else setIndex(index + 1);
     };
@@ -75,39 +77,45 @@ export default function CinemaPreroll({items, onDone, onExit}: {
         };
     }, [current, transcode]);
 
+    const togglePlay = () => {
+        const video = videoRef.current;
+        if (video?.paused) video.play().catch(() => {});
+        else video?.pause();
+    };
+
     useEffect(() => {
+        if (isMini) return;
         const onKey = (e: KeyboardEvent) => {
-            const video = videoRef.current;
-            if (e.key === "Escape") onExit();
-            else if ((e.key === " " || e.key === "k") && video) {
+            if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+            if (e.key === "Escape") minimizePlayer();
+            else if (e.key === " " || e.key === "k") {
                 e.preventDefault();
-                if (video.paused) video.play().catch(() => {});
-                else video.pause();
+                togglePlay();
             } else if (e.key === "ArrowRight" || e.key === "n") nextRef.current();
         };
         document.addEventListener("keydown", onKey);
         return () => document.removeEventListener("keydown", onKey);
-    }, [onExit]);
+    }, [isMini, minimizePlayer]);
 
     if (!current) return null;
     const label = current.kind === "trailer" ? "Coming attraction" : "Before the movie";
 
     return (
-        <div className="relative w-screen h-screen bg-black overflow-clip">
+        <PlayerFrame isMini={isMini}>
             <video ref={videoRef} className="w-full h-full" playsInline
                    onEnded={() => nextRef.current()}
                    onPlay={() => setPaused(false)}
                    onPause={() => setPaused(true)}
                    onTimeUpdate={e => {
                        const v = e.currentTarget;
-                       if (v.duration) setProgress(v.currentTime / v.duration);
+                       if (v.duration) setProgress({time: v.currentTime, duration: v.duration});
                    }}
-                   onClick={e => {
-                       const v = e.currentTarget;
-                       if (v.paused) v.play().catch(() => {});
-                       else v.pause();
-                   }}/>
+                   onClick={togglePlay}/>
 
+            {isMini ? (
+                <MiniPlayerControls title={current.title} detail={label} isPlaying={!paused} currentTime={progress.time} duration={progress.duration}
+                                    onTogglePlay={togglePlay} onNext={() => nextRef.current()} onExpand={expandPlayer} onClose={closePlayer}/>
+            ) : <>
             <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-4 p-6 bg-gradient-to-b from-black/70 to-transparent">
                 <div className="min-w-0">
                     <p className="text-xs font-semibold uppercase tracking-wide text-primary">{label}</p>
@@ -143,8 +151,9 @@ export default function CinemaPreroll({items, onDone, onExit}: {
             </div>
 
             <div className="absolute inset-x-0 bottom-0 h-1 bg-white/10">
-                <div className="h-full bg-primary transition-[width] duration-300 ease-linear" style={{width: `${progress * 100}%`}}/>
+                <div className="h-full bg-primary transition-[width] duration-300 ease-linear" style={{width: `${progress.duration ? (progress.time / progress.duration) * 100 : 0}%`}}/>
             </div>
-        </div>
+            </>}
+        </PlayerFrame>
     );
 }

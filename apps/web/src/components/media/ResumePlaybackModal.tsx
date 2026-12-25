@@ -31,6 +31,11 @@ export default function ResumePlaybackModal({isOpen, onClose, ratingKey, viewOff
     const navigate = useNavigate();
     const location = useLocation();
     const from = location.pathname;
+    // The page stays open under the player, so the dialog has to go by itself
+    const play = (start?: number) => {
+        onClose();
+        navigate(playerPath(ratingKey, {version, from, start}));
+    };
 
     return (
         <Modal isOpen={isOpen} onClose={onClose} size="sm" backdrop="blur">
@@ -38,8 +43,8 @@ export default function ResumePlaybackModal({isOpen, onClose, ratingKey, viewOff
                 <ModalHeader className={"bg-[#1a1a1c] h-14 text-white"}>Resume Playback</ModalHeader>
                 <ModalBody className="pb-6 gap-1 px-0">
                     <Listbox itemClasses={{base: "w-full p-4"}}>
-                        <ListboxItem key={"resume"} classNames={{base: "bg-[#1a1a1c]/50 p-4"}} onPress={() => navigate(playerPath(ratingKey, {version, from}))}>Resume from {formatTime(viewOffset)} &mdash; {Math.round((duration - viewOffset) / 60000)}min left</ListboxItem>
-                        <ListboxItem key={"start"} onPress={() => navigate(playerPath(ratingKey, {version, from, start: 0}))}>Start from the beginning</ListboxItem>
+                        <ListboxItem key={"resume"} classNames={{base: "bg-[#1a1a1c]/50 p-4"}} onPress={() => play()}>Resume from {formatTime(viewOffset)} &mdash; {Math.round((duration - viewOffset) / 60000)}min left</ListboxItem>
+                        <ListboxItem key={"start"} onPress={() => play(0)}>Start from the beginning</ListboxItem>
                     </Listbox>
                 </ModalBody>
             </ModalContent>

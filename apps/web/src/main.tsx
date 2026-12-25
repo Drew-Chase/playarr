@@ -1,18 +1,19 @@
 import React from "react";
-import {BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, useSearchParams} from "react-router-dom";
+import {BrowserRouter, type Location, Navigate, Route, Routes, useLocation, useNavigate, useSearchParams} from "react-router-dom";
 import RequestNotices from "./components/requests/RequestNotices.tsx";
 import UpdateNotices from "./components/UpdateNotices.tsx";
 import Server from "./pages/Server.tsx";
 import ReactDOM from "react-dom/client";
 import {QueryClient, QueryClientProvider} from "@tanstack/react-query";
 import {Toaster} from "sonner";
-import {useEffect, useLayoutEffect} from "react";
+import {memo, useEffect, useLayoutEffect} from "react";
 
 import "./css/index.css";
 import Home from "./pages/Home.tsx";
 import Library from "./pages/Library.tsx";
 import Detail from "./pages/Detail.tsx";
-import Player from "./pages/Player.tsx";
+import PlayerHost from "./components/player/PlayerHost.tsx";
+import QueueConflictDialog from "./components/player/QueueConflictDialog.tsx";
 import Search from "./pages/Search.tsx";
 import TmdbDetail, {DiscoverRedirect} from "./pages/TmdbDetail.tsx";
 import TmdbSeason from "./pages/TmdbSeason.tsx";
@@ -28,7 +29,7 @@ import Setup from "./pages/Setup.tsx";
 import AppLayout from "./components/layout/AppLayout.tsx";
 import {markAppReady} from "./lib/bootSplash.ts";
 import {AuthProvider, useAuth} from "./providers/AuthProvider.tsx";
-import {PlayerProvider} from "./providers/PlayerProvider.tsx";
+import {PlayerProvider, usePlayer} from "./providers/PlayerProvider.tsx";
 import WatchPartyProvider from "./providers/WatchPartyProvider.tsx";
 import {HeroUIProvider} from "@heroui/react";
 import {ReactScanComponent} from "./components/ReactScanComponent.tsx";
@@ -52,7 +53,8 @@ configureCore({
 });
 
 function ScrollToTop() {
-    const {pathname} = useLocation();
+    // Of the page, not the address: opening the player and coming back leaves the page where it was
+    const pathname = usePlayer().page?.pathname;
     // Before paint, and before the new page works out which rows are on screen
     useLayoutEffect(() => {
         window.scrollTo(0, 0);
@@ -72,10 +74,29 @@ function LegacyServerRedirect() {
     return <Navigate to={`/server/${section}${source ? `?source=${encodeURIComponent(source)}` : ""}`} replace/>;
 }
 
-export function AppRoutes({playerElement}: { playerElement?: React.ReactNode }) {
+/**
+ * The pages. The player lies over them (PlayerHost), and while it is full size
+ * the page under it stays as it was, only hidden.
+ */
+function AppPages() {
+    const {page, playing, isMini} = usePlayer();
+    const covered = !!playing && !isMini;
+    if (!page) return null;
     return (
-        <Routes>
-            <Route path="/player/:id" element={playerElement ?? <Player/>}/>
+        <div
+            aria-hidden={covered}
+            // Hidden once the player has grown over it, back at once when it shrinks
+            style={{visibility: covered ? "hidden" : "visible", transition: covered ? "visibility 0s 500ms" : undefined}}
+        >
+            <AppRoutes page={page}/>
+        </div>
+    );
+}
+
+/** Memoised: only a new page renders the routes again, not the player opening over them. */
+const AppRoutes = memo(function AppRoutes({page}: { page: Location }) {
+    return (
+        <Routes location={page}>
             <Route element={<AppLayout/>}>
                 <Route path="/" element={<Home/>}/>
                 <Route path="/library/:key" element={<Library/>}/>
@@ -98,7 +119,7 @@ export function AppRoutes({playerElement}: { playerElement?: React.ReactNode }) 
             </Route>
         </Routes>
     );
-}
+});
 
 // Middle-click opens anything marked with data-href in a new tab, like a real link.
 const middleClickTarget = (e: MouseEvent) =>
@@ -142,9 +163,16 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     </React.StrictMode>
 );
 
+/** Toasts come up in the mini player's corner: above it while it is there. */
+const ABOVE_MINI_PLAYER = {
+    offset: {bottom: "calc(var(--mini-player-height) + 2 * var(--mini-player-margin))"},
+    mobileOffset: {bottom: "calc(var(--mini-player-height) + 2 * var(--mini-player-margin))"},
+};
+
 export function MainContentRenderer() {
     const navigate = useNavigate();
     const {isAuthenticated, isLoading, setupComplete, debugMode} = useAuth();
+    const {isMini} = usePlayer();
     const booting = setupComplete === null || isLoading;
 
     // The boot splash in index.html covers the page until we know what to show
@@ -181,10 +209,12 @@ export function MainContentRenderer() {
         <HeroUIProvider navigate={navigate}>
             {debugMode && <ReactScanComponent/>}
             <ScrollToTop/>
-            <Toaster richColors position="bottom-right"/>
+            <Toaster richColors position="bottom-right" {...(isMini ? ABOVE_MINI_PLAYER : {})}/>
             <RequestNotices/>
             <UpdateNotices/>
-            <AppRoutes/>
+            <AppPages/>
+            <PlayerHost/>
+            <QueueConflictDialog/>
         </HeroUIProvider>
     );
 }

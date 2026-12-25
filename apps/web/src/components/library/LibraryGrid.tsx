@@ -204,7 +204,7 @@ export default function LibraryGrid({library, onCount}: { library: PlexLibrary; 
 
             {/* Alphabet sidebar */}
             {letters && total > 0 && (
-                <div className="hidden md:flex fixed right-2 top-1/2 -translate-y-1/2 flex-col items-center z-30 select-none py-2 px-0.5 rounded-full glass ring-1 ring-white/5">
+                <div className="letter-rail hidden md:flex fixed right-2 top-1/2 -translate-y-1/2 flex-col items-center z-30 select-none py-2 px-0.5 rounded-full glass ring-1 ring-white/5">
                     {ALPHABET.map(letter => {
                         const index = letterIndex.get(letter);
                         return (
