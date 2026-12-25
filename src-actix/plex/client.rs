@@ -65,6 +65,17 @@ impl PlexClient {
         }
     }
 
+    /// Forget what was looked up for the configured server. Called when its
+    /// address or token changes: both caches belong to the old one.
+    pub fn forget_server(&self) {
+        if let Ok(mut cache) = self.machine_id_cache.write() {
+            *cache = None;
+        }
+        if let Ok(mut cache) = self.server_token_cache.write() {
+            cache.clear();
+        }
+    }
+
     /// Look up a cached server access token, or resolve one from plex.tv.
     async fn get_or_resolve_server_token(&self, user_plex_tv_token: &str) -> Option<String> {
         // Check cache first
@@ -187,7 +198,7 @@ impl PlexClient {
             return Err(color_eyre::eyre::eyre!(
                 "Plex returned HTTP {}: {}",
                 status.as_u16(),
-                &body[..body.len().min(200)]
+                body.chars().take(200).collect::<String>()
             ).into());
         }
 
@@ -335,7 +346,7 @@ impl PlexClient {
             return Err(color_eyre::eyre::eyre!(
                 "Plex returned HTTP {}: {}",
                 status.as_u16(),
-                &body[..body.len().min(200)]
+                body.chars().take(200).collect::<String>()
             ).into());
         }
 
@@ -460,7 +471,7 @@ impl PlexClient {
             return Err(http_error::Error::UpstreamError(format!(
                 "Plex returned HTTP {}: {}",
                 status.as_u16(),
-                &body[..body.len().min(200)]
+                body.chars().take(200).collect::<String>()
             )));
         }
         Ok(serde_json::from_str(&body).unwrap_or(serde_json::Value::Null))

@@ -2,7 +2,7 @@ use actix_web::{get, post, put, web, HttpRequest, HttpResponse, Responder};
 use serde::Deserialize;
 use crate::config::{save_config, SharedConfig};
 use crate::config::models::*;
-use crate::http_error::Result;
+use crate::http_error::{Error, Result};
 use crate::plex::client::PlexClient;
 use serde_json::json;
 
@@ -48,12 +48,17 @@ async fn get_settings(
 async fn update_plex(
     req: HttpRequest,
     config: web::Data<SharedConfig>,
+    plex: web::Data<PlexClient>,
     body: web::Json<serde_json::Value>,
 ) -> Result<impl Responder> {
     crate::users::require(&req, crate::users::Permission::SettingsManage).await?;
     let mut cfg = config.write().map_err(|e| color_eyre::eyre::eyre!("Lock error: {}", e))?;
     let updates = body.into_inner();
     if let Some(url) = updates["url"].as_str() {
+        // Without an address Playarr counts as not set up yet
+        if url.trim().is_empty() {
+            return Err(Error::BadRequest("The Plex address can't be empty".to_string()));
+        }
         cfg.plex.url = url.to_string();
     }
     // An empty token means "unchanged" (the form never shows the saved one).
@@ -61,6 +66,7 @@ async fn update_plex(
         cfg.plex.token = token.to_string();
     }
     save_config(&cfg)?;
+    plex.forget_server();
     Ok(HttpResponse::Ok().json(cfg.redacted()))
 }
 
@@ -136,6 +142,17 @@ fn pick(override_val: &Option<String>, saved_val: &str) -> String {
     }
 }
 
+/// Whether two service addresses are the same, give or take a trailing slash.
+fn same_url(a: &str, b: &str) -> bool {
+    a.trim().trim_end_matches('/') == b.trim().trim_end_matches('/')
+}
+
+/// The secret to test a connection with: the one given, or the saved one when
+/// the test is for the saved address. A saved secret never goes anywhere else.
+fn pick_secret(override_val: &Option<String>, saved_val: &str, url: &str, saved_url: &str) -> String {
+    pick(override_val, if same_url(url, saved_url) { saved_val } else { "" })
+}
+
 pub async fn test_download_client_connection(
     client: &reqwest::Client,
     client_type: &str,
@@ -147,8 +164,26 @@ pub async fn test_download_client_connection(
     let base = url.trim_end_matches('/');
     let result = match client_type {
         "sabnzbd" => {
-            let api_url = format!("{}/api?mode=version&output=json&apikey={}", base, api_key);
-            client.get(&api_url).send().await
+            // The queue, not the version: SABnzbd tells anyone its version, key or no key
+            let api_url = format!("{}/api?mode=queue&limit=1&output=json&apikey={}", base, api_key);
+            match client.get(&api_url).send().await {
+                Ok(resp) if resp.status().is_success() => {
+                    let answer = resp.json::<serde_json::Value>().await.unwrap_or_default();
+                    let success = answer["queue"].is_object();
+                    return Ok(HttpResponse::Ok().json(serde_json::json!({
+                        "success": success,
+                        "message": if success {
+                            "Connection successful".to_string()
+                        } else {
+                            match answer["error"].as_str() {
+                                Some(why) => format!("SABnzbd refused: {why}"),
+                                None => "SABnzbd didn't answer with its queue. Check the address and the API key".to_string(),
+                            }
+                        }
+                    })));
+                }
+                other => other,
+            }
         }
         "nzbget" => {
             let mut req = client
@@ -160,8 +195,38 @@ pub async fn test_download_client_connection(
             req.send().await
         }
         "qbittorrent" => {
-            let api_url = format!("{}/api/v2/app/version", base);
-            client.get(&api_url).send().await
+            // Signs in when qBittorrent asks for it, as reading its queue does
+            let config = crate::config::models::DownloadClientConfig {
+                name: String::new(),
+                client_type: crate::config::models::DownloadClientType::Qbittorrent,
+                url: url.to_string(),
+                api_key: String::new(),
+                username: username.to_string(),
+                password: password.to_string(),
+                enabled: true,
+            };
+            let answer = crate::downloads::qbittorrent::send(&config, |http, base| {
+                http.get(format!("{base}/api/v2/app/version"))
+            })
+            .await;
+            return Ok(HttpResponse::Ok().json(match answer {
+                Ok(resp) if resp.status().is_success() => serde_json::json!({
+                    "success": true,
+                    "message": "Connection successful"
+                }),
+                Ok(resp) => serde_json::json!({
+                    "success": false,
+                    "message": format!("Service returned status {}", resp.status())
+                }),
+                // A reqwest error names the address it asked; the others don't
+                Err(e) => serde_json::json!({
+                    "success": false,
+                    "message": match e.downcast::<reqwest::Error>() {
+                        Ok(e) => format!("Connection failed: {}", e.without_url()),
+                        Err(e) => e.to_string(),
+                    }
+                }),
+            }));
         }
         "transmission" => {
             let api_url = format!("{}/transmission/rpc", base);
@@ -234,7 +299,7 @@ async fn test_connection(
     let result = match path.service.as_str() {
         "plex" => {
             let plex_url = pick(&body.url, &cfg.plex.url);
-            let plex_token = pick(&body.token, &cfg.plex.token);
+            let plex_token = pick_secret(&body.token, &cfg.plex.token, &plex_url, &cfg.plex.url);
             if plex_url.is_empty() {
                 return Ok(HttpResponse::BadRequest().json(serde_json::json!({
                     "success": false,
@@ -251,7 +316,7 @@ async fn test_connection(
         }
         "sonarr" => {
             let sonarr_url = pick(&body.url, &cfg.sonarr.url);
-            let sonarr_key = pick(&body.api_key, &cfg.sonarr.api_key);
+            let sonarr_key = pick_secret(&body.api_key, &cfg.sonarr.api_key, &sonarr_url, &cfg.sonarr.url);
             if sonarr_url.is_empty() {
                 return Ok(HttpResponse::BadRequest().json(serde_json::json!({
                     "success": false,
@@ -267,7 +332,7 @@ async fn test_connection(
         }
         "radarr" => {
             let radarr_url = pick(&body.url, &cfg.radarr.url);
-            let radarr_key = pick(&body.api_key, &cfg.radarr.api_key);
+            let radarr_key = pick_secret(&body.api_key, &cfg.radarr.api_key, &radarr_url, &cfg.radarr.url);
             if radarr_url.is_empty() {
                 return Ok(HttpResponse::BadRequest().json(serde_json::json!({
                     "success": false,
@@ -296,9 +361,18 @@ async fn test_connection(
                     "message": "Client type is required"
                 })));
             }
-            let dc_api_key = body.api_key.unwrap_or_default();
-            let dc_username = body.username.unwrap_or_default();
-            let dc_password = body.password.unwrap_or_default();
+            let mut dc_api_key = body.api_key.unwrap_or_default();
+            let mut dc_username = body.username.unwrap_or_default();
+            let mut dc_password = body.password.unwrap_or_default();
+            // The form shows no saved secrets, so it sends them empty
+            let saved = cfg.download_clients.iter().find(|s| {
+                same_url(&s.url, &dc_url) && serde_json::to_value(&s.client_type).is_ok_and(|t| t == dc_type.as_str())
+            });
+            if let Some(saved) = saved {
+                keep_if_empty(&mut dc_api_key, &saved.api_key);
+                keep_if_empty(&mut dc_username, &saved.username);
+                keep_if_empty(&mut dc_password, &saved.password);
+            }
             return test_download_client_connection(&client, &dc_type, &dc_url, &dc_api_key, &dc_username, &dc_password).await;
         }
         _ => {

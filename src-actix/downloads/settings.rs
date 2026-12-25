@@ -235,12 +235,9 @@ const QBIT_GROUPS: &[(&str, &[&str])] = &[
 ];
 
 async fn qbit_read(c: &DownloadClientConfig) -> color_eyre::Result<Vec<Section>> {
-    let prefs: Value = http()?
-        .get(format!(
-            "{}/api/v2/app/preferences",
-            c.url.trim_end_matches('/')
-        ))
-        .send()
+    let prefs: Value = super::qbittorrent::send(c, |client, base| {
+        client.get(format!("{base}/api/v2/app/preferences"))
+    })
         .await?
         .error_for_status()?
         .json()
@@ -281,15 +278,13 @@ async fn qbit_write(
     changes: BTreeMap<String, Value>,
 ) -> color_eyre::Result<()> {
     let json = serde_json::to_string(&changes)?;
-    http()?
-        .post(format!(
-            "{}/api/v2/app/setPreferences",
-            c.url.trim_end_matches('/')
-        ))
-        .form(&[("json", json)])
-        .send()
-        .await?
-        .error_for_status()?;
+    super::qbittorrent::send(c, |client, base| {
+        client
+            .post(format!("{base}/api/v2/app/setPreferences"))
+            .form(&[("json", &json)])
+    })
+    .await?
+    .error_for_status()?;
     Ok(())
 }
 
@@ -646,7 +641,28 @@ const NZBGET_HIDDEN: &[&str] = &[
     "add",
     "authorizedip",
     "formauth",
+    // Of extensions and feeds
+    "apikey",
+    "api_key",
+    "accesskey",
+    "userkey",
+    "secret",
+    "token",
+    "passphrase",
+    "passwd",
+    "webhook",
 ];
+
+/// Whether an NZBGet option is, or holds, a secret. Feed addresses carry the
+/// indexer's API key.
+fn nzbget_hidden(name: &str, value: &str) -> bool {
+    let feed_url = name.split_once('.').is_some_and(|(section, option)| {
+        section.to_ascii_lowercase().starts_with("feed") && option.eq_ignore_ascii_case("url")
+    });
+    feed_url
+        || hidden(name, NZBGET_HIDDEN)
+        || crate::http_error::scrub_secrets(value) != value
+}
 
 fn nzbget_rpc(
     c: &DownloadClientConfig,
@@ -694,7 +710,7 @@ async fn nzbget_read(c: &DownloadClientConfig) -> color_eyre::Result<Vec<Section
         let (Some(name), Some(value)) = (option["Name"].as_str(), option["Value"].as_str()) else {
             continue;
         };
-        if hidden(name, NZBGET_HIDDEN) {
+        if nzbget_hidden(name, value) {
             continue;
         }
         let (kind, value) = match value {
@@ -902,6 +918,22 @@ mod tests {
         assert!(hidden("Server1.Password", NZBGET_HIDDEN));
         assert!(!hidden("MainDir", NZBGET_HIDDEN));
         assert!(hidden("api_key", SAB_HIDDEN));
+    }
+
+    #[test]
+    fn nzbget_options_with_secrets_are_hidden() {
+        for (name, value) in [
+            ("Feed1.URL", "https://indexer/rss?i=1&r=abc"),
+            ("Pushover:AppToken", "x"),
+            ("Discord:WebhookURL", "x"),
+            ("Indexer:ApiKey", "x"),
+            ("Script:Address", "https://me:pw@host/"),
+        ] {
+            assert!(nzbget_hidden(name, value), "{name}");
+        }
+        for (name, value) in [("Feed1.Name", "tv"), ("MainDir", "/data"), ("Task1.Time", "*:00")] {
+            assert!(!nzbget_hidden(name, value), "{name}");
+        }
     }
 
     #[test]

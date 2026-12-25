@@ -90,6 +90,10 @@ fn parse_transmission_response(resp: &serde_json::Value) -> color_eyre::eyre::Re
     let mut queue = Vec::new();
     let mut history = Vec::new();
 
+    // An empty list would look like everything had finished
+    if !resp["arguments"]["torrents"].is_array() {
+        color_eyre::eyre::bail!("Transmission: {}", resp["result"].as_str().unwrap_or("unexpected answer"));
+    }
     if let Some(torrents) = resp["arguments"]["torrents"].as_array() {
         for t in torrents {
             let total_size = t["sizeWhenDone"].as_u64().unwrap_or(0);

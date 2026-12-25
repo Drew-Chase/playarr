@@ -72,80 +72,90 @@ pub async fn fetch_downloads(url: &str, username: &str, password: &str) -> color
 
     let (queue_resp, history_resp, status_resp) = tokio::join!(queue_req, history_req, status_req);
 
+    // Parse status for paused state and the speed, which is of all of NZBGet
+    let status = result(status_resp).await?;
+    let paused = status["DownloadPaused"].as_bool().unwrap_or(false);
+    let mut speed = status["DownloadRate"].as_f64().unwrap_or(0.0) as u64;
+
     // Parse queue
     let mut queue = Vec::new();
-    if let Ok(resp) = queue_resp
-        && let Ok(json) = resp.json::<serde_json::Value>().await
-            && let Some(groups) = json["result"].as_array() {
-                for group in groups {
-                    let file_size = group["FileSizeMB"].as_f64().unwrap_or(0.0);
-                    let remaining = group["RemainingSizeMB"].as_f64().unwrap_or(0.0);
-                    let downloaded = file_size - remaining;
-                    let progress = if file_size > 0.0 {
-                        (downloaded / file_size) * 100.0
-                    } else {
-                        0.0
-                    };
+    let groups = list(queue_resp).await?;
+    for group in &groups {
+        let file_size = group["FileSizeMB"].as_f64().unwrap_or(0.0);
+        let remaining = group["RemainingSizeMB"].as_f64().unwrap_or(0.0);
+        let downloaded = file_size - remaining;
+        let progress = if file_size > 0.0 {
+            (downloaded / file_size) * 100.0
+        } else {
+            0.0
+        };
 
-                    let status = match group["Status"].as_str().unwrap_or("") {
-                        "DOWNLOADING" => "downloading",
-                        "PAUSED" => "paused",
-                        "QUEUED" => "queued",
-                        "UNPACKING" => "extracting",
-                        s => s,
-                    };
+        let status = match group["Status"].as_str().unwrap_or("") {
+            "DOWNLOADING" => "downloading",
+            "PAUSED" => "paused",
+            "QUEUED" => "queued",
+            "UNPACKING" => "extracting",
+            s => s,
+        };
 
-                    queue.push(DownloadItem {
-                        id: group["NZBID"].as_i64().map(|n| n.to_string()).unwrap_or_default(),
-                        name: group["NZBName"].as_str().unwrap_or("Unknown").to_string(),
-                        progress,
-                        speed: (group["DownloadRate"].as_f64().unwrap_or(0.0)) as u64,
-                        eta: None,
-                        status: status.to_string(),
-                        size: (file_size * 1024.0 * 1024.0) as u64,
-                        downloaded: (downloaded * 1024.0 * 1024.0) as u64,
-                        client_name: String::new(),
-                        client_type: "nzbget".to_string(),
-                    });
-                }
-            }
+        queue.push(DownloadItem {
+            id: group["NZBID"].as_i64().map(|n| n.to_string()).unwrap_or_default(),
+            name: group["NZBName"].as_str().unwrap_or("Unknown").to_string(),
+            progress,
+            speed: if status == "downloading" { std::mem::take(&mut speed) } else { 0 },
+            eta: None,
+            status: status.to_string(),
+            size: (file_size * 1024.0 * 1024.0) as u64,
+            downloaded: (downloaded * 1024.0 * 1024.0) as u64,
+            client_name: String::new(),
+            client_type: "nzbget".to_string(),
+        });
+    }
 
     // Parse history
     let mut history = Vec::new();
-    if let Ok(resp) = history_resp
-        && let Ok(json) = resp.json::<serde_json::Value>().await
-            && let Some(items) = json["result"].as_array() {
-                for item in items.iter().take(50) {
-                    let file_size = item["FileSizeMB"].as_f64().unwrap_or(0.0);
-                    let status = match item["Status"].as_str().unwrap_or("") {
-                        "SUCCESS" | "SUCCESS/ALL" | "SUCCESS/UNPACK" => "completed",
-                        "FAILURE" | "FAILURE/UNPACK" | "FAILURE/HEALTH" => "failed",
-                        s => s,
-                    };
+    let items = list(history_resp).await?;
+    for item in items.iter().take(50) {
+        let file_size = item["FileSizeMB"].as_f64().unwrap_or(0.0);
+        let status = match item["Status"].as_str().unwrap_or("") {
+            "SUCCESS" | "SUCCESS/ALL" | "SUCCESS/UNPACK" => "completed",
+            "FAILURE" | "FAILURE/UNPACK" | "FAILURE/HEALTH" => "failed",
+            s => s,
+        };
 
-                    let completed_at = item["HistoryTime"].as_u64().map(|ts| {
-                        chrono::DateTime::from_timestamp(ts as i64, 0)
-                            .map(|dt| dt.format("%Y-%m-%d %H:%M").to_string())
-                            .unwrap_or_default()
-                    });
+        let completed_at = item["HistoryTime"].as_u64().map(|ts| {
+            chrono::DateTime::from_timestamp(ts as i64, 0)
+                .map(|dt| dt.format("%Y-%m-%d %H:%M").to_string())
+                .unwrap_or_default()
+        });
 
-                    history.push(DownloadHistoryItem {
-                        name: item["NZBName"].as_str().unwrap_or("Unknown").to_string(),
-                        status: status.to_lowercase(),
-                        size: (file_size * 1024.0 * 1024.0) as u64,
-                        completed_at,
-                        client_name: String::new(),
-                        client_type: "nzbget".to_string(),
-                    });
-                }
-            }
-
-    // Parse status for paused state
-    let mut paused = false;
-    if let Ok(resp) = status_resp
-        && let Ok(json) = resp.json::<serde_json::Value>().await {
-            paused = json["result"]["DownloadPaused"].as_bool().unwrap_or(false);
-        }
+        history.push(DownloadHistoryItem {
+            name: item["NZBName"].as_str().unwrap_or("Unknown").to_string(),
+            status: status.to_lowercase(),
+            size: (file_size * 1024.0 * 1024.0) as u64,
+            completed_at,
+            client_name: String::new(),
+            client_type: "nzbget".to_string(),
+        });
+    }
 
     Ok(ClientDownloads { paused, queue, history })
+}
+
+/// What a call returned.
+async fn result(resp: reqwest::Result<reqwest::Response>) -> color_eyre::eyre::Result<serde_json::Value> {
+    let mut json: serde_json::Value = resp?.error_for_status()?.json().await?;
+    if json["result"].is_null() {
+        color_eyre::eyre::bail!("NZBGet: {}", json["error"]["message"].as_str().unwrap_or("unexpected answer"));
+    }
+    Ok(json["result"].take())
+}
+
+/// A call's list. Anything else is an error: an empty list would look like
+/// everything had finished.
+async fn list(resp: reqwest::Result<reqwest::Response>) -> color_eyre::eyre::Result<Vec<serde_json::Value>> {
+    match result(resp).await? {
+        serde_json::Value::Array(items) => Ok(items),
+        _ => color_eyre::eyre::bail!("NZBGet: unexpected answer"),
+    }
 }

@@ -51,6 +51,10 @@ pub struct DownloadStatus {
     pub paused: bool,
     pub queue: Vec<DownloadItem>,
     pub history: Vec<DownloadHistoryItem>,
+    /// Names of the clients that didn't answer, so what they had isn't taken
+    /// for finished.
+    #[serde(skip)]
+    pub failed: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -63,7 +67,7 @@ pub async fn fetch_client(c: &crate::config::models::DownloadClientConfig) -> co
     match c.client_type {
         DownloadClientType::Sabnzbd => sabnzbd::fetch_downloads(&c.url, &c.api_key).await,
         DownloadClientType::Nzbget => nzbget::fetch_downloads(&c.url, &c.username, &c.password).await,
-        DownloadClientType::Qbittorrent => qbittorrent::fetch_downloads(&c.url).await,
+        DownloadClientType::Qbittorrent => qbittorrent::fetch_downloads(c).await,
         DownloadClientType::Transmission => transmission::fetch_downloads(&c.url, &c.username, &c.password).await,
     }
 }
@@ -74,6 +78,7 @@ pub async fn fetch_client(c: &crate::config::models::DownloadClientConfig) -> co
 pub async fn fetch_all(clients: &[crate::config::models::DownloadClientConfig], usenet: &Usenet) -> DownloadStatus {
     let mut all_queue: Vec<DownloadItem> = Vec::new();
     let mut all_history: Vec<DownloadHistoryItem> = Vec::new();
+    let mut failed: Vec<String> = Vec::new();
     let mut any_client = false;
     let mut all_paused = true;
 
@@ -89,11 +94,10 @@ pub async fn fetch_all(clients: &[crate::config::models::DownloadClientConfig], 
         all_history.extend(own.history);
     }
 
-    for client_cfg in clients {
-        if !client_cfg.enabled {
-            continue;
-        }
-        match fetch_client(client_cfg).await {
+    let enabled: Vec<_> = clients.iter().filter(|c| c.enabled).collect();
+    let answers = futures_util::future::join_all(enabled.iter().map(|c| fetch_client(c))).await;
+    for (client_cfg, answer) in enabled.into_iter().zip(answers) {
+        match answer {
             Ok(mut downloads) => {
                 for item in &mut downloads.queue {
                     item.client_name = client_cfg.name.clone();
@@ -112,6 +116,7 @@ pub async fn fetch_all(clients: &[crate::config::models::DownloadClientConfig], 
             }
             Err(e) => {
                 log::warn!("Failed to fetch from {}: {}", client_cfg.name, crate::http_error::scrub_secrets(&e.to_string()));
+                failed.push(client_cfg.name.clone());
             }
         }
     }
@@ -124,6 +129,7 @@ pub async fn fetch_all(clients: &[crate::config::models::DownloadClientConfig], 
         paused,
         queue: all_queue,
         history: all_history,
+        failed,
     }
 }
 
@@ -176,10 +182,10 @@ async fn pause_resume_downloads(
                 nzbget::resume_queue(&client_cfg.url, &client_cfg.username, &client_cfg.password).await
             }
             (DownloadClientType::Qbittorrent, "pause") => {
-                qbittorrent::pause_queue(&client_cfg.url).await
+                qbittorrent::pause_queue(client_cfg).await
             }
             (DownloadClientType::Qbittorrent, "resume") => {
-                qbittorrent::resume_queue(&client_cfg.url).await
+                qbittorrent::resume_queue(client_cfg).await
             }
             (DownloadClientType::Transmission, "pause") => {
                 transmission::pause_queue(&client_cfg.url, &client_cfg.username, &client_cfg.password).await
@@ -251,7 +257,7 @@ async fn reorder_queue(
             nzbget::move_item(&client_cfg.url, &client_cfg.username, &client_cfg.password, &body.id, offset).await
         }
         DownloadClientType::Qbittorrent => {
-            qbittorrent::reorder(&client_cfg.url, &body.order).await
+            qbittorrent::reorder(&client_cfg, &body.order).await
         }
         DownloadClientType::Transmission => {
             transmission::reorder(&client_cfg.url, &client_cfg.username, &client_cfg.password, &body.order).await
@@ -287,4 +293,83 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
             .service(reorder_queue)
             .configure(settings::configure),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::models::DownloadClientConfig;
+    use serde_json::{Value, json};
+    use wiremock::matchers::{body_partial_json, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    fn config(client_type: DownloadClientType, url: String) -> DownloadClientConfig {
+        DownloadClientConfig {
+            name: "it".into(),
+            client_type,
+            url,
+            api_key: "k3y".into(),
+            username: "u".into(),
+            password: "p".into(),
+            enabled: true,
+        }
+    }
+
+    #[actix_web::test]
+    async fn a_client_that_is_down_or_refuses_is_an_error() {
+        use DownloadClientType::*;
+        let refusing = MockServer::start().await;
+        // SABnzbd's answer to a wrong key
+        Mock::given(wiremock::matchers::any())
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "status": false, "error": "API Key Incorrect" })))
+            .mount(&refusing)
+            .await;
+        for kind in [Sabnzbd, Nzbget, Qbittorrent, Transmission] {
+            for url in [refusing.uri(), "http://127.0.0.1:1".to_string()] {
+                let e = fetch_client(&config(kind.clone(), url)).await.err();
+                let e = format!("{:?}", e.expect("an error"));
+                assert!(!e.contains("k3y"), "{e}");
+            }
+        }
+        let h = crate::usenet::tests::harness(vec![], |c| c.enabled = false).await;
+        let status = fetch_all(&[config(Sabnzbd, refusing.uri())], &h.usenet).await;
+        assert_eq!(status.failed, ["it"]);
+    }
+
+    #[actix_web::test]
+    async fn the_speed_belongs_to_the_download_that_runs() {
+        let sab = MockServer::start().await;
+        let slot = |status: &str| json!({ "filename": status, "status": status, "mb": "10", "mbleft": "5" });
+        Mock::given(query_param("mode", "queue"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "queue": {
+                "kbpersec": "2.00", "slots": [slot("Paused"), slot("Downloading"), slot("Queued")]
+            } })))
+            .mount(&sab)
+            .await;
+        Mock::given(query_param("mode", "history"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "history": { "slots": [] } })))
+            .mount(&sab)
+            .await;
+        let nzbget = MockServer::start().await;
+        let group = |status: &str| json!({ "NZBID": 1, "NZBName": status, "Status": status });
+        for (call, result) in [
+            ("listgroups", json!([group("DOWNLOADING"), group("QUEUED")])),
+            ("history", json!([])),
+            ("status", json!({ "DownloadPaused": false, "DownloadRate": 2048 })),
+        ] {
+            let answer: Value = json!({ "result": result });
+            Mock::given(body_partial_json(json!({ "method": call })))
+                .respond_with(ResponseTemplate::new(200).set_body_json(answer))
+                .mount(&nzbget)
+                .await;
+        }
+        for (kind, server, expected) in [
+            (DownloadClientType::Sabnzbd, &sab, vec![0, 2048, 0]),
+            (DownloadClientType::Nzbget, &nzbget, vec![2048, 0]),
+        ] {
+            let found = fetch_client(&config(kind, server.uri())).await.unwrap();
+            let speeds: Vec<u64> = found.queue.iter().map(|i| i.speed).collect();
+            assert_eq!(speeds, expected);
+        }
+    }
 }

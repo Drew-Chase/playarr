@@ -60,73 +60,85 @@ pub async fn fetch_downloads(url: &str, api_key: &str) -> color_eyre::eyre::Resu
 
     // Parse queue
     let mut queue = Vec::new();
-    let mut paused = false;
-    if let Ok(resp) = queue_resp
-        && let Ok(json) = resp.json::<serde_json::Value>().await {
-            paused = json["queue"]["paused"].as_bool().unwrap_or(false);
-            if let Some(slots) = json["queue"]["slots"].as_array() {
-                let speed_str = json["queue"]["kbpersec"].as_str().unwrap_or("0");
-                let speed = (speed_str.parse::<f64>().unwrap_or(0.0) * 1024.0) as u64;
+    let (json, slots) = slots(queue_resp, "queue").await?;
+    let paused = json["paused"].as_bool().unwrap_or(false);
+    let speed_str = json["kbpersec"].as_str().unwrap_or("0");
+    // Of all of SABnzbd, which downloads one job at a time
+    let mut speed = (speed_str.parse::<f64>().unwrap_or(0.0) * 1024.0) as u64;
 
-                for slot in slots {
-                    let mb_left = slot["mbleft"].as_str().unwrap_or("0").parse::<f64>().unwrap_or(0.0);
-                    let mb_total = slot["mb"].as_str().unwrap_or("0").parse::<f64>().unwrap_or(0.0);
-                    let progress = if mb_total > 0.0 {
-                        ((mb_total - mb_left) / mb_total) * 100.0
-                    } else {
-                        0.0
-                    };
+    for slot in slots {
+        let mb_left = slot["mbleft"].as_str().unwrap_or("0").parse::<f64>().unwrap_or(0.0);
+        let mb_total = slot["mb"].as_str().unwrap_or("0").parse::<f64>().unwrap_or(0.0);
+        let progress = if mb_total > 0.0 {
+            ((mb_total - mb_left) / mb_total) * 100.0
+        } else {
+            0.0
+        };
+        let status = slot["status"].as_str().unwrap_or("unknown").to_lowercase();
 
-                    queue.push(DownloadItem {
-                        id: slot["nzo_id"].as_str().unwrap_or_default().to_string(),
-                        name: slot["filename"].as_str().unwrap_or("Unknown").to_string(),
-                        progress,
-                        speed,
-                        eta: slot["timeleft"].as_str().map(String::from),
-                        status: slot["status"].as_str().unwrap_or("unknown").to_lowercase(),
-                        size: (mb_total * 1024.0 * 1024.0) as u64,
-                        downloaded: ((mb_total - mb_left) * 1024.0 * 1024.0) as u64,
-                        client_name: String::new(),
-                        client_type: "sabnzbd".to_string(),
-                    });
-                }
-            }
-        }
+        queue.push(DownloadItem {
+            id: slot["nzo_id"].as_str().unwrap_or_default().to_string(),
+            name: slot["filename"].as_str().unwrap_or("Unknown").to_string(),
+            progress,
+            speed: if status == "downloading" { std::mem::take(&mut speed) } else { 0 },
+            eta: slot["timeleft"].as_str().map(String::from),
+            status,
+            size: (mb_total * 1024.0 * 1024.0) as u64,
+            downloaded: ((mb_total - mb_left) * 1024.0 * 1024.0) as u64,
+            client_name: String::new(),
+            client_type: "sabnzbd".to_string(),
+        });
+    }
 
     // Parse history
     let mut history = Vec::new();
-    if let Ok(resp) = history_resp
-        && let Ok(json) = resp.json::<serde_json::Value>().await
-            && let Some(slots) = json["history"]["slots"].as_array() {
-                for slot in slots {
-                    let bytes = slot["bytes"].as_u64().unwrap_or(0);
-                    let status_raw = slot["status"].as_str().unwrap_or("unknown");
-                    let status = match status_raw {
-                        "Completed" => "completed",
-                        "Failed" => "failed",
-                        "Extracting" => "extracting",
-                        "Repairing" => "repairing",
-                        "Verifying" => "verifying",
-                        "Moving" => "moving",
-                        s => s,
-                    };
+    let (_, slots) = self::slots(history_resp, "history").await?;
+    for slot in slots {
+        let bytes = slot["bytes"].as_u64().unwrap_or(0);
+        let status_raw = slot["status"].as_str().unwrap_or("unknown");
+        let status = match status_raw {
+            "Completed" => "completed",
+            "Failed" => "failed",
+            "Extracting" => "extracting",
+            "Repairing" => "repairing",
+            "Verifying" => "verifying",
+            "Moving" => "moving",
+            s => s,
+        };
 
-                    let completed_at = slot["completed"].as_u64().map(|ts| {
-                        chrono::DateTime::from_timestamp(ts as i64, 0)
-                            .map(|dt| dt.format("%Y-%m-%d %H:%M").to_string())
-                            .unwrap_or_default()
-                    });
+        let completed_at = slot["completed"].as_u64().map(|ts| {
+            chrono::DateTime::from_timestamp(ts as i64, 0)
+                .map(|dt| dt.format("%Y-%m-%d %H:%M").to_string())
+                .unwrap_or_default()
+        });
 
-                    history.push(DownloadHistoryItem {
-                        name: slot["name"].as_str().unwrap_or("Unknown").to_string(),
-                        status: status.to_lowercase(),
-                        size: bytes,
-                        completed_at,
-                        client_name: String::new(),
-                        client_type: "sabnzbd".to_string(),
-                    });
-                }
-            }
+        history.push(DownloadHistoryItem {
+            name: slot["name"].as_str().unwrap_or("Unknown").to_string(),
+            status: status.to_lowercase(),
+            size: bytes,
+            completed_at,
+            client_name: String::new(),
+            client_type: "sabnzbd".to_string(),
+        });
+    }
 
     Ok(ClientDownloads { paused, queue, history })
+}
+
+/// The `queue` or `history` part of an answer, and its slots. Anything else is
+/// an error: an empty list would look like everything had finished.
+async fn slots(
+    resp: reqwest::Result<reqwest::Response>,
+    part: &str,
+) -> color_eyre::eyre::Result<(serde_json::Value, Vec<serde_json::Value>)> {
+    let mut json: serde_json::Value = resp
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(reqwest::Error::without_url)?
+        .json()
+        .await
+        .map_err(reqwest::Error::without_url)?;
+    match json[part]["slots"].take() {
+        serde_json::Value::Array(slots) => Ok((json[part].take(), slots)),
+        _ => color_eyre::eyre::bail!("SABnzbd: {}", json["error"].as_str().unwrap_or("unexpected answer")),
+    }
 }
