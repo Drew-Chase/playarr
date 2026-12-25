@@ -68,12 +68,22 @@ async fn claim_pin(req: &HttpRequest, plex: &PlexClient, pin_id: u64) -> Result<
         .await
         .map_err(|e| color_eyre::eyre::eyre!("Failed to get user info: {}", e))?;
 
+    if !user_resp.status().is_success() {
+        return Err(crate::http_error::Error::UpstreamError(format!(
+            "plex.tv returned HTTP {} for the user who signed in",
+            user_resp.status().as_u16()
+        )));
+    }
+
     let user: serde_json::Value = user_resp
         .json()
         .await
         .map_err(|e| color_eyre::eyre::eyre!("Failed to parse user response: {}", e))?;
 
-    let user_id = user["id"].as_i64().unwrap_or(0);
+    // Never sign in without an id: a made-up one could be somebody's.
+    let user_id = user["id"].as_i64().ok_or_else(|| {
+        crate::http_error::Error::UpstreamError("plex.tv didn't say who signed in".to_string())
+    })?;
 
     let is_admin = {
         let cfg = plex.config.read().map_err(|e| color_eyre::eyre::eyre!("Lock error: {}", e))?;
@@ -421,6 +431,7 @@ struct SetupRequest {
 async fn initial_setup(
     req: HttpRequest,
     config: web::Data<SharedConfig>,
+    plex: web::Data<PlexClient>,
     body: web::Json<SetupRequest>,
 ) -> Result<HttpResponse> {
     let (user_id, token) = PlexClient::user_from_request(&req)
@@ -434,6 +445,13 @@ async fn initial_setup(
         if !cfg.plex.url.is_empty() && !cfg.plex.token.is_empty() {
             return Err(crate::http_error::Error::BadRequest(
                 "Server is already configured".to_string(),
+            ));
+        }
+        // Set up before, but its address or token is gone: only the owner may
+        // do it again, or whoever signs in next would take the server over.
+        if cfg.plex.admin_user_id != 0 && cfg.plex.admin_user_id != user_id {
+            return Err(crate::http_error::Error::Forbidden(
+                "Only the server owner can set this server up again".to_string(),
             ));
         }
     }
@@ -453,6 +471,7 @@ async fn initial_setup(
         cfg.download_clients = download_clients;
     }
     save_config(&cfg)?;
+    plex.forget_server();
 
     debug!("Initial setup complete: url={}, admin_user_id={}", cfg.plex.url, user_id);
 

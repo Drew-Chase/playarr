@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::permissions::{self, ALL, Permission};
-use super::{PlexUser, Users, mark_logged, plex_text, require};
+use super::{Access, PlexUser, Users, mark_logged, plex_text, require};
 use crate::http_error::{Error, Result};
 use crate::plex::client::PlexClient;
 
@@ -369,6 +369,38 @@ fn parse_permissions<'a>(keys: impl IntoIterator<Item = &'a String>) -> Result<V
         .collect()
 }
 
+/// Fail unless `me` may hand out what someone gains going from `before` to
+/// `after`: only the owner can give permissions they don't have themselves.
+fn may_grant(me: &Access, before: &BTreeSet<Permission>, after: &BTreeSet<Permission>) -> Result<()> {
+    match after.difference(before).find(|p| !me.can(**p)) {
+        Some(p) => Err(Error::Forbidden(format!(
+            "You can't give a permission you don't have ({})",
+            p.label().to_lowercase()
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// Fail when `role` is what gives `me` their own permissions.
+fn not_own_role(me: &Access, role: &str) -> Result<()> {
+    if !me.owner && me.role_id == role {
+        return Err(Error::BadRequest(
+            "You can't change your own role; ask the server owner".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// The permissions a role gives.
+async fn role_permissions(users: &Users, id: String) -> Result<BTreeSet<Permission>> {
+    Ok(users
+        .db
+        .read(move |c| super::role(c, &id))
+        .await?
+        .map(|(_, perms)| perms)
+        .unwrap_or_default())
+}
+
 /// Change a user's role, access or per-user permissions.
 #[put("/{id}")]
 async fn update_user(
@@ -413,6 +445,26 @@ async fn update_user(
         ),
         None => None,
     };
+
+    let before = users.access(id).await?;
+    let role = match &body.role_id {
+        Some(Some(role)) => role.clone(),
+        Some(None) => users.db.read(super::default_role).await?,
+        None => before.role_id.clone(),
+    };
+    let mut after = role_permissions(&users, role).await?;
+    let exceptions = match &overrides {
+        Some(o) => o.clone(),
+        None => users.db.read(move |c| super::overrides(c, id)).await?.into_iter().collect(),
+    };
+    for (p, allowed) in exceptions {
+        if allowed {
+            after.insert(p);
+        } else {
+            after.remove(&p);
+        }
+    }
+    may_grant(&me, &before.permissions, &after)?;
 
     let mut changes = Vec::new();
     if let Some(role) = &body.role_id {
@@ -606,6 +658,7 @@ async fn create_role(
 ) -> Result<impl Responder> {
     let me = require(&req, Permission::UsersManage).await?;
     let (name, description, perms) = validate_role(&body)?;
+    may_grant(&me, &BTreeSet::new(), &perms.iter().copied().collect())?;
     let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
     let now = chrono::Utc::now().timestamp_millis();
     let (role_id, role_name) = (id.clone(), name.clone());
@@ -662,6 +715,8 @@ async fn update_role(
     let me = require(&req, Permission::UsersManage).await?;
     let id = custom_role_id(&path)?;
     let (name, description, perms) = validate_role(&body)?;
+    not_own_role(&me, &id)?;
+    may_grant(&me, &role_permissions(&users, id.clone()).await?, &perms.iter().copied().collect())?;
     let role_name = name.clone();
     let updated = users
         .db
@@ -711,6 +766,7 @@ async fn delete_role(
 ) -> Result<impl Responder> {
     let me = require(&req, Permission::UsersManage).await?;
     let id = custom_role_id(&path)?;
+    not_own_role(&me, &id)?;
     let name = users
         .db
         .write(move |c| {
@@ -762,6 +818,13 @@ async fn set_default_role(
     if !role_exists(&users, role.clone()).await? {
         return Err(Error::BadRequest("No such role".to_string()));
     }
+    let current = users.db.read(super::default_role).await?;
+    not_own_role(&me, &current)?;
+    may_grant(
+        &me,
+        &role_permissions(&users, current).await?,
+        &role_permissions(&users, role.clone()).await?,
+    )?;
     let value = role.clone();
     users
         .db

@@ -1,8 +1,8 @@
 //! Playarr's own log and Plex's (`/logs`).
 //!
 //! Everything Playarr logs also goes to `logs/playarr.log` beside the config
-//! file, without tokens and keys. A thread writes it, so logging never waits
-//! for the disk. Plex gives its logs as one zip, which is kept for a few
+//! file. Tokens and keys are left out of both. A thread writes the file, so
+//! logging never waits for the disk. Plex gives its logs as one zip, which is kept for a few
 //! minutes while someone reads them.
 
 use std::collections::VecDeque;
@@ -57,13 +57,22 @@ impl Log for Tee {
         if !self.console.matches(record) {
             return;
         }
-        self.console.log(record);
+        let text = scrub_secrets(&record.args().to_string());
+        self.console.log(
+            &Record::builder()
+                .metadata(record.metadata().clone())
+                .args(format_args!("{text}"))
+                .module_path(record.module_path())
+                .file(record.file())
+                .line(record.line())
+                .build(),
+        );
         let _ = self.file.try_send(format!(
             "{} {:<5} [{}] {}\n",
             chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f"),
             record.level(),
             record.target(),
-            scrub_secrets(&record.args().to_string()),
+            text,
         ));
     }
 

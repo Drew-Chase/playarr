@@ -183,26 +183,19 @@ impl Backups {
                 kind.as_str()
             );
         }
-        let snapshot = dir.join(format!(".{}.db", uuid::Uuid::new_v4().simple()));
-        self.db.backup(snapshot.clone()).await?;
-        let config = {
-            let cfg = self.config.read().map_err(|_| internal("config lock"))?;
-            toml::to_string_pretty(&*cfg).map_err(internal)?
-        };
         let info = serde_json::json!({
             "version": env!("CARGO_PKG_VERSION"),
             "created_at": now.timestamp(),
             "kind": kind,
         });
         let target = dir.join(&name);
-        let written = tokio::task::spawn_blocking({
-            let (target, snapshot) = (target.clone(), snapshot.clone());
-            move || write_zip(&target, &config, &snapshot, &info.to_string())
-        })
-        .await
-        .map_err(internal)?;
+        let snapshot = dir.join(format!(".{}.db", uuid::Uuid::new_v4().simple()));
+        let written = self
+            .write_backup(&target, &snapshot, info.to_string())
+            .await;
+        // Also after a failure, which may leave part of a snapshot.
         let _ = tokio::fs::remove_file(&snapshot).await;
-        written.map_err(|e| internal(format!("Writing the backup failed: {e}")))?;
+        written?;
         let size = tokio::fs::metadata(&target)
             .await
             .map(|m| m.len())
@@ -215,6 +208,20 @@ impl Backups {
             size,
             created_at: now.timestamp(),
         })
+    }
+
+    /// Snapshot the database and zip it up with the settings.
+    async fn write_backup(&self, target: &Path, snapshot: &Path, info: String) -> Result<()> {
+        self.db.backup(snapshot.to_path_buf()).await?;
+        let config = {
+            let cfg = self.config.read().map_err(|_| internal("config lock"))?;
+            toml::to_string_pretty(&*cfg).map_err(internal)?
+        };
+        let (target, snapshot) = (target.to_path_buf(), snapshot.to_path_buf());
+        tokio::task::spawn_blocking(move || write_zip(&target, &config, &snapshot, &info))
+            .await
+            .map_err(internal)?
+            .map_err(|e| internal(format!("Writing the backup failed: {e}")))
     }
 
     /// Keep only the newest scheduled backups, as many as the settings say.
@@ -316,23 +323,29 @@ impl Backups {
                 .map(|b| b.created_at);
             let due = last.map_or(0, |at| at + every);
             let now = Utc::now().timestamp();
+            let mut failed = false;
             if settings.scheduled && due <= now {
                 let mut run = task.start();
-                if let Err(e) = self.create(Kind::Scheduled).await {
-                    warn!("Scheduled backup failed: {e}");
-                    run.fail(e);
+                match self.create(Kind::Scheduled).await {
+                    Ok(_) => continue,
+                    Err(e) => {
+                        warn!("Scheduled backup failed: {e}");
+                        run.fail(e);
+                        failed = true;
+                    }
                 }
-                continue;
-            }
-            if settings.scheduled {
-                task.set_next(Some(due));
             }
             // Look again within the hour, in case the settings change.
-            let wait = (due - now).clamp(60, 3600) as u64;
+            let wait = retry_wait(due - now, failed);
+            if settings.scheduled {
+                task.set_next(Some(if failed { now + wait as i64 } else { due }));
+            }
             if tokio::select! {
                 _ = tokio::time::sleep(Duration::from_secs(wait)) => false,
                 _ = task.woken() => true,
-            } {
+            } && !failed
+            {
+                // After a failure the loop itself tries again.
                 let mut run = task.start();
                 if let Err(e) = self.create(Kind::Scheduled).await {
                     run.fail(e);
@@ -342,9 +355,30 @@ impl Backups {
     }
 }
 
+/// Seconds to wait before looking again, `until_due` seconds before the next
+/// scheduled backup. A failed one is overdue, so it waits the full hour.
+fn retry_wait(until_due: i64, failed: bool) -> u64 {
+    if failed {
+        3600
+    } else {
+        until_due.clamp(60, 3600) as u64
+    }
+}
+
+/// Write the zip beside `target` and move it there once complete; a failed one
+/// is removed.
 fn write_zip(target: &Path, config: &str, db: &Path, info: &str) -> std::io::Result<()> {
     let partial = target.with_extension("zip.partial");
-    let file = std::fs::File::create(&partial)?;
+    let written = write_entries(&partial, config, db, info)
+        .and_then(|_| std::fs::rename(&partial, target));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&partial);
+    }
+    written
+}
+
+fn write_entries(partial: &Path, config: &str, db: &Path, info: &str) -> std::io::Result<()> {
+    let file = std::fs::File::create(partial)?;
     let mut zip = zip::ZipWriter::new(std::io::BufWriter::new(file));
     let options = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated)
@@ -357,8 +391,7 @@ fn write_zip(target: &Path, config: &str, db: &Path, info: &str) -> std::io::Res
     zip.write_all(config.as_bytes())?;
     zip.start_file("playarr.db", options).map_err(fail)?;
     std::io::copy(&mut std::fs::File::open(db)?, &mut zip)?;
-    zip.finish().map_err(fail)?.flush()?;
-    std::fs::rename(&partial, target)
+    zip.finish().map_err(fail)?.flush()
 }
 
 /// Now, in the local time zip files keep.
@@ -513,15 +546,15 @@ async fn save_settings(
     let mut settings = body.into_inner();
     settings.every_days = settings.every_days.clamp(1, 90);
     settings.keep = settings.keep.clamp(1, 100);
-    let saved = {
+    // Saved under the lock, so saves can't overlap or land out of order.
+    {
         let mut cfg = backups
             .config
             .write()
             .map_err(|_| internal("config lock"))?;
         cfg.backups = settings.clone();
-        cfg.clone()
-    };
-    crate::config::save_config(&saved).map_err(internal)?;
+        crate::config::save_config(&cfg).map_err(internal)?;
+    }
     backups.prune().await;
     Ok(HttpResponse::Ok().json(settings))
 }
@@ -651,6 +684,19 @@ mod tests {
         ] {
             assert!(parse_name(bad).is_none(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_failed_backup_waits_and_leaves_no_partial_file() {
+        assert_eq!(retry_wait(-500, true), 3600);
+        assert_eq!(retry_wait(-500, false), 60);
+        let root =
+            std::env::temp_dir().join(format!("playarr-partial-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&root).unwrap();
+        let target = root.join("playarr-20261216-140501-scheduled.zip");
+        assert!(write_zip(&target, "", &root.join("missing.db"), "{}").is_err());
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

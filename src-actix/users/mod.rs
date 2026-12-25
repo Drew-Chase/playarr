@@ -15,6 +15,7 @@ pub mod preferences;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use actix_web::body::MessageBody;
@@ -85,6 +86,8 @@ pub struct Users {
     pub(crate) db: Db,
     config: SharedConfig,
     cache: Arc<DashMap<i64, Arc<Access>>>,
+    /// Counts invalidations, so access read before one is never cached after it.
+    changes: Arc<AtomicU64>,
     seen: Arc<DashMap<i64, Instant>>,
     /// When the users list last synced with plex.tv.
     last_sync: Arc<std::sync::Mutex<Option<Instant>>>,
@@ -96,6 +99,7 @@ impl Users {
             db,
             config,
             cache: Arc::new(DashMap::new()),
+            changes: Arc::default(),
             seen: Arc::new(DashMap::new()),
             last_sync: Arc::new(std::sync::Mutex::new(None)),
         }
@@ -127,16 +131,24 @@ impl Users {
         if let Some(cached) = self.cache.get(&user_id).map(|a| a.clone()) {
             return Ok(cached);
         }
+        let changes = self.changes.load(Ordering::SeqCst);
         let access = Arc::new(self.db.read(move |c| load_access(c, user_id)).await?);
-        self.cache.insert(user_id, access.clone());
+        // The entry stays locked while the count is checked, so an
+        // invalidation after the check waits and then removes it.
+        let entry = self.cache.entry(user_id);
+        if self.changes.load(Ordering::SeqCst) == changes {
+            entry.insert(access.clone());
+        }
         Ok(access)
     }
 
     pub fn invalidate(&self, user_id: i64) {
+        self.changes.fetch_add(1, Ordering::SeqCst);
         self.cache.remove(&user_id);
     }
 
     pub fn invalidate_all(&self) {
+        self.changes.fetch_add(1, Ordering::SeqCst);
         self.cache.clear();
     }
 

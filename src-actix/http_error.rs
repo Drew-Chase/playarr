@@ -58,11 +58,11 @@ impl ResponseError for Error {
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// Redact credentials that upstream errors can carry in URLs: token/API-key
-/// query parameters and `user:pass@` userinfo. Used on every error response
-/// and on log lines that include upstream errors, as a safety net for call
-/// sites that format a `reqwest::Error` (whose Display includes the URL).
+/// query parameters, calendar feed links and `user:pass@` userinfo. Used on
+/// every error response and log line, as a safety net for call sites that
+/// format a `reqwest::Error` (whose Display includes the URL).
 pub fn scrub_secrets(text: &str) -> String {
-    const KEYS: &[&str] = &["x-plex-token=", "apikey=", "api_key=", "token=", "password="];
+    const KEYS: &[&str] = &["x-plex-token=", "apikey=", "api_key=", "nzbkey=", "token=", "password=", "/ical/"];
     let mut out = text.to_string();
 
     for key in KEYS {
@@ -72,10 +72,11 @@ pub fn scrub_secrets(text: &str) -> String {
             let end = out[start..]
                 .find(['&', ' ', ')', '"', '\'', '\n', '>', ','])
                 .map_or(out.len(), |i| start + i);
-            if end > start && &out[start..end] != "REDACTED" {
+            from = start;
+            if end > start {
                 out.replace_range(start..end, "REDACTED");
+                from += "REDACTED".len();
             }
-            from = start + "REDACTED".len().min(out.len() - start);
         }
     }
 
@@ -115,5 +116,10 @@ mod tests {
 
         assert_eq!(scrub_secrets("plain message"), "plain message");
         assert_eq!(scrub_secrets("api_key="), "api_key=");
+        // An empty value, with a character of several bytes or another secret after it
+        assert_eq!(scrub_secrets("api_key=&é漢字é漢字"), "api_key=&é漢字é漢字");
+        assert_eq!(scrub_secrets("token= apikey=abc"), "token= apikey=REDACTED");
+        assert_eq!(scrub_secrets("nzbkey=abc&mode=queue"), "nzbkey=REDACTED&mode=queue");
+        assert_eq!(scrub_secrets("\"GET /ical/s3cret.ics HTTP/1.1\" 200"), "\"GET /ical/REDACTED HTTP/1.1\" 200");
     }
 }

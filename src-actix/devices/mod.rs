@@ -11,7 +11,8 @@
 //! Players that can't set headers (a `<video>` element, a native player
 //! fetching HLS) ask for a media token (`POST /api/devices/media-token`):
 //! signed with the session key, tied to the device and good for a few hours,
-//! sent as `?playarr_token=`. Signing a device out ends its media tokens too.
+//! sent as `?playarr_token=`, and only for reading (GET). Signing a device out
+//! ends its media tokens too.
 
 pub mod connect;
 pub mod pair;
@@ -19,6 +20,7 @@ pub mod pair;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use actix_web::http::Method;
 use actix_web::{HttpRequest, HttpResponse, web};
 use dashmap::DashMap;
 use rusqlite::params;
@@ -170,6 +172,11 @@ pub(crate) fn session_value(req: &HttpRequest, key: &SessionKey) -> Option<Strin
 fn current_id(req: &HttpRequest, devices: &Devices, key: &SessionKey) -> Option<String> {
     if let Some(token) = bearer(req) {
         return devices.inner.by_hash.get(&hash(token)).map(|id| id.clone());
+    }
+    // Players only read. Anything else (making a connect code, approving a
+    // TV, switching profile) would turn a short-lived token into a lasting one.
+    if !matches!(*req.method(), Method::GET | Method::HEAD) {
+        return None;
     }
     media_device(req, key)
 }

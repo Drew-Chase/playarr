@@ -1,8 +1,9 @@
 pub mod models;
 
-use std::path::PathBuf;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
-use log::{info, warn};
+use log::{error, info, warn};
 use models::AppConfig;
 
 pub type SharedConfig = Arc<RwLock<AppConfig>>;
@@ -29,39 +30,44 @@ fn resolve_config_path(override_dir: Option<PathBuf>) -> PathBuf {
     }
 }
 
-/// Load config from disk, or return default if not found.
+/// Load config from disk, or return default if there is none yet.
+///
+/// Exits the process when there is a config that can't be read or parsed:
+/// starting from defaults would save over it, losing its settings and the
+/// session key and reopening first-run setup.
 pub fn load_config() -> AppConfig {
-    let path = config_path();
-    if path.exists() {
-        match std::fs::read_to_string(&path) {
-            Ok(contents) => match toml::from_str::<AppConfig>(&contents) {
-                Ok(config) => {
-                    info!("Loaded config from {}", path.display());
-                    return config;
-                }
-                Err(e) => {
-                    warn!("Failed to parse config at {}: {}", path.display(), e);
-                    // Keep the unreadable file: starting from defaults would
-                    // otherwise save over it, losing its settings and the
-                    // session key (signing everyone out).
-                    let backup = path.with_extension(format!(
-                        "toml.unreadable-{}",
-                        chrono::Utc::now().format("%Y%m%d%H%M%S")
-                    ));
-                    match std::fs::copy(&path, &backup) {
-                        Ok(_) => warn!("Kept a copy of the unreadable config at {}", backup.display()),
-                        Err(e) => warn!("Could not copy the unreadable config: {}", e),
-                    }
-                }
-            },
-            Err(e) => {
-                warn!("Failed to read config at {}: {}", path.display(), e);
-            }
+    read_config(&config_path()).unwrap_or_else(|e| {
+        error!("{e}");
+        // Not a panic: the tray would outlive its server thread.
+        // The log file is written on another thread.
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        std::process::exit(1);
+    })
+}
+
+/// The config at `path`, defaults when there is no such file.
+fn read_config(path: &Path) -> Result<AppConfig, String> {
+    let contents = match std::fs::read_to_string(path) {
+        Ok(contents) => contents,
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            info!("No config found at {}, using defaults", path.display());
+            return Ok(AppConfig::default());
         }
-    } else {
-        info!("No config found at {}, using defaults", path.display());
-    }
-    AppConfig::default()
+        Err(e) => {
+            return Err(format!(
+                "Can't read the config at {}: {e}. Fix the file or its permissions, or move it away to start over.",
+                path.display()
+            ));
+        }
+    };
+    let config = toml::from_str::<AppConfig>(&contents).map_err(|e| {
+        format!(
+            "Can't parse the config at {}: {e}. Fix the file, or move it away to start over.",
+            path.display()
+        )
+    })?;
+    info!("Loaded config from {}", path.display());
+    Ok(config)
 }
 
 /// Save config to disk. Skipped during tests to avoid corrupting real config.
@@ -141,6 +147,22 @@ mod path_tests {
     fn override_dir_holds_config_directly() {
         let path = resolve_config_path(Some(PathBuf::from("/config")));
         assert_eq!(path, PathBuf::from("/config").join("config.toml"));
+    }
+
+    #[test]
+    fn only_a_missing_config_gives_defaults() {
+        let dir =
+            std::env::temp_dir().join(format!("playarr-config-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        assert!(read_config(&path).is_ok());
+        // Not UTF-8, so it can't be read; then readable but not TOML.
+        for bad in [&b"\xff\xfe"[..], b"[plex"] {
+            std::fs::write(&path, bad).unwrap();
+            assert!(read_config(&path).is_err());
+            assert_eq!(std::fs::read(&path).unwrap(), bad);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

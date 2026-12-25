@@ -35,6 +35,8 @@ const CHECK_EVERY: Duration = Duration::from_secs(12 * 3600);
 const MAX_DOWNLOAD: u64 = 200 * 1024 * 1024;
 /// How long Plex may take to download an update.
 const PLEX_DOWNLOAD: Duration = Duration::from_secs(30 * 60);
+/// How long Plex may take to install it and come back.
+const PLEX_INSTALL: Duration = Duration::from_secs(10 * 60);
 
 /* Restarting ─────────────────────────────────────────────────────────────── */
 
@@ -581,6 +583,30 @@ impl Updates {
         self.with(|s| s.plex = Progress::Installing);
         plex.send_admin(Method::PUT, "/updater/apply", &[], None)
             .await?;
+        self.finish_plex(plex, PLEX_INSTALL, Duration::from_secs(5))
+            .await
+    }
+
+    /// Wait for Plex to come back without the update, so that an installation
+    /// that never finishes doesn't stay `Installing`.
+    async fn finish_plex(
+        &self,
+        plex: &PlexClient,
+        within: Duration,
+        every: Duration,
+    ) -> Result<()> {
+        let give_up = tokio::time::Instant::now() + within;
+        // The overview may see it finished first.
+        while self.with(|s| s.plex == Progress::Installing) {
+            if tokio::time::Instant::now() > give_up {
+                return Err(problem("Plex didn't finish installing the update"));
+            }
+            tokio::time::sleep(every).await;
+            // Errors are expected while Plex restarts.
+            if let Ok(PlexUpdate { release: None, .. }) = plex_status(plex, false).await {
+                self.with(|s| s.plex = Progress::Idle);
+            }
+        }
         Ok(())
     }
 }
@@ -873,12 +899,7 @@ async fn plex_install(
         ));
     }
     updates.with(|s| {
-        if s.plex
-            == (Progress::Downloading {
-                received: 0,
-                total: 0,
-            })
-        {
+        if s.plex.busy() {
             return Err(Error::Conflict("Plex is being updated".into()));
         }
         s.plex = Progress::Downloading {
@@ -1018,6 +1039,42 @@ mod tests {
         zip.write_all(b"windows").unwrap();
         let zip = zip.finish().unwrap().into_inner();
         assert_eq!(unpack(&zip, true).unwrap(), b"windows");
+    }
+
+    #[actix_rt::test]
+    async fn a_plex_installation_does_not_stay_installing() {
+        let server = MockServer::start().await;
+        let answer = |body: Value| ResponseTemplate::new(200).set_body_json(body);
+        Mock::given(path("/identity"))
+            .respond_with(answer(json!({"MediaContainer": {"version": "1.0"}})))
+            .mount(&server)
+            .await;
+        Mock::given(path("/updater/status"))
+            .respond_with(answer(
+                json!({"MediaContainer": {"Release": [{"version": "2.0"}]}}),
+            ))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+        let mut config = crate::config::models::AppConfig::default();
+        config.plex.url = server.uri();
+        config.plex.token = "token".into();
+        let plex = PlexClient::new(Arc::new(std::sync::RwLock::new(config)));
+        let updates = Updates::from("http://unused.invalid");
+        let ms = Duration::from_millis;
+
+        // The first answer still has the update, later ones fail: give up.
+        updates.with(|s| s.plex = Progress::Installing);
+        assert!(updates.with(|s| s.plex.busy()));
+        assert!(updates.finish_plex(&plex, ms(50), ms(10)).await.is_err());
+
+        // Back without an update: done.
+        Mock::given(path("/updater/status"))
+            .respond_with(answer(json!({"MediaContainer": {}})))
+            .mount(&server)
+            .await;
+        updates.finish_plex(&plex, ms(5000), ms(10)).await.unwrap();
+        assert_eq!(updates.with(|s| s.plex.clone()), Progress::Idle);
     }
 
     #[test]

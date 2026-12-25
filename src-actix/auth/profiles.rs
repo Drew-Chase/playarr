@@ -233,21 +233,28 @@ pub(crate) async fn sign_in_as(
     }
     let wrong = wrong_pins();
     if protected {
-        let tries = wrong.get(&id).map(|w| *w);
-        if let Some((tries, since)) = tries {
-            if since.elapsed() >= PIN_WAIT {
-                wrong.remove(&id);
-            } else if tries >= PIN_TRIES {
-                return Err(Error::BadRequest(
-                    "Too many wrong PINs. Try again in a few minutes.".into(),
-                ));
-            }
+        let mut tries = wrong.entry(id).or_insert((0, Instant::now()));
+        if tries.1.elapsed() >= PIN_WAIT {
+            *tries = (0, Instant::now());
         }
+        if tries.0 >= PIN_TRIES {
+            return Err(Error::BadRequest(
+                "Too many wrong PINs. Try again in a few minutes.".into(),
+            ));
+        }
+        // Counted before plex.tv is asked, so many guesses at once can't all
+        // get past the limit.
+        tries.0 += 1;
     }
 
-    let Some(token) = switch_home_user(plex, id, pin).await? else {
+    let switched = switch_home_user(plex, id, pin).await.inspect_err(|_| {
+        // plex.tv never judged this PIN, so it doesn't count
+        if protected && let Some(mut tries) = wrong.get_mut(&id) {
+            tries.0 = tries.0.saturating_sub(1);
+        }
+    })?;
+    let Some(token) = switched else {
         if protected {
-            wrong.entry(id).or_insert((0, Instant::now())).0 += 1;
             return Err(Error::BadRequest("That PIN is wrong".into()));
         }
         return Err(Error::UpstreamError(

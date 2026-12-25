@@ -2,7 +2,7 @@ use actix_web::{web, App, test};
 use serde_json::{json, Value};
 use std::sync::{Arc, RwLock};
 use wiremock::{Mock, MockServer, ResponseTemplate};
-use wiremock::matchers::{header, method, path, query_param};
+use wiremock::matchers::{body_string_contains, header, method, path, query_param};
 
 use crate::config::models::*;
 use crate::config::SharedConfig;
@@ -93,6 +93,7 @@ macro_rules! test_app {
                 .app_data(sonarr_client)
                 .app_data(radarr_client)
                 .app_data(room_manager)
+                .app_data(web::Data::new(crate::introdb::client::IntroDbClient::new()))
                 .app_data(usenet)
                 .app_data(backups)
                 .app_data(web::Data::new(crate::devices::Devices::new(crate::db::Db::open_temporary().unwrap())))
@@ -111,9 +112,11 @@ macro_rules! test_app {
                         .configure(crate::status_endpoints::configure)
                         .configure(crate::settings::endpoints::configure)
                         .configure(crate::auth::plex_auth::configure)
+                        .configure(crate::auth::plex_auth::configure_setup)
                         .configure(crate::plex::libraries::configure)
                         .configure(crate::plex::media::configure)
                         .configure(crate::plex::hub::configure)
+                        .configure(crate::introdb::configure)
                         .configure(crate::plex::search::configure)
                         .configure(crate::plex::timeline::configure)
                         .configure(crate::plex::playlists::configure)
@@ -575,11 +578,51 @@ async fn media_proxies_reject_path_traversal() {
         "/api/media/stream-proxy/library/parts/%2e%2e/%2e%2e/status/sessions",
         "/api/media/stream-proxy/library/sections",
         "/api/media/image?path=http%3A%2F%2F192.168.1.1%2Fadmin",
+        // An encoded slash in the id must not climb out of /library/metadata/ or /playlists/.
+        "/api/media/..%2F..%2F:%2Fprefs%3Fx=/thumb",
+        "/api/media/..%2F..%2F:%2Fprefs%3Fx=/art",
+        "/api/media/..%2F..%2F:%2Fprefs%3Fx=/bif",
+        "/api/media/..%2F..%2F:%2Fprefs%3Fx=/children",
+        "/api/media/..%2F..%2F:%2Fprefs%3Fx=/allLeaves",
+        "/api/media/..%2F..%2F:%2Fprefs%3Fx=/related",
+        "/api/media/..%2F..%2F:%2Fprefs%3Fx=/stream",
+        "/api/media/..%2F..%2F:%2Fprefs",
+        "/api/hubs/playlists/..%2F:%2Fprefs",
+        "/api/hubs/playlists/..%2F:%2Fprefs%3Fx=/items",
+        "/api/introdb/..%2F..%2F:%2Fprefs",
     ] {
         let req = test::TestRequest::get().cookie(admin_cookie()).uri(uri).to_request();
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 400, "{uri} should be rejected");
     }
+}
+
+/// What the owner's token may never fetch for a viewer: Plex's settings, by any of the image routes.
+#[actix_rt::test]
+async fn image_routes_only_pass_images_on() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/:/prefs"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "secret": 1 })))
+        .expect(0)
+        .mount(&server).await;
+    Mock::given(method("GET"))
+        .and(path("/library/metadata/7/thumb"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw("jpeg", "image/jpeg"))
+        .mount(&server).await;
+    Mock::given(method("GET"))
+        .and(path("/library/metadata/7/art"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": {} })))
+        .mount(&server).await;
+    let app = test_app!(mock_config(&server.uri(), "admin-token"));
+    let get = |uri: &str| test::TestRequest::get().cookie(shared_user_cookie()).uri(uri).to_request();
+
+    let resp = test::call_service(&app, get("/api/media/7/thumb")).await;
+    assert_eq!(resp.status(), 200);
+    assert_eq!(resp.headers().get("content-type").unwrap(), "image/jpeg");
+    assert_eq!(test::call_service(&app, get("/api/media/7/art")).await.status(), 404);
+    assert_eq!(test::call_service(&app, get("/api/media/..%2F..%2F..%2F:%2Fprefs%3Fx=/thumb")).await.status(), 400);
+    server.verify().await;
 }
 
 // ─── Plex Libraries ─────────────────────────────────────────────────────────
@@ -5789,9 +5832,11 @@ async fn apps_sign_in_with_a_device_token() {
     assert_eq!(test::call_service(&app, req).await.status(), 200);
     let req = test::TestRequest::get().uri("/api/devices?playarr_token=forged").to_request();
     assert_eq!(test::call_service(&app, req).await.status(), 401);
-    // A media token can't mint more media tokens.
-    let req = test::TestRequest::post().uri(&format!("/api/devices/media-token?playarr_token={media}")).to_request();
-    assert_eq!(test::call_service(&app, req).await.status(), 400);
+    // A media token only reads: it can't mint more of them, nor a sign-in that outlives it.
+    for uri in ["devices/media-token", "devices/connect", "devices/pair/ABCD2345/approve", "auth/profiles/0/switch"] {
+        let req = test::TestRequest::post().uri(&format!("/api/{uri}?playarr_token={media}")).set_json(json!({})).to_request();
+        assert_eq!(test::call_service(&app, req).await.status(), 401, "{uri}");
+    }
     // The cookie session can't either.
     let req = test::TestRequest::post().uri("/api/devices/media-token").cookie(admin_cookie()).to_request();
     assert_eq!(test::call_service(&app, req).await.status(), 400);
@@ -5956,4 +6001,297 @@ async fn pairing_codes_are_rate_limited() {
     }
     assert_eq!(statuses.iter().filter(|s| **s == 200).count(), 10);
     assert_eq!(statuses.last(), Some(&429));
+}
+
+/* Security ───────────────────────────────────────────────────────────────── */
+
+#[actix_rt::test]
+async fn setup_is_only_done_again_by_the_owner() {
+    let config = mock_config("http://plex.invalid:32400", "admin-token");
+    config.write().unwrap().plex.admin_user_id = 1;
+    let app = test_app!(config.clone());
+
+    // The address can't be blanked, which would count as not set up.
+    for url in ["", "  "] {
+        let req = test::TestRequest::put().cookie(user_cookie(1)).uri("/api/settings/plex").set_json(json!({ "url": url })).to_request();
+        assert_eq!(test::call_service(&app, req).await.status(), 400);
+    }
+    assert_eq!(config.read().unwrap().plex.url, "http://plex.invalid:32400");
+
+    // Even without one, only the owner sets the server up again.
+    config.write().unwrap().plex.url.clear();
+    let setup = |id| {
+        test::TestRequest::post().cookie(user_cookie(id)).uri("/api/setup").set_json(json!({ "plex_url": "http://new:32400" })).to_request()
+    };
+    assert_eq!(test::call_service(&app, setup(42)).await.status(), 403);
+    assert_eq!(config.read().unwrap().plex.admin_user_id, 1);
+    assert_eq!(config.read().unwrap().plex.token, "admin-token");
+    assert_eq!(test::call_service(&app, setup(1)).await.status(), 200);
+    assert_eq!(config.read().unwrap().plex.url, "http://new:32400");
+}
+
+#[actix_rt::test]
+async fn user_managers_cannot_give_more_than_they_have() {
+    let config = mock_config("http://unused", "tok");
+    let users = crate::users::Users::new(crate::db::Db::open_temporary().unwrap(), config.clone());
+    let people = [7, 8].map(|id| crate::users::PlexUser { id, title: format!("User {id}"), ..Default::default() });
+    users.record(people.to_vec(), true).await.unwrap();
+    users
+        .db
+        .write(|c| {
+            c.execute_batch(
+                "INSERT INTO roles (id, name, description, created_at) VALUES ('helper', 'Helper', '', 0), ('other', 'Other', '', 0);
+                 INSERT INTO role_permissions VALUES ('helper', 'users.manage'), ('helper', 'metadata.edit'), ('other', 'settings.manage');
+                 UPDATE users SET role_id = 'helper' WHERE id = 7;",
+            )
+        })
+        .await
+        .unwrap();
+    users.invalidate_all();
+    let app = test_app!(config, users);
+    let send = |method: &str, uri: &str, cookie: Cookie<'static>, body: Value| {
+        test::TestRequest::default()
+            .method(method.parse().unwrap())
+            .uri(&format!("/api/users/{uri}"))
+            .cookie(cookie)
+            .set_json(body)
+            .to_request()
+    };
+    let role = |name: &str, perms: &[&str]| json!({ "name": name, "permissions": perms });
+
+    for (method, uri, body, status) in [
+        // Their own role, directly or as the default
+        ("PUT", "roles/helper", role("Helper", &["users.manage", "metadata.edit", "settings.manage"]), 400),
+        ("DELETE", "roles/helper", json!({}), 400),
+        ("PUT", "default-role", json!({ "roleId": "admin" }), 403),
+        // Someone else, such as a second account of theirs
+        ("PUT", "8", json!({ "roleId": "admin" }), 403),
+        ("PUT", "8", json!({ "overrides": { "settings.manage": true } }), 403),
+        ("POST", "roles", role("Mine", &["settings.manage"]), 403),
+        ("PUT", "roles/other", role("Other", &["settings.manage", "media.delete"]), 403),
+        // What they have, or what was already given, is fine
+        ("PUT", "roles/other", role("Renamed", &["settings.manage", "metadata.edit"]), 200),
+        ("PUT", "8", json!({ "overrides": { "metadata.edit": true } }), 200),
+        ("PUT", "8", json!({ "roleId": "guest" }), 200),
+        // Back to the default role gives more than the manager has
+        ("PUT", "8", json!({ "roleId": null }), 403),
+    ] {
+        let resp = test::call_service(&app, send(method, uri, user_cookie(7), body.clone())).await;
+        assert_eq!(resp.status(), status, "{method} {uri} {body}");
+    }
+    assert!(!users.access(7).await.unwrap().can(crate::users::Permission::SettingsManage));
+    // The owner may.
+    let resp = test::call_service(&app, send("PUT", "8", admin_cookie(), json!({ "roleId": "admin" }))).await;
+    assert_eq!(resp.status(), 200);
+}
+
+#[actix_rt::test]
+async fn pins_guessed_at_once_are_limited_too() {
+    let plex_tv = MockServer::start().await;
+    crate::plex::client::PLEX_TV_URL.with(|u| *u.borrow_mut() = Some(plex_tv.uri()));
+    Mock::given(method("GET"))
+        .and(path("/api/v2/home/users"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            { "id": 42, "title": "Sam" }, { "id": 5252, "title": "Locked", "protected": true },
+        ])))
+        .mount(&plex_tv)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/home/users/5252/switch"))
+        .respond_with(ResponseTemplate::new(401).set_delay(std::time::Duration::from_millis(200)))
+        .expect(5)
+        .mount(&plex_tv)
+        .await;
+    let app = test_app!(mock_config("http://plex.invalid:32400", "admin-token"));
+    let tries = (0..12).map(|_| test::call_service(&app, switch_to(5252, shared_user_cookie(), json!({ "pin": "1111" })).to_request()));
+    for resp in futures_util::future::join_all(tries).await {
+        assert_eq!(resp.status(), 400);
+    }
+    plex_tv.verify().await;
+    crate::plex::client::PLEX_TV_URL.with(|u| *u.borrow_mut() = None);
+}
+
+#[actix_rt::test]
+async fn a_sign_in_without_a_user_is_refused() {
+    let plex_tv = MockServer::start().await;
+    crate::plex::client::PLEX_TV_URL.with(|u| *u.borrow_mut() = Some(plex_tv.uri()));
+    Mock::given(method("GET"))
+        .and(path("/api/v2/pins/6"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": 6, "authToken": "t" })))
+        .mount(&plex_tv)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v2/user"))
+        .respond_with(ResponseTemplate::new(429).set_body_json(json!({ "id": 0 })))
+        .up_to_n_times(1)
+        .mount(&plex_tv)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v2/user"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "errors": [] })))
+        .mount(&plex_tv)
+        .await;
+    // The owner's id is 0 here, as it is before setup.
+    let app = test_app!(mock_config("http://plex.invalid:32400", "admin-token"));
+    for _ in 0..2 {
+        let resp = test::call_service(&app, test::TestRequest::get().uri("/api/auth/pin/6").to_request()).await;
+        assert_eq!(resp.status(), 502);
+        assert!(resp.headers().get("set-cookie").is_none());
+    }
+    crate::plex::client::PLEX_TV_URL.with(|u| *u.borrow_mut() = None);
+}
+
+#[actix_rt::test]
+async fn connection_tests_send_saved_secrets_only_to_the_saved_address() {
+    let saved = MockServer::start().await;
+    let elsewhere = MockServer::start().await;
+    Mock::given(path("/api/v3/system/status")).and(header("X-Api-Key", "sonarr-key"))
+        .respond_with(ResponseTemplate::new(200)).mount(&saved).await;
+    Mock::given(path("/api")).and(query_param("apikey", "sab-key"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "queue": {} }))).mount(&saved).await;
+    let config = full_mock_config(&saved.uri(), &saved.uri(), &saved.uri());
+    config.write().unwrap().download_clients = vec![DownloadClientConfig {
+        name: "SAB".into(),
+        client_type: DownloadClientType::Sabnzbd,
+        url: saved.uri(),
+        api_key: "sab-key".into(),
+        username: "user".into(),
+        password: "pass".into(),
+        enabled: true,
+    }];
+    let app = test_app!(config);
+    let send = |service: &str, body: Value| {
+        test::TestRequest::post().cookie(admin_cookie()).uri(&format!("/api/settings/test/{service}")).set_json(body).to_request()
+    };
+
+    for (service, body) in [
+        ("sonarr", json!({})),
+        ("sonarr", json!({ "url": format!("{}/", saved.uri()), "api_key": "" })),
+        ("download-client", json!({ "type": "sabnzbd", "url": saved.uri(), "api_key": "", "username": "", "password": "" })),
+    ] {
+        let v: Value = test::call_and_read_body_json(&app, send(service, body)).await;
+        assert_eq!(v["success"], true, "{service}: {v}");
+    }
+    for (service, body) in [
+        ("plex", json!({ "url": elsewhere.uri() })),
+        ("sonarr", json!({ "url": elsewhere.uri() })),
+        ("radarr", json!({ "url": elsewhere.uri() })),
+        ("download-client", json!({ "type": "sabnzbd", "url": elsewhere.uri() })),
+    ] {
+        assert_eq!(test::call_service(&app, send(service, body)).await.status(), 200, "{service}");
+    }
+    let seen = format!("{:?}", elsewhere.received_requests().await.unwrap());
+    for secret in ["test-token-abc123", "sonarr-key", "radarr-key", "sab-key"] {
+        assert!(!seen.contains(secret), "{secret} was sent to another address");
+    }
+}
+
+#[actix_rt::test]
+async fn download_client_tests_check_the_key_and_sign_in() {
+    let server = MockServer::start().await;
+    // SABnzbd answers a wrong key with 200 and an error; a right one with its queue
+    Mock::given(path("/api")).and(query_param("mode", "queue")).and(query_param("apikey", "right"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "queue": { "slots": [] } }))).mount(&server).await;
+    Mock::given(path("/api")).and(query_param("mode", "queue")).and(query_param("apikey", "wrong"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "status": false, "error": "API Key Incorrect" }))).mount(&server).await;
+    // qBittorrent wants a sign-in before it says anything
+    Mock::given(method("GET")).and(path("/api/v2/app/version")).and(header("cookie", "SID=abc"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("v5.0.0")).mount(&server).await;
+    Mock::given(method("GET")).and(path("/api/v2/app/version"))
+        .respond_with(ResponseTemplate::new(403)).mount(&server).await;
+    Mock::given(method("POST")).and(path("/api/v2/auth/login")).and(body_string_contains("password=open"))
+        .respond_with(ResponseTemplate::new(200).insert_header("set-cookie", "SID=abc; HttpOnly; path=/")).mount(&server).await;
+    Mock::given(method("POST")).and(path("/api/v2/auth/login"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("Fails.")).mount(&server).await;
+    let app = test_app!(full_mock_config(&server.uri(), &server.uri(), &server.uri()));
+
+    for (body, success) in [
+        (json!({ "type": "sabnzbd", "url": server.uri(), "api_key": "right" }), true),
+        (json!({ "type": "sabnzbd", "url": server.uri(), "api_key": "wrong" }), false),
+        (json!({ "type": "qbittorrent", "url": server.uri(), "username": "admin", "password": "open" }), true),
+        (json!({ "type": "qbittorrent", "url": server.uri(), "username": "admin", "password": "shut" }), false),
+    ] {
+        let req = test::TestRequest::post().cookie(admin_cookie()).uri("/api/settings/test/download-client").set_json(&body).to_request();
+        let v: Value = test::call_and_read_body_json(&app, req).await;
+        assert_eq!(v["success"], success, "{body}: {v}");
+    }
+}
+
+#[actix_rt::test]
+async fn a_new_plex_address_is_looked_up_again() {
+    let (old, new) = (MockServer::start().await, MockServer::start().await);
+    for (server, id) in [(&old, "old-id"), (&new, "new-id")] {
+        Mock::given(method("GET")).and(path("/"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "machineIdentifier": id } })))
+            .mount(server).await;
+    }
+    let app = test_app!(mock_config(&old.uri(), "admin-token"));
+    let urls = || test::TestRequest::get().cookie(admin_cookie()).uri("/api/service-urls").to_request();
+    let v: Value = test::call_and_read_body_json(&app, urls()).await;
+    assert_eq!(v["plex_machine_id"], "old-id");
+    let req = test::TestRequest::put().cookie(admin_cookie()).uri("/api/settings/plex").set_json(json!({ "url": new.uri() })).to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 200);
+    let v: Value = test::call_and_read_body_json(&app, urls()).await;
+    assert_eq!(v["plex_machine_id"], "new-id");
+}
+
+/* Plex proxy ─────────────────────────────────────────────────────────────── */
+
+#[actix_rt::test]
+async fn home_videos_stay_out_of_recent_rows_and_the_tmdb_list() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET")).and(path("/library/sections"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Directory": [
+            { "key": "1", "type": "movie", "agent": "tv.plex.agents.movie" },
+            { "key": "2", "type": "movie", "agent": "com.plexapp.agents.none" },
+            { "key": "3", "type": "show", "agent": "tv.plex.agents.series" },
+            { "key": "4", "type": "show", "agent": "tv.plex.agents.none" },
+        ] } })))
+        .mount(&server).await;
+    for key in 1..=4 {
+        Mock::given(method("GET")).and(path(format!("/library/sections/{key}/all")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "MediaContainer": { "Metadata": [
+                { "ratingKey": key.to_string(), "Guid": [{ "id": format!("tmdb://{key}") }] },
+            ] } })))
+            .mount(&server).await;
+    }
+    let app = test_app!(mock_config(&server.uri(), "admin-token"));
+    let get = |uri: &str| test::TestRequest::get().cookie(admin_cookie()).uri(uri).to_request();
+    for (uri, key) in [("/api/hubs/recently-released-movies", "1"), ("/api/hubs/recently-aired", "3")] {
+        let v: Value = test::call_and_read_body_json(&app, get(uri)).await;
+        assert_eq!((v.as_array().unwrap().len(), &v[0]["ratingKey"]), (1, &json!(key)), "{uri}");
+    }
+    let v: Value = test::call_and_read_body_json(&app, get("/api/search/library-tmdb")).await;
+    assert_eq!(v, json!({ "movie": { "1": "1" }, "tv": { "3": "3" } }));
+}
+
+#[actix_rt::test]
+async fn proxied_streams_pass_segments_and_plexs_refusals_on() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET")).and(path("/video/:/transcode/universal/session/a/base/00001.ts"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(vec![7u8; 300_000], "video/mp2t"))
+        .mount(&server).await;
+    Mock::given(method("GET")).and(path("/library/parts/1/2/file.mkv"))
+        .respond_with(ResponseTemplate::new(416).insert_header("content-range", "bytes */9"))
+        .mount(&server).await;
+    // An error longer than what is quoted, cut inside a character
+    Mock::given(method("GET")).and(path("/library/metadata/5"))
+        .respond_with(ResponseTemplate::new(500).set_body_string(format!("a{}", "é".repeat(200))))
+        .mount(&server).await;
+    let app = test_app!(mock_config(&server.uri(), "admin-token"));
+    let get = |uri: &str| test::TestRequest::get().cookie(admin_cookie()).uri(uri).to_request();
+
+    let resp = test::call_service(&app, get("/api/media/transcode/session/a/base/00001.ts")).await;
+    assert_eq!(resp.status(), 200);
+    assert_eq!(resp.headers().get("content-type").unwrap(), "video/mp2t");
+    assert_eq!(resp.headers().get("content-length").unwrap(), "300000");
+    assert_eq!(test::read_body(resp).await, vec![7u8; 300_000]);
+    // A segment Plex dropped after a seek is gone, not a server fault
+    assert_eq!(test::call_service(&app, get("/api/media/transcode/session/a/base/00999.ts")).await.status(), 404);
+
+    let resp = test::call_service(&app, get("/api/media/stream-proxy/library/parts/1/2/file.mkv")).await;
+    assert_eq!(resp.status(), 416);
+    assert_eq!(resp.headers().get("content-range").unwrap(), "bytes */9");
+    assert_eq!(test::call_service(&app, get("/api/media/stream-proxy/library/parts/1/2/gone.mkv")).await.status(), 404);
+    assert_eq!(test::call_service(&app, get("/api/media/5")).await.status(), 500);
 }

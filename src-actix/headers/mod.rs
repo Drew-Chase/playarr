@@ -464,12 +464,12 @@ async fn save_settings(
     s.backfill_per_run = s.backfill_per_run.clamp(1_000, 10_000_000);
     s.min_completion = s.min_completion.clamp(50, 100);
     s.min_size_mb = s.min_size_mb.min(100_000);
-    let saved = {
+    // Saved under the lock, so saves can't overlap or land out of order.
+    {
         let mut cfg = ix.config.write().map_err(|_| internal("config lock"))?;
         cfg.header_index = s.clone();
-        cfg.clone()
-    };
-    crate::config::save_config(&saved).map_err(internal)?;
+        crate::config::save_config(&cfg).map_err(internal)?;
+    }
     task().set_off(!s.enabled);
     Ok(HttpResponse::Ok().json(s))
 }

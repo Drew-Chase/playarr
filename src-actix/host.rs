@@ -82,8 +82,14 @@ struct Alert {
     since: i64,
 }
 
+/// `(path, free, total)` of an arr's root folders.
+type MediaFolders = Vec<(String, u64, Option<u64>)>;
+
 #[derive(Default)]
 struct State {
+    /// The folders Sonarr and Radarr last answered with.
+    tv: MediaFolders,
+    movies: MediaFolders,
     samples: VecDeque<Sample>,
     machine: Machine,
     volumes: Vec<Volume>,
@@ -222,8 +228,8 @@ fn disk_of<'a>(disks: &'a Value, path: &str) -> Option<&'a Value> {
         .max_by_key(|d| d["path"].as_str().map_or(0, str::len))
 }
 
-/// `(path, free, total)` of an arr's root folders.
-async fn media_folders<C: Arr>(client: &C) -> Vec<(String, u64, Option<u64>)> {
+/// An arr's root folders, or `None` when it couldn't be asked.
+async fn media_folders<C: Arr>(client: &C) -> Option<MediaFolders> {
     let get = async |path| {
         call::<C>(
             client
@@ -233,13 +239,12 @@ async fn media_folders<C: Arr>(client: &C) -> Vec<(String, u64, Option<u64>)> {
         .await
     };
     let (roots, disks) = tokio::join!(get("/rootfolder"), get("/diskspace"));
-    let (Ok(roots), disks) = (roots, disks.unwrap_or_default()) else {
-        return Vec::new();
-    };
-    roots
-        .as_array()
-        .into_iter()
-        .flatten()
+    let roots = roots.ok()?;
+    let disks_failed = disks.is_err();
+    let disks = disks.unwrap_or_default();
+    let roots = roots.as_array().map(Vec::as_slice).unwrap_or_default();
+    let folders: MediaFolders = roots
+        .iter()
         .filter_map(|r| {
             let path = r["path"].as_str()?.to_string();
             let disk = disk_of(&disks, &path);
@@ -248,7 +253,23 @@ async fn media_folders<C: Arr>(client: &C) -> Vec<(String, u64, Option<u64>)> {
                 .or_else(|| disk.and_then(|d| d["freeSpace"].as_u64()))?;
             Some((path, free, disk.and_then(|d| d["totalSpace"].as_u64())))
         })
-        .collect()
+        .collect();
+    // A folder only the disk list had the free space of would go missing.
+    (!disks_failed || folders.len() == roots.len()).then_some(folders)
+}
+
+/// Keep what an arr answered last. One timeout mustn't drop its disks, which
+/// would end their alerts and raise them again at the next answer.
+fn remember(known: &mut MediaFolders, found: Option<MediaFolders>) {
+    let Some(mut found) = found else {
+        return;
+    };
+    for (path, _, total) in &mut found {
+        if total.is_none() {
+            *total = known.iter().find(|k| k.0 == *path).and_then(|k| k.2);
+        }
+    }
+    *known = found;
 }
 
 /// Something that may deserve an alert.
@@ -504,17 +525,22 @@ impl Host {
                 if has_sonarr {
                     media_folders(sonarr).await
                 } else {
-                    Vec::new()
+                    Some(Vec::new())
                 }
             },
             async {
                 if has_radarr {
                     media_folders(radarr).await
                 } else {
-                    Vec::new()
+                    Some(Vec::new())
                 }
             },
         );
+        let (tv, movies) = self.with(|s| {
+            remember(&mut s.tv, tv);
+            remember(&mut s.movies, movies);
+            (s.tv.clone(), s.movies.clone())
+        });
         tokio::task::spawn_blocking(move || {
             let mut volumes = Vec::new();
             for (label, path) in local {
@@ -723,6 +749,18 @@ mod tests {
             );
         }
         assert!(disk_of(&json!(null), "/x").is_none());
+    }
+
+    #[test]
+    fn folders_outlast_a_failed_check() {
+        let mut known = Vec::new();
+        remember(&mut known, Some(vec![("/tv".into(), 5, Some(100))]));
+        remember(&mut known, None);
+        assert_eq!(known, [("/tv".to_string(), 5, Some(100))]);
+        remember(&mut known, Some(vec![("/tv".into(), 4, None)]));
+        assert_eq!(known, [("/tv".to_string(), 4, Some(100))]);
+        remember(&mut known, Some(Vec::new()));
+        assert!(known.is_empty());
     }
 
     #[test]
