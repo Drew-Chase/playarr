@@ -1,5 +1,4 @@
-# Stable, as the release workflow uses for the other builds: Cargo.lock is not in the
-# repository, so a new dependency can need a newer Rust than a fixed version here.
+# Stable, as the release workflow uses for the other builds
 FROM rust:1-alpine AS builder
 ARG TMDB_API_KEY
 ARG OPENSUBTITLES_API_KEY
@@ -18,8 +17,10 @@ RUN pnpm i --no-frozen-lockfile --force
 # This will build both the frontend and the backend
 RUN pnpm run "build:frontend"
 RUN if [ -n "$VERSION" ]; then awk -v v="$VERSION" '!done && /^version = /{print "version = \"" v "\""; done=1; next} 1' Cargo.toml > Cargo.toml.new && mv Cargo.toml.new Cargo.toml; fi
+# Cargo.lock names the version too, and --locked fails when the two differ.
+RUN if [ -n "$VERSION" ]; then sed -i "/^name = \"playarr\"\$/{n;s/^version = .*/version = \"$VERSION\"/;}" Cargo.lock; fi
 # The image is headless, so it is built without the system tray (and the GTK libraries it needs).
-RUN TMDB_API_KEY=${TMDB_API_KEY} OPENSUBTITLES_API_KEY=${OPENSUBTITLES_API_KEY} cargo build --release --no-default-features
+RUN TMDB_API_KEY=${TMDB_API_KEY} OPENSUBTITLES_API_KEY=${OPENSUBTITLES_API_KEY} cargo build --locked --release --no-default-features
 RUN strip target/release/playarr
 
 FROM alpine:latest

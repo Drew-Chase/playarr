@@ -387,6 +387,9 @@ When reasoning about a change or answering a question about impact, work through
 - Prefer the `Justfile` recipes and the `pnpm` scripts over ad-hoc commands.
 - Tests mock upstream services with `wiremock` (`src-actix/tests.rs`); tests
   must not call real Plex, Sonarr, Radarr, or TMDB servers.
+- `Cargo.lock` is committed, and the release and Docker builds use exactly it
+  (`--locked`). Commit it with every dependency change (`cargo update` for newer
+  versions) and with every version bump in `Cargo.toml`.
 - Never commit secrets: `TMDB_API_KEY`, `OPENSUBTITLES_API_KEY`, or any
   `config.toml`.
 - Never use Python for any tooling or scripts
