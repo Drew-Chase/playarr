@@ -644,12 +644,21 @@ impl Indexers {
                 info!("Fetched NZB \"{title}\" from {}", cfg.name);
                 Ok(data)
             }
+            // Only that release is gone; the indexer works
+            Err(e @ Error::NotFound(_)) => Err(e),
             Err(e) => {
                 self.record(&cfg.id, false, false, Some(e.to_string()), None)
                     .await;
                 Err(e)
             }
         }
+    }
+
+    /// Why nothing can be grabbed from an indexer right now, if so.
+    async fn grab_blocked(&self, indexer_id: &str) -> Option<String> {
+        let cfg = self.get(indexer_id).ok()?;
+        let status = self.status_of(&cfg.id).await;
+        Self::unavailable(&cfg, &status, true).map(|why| format!("{}: {why}", cfg.name))
     }
 
     /// Count a grab handed to Sonarr or Radarr (they fetch the NZB themselves).

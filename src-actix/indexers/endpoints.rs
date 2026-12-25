@@ -246,12 +246,43 @@ async fn indexer_status(req: HttpRequest, ix: web::Data<Indexers>) -> Result<imp
 
 #[derive(Deserialize)]
 struct SearchParams {
-    #[serde(flatten)]
-    query: Query,
+    // The fields of `Query`. Flattening it would make them all text, which
+    // the numbers don't accept.
+    q: Option<String>,
+    kind: Option<SearchKind>,
+    imdbid: Option<String>,
+    tvdbid: Option<u32>,
+    tmdbid: Option<u32>,
+    season: Option<u32>,
+    ep: Option<u32>,
+    date: Option<String>,
     /// Comma-separated indexer ids; all enabled ones when absent.
     indexers: Option<String>,
     /// Comma-separated category ids.
     cat: Option<String>,
+}
+
+impl SearchParams {
+    /// What to search for, and the indexers to ask.
+    fn split(self) -> (Query, Option<String>) {
+        let categories = self.cat.unwrap_or_default();
+        let query = Query {
+            q: self.q,
+            kind: self.kind,
+            imdbid: self.imdbid,
+            tvdbid: self.tvdbid,
+            tmdbid: self.tmdbid,
+            season: self.season,
+            ep: self.ep,
+            date: self.date,
+            categories: categories
+                .split(',')
+                .filter_map(|c| c.trim().parse().ok())
+                .collect(),
+            latest: false,
+        };
+        (query, self.indexers)
+    }
 }
 
 #[derive(Serialize)]
@@ -267,11 +298,7 @@ async fn search(
     params: web::Query<SearchParams>,
 ) -> Result<impl Responder> {
     users::require(&req, Permission::IndexersSearch).await?;
-    let SearchParams {
-        mut query,
-        indexers,
-        cat,
-    } = params.into_inner();
+    let (mut query, indexers) = params.into_inner().split();
     query.q = query
         .q
         .map(|q| q.trim().to_string())
@@ -280,12 +307,6 @@ async fn search(
         && q.len() > 300
     {
         return Err(Error::BadRequest("The search is too long".into()));
-    }
-    if let Some(cat) = cat {
-        query.categories = cat
-            .split(',')
-            .filter_map(|c| c.trim().parse().ok())
-            .collect();
     }
     if query.q.is_none()
         && query.imdbid.is_none()
@@ -506,6 +527,24 @@ mod tests {
         let merged = merge_keys(vec![ix("a", ""), ix("b", "")], &[ix("a", "secret")]);
         assert_eq!(merged[0].api_key, "secret");
         assert_eq!(merged[1].api_key, "");
+    }
+
+    #[test]
+    fn searches_by_id_are_understood() {
+        let parse = |q: &str| {
+            web::Query::<SearchParams>::from_query(q)
+                .unwrap()
+                .into_inner()
+                .split()
+        };
+        let (q, indexers) = parse("q=x&tmdbid=1&season=2&ep=3");
+        assert_eq!((q.q.as_deref(), q.tmdbid), (Some("x"), Some(1)));
+        assert_eq!((q.season, q.ep, q.tvdbid), (Some(2), Some(3), None));
+        assert!(indexers.is_none() && q.categories.is_empty());
+        let (q, indexers) = parse("kind=tv&tvdbid=70&imdbid=tt1&cat=5000,5040&indexers=a,b");
+        assert_eq!((q.kind, q.tvdbid), (Some(SearchKind::Tv), Some(70)));
+        assert_eq!(q.categories, [5000, 5040]);
+        assert_eq!(indexers.as_deref(), Some("a,b"));
     }
 
     #[test]

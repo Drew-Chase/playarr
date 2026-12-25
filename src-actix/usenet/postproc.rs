@@ -77,12 +77,21 @@ impl Usenet {
 
     /// Fail a job: its script runs first when it wants failures too.
     pub(crate) async fn fail(&self, id: &str, reason: String, code: i32) {
-        let cfg = self.usenet_config();
-        let dir = self
-            .queue
+        // Its script makes it look like a job to post-process
+        let claimed = self
+            .engine
+            .post_running
             .lock()
-            .ok()
-            .and_then(|q| q.get(id).map(|j| j.work_dir.clone()));
+            .is_ok_and(|mut r| r.insert(id.to_string()));
+        let cfg = self.usenet_config();
+        let dir = self.queue.lock().ok().and_then(|mut q| {
+            q.get_mut(id).map(|j| {
+                // Saved with the job, so it stays failed if Playarr stops
+                // while the script runs
+                j.fail_message = Some(reason.clone());
+                j.work_dir.clone()
+            })
+        });
         if cfg.post.script_on_failure
             && let Some(dir) = dir.filter(|d| d.exists())
         {
@@ -94,6 +103,10 @@ impl Usenet {
             self.run_script(id, &cfg, finished).await;
         }
         self.finish(id, JobStatus::Failed, Some(reason), None).await;
+        // Otherwise post_process gives it back
+        if claimed && let Ok(mut r) = self.engine.post_running.lock() {
+            r.remove(id);
+        }
     }
 
     pub(crate) fn set_status(&self, id: &str, status: JobStatus) {
@@ -119,13 +132,14 @@ impl Usenet {
 
     async fn run_stages(&self, id: &str) -> Outcome {
         let cfg = self.usenet_config();
-        let Some((work_dir, name, category, missing)) = self.queue.lock().ok().and_then(|q| {
+        let Some((work_dir, name, category, missing, failed)) = self.queue.lock().ok().and_then(|q| {
             q.get(id).map(|j| {
                 (
                     j.work_dir.clone(),
                     j.name.clone(),
                     j.category.clone(),
                     j.missing_articles(),
+                    j.fail_message.clone(),
                 )
             })
         }) else {
@@ -134,7 +148,23 @@ impl Usenet {
                 code: -1,
             };
         };
+        if let Some(reason) = failed {
+            return Outcome::Failed { reason, code: -1 };
+        }
         if !work_dir.exists() {
+            // Playarr stopped while the script ran: the files are in place
+            let job_id = id.to_string();
+            let storage = self
+                .db
+                .read(move |c| queue::load_storage(c, &job_id))
+                .await
+                .ok()
+                .flatten()
+                .map(PathBuf::from)
+                .filter(|s| s.is_dir());
+            if let Some(storage) = storage {
+                return self.script_stage(id, &cfg, storage).await;
+            }
             return Outcome::Failed {
                 reason: "Nothing was downloaded".into(),
                 code: 1,
@@ -205,6 +235,14 @@ impl Usenet {
             }
         };
         self.log_step(id, "move", format!("Moved to {}", storage.display()), true);
+        let (job_id, folder) = (id.to_string(), storage.to_string_lossy().into_owned());
+        if let Err(e) = self
+            .db
+            .write(move |c| queue::save_storage(c, &job_id, &folder))
+            .await
+        {
+            warn!("Remembering where a finished job is failed: {e}");
+        }
         if let Some(mode) = super::folders::parse_permissions(&cfg.permissions) {
             let folder = storage.clone();
             let done =
@@ -214,12 +252,17 @@ impl Usenet {
                 self.log_step(id, "move", format!("Setting permissions failed: {e}"), false);
             }
         }
+        self.script_stage(id, &cfg, storage).await
+    }
+
+    /// Run a finished job's script, if it has one.
+    async fn script_stage(&self, id: &str, cfg: &UsenetConfig, storage: PathBuf) -> Outcome {
         let finished = Finished {
             dir: &storage,
             status: 0,
             fail_message: "",
         };
-        if !self.run_script(id, &cfg, finished).await && cfg.post.script_can_fail {
+        if !self.run_script(id, cfg, finished).await && cfg.post.script_can_fail {
             return Outcome::ScriptFailed { storage };
         }
         Outcome::Completed { storage }
@@ -399,34 +442,31 @@ impl Usenet {
         let _direct = self.engine.direct_lock.lock().await;
         let tools = unpack::Tools::find(&cfg.post.sevenzip_path, &cfg.post.unrar_path);
         let passwords = self.passwords(id, cfg);
-        let mut done: std::collections::HashSet<String> = self
+        let (unpacked, names) = self
             .queue
             .lock()
             .ok()
-            .and_then(|q| q.get(id).map(|j| j.unpacked_sets.clone()))
+            .and_then(|q| {
+                q.get(id).map(|j| {
+                    let names: Vec<String> = j.files.iter().map(|f| f.name.clone()).collect();
+                    (j.unpacked_sets.clone(), names)
+                })
+            })
             .unwrap_or_default();
-        let mut volumes: Vec<String> = Vec::new();
-        let mut extracted = 0usize;
-        for name in self
-            .queue
-            .lock()
-            .ok()
-            .and_then(|q| q.get(id).map(|j| j.unpacked_sets.clone()))
-            .unwrap_or_default()
-        {
-            if let Some(set) = unpack::archive_sets(&unpack::list_files(dir))
-                .into_iter()
-                .find(|s| s.key == name)
-            {
-                volumes.extend(set.volumes);
-                extracted += 1;
-            }
-        }
+        // The volumes of archives already extracted. An archive found inside
+        // another often shares its base name, so only the files tell them apart.
+        let mut volumes: Vec<String> = unpack::archive_sets(&names)
+            .into_iter()
+            .filter(|s| unpacked.contains(&s.first))
+            .flat_map(|s| s.volumes)
+            .collect();
+        let mut extracted = usize::from(!volumes.is_empty());
         for _depth in 0..3 {
-            let pending: Vec<_> = unpack::archive_sets(&unpack::list_files(dir))
+            let files: Vec<String> = unpack::list_files(dir)
                 .into_iter()
-                .filter(|s| !done.contains(&s.key))
+                .filter(|n| !volumes.contains(n))
                 .collect();
+            let pending = unpack::archive_sets(&files);
             if pending.is_empty() {
                 break;
             }
@@ -436,18 +476,22 @@ impl Usenet {
                 match unpack::extract(&tools, &set, dir, &staging, &passwords).await {
                     Ok(_) => {
                         let (from, to) = (staging.clone(), dir.to_path_buf());
-                        tokio::task::spawn_blocking(move || unpack::move_contents(&from, &to))
-                            .await
-                            .map_err(|e| e.to_string())?
-                            .map_err(|e| format!("moving extracted files: {e}"))?;
+                        let inside = tokio::task::spawn_blocking(move || {
+                            let inside = unpack::list_files(&from);
+                            unpack::move_contents(&from, &to).map(|()| inside)
+                        })
+                        .await
+                        .map_err(|e| e.to_string())?
+                        .map_err(|e| format!("moving extracted files: {e}"))?;
                         self.log_step(
                             id,
                             "unpack",
                             format!("Unpacked {} ({} volume(s))", set.first, set.volumes.len()),
                             true,
                         );
-                        done.insert(set.key.clone());
                         volumes.extend(set.volumes);
+                        // Files that replaced a volume are new
+                        volumes.retain(|v| !inside.contains(v));
                         extracted += 1;
                     }
                     Err(e) => {
@@ -489,9 +533,16 @@ impl Usenet {
         let staging = unpack::staging_dir(&dir, &set);
         let ok = match unpack::extract(&tools, &set, &dir, &staging, &passwords).await {
             Ok(_) => {
-                let (from, to) = (staging.clone(), dir.clone());
+                let (from, to, volumes) = (staging.clone(), dir.clone(), set.volumes.clone());
                 matches!(
-                    tokio::task::spawn_blocking(move || unpack::move_contents(&from, &to)).await,
+                    tokio::task::spawn_blocking(move || {
+                        // par2 still has to see the volumes
+                        if unpack::list_files(&from).iter().any(|n| volumes.contains(n)) {
+                            return Err(std::io::Error::other("it holds a file named like itself"));
+                        }
+                        unpack::move_contents(&from, &to)
+                    })
+                    .await,
                     Ok(Ok(()))
                 )
             }
@@ -507,7 +558,7 @@ impl Usenet {
             && let Some(job) = q.get_mut(&id)
             && ok
         {
-            job.unpacked_sets.insert(set.key.clone());
+            job.unpacked_sets.insert(set.first.clone());
             job.log(
                 "unpack",
                 format!("Unpacked {} while downloading", set.first),
@@ -772,6 +823,9 @@ impl Usenet {
             && !cfg.post.keep_failed_files
             && let Some(dir) = work_dir
         {
+            // Not with the writer's files still open: it would go on writing
+            // to them when the job is added again
+            self.flush_writer().await;
             let _ = tokio::task::spawn_blocking(move || std::fs::remove_dir_all(dir)).await;
         }
         let name = &snap.name;
@@ -822,9 +876,21 @@ pub fn move_job_folder(work: &Path, root: &Path, name: &str) -> std::io::Result<
     if std::fs::rename(work, &dest).is_ok() {
         return Ok(dest);
     }
-    copy_dir(work, &dest)?;
-    std::fs::remove_dir_all(work)?;
+    copy_job(work, &dest)?;
     Ok(dest)
+}
+
+/// Move by copying.
+fn copy_job(work: &Path, dest: &Path) -> std::io::Result<()> {
+    if let Err(e) = copy_dir(work, dest) {
+        // Half a job must not look like a finished one
+        let _ = std::fs::remove_dir_all(dest);
+        return Err(e);
+    }
+    if let Err(e) = std::fs::remove_dir_all(work) {
+        warn!("Could not delete {} after copying it: {e}", work.display());
+    }
+    Ok(())
 }
 
 fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
@@ -875,6 +941,25 @@ mod tests {
             PathBuf::from("/downloads").join("films")
         );
         assert_eq!(category_dir(&cfg, ""), PathBuf::from("/downloads"));
+    }
+
+    /// `rename` always works within one file system, so only the copy is tried.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_copy_leaves_nothing_behind() {
+        let base = std::env::temp_dir().join(format!("playarr-cp-{}", uuid::Uuid::new_v4()));
+        let work = base.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::write(work.join("a.bin"), b"x").unwrap();
+        std::os::unix::fs::symlink("nowhere", work.join("b.bin")).unwrap();
+        let dest = base.join("Job");
+        assert!(copy_job(&work, &dest).is_err());
+        assert!(!dest.exists());
+        assert!(work.join("a.bin").exists());
+        std::fs::remove_file(work.join("b.bin")).unwrap();
+        copy_job(&work, &dest).unwrap();
+        assert!(dest.join("a.bin").exists() && !work.exists());
+        std::fs::remove_dir_all(base).unwrap();
     }
 
     #[test]

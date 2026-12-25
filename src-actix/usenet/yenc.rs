@@ -27,6 +27,8 @@ pub enum YencError {
     NoHeader,
     #[error("no =yend line")]
     NoTrailer,
+    #[error("the part starts past the end of its file")]
+    BadOffset,
 }
 
 fn field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
@@ -58,27 +60,28 @@ pub fn decode(body: &[u8]) -> Result<Decoded, YencError> {
     let name = field(&header, "name")
         .map(str::to_string)
         .filter(|n| !n.is_empty());
-    let file_size = field(&header, "size").and_then(|v| v.parse().ok());
+    let file_size: Option<u64> = field(&header, "size").and_then(|v| v.parse().ok());
     let multipart = field(&header, "part").is_some();
 
     let mut offset = 0u64;
-    let mut part_size: Option<u64> = None;
     if multipart && body[pos..].starts_with(b"=ypart ") {
         let end = memchr(b'\n', &body[pos..]).map_or(body.len(), |i| pos + i + 1);
         let line = String::from_utf8_lossy(&body[pos..end]).into_owned();
         pos = end;
         let begin: Option<u64> = field(&line, "begin").and_then(|v| v.parse().ok());
-        let finish: Option<u64> = field(&line, "end").and_then(|v| v.parse().ok());
         if let Some(b) = begin {
             offset = b.saturating_sub(1);
-            part_size = finish.map(|e| e.saturating_sub(b) + 1);
         }
+    }
+    if file_size.is_some_and(|size| offset > size) {
+        return Err(YencError::BadOffset);
     }
 
     // Data runs up to the =yend line.
     let trailer_at = find_trailer(&body[pos..]).map(|i| pos + i);
     let data_end = trailer_at.unwrap_or(body.len());
-    let mut data = Vec::with_capacity(part_size.unwrap_or((data_end - pos) as u64) as usize);
+    // Decoding never makes it longer; the sizes the article claims could be anything.
+    let mut data = Vec::with_capacity(data_end - pos);
     decode_into(&body[pos..data_end], &mut data);
 
     let Some(t) = trailer_at else {
@@ -288,6 +291,14 @@ mod tests {
         assert_eq!(part.file_size, Some(3000));
         assert_eq!(part.data, &data[1000..2000]);
         assert!(part.crc_ok);
+    }
+
+    #[test]
+    fn claimed_sizes_and_offsets_are_not_trusted() {
+        let huge = b"=ybegin part=1 line=128 size=9 name=x\r\n=ypart begin=0 end=18446744073709551615\r\nabc\r\n=yend size=3 part=1\r\n";
+        assert_eq!(decode(huge).unwrap().data.len(), 3);
+        let far = b"=ybegin part=1 line=128 size=9 name=x\r\n=ypart begin=9000000000 end=9000000003\r\nabc\r\n=yend size=3 part=1\r\n";
+        assert_eq!(decode(far).unwrap_err(), YencError::BadOffset);
     }
 
     #[test]

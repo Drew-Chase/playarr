@@ -32,6 +32,9 @@ pub enum NntpError {
     Auth(String),
     #[error("too many connections: {0}")]
     TooManyConnections(String),
+    /// The server turned the connection or account down, not the article.
+    #[error("refused: {0}")]
+    Refused(String),
     #[error("unexpected reply: {0}")]
     Protocol(String),
 }
@@ -212,19 +215,30 @@ impl NntpConnection {
 
     /// Fetch article bodies by message id, sending up to all of `ids` before
     /// reading the first reply. `None` marks an article the server doesn't
-    /// have (430). An `Err` leaves the connection unusable.
-    pub async fn bodies(&mut self, ids: &[&str]) -> Result<Vec<Option<Vec<u8>>>> {
+    /// have (430). After an error the connection is unusable; the bodies read
+    /// before it come along, so the article it is about is the next one.
+    pub async fn bodies(&mut self, ids: &[&str]) -> (Vec<Option<Vec<u8>>>, Option<NntpError>) {
+        let mut out = Vec::with_capacity(ids.len());
+        let result = self.read_bodies(ids, &mut out).await;
+        (out, result.err())
+    }
+
+    async fn read_bodies(&mut self, ids: &[&str], out: &mut Vec<Option<Vec<u8>>>) -> Result<()> {
         for id in ids {
             self.send(&format!("BODY {}", bracket(id))).await?;
         }
         self.stream.flush().await?;
-        let mut out = Vec::with_capacity(ids.len());
         for _ in ids {
             let reply = self.read_reply().await?;
             match reply.code {
                 222 => out.push(Some(self.read_block().await?)),
-                // No such article (430), or no such article number/in group (423).
-                430 | 423 => out.push(None),
+                // No such article (430), no such article number/in group (423),
+                // or taken down (451).
+                430 | 423 | 451 => out.push(None),
+                // Unavailable for now, or the login is gone
+                400 | 480..=482 => {
+                    return Err(NntpError::Refused(format!("{} {}", reply.code, reply.text)));
+                }
                 _ => {
                     return Err(NntpError::Protocol(format!(
                         "{} {}",
@@ -233,7 +247,7 @@ impl NntpConnection {
                 }
             }
         }
-        Ok(out)
+        Ok(())
     }
 
     /// Select a newsgroup: its estimated article count and the lowest and
@@ -277,7 +291,7 @@ impl NntpConnection {
         let reply = self.command(&format!("STAT {}", bracket(id))).await?;
         match reply.code {
             223 => Ok(true),
-            430 | 423 => Ok(false),
+            430 | 423 | 451 => Ok(false),
             _ => Err(NntpError::Protocol(format!(
                 "{} {}",
                 reply.code, reply.text
@@ -470,6 +484,11 @@ pub mod test_server {
                             "STAT" | "BODY" => {
                                 let id = arg.trim_start_matches('<').trim_end_matches('>');
                                 match articles.get(id) {
+                                    // "code-502-x@test" is answered with that code
+                                    _ if id.starts_with("code-") => {
+                                        counter.fetch_add(1, Ordering::SeqCst);
+                                        format!("{} no\r\n", &id[5..8]).into_bytes()
+                                    }
                                     None => b"430 no such article\r\n".to_vec(),
                                     Some(_) if verb.eq_ignore_ascii_case("STAT") => {
                                         format!("223 0 <{id}>\r\n").into_bytes()
@@ -526,16 +545,25 @@ mod tests {
             NntpConnection::connect(&test_server::login_config(srv.port, "me", "secret"))
                 .await
                 .unwrap();
-        let bodies = conn.bodies(&["a@x", "<missing@x>", "b@x"]).await.unwrap();
+        let (bodies, error) = conn
+            .bodies(&["a@x", "<missing@x>", "code-451@x", "b@x"])
+            .await;
+        assert!(error.is_none());
         assert_eq!(
             bodies[0].as_deref(),
             Some(&b"line one\r\n.starts with a dot\r\n"[..])
         );
         assert_eq!(bodies[1], None);
-        assert_eq!(bodies[2].as_deref(), Some(&b"second\r\n"[..]));
+        assert_eq!(bodies[2], None, "taken down");
+        assert_eq!(bodies[3].as_deref(), Some(&b"second\r\n"[..]));
         assert!(conn.stat("b@x").await.unwrap());
         assert!(!conn.stat("zzz").await.unwrap());
         assert!(conn.date().await.is_ok());
+        let (bodies, error) = conn.bodies(&["b@x", "code-502@x"]).await;
+        assert_eq!(bodies.len(), 1, "what came before the error is kept");
+        assert!(matches!(error, Some(NntpError::Protocol(_))), "{error:?}");
+        let (_, error) = conn.bodies(&["code-480@x"]).await;
+        assert!(matches!(error, Some(NntpError::Refused(_))), "{error:?}");
         conn.quit().await;
     }
 

@@ -757,3 +757,235 @@ async fn a_script_can_be_run_again_on_a_finished_job() {
     assert!(item.post_log.last().unwrap().message.contains("fine now"));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+fn nzb_of(name: &str, parts: &[(String, Vec<u8>)]) -> Vec<u8> {
+    let segs = parts
+        .iter()
+        .map(|(id, b)| (id.as_str(), b.len() as u64))
+        .collect();
+    nzb::build(&[(name, segs)], None)
+}
+
+fn job(name: &str, data: Vec<u8>) -> NewJob {
+    NewJob {
+        data,
+        filename: Some(format!("{name}.nzb")),
+        ..Default::default()
+    }
+}
+
+#[cfg(unix)]
+fn script(dir: &std::path::Path, text: &str) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let path = dir.join("after.sh");
+    std::fs::write(&path, format!("#!/bin/sh\n{text}\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path.to_string_lossy().into_owned()
+}
+
+#[actix_web::test]
+async fn an_article_a_server_chokes_on_does_not_hold_up_the_job() {
+    let mut parts = articles("a.bin", &[5; 2000], 1000, "c");
+    parts[1].0 = "code-503-c@test".into();
+    let srv = test_server::start(parts.iter().cloned().collect(), None).await;
+    let h = harness(vec![test_server::config(srv.port)], |_| {}).await;
+    let id = h.usenet.add_job(job("A", nzb_of("a.bin", &parts))).await.unwrap();
+    let done = wait_finished(&h.usenet, &id, 25).await;
+    assert_eq!(done.status, JobStatus::Failed);
+    assert_eq!(srv.bodies_served.load(std::sync::atomic::Ordering::SeqCst), 4);
+}
+
+#[actix_web::test]
+async fn a_deleted_job_can_be_added_again_at_once() {
+    let mut parts = articles("a.bin", &[5; 3000], 1000, "x");
+    // Keeps the first job, and its file, open
+    let good = parts.clone();
+    parts[2].0 = "code-400-x@test".into();
+    let srv = test_server::start(good.iter().cloned().collect(), None).await;
+    let h = harness(vec![test_server::config(srv.port)], |_| {}).await;
+    let id = h.usenet.add_job(job("A", nzb_of("a.bin", &parts))).await.unwrap();
+    for _ in 0..50 {
+        if h.usenet.job_detail(&id).unwrap().files[0].done == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    h.usenet.delete_job(&id, true).await.unwrap();
+    let id = h.usenet.add_job(job("A", nzb_of("a.bin", &good))).await.unwrap();
+    let done = wait_finished(&h.usenet, &id, 20).await;
+    assert_eq!(done.status, JobStatus::Completed, "{:?}", done.fail_message);
+    let file = PathBuf::from(done.storage.unwrap()).join("a.bin");
+    assert_eq!(std::fs::read(file).unwrap(), vec![5; 3000]);
+}
+
+#[actix_web::test]
+async fn a_job_added_twice_at_once_is_queued_once() {
+    let h = harness(vec![], |_| {}).await;
+    let data = nzb_of("a.bin", &articles("a.bin", &[5; 100], 100, "t"));
+    let (a, b) = tokio::join!(
+        h.usenet.add_job(job("A", data.clone())),
+        h.usenet.add_job(job("A", data))
+    );
+    assert!(a.is_ok() != b.is_ok(), "{a:?} {b:?}");
+}
+
+#[actix_web::test]
+async fn a_retry_that_cannot_be_queued_keeps_the_failed_job() {
+    let bad = [("Film.7z", vec![1; 1000])];
+    let (h, done) = run_job("Film", &bad, |_| {}).await;
+    assert_eq!(done.status, JobStatus::Failed);
+    h.usenet.set_paused(true).unwrap();
+    let other = nzb_of("b.bin", &articles("b.bin", &[5; 100], 100, "o"));
+    let blocker = h.usenet.add_job(job("Film", other)).await.unwrap();
+    assert!(h.usenet.retry_job(&done.id).await.is_err());
+    assert!(h.usenet.history_item(&done.id).await.unwrap().can_retry);
+    h.usenet.delete_job(&blocker, true).await.unwrap();
+    h.usenet.retry_job(&done.id).await.unwrap();
+    assert!(h.usenet.history_item(&done.id).await.is_err());
+}
+
+#[actix_web::test]
+async fn articles_are_not_called_gone_while_a_server_is_down() {
+    let parts = articles("a.bin", &[5; 2000], 1000, "s");
+    let srv = test_server::start(HashMap::new(), None).await;
+    let mut down = test_server::config(1);
+    down.priority = 1;
+    let h = harness(vec![test_server::config(srv.port), down], |c| {
+        c.post.check_availability = true
+    })
+    .await;
+    let id = h.usenet.add_job(job("A", nzb_of("a.bin", &parts))).await.unwrap();
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let detail = h.usenet.job_detail(&id).expect("still queued");
+    assert!(detail.fail_message.is_none(), "{detail:?}");
+}
+
+#[actix_web::test]
+async fn files_without_a_name_may_be_the_recovery_data() {
+    let data = articles("0f3a9c", &[5; 5000], 1000, "da");
+    let rest = articles("77be01", &[6; 3000], 1000, "re");
+    let served = data.iter().skip(1).chain(&rest).cloned().collect();
+    let srv = test_server::start(served, None).await;
+    let h = harness(vec![test_server::config(srv.port)], |_| {}).await;
+    let list = |p: &[(String, Vec<u8>)]| -> Vec<(String, u64)> {
+        p.iter().map(|(id, b)| (id.clone(), b.len() as u64)).collect()
+    };
+    let (d, r) = (list(&data), list(&rest));
+    let nzb = nzb::build(&[("0f3a9c", as_ref(&d)), ("77be01", as_ref(&r))], None);
+    let id = h.usenet.add_job(job("Hidden", nzb)).await.unwrap();
+    let done = wait_finished(&h.usenet, &id, 20).await;
+    // Downloaded to the end; only then is it known that there is no par2
+    assert!(done.fail_message.unwrap().contains("no par2"));
+    assert_eq!(srv.bodies_served.load(std::sync::atomic::Ordering::SeqCst), 7);
+}
+
+#[actix_web::test]
+async fn the_queue_stays_paused_after_a_restart() {
+    let h = harness(vec![], |_| {}).await;
+    let restart = async || {
+        let next = Usenet::new(h.usenet.config.clone(), h.usenet.db.clone());
+        next.start().await.unwrap();
+        next.lock_queue().unwrap().paused
+    };
+    h.usenet.set_paused(true).unwrap();
+    h.usenet.persist_now().await.unwrap();
+    assert!(restart().await);
+    h.usenet.set_paused(false).unwrap();
+    h.usenet.persist_now().await.unwrap();
+    assert!(!restart().await);
+}
+
+#[cfg(unix)]
+#[actix_web::test]
+async fn a_failed_job_only_gets_its_failure_script() {
+    let dir = std::env::temp_dir().join(format!("playarr-fscript-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let runs = dir.join("runs");
+    let path = script(&dir, &format!("echo \"$SAB_PP_STATUS\" >> '{}'\nsleep 3", runs.display()));
+    let parts = articles("a.bin", &[5; 4000], 1000, "fs");
+    let srv = test_server::start(parts.iter().take(2).cloned().collect(), None).await;
+    let h = harness(vec![test_server::config(srv.port)], |c| {
+        c.post.script = path;
+        c.post.script_on_failure = true;
+    })
+    .await;
+    let id = h.usenet.add_job(job("A", nzb_of("a.bin", &parts))).await.unwrap();
+    let done = wait_finished(&h.usenet, &id, 20).await;
+    assert_eq!(done.status, JobStatus::Failed);
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let runs = std::fs::read_to_string(runs).unwrap();
+    assert_eq!(runs.lines().count(), 1, "{runs}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(unix)]
+#[actix_web::test]
+async fn a_restart_during_the_script_keeps_the_result() {
+    let dir = std::env::temp_dir().join(format!("playarr-rscript-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let started = dir.join("started");
+    // Hangs the first time only
+    let path = script(
+        &dir,
+        &format!("[ -e '{0}' ] && exit 0\ntouch '{0}'\nsleep 8", started.display()),
+    );
+    // Good and failed jobs alike
+    for (name, code) in [("a.bin", JobStatus::Completed), ("a.7z", JobStatus::Failed)] {
+        let _ = std::fs::remove_file(&started);
+        let parts = articles(name, &[5; 1000], 1000, "rs");
+        let srv = test_server::start(parts.iter().cloned().collect(), None).await;
+        let h = harness(vec![test_server::config(srv.port)], |c| {
+            c.post.script = path.clone();
+            c.post.script_on_failure = true;
+        })
+        .await;
+        let id = h.usenet.add_job(job("A", nzb_of(name, &parts))).await.unwrap();
+        while !started.exists() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        h.usenet.persist_now().await.unwrap();
+        let next = Usenet::new(h.usenet.config.clone(), h.usenet.db.clone());
+        next.start().await.unwrap();
+        let done = wait_finished(&next, &id, 6).await;
+        assert_eq!(done.status, code, "{:?}", done.fail_message);
+        if code == JobStatus::Completed {
+            assert!(PathBuf::from(done.storage.unwrap()).join(name).exists());
+        } else {
+            let why = done.fail_message.unwrap();
+            assert!(why.contains("Unpacking failed"), "{why}");
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[actix_web::test]
+async fn archives_inside_archives_of_the_same_name_are_unpacked() {
+    let Some(sz) = super::unpack::Tools::find("", "").sevenzip else {
+        eprintln!("7z not installed; skipping");
+        return;
+    };
+    let work = std::env::temp_dir().join(format!("playarr-nest-{}", uuid::Uuid::new_v4()));
+    for outer in ["Show.zip", "Show.7z"] {
+        std::fs::create_dir_all(work.join("out")).unwrap();
+        std::fs::write(work.join("Show.mkv"), vec![3; 400]).unwrap();
+        for (archive, file) in [("Show.7z", "Show.mkv"), (&*format!("out/{outer}"), "Show.7z")] {
+            let ok = std::process::Command::new(&sz)
+                .args(["a", archive, file])
+                .current_dir(&work)
+                .stdout(std::process::Stdio::null())
+                .status()
+                .unwrap()
+                .success();
+            assert!(ok);
+        }
+        let data = std::fs::read(work.join("out").join(outer)).unwrap();
+        for direct in [true, false] {
+            let files = [(outer, data.clone())];
+            let (_h, done) = run_job("Show", &files, |c| c.post.direct_unpack = direct).await;
+            assert_eq!(done.status, JobStatus::Completed, "{:?}", done.post_log);
+            let left = super::unpack::list_files(&PathBuf::from(done.storage.unwrap()));
+            assert_eq!(left, ["Show.mkv"], "{outer} {direct}");
+        }
+        std::fs::remove_dir_all(&work).unwrap();
+    }
+}

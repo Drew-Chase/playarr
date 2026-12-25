@@ -70,9 +70,17 @@ impl Usenet {
             return Err(Error::BadRequest("NZB is too large".into()));
         }
         let cfg = self.usenet_config();
+        let (new, nzb) = tokio::task::spawn_blocking(move || {
+            let nzb = super::nzb::parse(&new.data);
+            (new, nzb)
+        })
+        .await
+        .map_err(|e| color_eyre::eyre::eyre!("Reading the NZB failed: {e}"))?;
+        let nzb = nzb.map_err(|e| Error::BadRequest(e.to_string()))?;
+        let _one_at_a_time = self.add_lock.lock().await;
         let job = {
             let mut q = self.lock_queue()?;
-            q.create(&cfg, new).map_err(|e| match e {
+            q.create_parsed(&cfg, new, nzb).map_err(|e| match e {
                 AddError::Nzb(e) => Error::BadRequest(e.to_string()),
                 AddError::Duplicate(name) => {
                     Error::BadRequest(format!("Already downloaded or queued: {name}"))
@@ -204,6 +212,7 @@ impl Usenet {
     /// Pause or resume the whole queue. Force-priority jobs ignore it.
     pub fn set_paused(&self, paused: bool) -> Result<()> {
         self.lock_queue()?.paused = paused;
+        self.persist_soon();
         self.wake();
         Ok(())
     }
@@ -308,6 +317,9 @@ impl Usenet {
                     .map(|_| ())
             })
             .await?;
+        // The writer may still have its files open, and would go on writing to
+        // the deleted ones when the same NZB is added again
+        self.flush_writer().await;
         if delete_files {
             remove_dir(&job.work_dir).await;
         }
@@ -415,6 +427,7 @@ impl Usenet {
         };
         job.fail_message = None;
         job.log("retry", "Going on with the files that are there", true);
+        let _one_at_a_time = self.add_lock.lock().await;
         {
             let mut q = self.lock_queue()?;
             if let Some(dup) = q.duplicate_of(&job.nzb_hash, &job.name) {
@@ -451,23 +464,27 @@ impl Usenet {
                 "No failed job with that id can be retried".into(),
             ));
         };
-        let job_id = id.to_string();
-        self.db
-            .write(move |c| {
-                c.execute("DELETE FROM usenet_jobs WHERE id = ?1", [job_id])
-                    .map(|_| ())
+        let new_id = self
+            .add_job(NewJob {
+                data: nzb,
+                name: Some(name),
+                category: Some(category),
+                priority: Some(queue::parse_priority(&priority)),
+                password,
+                source: "retry".into(),
+                ..Default::default()
             })
             .await?;
-        self.add_job(NewJob {
-            data: nzb,
-            name: Some(name),
-            category: Some(category),
-            priority: Some(queue::parse_priority(&priority)),
-            password,
-            source: "retry".into(),
-            ..Default::default()
-        })
-        .await
+        // Only now: when it can't be queued, the failed job is still there
+        let job_id = id.to_string();
+        let removed = self
+            .db
+            .write(move |c| c.execute("DELETE FROM usenet_jobs WHERE id = ?1", [job_id]))
+            .await;
+        if let Err(e) = removed {
+            warn!("Removing a retried job from the history failed: {e}");
+        }
+        Ok(new_id)
     }
 }
 
@@ -522,6 +539,12 @@ pub async fn fetch_nzb(http: &reqwest::Client, url: &str) -> Result<(Vec<u8>, Op
             "Fetching the NZB failed: {e}"
         )))
     })?;
+    if matches!(resp.status().as_u16(), 404 | 410) {
+        return Err(Error::NotFound(format!(
+            "that NZB is gone (HTTP {})",
+            resp.status()
+        )));
+    }
     if !resp.status().is_success() {
         return Err(Error::UpstreamError(format!(
             "Fetching the NZB failed: HTTP {}",

@@ -15,6 +15,9 @@ use crate::config::models::UsenetPriority;
 use crate::http_error::{Error, Result};
 use crate::users::{self, Permission};
 
+/// Most read of an upload whose sender hasn't shown a key yet.
+const MAX_UNTRUSTED: usize = 16 * 1024 * 1024;
+
 /// An uploaded file and the plain form fields of a multipart body.
 pub struct Upload {
     pub files: Vec<(Option<String>, Vec<u8>)>,
@@ -23,8 +26,13 @@ pub struct Upload {
 
 /// Read a multipart form: fields with a file name are files, the rest are
 /// text fields. `file_fields` names fields that hold an NZB even without a
-/// file name (SABnzbd's `name` and `nzbfile`).
-pub async fn read_multipart(mut payload: Multipart, file_fields: &[&str]) -> Result<Upload> {
+/// file name (SABnzbd's `name` and `nzbfile`). Until `trusted` says so of the
+/// text fields read so far, no more than `MAX_UNTRUSTED` is read.
+pub async fn read_multipart(
+    mut payload: Multipart,
+    file_fields: &[&str],
+    trusted: impl Fn(&HashMap<String, String>) -> bool,
+) -> Result<Upload> {
     let mut files = Vec::new();
     let mut fields = HashMap::new();
     let mut total = 0usize;
@@ -35,11 +43,16 @@ pub async fn read_multipart(mut payload: Multipart, file_fields: &[&str]) -> Res
             .content_disposition()
             .and_then(|cd| cd.get_filename())
             .map(str::to_string);
+        let limit = if trusted(&fields) {
+            MAX_NZB_BYTES * 4
+        } else {
+            MAX_UNTRUSTED
+        };
         let mut data = Vec::new();
         while let Some(chunk) = field.next().await {
             let chunk = chunk.map_err(|e| Error::BadRequest(format!("Invalid upload: {e}")))?;
             total += chunk.len();
-            if total > MAX_NZB_BYTES * 4 {
+            if total > limit {
                 return Err(Error::BadRequest("Upload is too large".into()));
             }
             data.extend_from_slice(&chunk);
@@ -119,7 +132,7 @@ async fn upload_jobs(
     payload: Multipart,
 ) -> Result<impl Responder> {
     users::require(&req, Permission::DownloadsManage).await?;
-    let upload = read_multipart(payload, &["file"]).await?;
+    let upload = read_multipart(payload, &["file"], |_| true).await?;
     if upload.files.is_empty() {
         return Err(Error::BadRequest("Choose an NZB file to upload".into()));
     }

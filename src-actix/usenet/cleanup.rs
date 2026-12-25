@@ -43,7 +43,7 @@ pub fn is_unwanted(name: &str, unwanted: &[String]) -> bool {
 }
 
 /// Whether the extension says nothing about the file.
-fn no_real_extension(name: &str) -> bool {
+pub(super) fn no_real_extension(name: &str) -> bool {
     let ext = extension(name);
     ext.is_empty() || ext.len() > 4 || !ext.chars().all(|c| c.is_ascii_alphanumeric())
 }

@@ -216,6 +216,21 @@ impl Usenet {
         }
     }
 
+    /// Whether the schedule paused or resumed the queue after `at` (Unix time).
+    pub(crate) fn pause_scheduled_since(&self, at: i64) -> bool {
+        let now = Local::now().naive_local();
+        let Some(from) = chrono::DateTime::from_timestamp(at, 0) else {
+            return false;
+        };
+        due(
+            &self.usenet_config().schedule,
+            from.with_timezone(&Local).naive_local(),
+            now,
+        )
+        .iter()
+        .any(|e| matches!(e.action, ScheduleAction::Pause | ScheduleAction::Resume))
+    }
+
     /// Do what the schedule asks since the last look; called once a second.
     pub(crate) fn follow_schedule(&self, cfg: &UsenetConfig) {
         let now = Local::now().naive_local();

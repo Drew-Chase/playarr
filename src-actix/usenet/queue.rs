@@ -187,6 +187,8 @@ pub struct Retry {
     pub segment: usize,
     /// Bit per server index (position in the priority-sorted server list).
     pub tried: u64,
+    /// Failures of the server that is asked now.
+    pub attempts: u8,
 }
 
 #[derive(Debug, Clone)]
@@ -299,7 +301,8 @@ pub struct Job {
     pub fail_message: Option<String>,
     /// Bytes each server sent, by server id.
     pub servers: BTreeMap<String, u64>,
-    /// Archive sets already extracted while downloading (direct unpack).
+    /// First volumes of the archive sets already extracted while downloading
+    /// (direct unpack).
     pub unpacked_sets: HashSet<String>,
     /// Archive sets a direct unpack was started for (not stored).
     pub direct_tried: HashSet<String>,
@@ -456,6 +459,8 @@ pub fn category_priority(cfg: &UsenetConfig, category: &str) -> UsenetPriority {
 pub struct Queue {
     pub jobs: Vec<Job>,
     pub paused: bool,
+    /// `paused` as it is in the database.
+    pub(super) saved_pause: bool,
     next_position: i64,
 }
 
@@ -530,8 +535,20 @@ impl Queue {
 
     /// Build a job from an NZB, checking for duplicates against the queue.
     /// History duplicates are checked by the caller (they need the database).
+    #[cfg(test)]
     pub fn create(&mut self, cfg: &UsenetConfig, new: NewJob) -> Result<Job, AddError> {
         let nzb = nzb::parse(&new.data)?;
+        self.create_parsed(cfg, new, nzb)
+    }
+
+    /// `create` with the NZB in `new` already parsed, which takes a while for
+    /// a big one.
+    pub fn create_parsed(
+        &mut self,
+        cfg: &UsenetConfig,
+        new: NewJob,
+        nzb: Nzb,
+    ) -> Result<Job, AddError> {
         let (name, password) = job_name(&new, &nzb);
         let hash = nzb.hash();
         if let Some(dup) = self.duplicate_of(&hash, &name) {
@@ -1034,6 +1051,45 @@ pub fn load_history(
         .query_map(params![category, search, failed_only, limit, start], history_item)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok((items, total))
+}
+
+/// Whether the queue was paused, and since when, as last saved.
+pub fn load_pause(c: &rusqlite::Connection) -> rusqlite::Result<Option<(bool, i64)>> {
+    let value: Option<String> = c
+        .query_row(
+            "SELECT value FROM settings WHERE key = 'usenet_paused'",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(value.and_then(|v| serde_json::from_str(&v).ok()))
+}
+
+pub fn save_pause(c: &rusqlite::Connection, paused: bool, at: i64) -> rusqlite::Result<()> {
+    c.execute(
+        "INSERT INTO settings (key, value) VALUES ('usenet_paused', ?1)
+         ON CONFLICT (key) DO UPDATE SET value = ?1",
+        [serde_json::json!([paused, at]).to_string()],
+    )
+    .map(|_| ())
+}
+
+/// Where a job's finished folder was put before its script ran, to go on from
+/// there after a restart.
+pub fn save_storage(c: &rusqlite::Connection, id: &str, storage: &str) -> rusqlite::Result<()> {
+    c.execute(
+        "UPDATE usenet_jobs SET storage = ?2 WHERE id = ?1",
+        [id, storage],
+    )
+    .map(|_| ())
+}
+
+pub fn load_storage(c: &rusqlite::Connection, id: &str) -> rusqlite::Result<Option<String>> {
+    c.query_row("SELECT storage FROM usenet_jobs WHERE id = ?1", [id], |r| {
+        r.get(0)
+    })
+    .optional()
+    .map(Option::flatten)
 }
 
 /// A completed job with this hash or name, for duplicate checks.

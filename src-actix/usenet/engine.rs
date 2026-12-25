@@ -20,10 +20,14 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
 
 use super::Usenet;
 use super::failure::human;
+use super::nntp::NntpError;
 use super::pool::ServerPool;
 use super::queue::{Job, JobStatus, Retry};
 use super::yenc;
 use crate::config::models::{UnwantedAction, UsenetPriority};
+
+/// Times a server may fail over one article before the next one is asked.
+const MAX_ATTEMPTS: u8 = 3;
 
 /// One article to fetch.
 #[derive(Debug, Clone)]
@@ -34,6 +38,8 @@ pub struct Work {
     pub message_id: String,
     /// Servers that already said they don't have it.
     pub tried: u64,
+    /// Failures of the server it is asked from now.
+    pub attempts: u8,
     pub bytes: u64,
 }
 
@@ -259,7 +265,7 @@ impl Usenet {
                 {
                     let names: Vec<String> = job.files.iter().map(|f| f.name.clone()).collect();
                     for set in super::unpack::archive_sets(&names) {
-                        if job.unpacked_sets.contains(&set.key)
+                        if job.unpacked_sets.contains(&set.first)
                             || job.direct_tried.contains(&set.key)
                         {
                             continue;
@@ -292,7 +298,9 @@ impl Usenet {
                         job.dirty = true;
                         ready.push(job.id.clone());
                     }
-                    JobStatus::Downloading => {
+                    JobStatus::Downloading
+                        if !paused || job.priority == UsenetPriority::Force =>
+                    {
                         job.download_secs += 1;
                     }
                     s if s.is_post_processing() => ready.push(job.id.clone()),
@@ -398,23 +406,46 @@ impl Usenet {
                 }
             };
             let ids: Vec<&str> = batch.iter().map(|w| w.message_id.as_str()).collect();
-            match conn.get().bodies(&ids).await {
-                Ok(bodies) => {
-                    drop(conn);
-                    for (work, body) in batch.into_iter().zip(bodies) {
-                        match body {
-                            Some(raw) => self.received(&pool, work, raw).await,
-                            None => self.article_missing(&servers, &pool, work, index),
+            let (bodies, error) = conn.get().bodies(&ids).await;
+            let mut batch = batch.into_iter();
+            let mut answered: Vec<_> = Vec::with_capacity(bodies.len());
+            answered.extend(batch.by_ref().take(bodies.len()).zip(bodies));
+            match error {
+                None => drop(conn),
+                Some(e) => {
+                    debug!("{}: {e}", pool.config.name);
+                    // An idle connection the server had closed says nothing
+                    // about the server or the article
+                    let stale = !conn.fresh && matches!(e, NntpError::Io(_));
+                    conn.discard();
+                    if stale {
+                        pool.counters.errors.fetch_add(1, Ordering::Relaxed);
+                    } else {
+                        pool.failed(&e);
+                    }
+                    if let Some(mut work) = batch.next() {
+                        if !stale && !matches!(e, NntpError::Refused(_)) {
+                            work.attempts += 1;
+                        }
+                        if work.attempts >= MAX_ATTEMPTS {
+                            warn!(
+                                "{} keeps failing on article {} ({e}); going on without it",
+                                pool.config.name, work.message_id
+                            );
+                            self.article_missing(&servers, &pool, work, index);
+                        } else {
+                            self.release(work, None);
                         }
                     }
-                }
-                Err(e) => {
-                    debug!("{}: {e}", pool.config.name);
-                    conn.discard();
-                    pool.counters.errors.fetch_add(1, Ordering::Relaxed);
                     for w in batch {
                         self.release(w, None);
                     }
+                }
+            }
+            for (work, body) in answered {
+                match body {
+                    Some(raw) => self.received(&pool, work, raw).await,
+                    None => self.article_missing(&servers, &pool, work, index),
                 }
             }
         }
@@ -499,6 +530,7 @@ impl Usenet {
                         segment: r.segment,
                         message_id: f.nzb.segments[r.segment].message_id.clone(),
                         tried: r.tried,
+                        attempts: r.attempts,
                         bytes: f.nzb.segments[r.segment].bytes,
                     });
                 } else {
@@ -524,6 +556,7 @@ impl Usenet {
                                 file: fi,
                                 segment: si,
                                 tried: bit,
+                                attempts: 0,
                             });
                             continue;
                         }
@@ -534,6 +567,7 @@ impl Usenet {
                             segment: si,
                             message_id: f.nzb.segments[si].message_id.clone(),
                             tried: 0,
+                            attempts: 0,
                             bytes: f.nzb.segments[si].bytes,
                         });
                     }
@@ -567,6 +601,7 @@ impl Usenet {
                 file: work.file,
                 segment: work.segment,
                 tried,
+                attempts: work.attempts,
             });
         }
         self.wake();
@@ -598,6 +633,7 @@ impl Usenet {
                     file: work.file,
                     segment: work.segment,
                     tried,
+                    attempts: 0,
                 });
             }
         }
@@ -644,6 +680,15 @@ impl Usenet {
             let Some(f) = job.files.get(work.file) else {
                 return;
             };
+            // The NZB's sizes are of the encoded articles, so a real offset is
+            // below their sum; a made up one could fill the disk
+            let size = f.bytes();
+            if size > 0 && decoded.offset > size.saturating_mul(4) {
+                drop(q);
+                warn!("Article {} is not part of its file", work.message_id);
+                self.article_failed(work);
+                return;
+            }
             job.work_dir.join(&f.name)
         };
         let sent = self.engine.writer.lock().ok().and_then(|w| {
@@ -762,6 +807,7 @@ impl Usenet {
                 file: work.file,
                 segment: work.segment,
                 tried: work.tried,
+                attempts: work.attempts,
             });
             job.status = JobStatus::Paused;
             job.log(

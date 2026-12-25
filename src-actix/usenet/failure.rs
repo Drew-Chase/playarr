@@ -25,20 +25,33 @@ fn sample_size(total: usize) -> usize {
 
 /// Data bytes known missing, and bytes of par2 recovery data (fetched or
 /// not) that could replace them: each volume's blocks times the block size
-/// once the par2 index has been read, else the volume's size.
+/// once the par2 index has been read, else the volume's size. When no file is
+/// called par2, some without an extension may still be: all but the largest
+/// of those count.
 pub fn health(job: &Job) -> (u64, u64) {
     let mut missing = 0;
-    let mut recovery = 0;
+    let mut recovery = 0u64;
+    if !job.files.iter().any(|f| f.kind != FileKind::Data) {
+        let unnamed = || {
+            job.files
+                .iter()
+                .filter(|f| super::cleanup::no_real_extension(&f.name))
+                .map(|f| f.bytes())
+        };
+        recovery = unnamed()
+            .fold(0, u64::saturating_add)
+            .saturating_sub(unnamed().max().unwrap_or(0));
+    }
     for f in &job.files {
         match f.kind {
             FileKind::Par2Volume { blocks } => {
                 if f.missing.count() > 0 {
                     continue;
                 }
-                recovery += match job.par2_slice {
-                    Some(slice) => blocks as u64 * slice,
+                recovery = recovery.saturating_add(match job.par2_slice {
+                    Some(slice) => (blocks as u64).saturating_mul(slice),
                     None => f.bytes(),
-                };
+                });
             }
             FileKind::Par2Index => {}
             FileKind::Data => {
@@ -139,7 +152,7 @@ impl Usenet {
         }
 
         let verdict = if unreachable || checked == 0 {
-            // No server answered: don't fail the job for that; just download.
+            // Not every server answered: don't fail the job for that; just download.
             None
         } else {
             let share = missing as f64 / checked as f64;
@@ -185,20 +198,26 @@ impl Usenet {
     }
 }
 
-/// Whether any server has the article; `None` when none could be asked.
+/// Whether any server has the article; `None` when none of those that
+/// answered has it, but one couldn't be asked.
 async fn stat_anywhere(servers: &[Arc<ServerPool>], message_id: &str) -> Option<bool> {
-    let mut asked = false;
+    let mut asked = !servers.is_empty();
     for pool in servers {
         if pool.backing_off() {
+            asked = false;
             continue;
         }
         let Ok(mut conn) = pool.get().await else {
+            asked = false;
             continue;
         };
         match conn.get().stat(message_id).await {
             Ok(true) => return Some(true),
-            Ok(false) => asked = true,
-            Err(_) => conn.discard(),
+            Ok(false) => {}
+            Err(_) => {
+                asked = false;
+                conn.discard()
+            }
         }
     }
     asked.then_some(false)

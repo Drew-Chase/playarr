@@ -46,6 +46,22 @@ pub(crate) fn same_key(a: &str, b: &str) -> bool {
             == 0
 }
 
+/// Check the API key among the parameters against the downloader's.
+fn check_key(p: &HashMap<String, String>, expected: &str) -> Result<(), &'static str> {
+    let key = p
+        .get("apikey")
+        .or_else(|| p.get("nzbkey"))
+        .map(String::as_str)
+        .unwrap_or("");
+    if key.is_empty() {
+        return Err("API Key Required");
+    }
+    if expected.is_empty() || !same_key(key, expected) {
+        return Err("API Key Incorrect");
+    }
+    Ok(())
+}
+
 fn size_text(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     let mut v = bytes as f64;
@@ -424,16 +440,8 @@ impl Usenet {
         if !cfg.enabled {
             return error("Playarr's downloader is turned off");
         }
-        let key = p
-            .get("apikey")
-            .or_else(|| p.get("nzbkey"))
-            .map(String::as_str)
-            .unwrap_or("");
-        if key.is_empty() {
-            return error("API Key Required");
-        }
-        if cfg.api_key.is_empty() || !same_key(key, &cfg.api_key) {
-            return error("API Key Incorrect");
+        if let Err(e) = check_key(&p, &cfg.api_key) {
+            return error(e);
         }
         let name = p.get("name").map(String::as_str).unwrap_or("");
         let value = p.get("value").cloned().unwrap_or_default();
@@ -654,11 +662,23 @@ async fn sab_api(
     if req.method() == actix_web::http::Method::POST {
         let mut payload = payload.into_inner();
         if content_type.starts_with("multipart/form-data") {
+            // Before reading the upload; a key among its fields is checked as
+            // soon as it is read
+            let cfg = usenet.usenet_config();
+            let known = check_key(&params, &cfg.api_key);
+            if let Err(e) = known
+                && (params.contains_key("apikey") || params.contains_key("nzbkey"))
+            {
+                return error(e);
+            }
+            let trusted = |fields: &HashMap<String, String>| {
+                known.is_ok() || check_key(fields, &cfg.api_key).is_ok()
+            };
             let multipart = match Multipart::from_request(&req, &mut payload).await {
                 Ok(m) => m,
                 Err(e) => return error(&format!("Invalid upload: {e}")),
             };
-            match read_multipart(multipart, &["name", "nzbfile"]).await {
+            match read_multipart(multipart, &["name", "nzbfile"], trusted).await {
                 Ok(upload) => {
                     files = upload.files;
                     for (k, v) in upload.fields {
@@ -686,7 +706,8 @@ async fn sab_api(
 pub fn configure(cfg: &mut web::ServiceConfig) {
     cfg.service(
         web::resource(["/sabnzbd/api", "/sabnzbd/api/"])
-            .app_data(web::PayloadConfig::new(super::jobs::MAX_NZB_BYTES * 2))
+            // Of urlencoded bodies, which carry no files
+            .app_data(web::PayloadConfig::new(1024 * 1024))
             .route(web::get().to(sab_api))
             .route(web::post().to(sab_api)),
     );
@@ -724,6 +745,46 @@ mod tests {
             parse_priority(Some(&"1".to_string())),
             (Some(UsenetPriority::High), false)
         );
+    }
+
+    #[actix_web::test]
+    async fn uploads_need_the_key_before_they_are_read() {
+        let h = crate::usenet::tests::harness(vec![], |c| c.api_key = "k3y".into()).await;
+        let app = http::init_service(
+            App::new()
+                .app_data(web::Data::new(h.usenet.clone()))
+                .configure(configure),
+        )
+        .await;
+        let nzb = String::from_utf8(crate::usenet::nzb::build(
+            &[("ep.mkv", vec![("e1@x", 100)])],
+            None,
+        ))
+        .unwrap();
+        let part = |disposition: &str, body: &str| {
+            format!("--XyZ\r\nContent-Disposition: form-data; {disposition}\r\n\r\n{body}\r\n")
+        };
+        let file = |body: &str| part("name=\"name\"; filename=\"a.nzb\"", body);
+        let post = |query: &str, body: String| {
+            http::TestRequest::post()
+                .uri(&format!("/sabnzbd/api?mode=addfile&output=json{query}"))
+                .insert_header((CONTENT_TYPE, "multipart/form-data; boundary=XyZ"))
+                .set_payload(body + "--XyZ--\r\n")
+                .to_request()
+        };
+        // Not even looked at with a wrong key
+        let v: Value =
+            http::call_and_read_body_json(&app, post("&apikey=bad", "garbage".into())).await;
+        assert_eq!(v["error"], "API Key Incorrect");
+        let huge = " ".repeat(17 * 1024 * 1024);
+        let v: Value = http::call_and_read_body_json(&app, post("", file(&huge))).await;
+        assert!(v["error"].as_str().unwrap().contains("too large"), "{v}");
+        let v: Value = http::call_and_read_body_json(&app, post("", file(&nzb))).await;
+        assert_eq!(v["error"], "API Key Required");
+        // The key may be a field of the form
+        let body = part("name=\"apikey\"", "k3y") + &file(&(nzb + &huge));
+        let v: Value = http::call_and_read_body_json(&app, post("", body)).await;
+        assert_eq!(v["status"], true, "{v}");
     }
 
     /// Talks to the API the way Sonarr's SABnzbd client does.

@@ -1,4 +1,4 @@
-import {api, apiFetch, ApiError} from "./api.ts";
+import {api, apiFetch, ApiError, errorText} from "./api.ts";
 
 /* Playarr's own Usenet downloader (`/api/usenet`) and indexers
    (`/api/indexers`). Mirrors src-actix/usenet and src-actix/indexers. */
@@ -439,12 +439,15 @@ export function categoryLabel(id: number): string {
     return NEWZNAB_CATEGORIES[Math.floor(id / 1000) * 1000] ?? String(id);
 }
 
+/** An error from a response that didn't go through `api`. */
+async function failure(response: Response): Promise<ApiError> {
+    const error = await response.json().catch(() => ({error: `HTTP ${response.status}`}));
+    return new ApiError(errorText(error.error || `Request failed: ${response.status}`), response.status);
+}
+
 async function upload<T>(path: string, form: FormData): Promise<T> {
     const response = await apiFetch(path, {method: "POST", body: form});
-    if (!response.ok) {
-        const error = await response.json().catch(() => ({error: `HTTP ${response.status}`}));
-        throw new ApiError(error.error || `Request failed: ${response.status}`, response.status);
-    }
+    if (!response.ok) throw await failure(response);
     return response.json();
 }
 
@@ -563,7 +566,11 @@ export const indexerApi = {
     save: (all: Indexer[]) => api.put<Indexer[]>("/indexers", all),
     test: (ix: Indexer) => api.post<{ caps: IndexerCaps }>("/indexers/test", ix),
     refreshCaps: (id: string) => api.post<IndexerCaps>(`/indexers/${encodeURIComponent(id)}/caps`),
-    resetFailures: (id: string) => apiFetch(`/indexers/${encodeURIComponent(id)}/failures`, {method: "DELETE"}),
+    resetFailures: async (id: string) => {
+        const response = await apiFetch(`/indexers/${encodeURIComponent(id)}/failures`, {method: "DELETE"});
+        if (!response.ok) throw await failure(response);
+        return response;
+    },
     status: () => api.get<IndexerSummary[]>("/indexers/status"),
     stats: (days: number) => api.get<IndexerStatsResponse>("/indexers/stats", {days: String(days)}),
     searches: (page: number, pageSize: number, purpose?: SearchPurpose) =>

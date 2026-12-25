@@ -132,6 +132,8 @@ pub struct Usenet {
     pub(crate) limits: Arc<limits::Limits>,
     /// One save of the server statistics at a time.
     pub(crate) stats_lock: Arc<tokio::sync::Mutex<()>>,
+    /// Jobs are added one at a time, so a duplicate sees the first one.
+    pub(crate) add_lock: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Usenet {
@@ -145,6 +147,7 @@ impl Usenet {
             disk: Arc::default(),
             limits: Arc::default(),
             stats_lock: Arc::default(),
+            add_lock: Arc::default(),
             par2: Arc::new(Mutex::new(std::collections::HashMap::new())),
             config,
             db,
@@ -170,12 +173,21 @@ impl Usenet {
             .read(queue::load_active)
             .await
             .map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+        let pause = self
+            .db
+            .read(queue::load_pause)
+            .await
+            .map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
         if !jobs.is_empty() {
             info!("Restored {} Usenet job(s) from the database", jobs.len());
         }
-        self.lock_queue()
-            .map_err(|e| color_eyre::eyre::eyre!("{e}"))?
-            .restore(jobs);
+        {
+            let mut q = self
+                .lock_queue()
+                .map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+            q.restore(jobs);
+            q.saved_pause = pause.is_some_and(|(paused, _)| paused);
+        }
         let this = self.clone();
         actix_web::rt::spawn(async move { this.persist_loop().await });
         let this = self.clone();
@@ -189,6 +201,12 @@ impl Usenet {
         let this = self.clone();
         actix_web::rt::spawn(jobs::watch_folder(this));
         self.reset_limits();
+        // Paused or resumed after the schedule last did either
+        if let Some((paused, at)) = pause
+            && !self.pause_scheduled_since(at)
+        {
+            let _ = self.set_paused(paused);
+        }
         self.load_quotas().await;
         self.start_engine();
         Ok(())
@@ -236,23 +254,33 @@ impl Usenet {
     }
 
     pub(crate) async fn persist_now(&self) -> Result<()> {
-        let snaps: Vec<_> = {
+        let (snaps, pause): (Vec<_>, _) = {
             let mut q = self.lock_queue()?;
-            q.jobs
+            let pause = (q.paused != q.saved_pause).then_some(q.paused);
+            let snaps = q
+                .jobs
                 .iter_mut()
                 .filter(|j| j.dirty)
                 .map(|j| {
                     j.dirty = false;
                     j.snapshot(true)
                 })
-                .collect()
+                .collect();
+            (snaps, pause)
         };
-        if snaps.is_empty() {
-            return Ok(());
+        if !snaps.is_empty() {
+            self.db
+                .write(move |c| queue::save_snapshots(c, &snaps))
+                .await?;
         }
-        self.db
-            .write(move |c| queue::save_snapshots(c, &snaps))
-            .await
+        if let Some(paused) = pause {
+            let now = chrono::Utc::now().timestamp();
+            self.db
+                .write(move |c| queue::save_pause(c, paused, now))
+                .await?;
+            self.lock_queue()?.saved_pause = paused;
+        }
+        Ok(())
     }
 
     /// Enabled servers, primary first.
@@ -296,7 +324,10 @@ impl Usenet {
         // Retry lists record servers by position, which may have changed.
         if let Ok(mut q) = self.queue.lock() {
             for job in q.jobs.iter_mut() {
-                job.retry.iter_mut().for_each(|r| r.tried = 0);
+                job.retry.iter_mut().for_each(|r| {
+                    r.tried = 0;
+                    r.attempts = 0;
+                });
             }
         }
         self.wake();

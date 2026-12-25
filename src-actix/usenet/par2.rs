@@ -24,6 +24,10 @@ const TYPE_IFSC: &[u8; 16] = b"PAR 2.0\0IFSC\0\0\0\0";
 
 type Id = [u8; 16];
 
+/// Blocks larger than this aren't checked one by one: no real set has them,
+/// and the size comes from the download.
+const MAX_SLICE: u64 = 1 << 30;
+
 #[derive(Debug, Clone)]
 pub struct FileDesc {
     pub id: Id,
@@ -82,7 +86,7 @@ pub fn parse_bytes(data: &[u8]) -> Par2Set {
         }
         let len =
             u64::from_le_bytes(data[pos + 8..pos + 16].try_into().unwrap_or_default()) as usize;
-        if len < 64 || !len.is_multiple_of(4) || pos + len > data.len() {
+        if len < 64 || !len.is_multiple_of(4) || len > data.len() - pos {
             pos += 8;
             continue;
         }
@@ -184,23 +188,37 @@ fn damaged_blocks(path: &Path, desc: &FileDesc, set: &Par2Set) -> u64 {
     let Some(sums) = set.checksums.get(&desc.id) else {
         return blocks;
     };
+    if set.slice_size > MAX_SLICE {
+        return blocks;
+    }
     let Ok(mut f) = File::open(path) else {
         return blocks;
     };
-    let mut buf = vec![0u8; set.slice_size as usize];
+    let mut buf = vec![0u8; set.slice_size.min(1 << 20) as usize];
     let mut damaged = 0;
     for (md5, _) in sums.iter().take(blocks as usize) {
-        buf.iter_mut().for_each(|b| *b = 0);
-        let mut n = 0;
-        while n < buf.len() {
-            match f.read(&mut buf[n..]) {
-                Ok(0) => break,
-                Ok(k) => n += k,
-                Err(_) => break,
+        let mut hash = Md5::new();
+        let mut left = set.slice_size as usize;
+        while left > 0 {
+            let want = left.min(buf.len());
+            match f.read(&mut buf[..want]) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    hash.update(&buf[..n]);
+                    left -= n;
+                }
             }
         }
         // The last block is checked padded with zeros.
-        if Md5::digest(&buf).as_slice() != md5 {
+        if left > 0 {
+            buf.fill(0);
+            while left > 0 {
+                let n = left.min(buf.len());
+                hash.update(&buf[..n]);
+                left -= n;
+            }
+        }
+        if hash.finalize().as_slice() != md5 {
             damaged += 1;
         }
     }
@@ -273,13 +291,17 @@ pub fn verify(set: &Par2Set, dir: &Path) -> Verification {
             Some(_) => {
                 v.damaged_files.push(desc.name.clone());
                 if set.recovery_ids.contains(&desc.id) {
-                    v.damaged_blocks += damaged_blocks(&target, desc, set);
+                    v.damaged_blocks = v
+                        .damaged_blocks
+                        .saturating_add(damaged_blocks(&target, desc, set));
                 }
             }
             None => {
                 v.missing_files.push(desc.name.clone());
                 if set.recovery_ids.contains(&desc.id) {
-                    v.damaged_blocks += desc.length.div_ceil(set.slice_size.max(1));
+                    v.damaged_blocks = v
+                        .damaged_blocks
+                        .saturating_add(desc.length.div_ceil(set.slice_size.max(1)));
                 }
             }
         }
@@ -532,6 +554,21 @@ mod tests {
         assert_eq!(v.damaged_files, vec!["a.bin".to_string()]);
         assert_eq!(v.missing_files, vec!["b.bin".to_string()]);
         assert_eq!(v.damaged_blocks, 2 + 2);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_absurd_block_size_is_not_allocated() {
+        let dir = temp();
+        std::fs::write(dir.join("a.bin"), b"damaged").unwrap();
+        let mut set = parse_bytes(&build::index(&[("a.bin", b"original")], 4));
+        set.slice_size = u64::MAX - 3;
+        assert_eq!(verify(&set, &dir).damaged_blocks, 1);
+        // A packet claiming to be almost as long as the address space
+        let mut data = MAGIC.to_vec();
+        data.extend_from_slice(&(u64::MAX - 3).to_le_bytes());
+        data.resize(200, 0);
+        assert!(parse_bytes(&data).files.is_empty());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -74,6 +74,9 @@ pub struct ServerStatus {
 pub struct PooledConnection {
     conn: Option<NntpConnection>,
     pool: Arc<ServerPool>,
+    /// Opened for this use, so an error isn't an idle connection that the
+    /// server had closed.
+    pub fresh: bool,
     _permit: OwnedSemaphorePermit,
 }
 
@@ -90,10 +93,14 @@ impl PooledConnection {
 
 impl Drop for PooledConnection {
     fn drop(&mut self) {
-        if let Some(conn) = self.conn.take()
-            && let Ok(mut idle) = self.pool.idle.lock()
-        {
-            idle.push((conn, Instant::now()));
+        if let Some(conn) = self.conn.take() {
+            // It did its work, so the next failure is a new one
+            if let Ok(mut b) = self.pool.backoff.lock() {
+                b.failures = 0;
+            }
+            if let Ok(mut idle) = self.pool.idle.lock() {
+                idle.push((conn, Instant::now()));
+            }
         }
     }
 }
@@ -141,6 +148,7 @@ impl ServerPool {
             return Ok(PooledConnection {
                 conn: Some(conn),
                 pool: self.clone(),
+                fresh: false,
                 _permit: permit,
             });
         }
@@ -156,12 +164,15 @@ impl ServerPool {
         match NntpConnection::connect(&self.config).await {
             Ok(conn) => {
                 if let Ok(mut b) = self.backoff.lock() {
-                    *b = Backoff::default();
+                    // The failures count on until a command works too
+                    b.until = None;
+                    b.last_error = None;
                 }
                 debug!("Connected to news server {}", self.config.name);
                 Ok(PooledConnection {
                     conn: Some(conn),
                     pool: self.clone(),
+                    fresh: true,
                     _permit: permit,
                 })
             }
@@ -180,7 +191,10 @@ impl ServerPool {
         let Ok(mut b) = self.backoff.lock() else {
             return;
         };
-        b.failures = b.failures.saturating_add(1);
+        // Connections failing together are one failure
+        if b.failures == 0 || b.until.is_none_or(|until| Instant::now() >= until) {
+            b.failures = b.failures.saturating_add(1);
+        }
         let wait = match error {
             NntpError::Auth(_) => AUTH_BACKOFF,
             NntpError::TooManyConnections(_) => Duration::from_secs(5),
@@ -265,5 +279,28 @@ mod tests {
         assert!(dead.get().await.is_err());
         assert!(dead.backing_off());
         assert!(!dead.status().available);
+    }
+
+    #[tokio::test]
+    async fn a_server_that_connects_but_does_not_serve_backs_off_longer_each_time() {
+        let srv = test_server::start(HashMap::new(), None).await;
+        let pool = ServerPool::new(test_server::config(srv.port), Arc::default());
+        let failures = || pool.backoff.lock().unwrap().failures;
+        for n in 1..=3 {
+            let mut c = pool.get().await.unwrap();
+            assert!(c.fresh);
+            let (_, error) = c.get().bodies(&["code-480@x"]).await;
+            c.discard();
+            let error = error.unwrap();
+            pool.failed(&error);
+            pool.failed(&error);
+            assert_eq!(failures(), n, "two at once count as one");
+            assert!(pool.get().await.is_err(), "backing off");
+            pool.backoff.lock().unwrap().until = Some(Instant::now());
+        }
+        let mut c = pool.get().await.unwrap();
+        c.get().date().await.unwrap();
+        drop(c);
+        assert_eq!(failures(), 0);
     }
 }

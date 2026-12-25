@@ -163,6 +163,8 @@ fn criteria(rule: &RssRule) -> String {
 enum Outcome {
     Grabbed,
     Failed,
+    /// The indexer can't be asked now, which doesn't count as a try.
+    Waiting,
     Duplicate,
     /// It was in the feed before the rule was.
     Skipped,
@@ -172,7 +174,7 @@ impl Outcome {
     fn text(self) -> &'static str {
         match self {
             Self::Grabbed => "grabbed",
-            Self::Failed => "failed",
+            Self::Failed | Self::Waiting => "failed",
             Self::Duplicate => "duplicate",
             Self::Skipped => "skipped",
         }
@@ -435,6 +437,9 @@ impl Rss {
         r: &SearchResult,
         rule: &RssRule,
     ) -> (Outcome, Option<String>, Option<String>) {
+        if let Some(why) = self.indexers.grab_blocked(&r.indexer_id).await {
+            return (Outcome::Waiting, Some(why), None);
+        }
         let added = async {
             let data = self
                 .indexers
@@ -485,6 +490,7 @@ impl Rss {
         self.indexers.keep_releases(&mut [r.clone()]).await?;
         let (id, title, indexer) = (r.id.clone(), r.release.title.clone(), r.indexer.clone());
         let (size, published) = (r.release.size as i64, r.release.published);
+        let tries = i64::from(outcome != Outcome::Waiting);
         let (rule_id, rule_name, subject) =
             (rule.id.clone(), rule.name.clone(), subject.to_string());
         self.indexers
@@ -492,9 +498,9 @@ impl Rss {
             .write(move |c| {
                 c.execute(
                     "INSERT INTO rss_releases (id, rule_id, rule_name, title, subject, indexer, size, published, outcome, message, job_id, attempts, at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12)
-                     ON CONFLICT (id) DO UPDATE SET rule_id = ?2, rule_name = ?3, outcome = ?9, message = ?10, job_id = ?11, attempts = attempts + 1, at = ?12",
-                    params![id, rule_id, rule_name, title, subject, indexer, size, published, outcome.text(), message, job, now()],
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?13, ?12)
+                     ON CONFLICT (id) DO UPDATE SET rule_id = ?2, rule_name = ?3, outcome = ?9, message = ?10, job_id = ?11, attempts = attempts + ?13, at = ?12",
+                    params![id, rule_id, rule_name, title, subject, indexer, size, published, outcome.text(), message, job, now(), tries],
                 )
                 .map(|_| ())
             })
@@ -937,6 +943,15 @@ mod tests {
         assert_eq!(outcomes().await, expected(1));
         assert_eq!(rss.last().grabbed, 1);
         for _ in 0..4 {
+            rss.sync().await.unwrap();
+        }
+        assert_eq!(
+            outcomes().await,
+            expected(2),
+            "no tries while the indexer is paused"
+        );
+        for _ in 0..4 {
+            indexers.reset_health("a").await.unwrap();
             rss.sync().await.unwrap();
         }
         assert_eq!(
