@@ -1,4 +1,6 @@
 use actix_web::{get, post, web, HttpResponse, Responder};
+use reqwest::Method;
+use crate::arr::forward;
 use crate::http_error::Result;
 use crate::sonarr::client::SonarrClient;
 
@@ -30,19 +32,12 @@ async fn get_releases(
         params.push(("seasonNumber", num.to_string()));
     }
 
-    let resp = sonarr
-        .get("/release")
-        .query(&params)
-        .send()
-        .await
-        .map_err(|e| color_eyre::eyre::eyre!("Failed to fetch releases: {}", e))?;
-
-    let body: serde_json::Value = resp
-        .json()
-        .await
-        .map_err(|e| color_eyre::eyre::eyre!("Failed to parse releases: {}", e))?;
-
-    Ok(HttpResponse::Ok().json(body))
+    forward::<SonarrClient>(
+        sonarr
+            .request(Method::GET, "/release")
+            .query(&params),
+    )
+    .await
 }
 
 #[post("/release")]

@@ -1,5 +1,7 @@
 use actix_web::{get, put, web, HttpResponse, Responder};
 use serde::Deserialize;
+use reqwest::Method;
+use crate::arr::forward;
 use crate::http_error::Result;
 use crate::sonarr::client::SonarrClient;
 
@@ -14,19 +16,12 @@ async fn list_episodes(
     sonarr: web::Data<SonarrClient>,
     query: web::Query<EpisodesQuery>,
 ) -> Result<impl Responder> {
-    let resp = sonarr
-        .get("/episode")
-        .query(&[("seriesId", query.series_id.to_string())])
-        .send()
-        .await
-        .map_err(|e| color_eyre::eyre::eyre!("Failed to fetch episodes: {}", e))?;
-
-    let body: serde_json::Value = resp
-        .json()
-        .await
-        .map_err(|e| color_eyre::eyre::eyre!("Failed to parse episodes: {}", e))?;
-
-    Ok(HttpResponse::Ok().json(body))
+    forward::<SonarrClient>(
+        sonarr
+            .request(Method::GET, "/episode")
+            .query(&[("seriesId", query.series_id.to_string())]),
+    )
+    .await
 }
 
 #[put("/episode/monitor")]

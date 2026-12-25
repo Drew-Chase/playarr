@@ -1,5 +1,7 @@
-use actix_web::{get, web, HttpResponse, Responder};
+use actix_web::{get, web, Responder};
 use serde::Deserialize;
+use reqwest::Method;
+use crate::arr::forward;
 use crate::http_error::Result;
 use crate::radarr::client::RadarrClient;
 
@@ -20,19 +22,12 @@ async fn queue(
     crate::users::require(&req, crate::users::Permission::ActivityView).await?;
     let page = paging.page.unwrap_or(1).max(1).to_string();
     let page_size = paging.page_size.unwrap_or(50).clamp(1, 200).to_string();
-    let resp = radarr
-        .get("/queue")
-        .query(&[("page", page.as_str()), ("pageSize", page_size.as_str()), ("includeMovie", "true")])
-        .send()
-        .await
-        .map_err(|e| color_eyre::eyre::eyre!("Failed to fetch queue: {}", e))?;
-
-    let body: serde_json::Value = resp
-        .json()
-        .await
-        .map_err(|e| color_eyre::eyre::eyre!("Failed to parse queue: {}", e))?;
-
-    Ok(HttpResponse::Ok().json(body))
+    forward::<RadarrClient>(
+        radarr
+            .request(Method::GET, "/queue")
+            .query(&[("page", page.as_str()), ("pageSize", page_size.as_str()), ("includeMovie", "true")]),
+    )
+    .await
 }
 
 pub fn configure(cfg: &mut web::ServiceConfig) {

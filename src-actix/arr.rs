@@ -639,6 +639,52 @@ mod tests {
         assert_eq!(arr_message(&json!(null)), None);
     }
 
+    #[actix_rt::test]
+    async fn reads_pass_the_arrs_failures_on() {
+        use actix_web::{App, test};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(wiremock::matchers::any())
+            .respond_with(
+                ResponseTemplate::new(401).set_body_json(json!({"message": "Unauthorized"})),
+            )
+            .mount(&server)
+            .await;
+        let mut config = crate::config::models::AppConfig::default();
+        config.sonarr.url = server.uri();
+        config.radarr.url = server.uri();
+        let config = std::sync::Arc::new(std::sync::RwLock::new(config));
+        let app = test::init_service(
+            App::new()
+                .app_data(web::Data::new(SonarrClient::new(config.clone())))
+                .app_data(web::Data::new(RadarrClient::new(config)))
+                .service(
+                    web::scope("/sonarr")
+                        .configure(crate::sonarr::series::configure)
+                        .configure(crate::sonarr::profiles::configure)
+                        .configure(crate::sonarr::calendar::configure),
+                )
+                .service(
+                    web::scope("/radarr")
+                        .configure(crate::radarr::movies::configure)
+                        .configure(crate::radarr::calendar::configure),
+                ),
+        )
+        .await;
+        for uri in [
+            "/sonarr/series",
+            "/sonarr/lookup?term=a",
+            "/sonarr/qualityprofile",
+            "/sonarr/calendar",
+            "/radarr/movie/1",
+            "/radarr/calendar",
+        ] {
+            let resp = test::call_service(&app, test::TestRequest::get().uri(uri).to_request()).await;
+            assert_eq!(resp.status(), 503, "{uri}");
+        }
+    }
+
     #[test]
     fn tag_labels_are_normalized() {
         assert_eq!(tag_label(" 4K Remux ").unwrap(), "4k-remux");

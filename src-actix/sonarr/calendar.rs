@@ -1,5 +1,7 @@
-use actix_web::{get, web, HttpResponse, Responder};
+use actix_web::{get, web, Responder};
 use serde::Deserialize;
+use reqwest::Method;
+use crate::arr::forward;
 use crate::http_error::Result;
 use crate::sonarr::client::SonarrClient;
 
@@ -20,19 +22,12 @@ async fn calendar(
     let end = query.end.clone()
         .unwrap_or_else(|| (now + chrono::Duration::days(14)).format("%Y-%m-%d").to_string());
 
-    let resp = sonarr
-        .get("/calendar")
-        .query(&[("start", start.as_str()), ("end", end.as_str()), ("includeSeries", "true")])
-        .send()
-        .await
-        .map_err(|e| color_eyre::eyre::eyre!("Failed to fetch calendar: {}", e))?;
-
-    let body: serde_json::Value = resp
-        .json()
-        .await
-        .map_err(|e| color_eyre::eyre::eyre!("Failed to parse calendar: {}", e))?;
-
-    Ok(HttpResponse::Ok().json(body))
+    forward::<SonarrClient>(
+        sonarr
+            .request(Method::GET, "/calendar")
+            .query(&[("start", start.as_str()), ("end", end.as_str()), ("includeSeries", "true")]),
+    )
+    .await
 }
 
 pub fn configure(cfg: &mut web::ServiceConfig) {

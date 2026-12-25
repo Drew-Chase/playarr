@@ -1,5 +1,7 @@
 use actix_web::{get, post, put, web, HttpResponse, Responder};
 use serde::Deserialize;
+use reqwest::Method;
+use crate::arr::forward;
 use crate::http_error::Result;
 use crate::sonarr::client::SonarrClient;
 
@@ -13,37 +15,22 @@ async fn lookup(
     sonarr: web::Data<SonarrClient>,
     query: web::Query<LookupQuery>,
 ) -> Result<impl Responder> {
-    let resp = sonarr
-        .get("/series/lookup")
-        .query(&[("term", query.term.as_str())])
-        .send()
-        .await
-        .map_err(|e| color_eyre::eyre::eyre!("Failed to lookup series: {}", e))?;
-
-    let body: serde_json::Value = resp
-        .json()
-        .await
-        .map_err(|e| color_eyre::eyre::eyre!("Failed to parse lookup: {}", e))?;
-
-    Ok(HttpResponse::Ok().json(body))
+    forward::<SonarrClient>(
+        sonarr
+            .request(Method::GET, "/series/lookup")
+            .query(&[("term", query.term.as_str())]),
+    )
+    .await
 }
 
 #[get("/series")]
 async fn list_series(
     sonarr: web::Data<SonarrClient>,
 ) -> Result<impl Responder> {
-    let resp = sonarr
-        .get("/series")
-        .send()
-        .await
-        .map_err(|e| color_eyre::eyre::eyre!("Failed to fetch series: {}", e))?;
-
-    let body: serde_json::Value = resp
-        .json()
-        .await
-        .map_err(|e| color_eyre::eyre::eyre!("Failed to parse series: {}", e))?;
-
-    Ok(HttpResponse::Ok().json(body))
+    forward::<SonarrClient>(
+        sonarr.request(Method::GET, "/series"),
+    )
+    .await
 }
 
 #[get("/series/{id}")]
@@ -52,18 +39,10 @@ async fn get_series(
     path: web::Path<u64>,
 ) -> Result<impl Responder> {
     let id = path.into_inner();
-    let resp = sonarr
-        .get(&format!("/series/{}", id))
-        .send()
-        .await
-        .map_err(|e| color_eyre::eyre::eyre!("Failed to fetch series: {}", e))?;
-
-    let body: serde_json::Value = resp
-        .json()
-        .await
-        .map_err(|e| color_eyre::eyre::eyre!("Failed to parse series: {}", e))?;
-
-    Ok(HttpResponse::Ok().json(body))
+    forward::<SonarrClient>(
+        sonarr.request(Method::GET, &format!("/series/{}", id)),
+    )
+    .await
 }
 
 #[post("/series")]
@@ -72,8 +51,9 @@ async fn add_series(
     sonarr: web::Data<SonarrClient>,
     body: web::Json<serde_json::Value>,
 ) -> Result<impl Responder> {
-    // Others ask through `/requests`, where someone approves it
-    crate::users::require(&req, crate::users::Permission::RequestsAuto).await?;
+    // Adding here skips request limits and the request history; everyone else
+    // goes through `/requests`
+    crate::users::require(&req, crate::users::Permission::ArrManage).await?;
     let resp = sonarr
         .post("/series")
         .json(&body.into_inner())

@@ -1,5 +1,7 @@
 use actix_web::{get, post, put, web, HttpResponse, Responder};
 use serde::Deserialize;
+use reqwest::Method;
+use crate::arr::forward;
 use crate::http_error::Result;
 use crate::radarr::client::RadarrClient;
 
@@ -13,37 +15,22 @@ async fn lookup(
     radarr: web::Data<RadarrClient>,
     query: web::Query<LookupQuery>,
 ) -> Result<impl Responder> {
-    let resp = radarr
-        .get("/movie/lookup")
-        .query(&[("term", query.term.as_str())])
-        .send()
-        .await
-        .map_err(|e| color_eyre::eyre::eyre!("Failed to lookup movie: {}", e))?;
-
-    let body: serde_json::Value = resp
-        .json()
-        .await
-        .map_err(|e| color_eyre::eyre::eyre!("Failed to parse lookup: {}", e))?;
-
-    Ok(HttpResponse::Ok().json(body))
+    forward::<RadarrClient>(
+        radarr
+            .request(Method::GET, "/movie/lookup")
+            .query(&[("term", query.term.as_str())]),
+    )
+    .await
 }
 
 #[get("/movie")]
 async fn list_movies(
     radarr: web::Data<RadarrClient>,
 ) -> Result<impl Responder> {
-    let resp = radarr
-        .get("/movie")
-        .send()
-        .await
-        .map_err(|e| color_eyre::eyre::eyre!("Failed to fetch movies: {}", e))?;
-
-    let body: serde_json::Value = resp
-        .json()
-        .await
-        .map_err(|e| color_eyre::eyre::eyre!("Failed to parse movies: {}", e))?;
-
-    Ok(HttpResponse::Ok().json(body))
+    forward::<RadarrClient>(
+        radarr.request(Method::GET, "/movie"),
+    )
+    .await
 }
 
 #[get("/movie/{id}")]
@@ -52,18 +39,10 @@ async fn get_movie(
     path: web::Path<u64>,
 ) -> Result<impl Responder> {
     let id = path.into_inner();
-    let resp = radarr
-        .get(&format!("/movie/{}", id))
-        .send()
-        .await
-        .map_err(|e| color_eyre::eyre::eyre!("Failed to fetch movie: {}", e))?;
-
-    let body: serde_json::Value = resp
-        .json()
-        .await
-        .map_err(|e| color_eyre::eyre::eyre!("Failed to parse movie: {}", e))?;
-
-    Ok(HttpResponse::Ok().json(body))
+    forward::<RadarrClient>(
+        radarr.request(Method::GET, &format!("/movie/{}", id)),
+    )
+    .await
 }
 
 #[post("/movie")]
@@ -72,8 +51,9 @@ async fn add_movie(
     radarr: web::Data<RadarrClient>,
     body: web::Json<serde_json::Value>,
 ) -> Result<impl Responder> {
-    // Others ask through `/requests`, where someone approves it
-    crate::users::require(&req, crate::users::Permission::RequestsAuto).await?;
+    // Adding here skips request limits and the request history; everyone else
+    // goes through `/requests`
+    crate::users::require(&req, crate::users::Permission::ArrManage).await?;
     let resp = radarr
         .post("/movie")
         .json(&body.into_inner())
