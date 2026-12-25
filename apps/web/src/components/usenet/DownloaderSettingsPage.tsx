@@ -173,7 +173,7 @@ const PROGRAM_FIELDS: Field[] = [
 export default function DownloaderSettingsPage() {
     const queryClient = useQueryClient();
     const {data, isLoading, isError, error} = useUsenetSettings();
-    const {draft, set, dirty, reset} = useDraft(data as (UsenetSettings & Record<string, unknown>) | undefined);
+    const {draft, set, dirty, reset, commit} = useDraft(data as (UsenetSettings & Record<string, unknown>) | undefined);
     const [editing, setEditing] = useState<NewsServer | null>(null);
     const save = useMutation({
         mutationFn: (s: UsenetSettings) => {
@@ -187,7 +187,8 @@ export default function DownloaderSettingsPage() {
                     unwanted_extensions: rest.post.unwanted_extensions.map(e => e.replace(/^\.+/, "").toLowerCase()).filter(Boolean)},
             });
         },
-        onSuccess: next => {
+        onSuccess: (next, saved) => {
+            commit(saved as UsenetSettings & Record<string, unknown>);
             queryClient.setQueryData(["usenet", "settings"], next);
             void queryClient.invalidateQueries({queryKey: ["usenet"]});
             toast.success("Downloader settings saved");

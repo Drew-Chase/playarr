@@ -26,10 +26,11 @@ function ClientSections({index, client}: { index: number; client: Client }) {
     const key = ["downloads", "client-settings", index];
     const {data, isLoading, isError, error} = useQuery({queryKey: key, queryFn: () => serverSettingsApi.client(index), retry: false});
     const source = useMemo(() => data && Object.fromEntries(data.sections.flatMap(s => s.settings.map(x => [x.key, x.value]))), [data]);
-    const {draft, set, changes, reset} = useDraft(source);
+    const {draft, set, changes, reset, commit} = useDraft(source);
     const save = useMutation({
         mutationFn: (c: Record<string, unknown>) => serverSettingsApi.saveClient(index, c),
-        onSuccess: () => {
+        onSuccess: (_, saved) => {
+            commit(saved);
             toast.success(`${client.name} settings saved`);
             void queryClient.invalidateQueries({queryKey: key});
         },

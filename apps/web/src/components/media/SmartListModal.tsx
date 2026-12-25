@@ -42,6 +42,8 @@ export default function SmartListModal({kind, onClose, sectionId: fixedSection, 
     const usable = (libraries ?? []).filter(l => ["movie", "show"].includes(l.type));
 
     const initial = existing?.filter;
+    // Saving over rules that couldn't be read would replace them
+    const unreadable = !!existing && !existing.filter;
     const [title, setTitle] = useState(existing?.title ?? "");
     const [sectionId, setSectionId] = useState(initial?.sectionId ?? fixedSection ?? "");
     const library = usable.find(l => l.key === sectionId);
@@ -113,6 +115,7 @@ export default function SmartListModal({kind, onClose, sectionId: fixedSection, 
             <ModalContent>
                 <form className="contents" onSubmit={(e) => {
                     e.preventDefault();
+                    if (unreadable) return;
                     save.mutate();
                 }}>
                     <ModalHeader className="flex flex-col gap-0.5">
@@ -122,6 +125,11 @@ export default function SmartListModal({kind, onClose, sectionId: fixedSection, 
                         </span>
                     </ModalHeader>
                     <ModalBody className="gap-5">
+                        {unreadable && (
+                            <p className="text-sm text-danger">
+                                Playarr can't read this list's rules, so they can't be changed here. Change them in Plex.
+                            </p>
+                        )}
                         {!existing && (
                             <Input label="Name" labelPlacement="outside" placeholder={kind === "playlist" ? "Unwatched 90s sci-fi" : "Added this month"}
                                    value={title} onValueChange={setTitle} maxLength={200} isRequired autoFocus/>
@@ -227,7 +235,7 @@ export default function SmartListModal({kind, onClose, sectionId: fixedSection, 
                     <ModalFooter>
                         <Button variant="light" onPress={onClose}>Cancel</Button>
                         <Button type="submit" color="primary" isLoading={save.isPending}
-                                isDisabled={!sectionId || (!existing && !title.trim()) || previewFailed}>
+                                isDisabled={unreadable || !sectionId || (!existing && !title.trim()) || previewFailed}>
                             {existing ? "Save rules" : "Create"}
                         </Button>
                     </ModalFooter>

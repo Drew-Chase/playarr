@@ -88,7 +88,7 @@ function CollectionSettingsModal({id, onClose}: { id: string; onClose: () => voi
                                 {MODES.map(m => <SelectItem key={m.key}>{m.label}</SelectItem>)}
                             </Select>
                             <Select label="Sort items by" labelPlacement="outside" selectedKeys={[String(draft.collectionSort ?? 0)]}
-                                    description={draft.collectionSort === 2 ? "Drag items on the collection page to order them" : undefined}
+                                    description={draft.collectionSort === 2 ? "Set the order of the items in Plex" : undefined}
                                     onSelectionChange={k => setDraft(d => ({...d, collectionSort: Number([...k][0] ?? 0)}))}>
                                 {SORTS.map(s => <SelectItem key={s.key}>{s.label}</SelectItem>)}
                             </Select>

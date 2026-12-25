@@ -592,6 +592,8 @@ export default function EditMetadataModal({isOpen, onClose, item, initialTab = "
     const [pendingArt, setPendingArt] = useState<PendingArtwork>({});
     // Load the form once per opening, so the periodic metadata refetch never wipes edits.
     const loadedFor = useRef<string | null>(null);
+    // What the form was loaded from; changes are measured against this, not a later refetch
+    const loadedItem = useRef<PlexMediaItem | null>(null);
 
     // Uploaded files are previewed from object URLs; release them when replaced or closed.
     const pendingRef = useRef(pendingArt);
@@ -618,6 +620,7 @@ export default function EditMetadataModal({isOpen, onClose, item, initialTab = "
         }
         if (!full || loadedFor.current === full.ratingKey) return;
         loadedFor.current = full.ratingKey;
+        loadedItem.current = full;
         setDraft(Object.fromEntries(fields.map(f => [f.key, fieldValue(full, f.key)])));
         setDraftTags(Object.fromEntries(tags.map(t => [t.key, tagValues(full, t.json)])));
         setLocks(lockedFields(full));
@@ -628,13 +631,14 @@ export default function EditMetadataModal({isOpen, onClose, item, initialTab = "
     }, [isOpen, full, initialTab]);
 
     const edit: MetadataEdit = useMemo(() => {
-        if (!full || loadedFor.current !== full.ratingKey) return {};
-        const original = lockedFields(full);
+        const loaded = loadedItem.current;
+        if (!full || !loaded || loadedFor.current !== full.ratingKey) return {};
+        const original = lockedFields(loaded);
         const changedFields = Object.fromEntries(
-            fields.filter(f => (draft[f.key] ?? "") !== fieldValue(full, f.key)).map(f => [f.key, (draft[f.key] ?? "").trim()]),
+            fields.filter(f => (draft[f.key] ?? "") !== fieldValue(loaded, f.key)).map(f => [f.key, (draft[f.key] ?? "").trim()]),
         );
         const changedTags = Object.fromEntries(
-            tags.filter(t => !sameTags(draftTags[t.key] ?? [], tagValues(full, t.json))).map(t => [t.key, draftTags[t.key] ?? []]),
+            tags.filter(t => !sameTags(draftTags[t.key] ?? [], tagValues(loaded, t.json))).map(t => [t.key, draftTags[t.key] ?? []]),
         );
         const changedLocks = Object.fromEntries(
             Object.entries(locks).filter(([k, v]) => !!original[k] !== v),

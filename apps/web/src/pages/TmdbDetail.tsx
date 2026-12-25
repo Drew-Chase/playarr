@@ -63,9 +63,10 @@ function TmdbSeasonCard({season, tmdbId, index, sonarrSeries}: {
     const navigate = useNavigate();
     const queryClient = useQueryClient();
     const [manualSearchOpen, setManualSearchOpen] = useState(false);
+    const canManage = useAuth().can("arr.manage");
     const path = `/detail/tmdb/tv/${tmdbId}/season/${season.season_number}`;
     const sonarrSeason = sonarrSeries?.seasons.find(s => s.seasonNumber === season.season_number);
-    const cardMenu = useCardMenu(!!sonarrSeries);
+    const cardMenu = useCardMenu(!!sonarrSeries && canManage);
 
     const handleAction = async (key: React.Key) => {
         if (!sonarrSeries) return;
@@ -112,7 +113,7 @@ function TmdbSeasonCard({season, tmdbId, index, sonarrSeries}: {
                         </div>
                     )}
 
-                    {sonarrSeries && (
+                    {sonarrSeries && canManage && (
                         <div className={`absolute top-1 right-1 transition-opacity z-10 ${cardMenu.visibility}`} onClick={(e) => e.stopPropagation()}>
                             <Dropdown {...cardMenu.dropdownProps}>
                                 <DropdownTrigger>
@@ -145,7 +146,7 @@ function TmdbSeasonCard({season, tmdbId, index, sonarrSeries}: {
                     <p className="text-xs text-default-400">{season.episode_count} episode{season.episode_count !== 1 ? "s" : ""}</p>
                 </div>
             </motion.div>
-            {sonarrSeries && (
+            {sonarrSeries && canManage && (
                 <ManualSearchModal
                     isOpen={manualSearchOpen}
                     onClose={() => setManualSearchOpen(false)}

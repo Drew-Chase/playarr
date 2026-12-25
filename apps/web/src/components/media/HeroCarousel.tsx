@@ -18,6 +18,8 @@ export default function HeroCarousel({items}: HeroCarouselProps) {
     const [current, setCurrent] = useState(0);
     const [isPaused, setIsPaused] = useState(false);
     const [showResumeModal, setShowResumeModal] = useState(false);
+    // The item Resume was pressed on, whatever the carousel shows by now
+    const [resumeItem, setResumeItem] = useState<PlexMediaItem | null>(null);
     const navigate = useNavigate();
     const {requestPlay} = usePlayer();
     const location = useLocation();
@@ -27,21 +29,24 @@ export default function HeroCarousel({items}: HeroCarouselProps) {
     }, [items.length]);
 
     const prev = useCallback(() => {
-        setCurrent((c) => (c - 1 + items.length) % items.length);
+        setCurrent((c) => (Math.min(c, items.length - 1) - 1 + items.length) % items.length);
     }, [items.length]);
 
     useEffect(() => {
-        if (isPaused || items.length <= 1) return;
+        if (isPaused || showResumeModal || items.length <= 1) return;
         const timer = setInterval(next, 8000);
         return () => clearInterval(timer);
-    }, [isPaused, next, items.length]);
+    }, [isPaused, showResumeModal, next, items.length]);
+
+    // The list can shrink under the current position
+    const index = Math.max(0, Math.min(current, items.length - 1));
 
     // Hooks run before the early return so their order never changes
-    const {logoUrl} = usePlexLogo(items[current]);
+    const {logoUrl} = usePlexLogo(items[index]);
 
     if (items.length === 0) return null;
 
-    const item = items[current];
+    const item = items[index];
     const progress = item.viewOffset && item.duration
         ? (item.viewOffset / item.duration) * 100
         : 0;
@@ -50,6 +55,7 @@ export default function HeroCarousel({items}: HeroCarouselProps) {
         if (item.type === "episode" || item.type === "movie") {
             requestPlay(item, () => {
                 if (item.viewOffset && item.duration) {
+                    setResumeItem(item);
                     setShowResumeModal(true);
                 } else {
                     navigate(`/player/${item.ratingKey}?from=${encodeURIComponent(location.pathname)}`);
@@ -207,7 +213,7 @@ export default function HeroCarousel({items}: HeroCarouselProps) {
                             key={i}
                             onClick={() => setCurrent(i)}
                             className={`w-2 h-2 rounded-full transition-all ${
-                                i === current ? "bg-primary w-6" : "bg-white/50 hover:bg-white/80"
+                                i === index ? "bg-primary w-6" : "bg-white/50 hover:bg-white/80"
                             }`}
                         />
                     ))}
@@ -217,9 +223,9 @@ export default function HeroCarousel({items}: HeroCarouselProps) {
         <ResumePlaybackModal
             isOpen={showResumeModal}
             onClose={() => setShowResumeModal(false)}
-            ratingKey={item.ratingKey}
-            viewOffset={item.viewOffset!}
-            duration={item.duration!}
+            ratingKey={(resumeItem ?? item).ratingKey}
+            viewOffset={(resumeItem ?? item).viewOffset!}
+            duration={(resumeItem ?? item).duration!}
         />
         </>
     );

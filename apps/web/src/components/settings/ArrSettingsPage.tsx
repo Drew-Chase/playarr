@@ -136,12 +136,12 @@ function ConfigCard({svc, id, resource, title, description, skip, choices}: {
     choices?: typeof CHOICES;
 }) {
     const {data, isLoading, error} = useArr<Json>(svc, `config/${resource}`);
-    const {draft, set, dirty, reset} = useDraft(data);
+    const {draft, set, dirty, reset, commit} = useDraft(data);
     const save = useArrMutation(svc, (body: Json) => sapi.arrPut(svc, `config/${resource}/${body.id}`, body), `${title} saved`);
     const fields = useMemo(() => (data ? configFields(svc, data, skip, choices) : []), [svc, data, skip, choices]);
     return (
         <SettingsCard id={id} title={title} description={description}
-                      actions={data && <SaveBar dirty={dirty} saving={save.isPending} onSave={() => draft && save.mutate(draft)} onReset={reset}/>}>
+                      actions={data && <SaveBar dirty={dirty} saving={save.isPending} onSave={() => draft && save.mutate(draft, {onSuccess: () => commit(draft)})} onReset={reset}/>}>
             {isLoading ? <Loading/> : !data ? <Problem text={errorText(error)}/> : (
                 <SettingsList>
                     {resource === "naming" && draft && <NamingExamples svc={svc} draft={draft}/>}
@@ -748,12 +748,10 @@ function ReleaseProfiles({svc, tags}: { svc: ArrService; tags: Tag[] }) {
                             <Switch size="sm" isSelected={editing.enabled} onValueChange={enabled => setEditing({...editing, enabled})}>
                                 <span className="text-sm">Enabled</span>
                             </Switch>
-                            <Input label="Must contain" description="Comma-separated; a release needs at least one" size="sm"
-                                   value={terms(editing.required).join(", ")}
-                                   onValueChange={v => setEditing({...editing, required: v.split(",").map(s => s.trim()).filter(Boolean)})}/>
-                            <Input label="Must not contain" description="Comma-separated; a release with any of these is rejected" size="sm"
-                                   value={terms(editing.ignored).join(", ")}
-                                   onValueChange={v => setEditing({...editing, ignored: v.split(",").map(s => s.trim()).filter(Boolean)})}/>
+                            <TermsInput label="Must contain" description="Comma-separated; a release needs at least one"
+                                        initial={terms(editing.required)} onChange={required => setEditing({...editing, required})}/>
+                            <TermsInput label="Must not contain" description="Comma-separated; a release with any of these is rejected"
+                                        initial={terms(editing.ignored)} onChange={ignored => setEditing({...editing, ignored})}/>
                             <TagPicker tags={tags} value={editing.tags ?? []} onChange={t => setEditing({...editing, tags: t})}/>
                         </ModalBody>
                         <ModalFooter className="justify-between">
@@ -771,6 +769,17 @@ function ReleaseProfiles({svc, tags}: { svc: ArrService; tags: Tag[] }) {
             )}
         </SettingsCard>
     );
+}
+
+/** A comma-separated list. Keeps the text as typed, so commas and spaces can be entered. */
+function TermsInput({label, description, initial, onChange}: {
+    label: string; description: string; initial: string[]; onChange: (terms: string[]) => void;
+}) {
+    const [text, setText] = useState(initial.join(", "));
+    return <Input label={label} description={description} size="sm" value={text} onValueChange={v => {
+        setText(v);
+        onChange(v.split(",").map(s => s.trim()).filter(Boolean));
+    }}/>;
 }
 
 type Spec = { id?: number; name: string; implementation: string; implementationName?: string; negate: boolean; required: boolean; fields: ArrField[]; infoLink?: string };
@@ -1277,7 +1286,7 @@ export default function ArrSettingsPage({svc, connection, onSaved}: {
 /** A `config/*` editor without its own card, for sharing a card. */
 function ConfigInline({svc, resource}: { svc: ArrService; resource: string }) {
     const {data, isLoading, error} = useArr<Json>(svc, `config/${resource}`);
-    const {draft, set, dirty, reset} = useDraft(data);
+    const {draft, set, dirty, reset, commit} = useDraft(data);
     const save = useArrMutation(svc, (body: Json) => sapi.arrPut(svc, `config/${resource}/${body.id}`, body), "Download handling saved");
     if (isLoading) return <Loading/>;
     if (!data) return <Problem text={errorText(error)}/>;
@@ -1286,7 +1295,7 @@ function ConfigInline({svc, resource}: { svc: ArrService; resource: string }) {
             <SettingsList>
                 {configFields(svc, data).map(f => <SettingControl key={f.key} field={f} value={draft?.[f.key]} onChange={v => set(f.key, v)}/>)}
             </SettingsList>
-            <div className="flex justify-end gap-2"><SaveBar dirty={dirty} saving={save.isPending} onSave={() => draft && save.mutate(draft)} onReset={reset}/></div>
+            <div className="flex justify-end gap-2"><SaveBar dirty={dirty} saving={save.isPending} onSave={() => draft && save.mutate(draft, {onSuccess: () => commit(draft)})} onReset={reset}/></div>
         </div>
     );
 }

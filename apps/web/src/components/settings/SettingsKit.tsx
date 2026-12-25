@@ -1,6 +1,6 @@
 import {Button, Card, CardBody, Input, Select, SelectItem, Spinner, Switch, Textarea} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
-import {createContext, type ReactNode, useContext, useEffect, useMemo, useState} from "react";
+import {createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState} from "react";
 import type {PlexServerSetting} from "@playarr/core";
 
 /** Whether settings show as list rows (label left, control right) or stacked in a grid. */
@@ -204,10 +204,29 @@ export function SettingControl({field, value, onChange}: { field: Field; value: 
 
 /* Editing ────────────────────────────────────────────────────────────────── */
 
-/** An edit buffer over a server object: what changed and a way to reset. */
+/**
+ * An edit buffer over a server object: what changed and a way to reset. A new
+ * answer from the server keeps unsaved edits; call `commit` with what was
+ * saved so those values follow the server again.
+ */
 export function useDraft<T extends Record<string, unknown>>(source: T | undefined) {
     const [draft, setDraft] = useState<T | undefined>(source);
-    useEffect(() => setDraft(source), [source]);
+    const base = useRef(source);
+    useEffect(() => {
+        const previous = base.current;
+        base.current = source;
+        setDraft(d => {
+            if (!d || !previous || !source) return source;
+            const next: T = {...source};
+            for (const k of Object.keys(d) as (keyof T)[]) {
+                if (JSON.stringify(d[k]) !== JSON.stringify(previous[k])) next[k] = d[k];
+            }
+            return next;
+        });
+    }, [source]);
+    const commit = (saved: Partial<T>) => {
+        if (base.current) base.current = {...base.current, ...saved};
+    };
     const changes = useMemo(() => {
         if (!source || !draft) return {} as Partial<T>;
         const out: Partial<T> = {};
@@ -217,7 +236,7 @@ export function useDraft<T extends Record<string, unknown>>(source: T | undefine
         return out;
     }, [source, draft]);
     const set = (key: keyof T, value: unknown) => setDraft(d => (d ? {...d, [key]: value} : d));
-    return {draft, set, changes, dirty: Object.keys(changes).length > 0, reset: () => setDraft(source)};
+    return {draft, set, changes, dirty: Object.keys(changes).length > 0, reset: () => setDraft(source), commit};
 }
 
 export function SaveBar({dirty, saving, onSave, onReset}: { dirty: boolean; saving?: boolean; onSave: () => void; onReset: () => void }) {

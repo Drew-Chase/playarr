@@ -61,10 +61,11 @@ export default function PlexServerSettings({connection, onSaved}: { connection?:
     const [advanced, setAdvanced] = useState(false);
     const {data, isLoading, isError, error} = useQuery({queryKey: ["plex", "server-settings"], queryFn: serverSettingsApi.plex, retry: false});
     const source = useMemo(() => data && Object.fromEntries(data.map(s => [s.id, plexSettingValue(s)])), [data]);
-    const {draft, set, changes, reset} = useDraft(source);
+    const {draft, set, changes, reset, commit} = useDraft(source);
     const save = useMutation({
         mutationFn: serverSettingsApi.savePlex,
-        onSuccess: () => {
+        onSuccess: (_, saved) => {
+            commit(saved);
             toast.success("Plex settings saved");
             void queryClient.invalidateQueries({queryKey: ["plex", "server-settings"]});
         },

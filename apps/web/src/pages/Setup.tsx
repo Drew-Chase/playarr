@@ -1,4 +1,4 @@
-import {useState, useRef} from "react";
+import {useState, useRef, useEffect} from "react";
 import {LogoMark} from "../components/Logo.tsx";
 import {Button, Card, CardBody, Input, Spinner, Select, SelectItem, Switch} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
@@ -82,6 +82,12 @@ export default function Setup() {
     const [isFinishing, setIsFinishing] = useState(false);
     const [plexAuthenticated, setPlexAuthenticated] = useState(false);
     const intervalRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
+    const timeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+    useEffect(() => () => {
+        clearInterval(intervalRef.current);
+        clearTimeout(timeoutRef.current);
+    }, []);
 
     // Sonarr state
     const [sonarrUrl, setSonarrUrl] = useState("");
@@ -124,6 +130,7 @@ export default function Setup() {
                     const claimed = await pollLogin(id);
                     if (claimed) {
                         clearInterval(intervalRef.current);
+                        clearTimeout(timeoutRef.current);
                         setPinCode("");
                         setIsAuthenticating(false);
                         setPlexAuthenticated(true);
@@ -134,13 +141,11 @@ export default function Setup() {
                 }
             }, 2000);
 
-            setTimeout(() => {
+            timeoutRef.current = setTimeout(() => {
                 clearInterval(intervalRef.current);
-                if (pinCode || isAuthenticating) {
-                    setPinCode("");
-                    setIsAuthenticating(false);
-                    toast.error("Authentication timed out");
-                }
+                setPinCode("");
+                setIsAuthenticating(false);
+                toast.error("Authentication timed out");
             }, 300000);
         } catch {
             setIsAuthenticating(false);

@@ -189,10 +189,12 @@ export function useRadarrReleases(movieId: number | null) {
 }
 
 // Queue hooks (download progress polling)
-export function useSonarrQueue() {
+export function useSonarrQueue(enabled = true) {
     return useQuery({
         queryKey: ["sonarr", "queue"],
-        queryFn: () => api.get<QueueResponse>("/sonarr/queue"),
+        // The server sends 50 unless asked; 200 is the most it gives
+        queryFn: () => api.get<QueueResponse>("/sonarr/queue", {pageSize: "200"}),
+        enabled,
         refetchInterval: 2000,
     });
 }

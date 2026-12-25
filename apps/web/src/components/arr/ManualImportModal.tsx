@@ -109,6 +109,9 @@ function EpisodePicker({draft, onChange, label}: { draft: Draft; onChange: (d: P
     );
 }
 
+/** One array for "nothing yet", so the effect on `items` doesn't run on every render. */
+const NO_ITEMS: never[] = [];
+
 /**
  * Map files in a download or folder to the right series and episodes or
  * movie, set quality and release group, and import them. Owner only.
@@ -123,7 +126,7 @@ export default function ManualImportModal({svc, downloadId, title, onClose}: {
     const [folderInput, setFolderInput] = useState("");
     const [folder, setFolder] = useState<string | null>(null);
     const source = downloadId ? {downloadId} : folder ? {folder} : null;
-    const {data: items = [], isLoading, isError, error, isFetching} = useManualImportCandidates(svc, source);
+    const {data: items = NO_ITEMS, isLoading, isError, error, isFetching} = useManualImportCandidates(svc, source);
     const {data: qualities = []} = useQualityDefinitions(svc);
     const {data: series = []} = useSonarrSeries();
     const {data: movies = []} = useRadarrMovies();

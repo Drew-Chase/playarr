@@ -216,10 +216,13 @@ export function useTmdbTrailer(item: PlexMediaItem | undefined) {
     // Only a Plex trailer counts; other extras (featurettes, clips) don't replace the TMDB trailer
     const hasPlexTrailer = (item?.Extras?.Metadata ?? []).some(v => v.subtype === "trailer");
 
+    // A season's or episode's TMDB id is its own, not the show's, and would fetch some other title's videos
+    const isTitle = item?.type === "movie" || item?.type === "show";
+
     return useQuery({
-        queryKey: ["tmdb", "videos", tmdbId],
+        queryKey: ["tmdb", "videos", mediaType, tmdbId],
         queryFn: () => plexApi.getTmdbVideos(tmdbId!, mediaType),
-        enabled: !!tmdbId && !hasPlexTrailer,
+        enabled: isTitle && !!tmdbId && !hasPlexTrailer,
         select: (data) => data.results[0] ?? null,
     });
 }

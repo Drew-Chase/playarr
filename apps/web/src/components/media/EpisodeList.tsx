@@ -357,10 +357,11 @@ function MissingEpisodeCard({sonarrEpisode, tmdbEpisode, index, downloadItem, re
 
 export default function EpisodeList({seasonId, sonarrSeriesId, showTmdbId, seasonNumber}: EpisodeListProps) {
     const {data: episodes} = useChildren(seasonId);
-    const {data: sonarrQueue} = useSonarrQueue();
+    const canSeeDownloads = useAuth().can("activity.view");
+    const {data: sonarrQueue} = useSonarrQueue(canSeeDownloads);
     const {data: sonarrEpisodes} = useSonarrEpisodes(sonarrSeriesId);
     const {data: tmdbSeason} = useTmdbSeason(showTmdbId, seasonNumber);
-    const {data: downloads} = useDownloads();
+    const {data: downloads} = useDownloads(canSeeDownloads);
     const {data: serviceUrls} = useServiceUrls();
     const {data: sonarrSeries} = useSonarrSeries();
     const sonarrSeriesLink = sonarrSeriesUrl(serviceUrls, sonarrSeries?.find(s => s.id === sonarrSeriesId)?.titleSlug);

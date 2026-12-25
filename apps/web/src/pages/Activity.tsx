@@ -1,4 +1,4 @@
-import {useMemo, useState} from "react";
+import {useEffect, useMemo, useState} from "react";
 import SessionDetails from "../components/activity/SessionDetails.tsx";
 import ServerStats from "../components/activity/ServerStats.tsx";
 import WatchPartyRooms from "../components/activity/WatchPartyRooms.tsx";
@@ -357,6 +357,10 @@ function WantedTab({svc, list, canSearch, canSearchAll}: { svc: ArrService; list
     const rows = (data?.records ?? []).map(r => wantedRow(svc, r));
     const total = data?.totalRecords ?? 0;
     const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    // The last page can empty as files arrive
+    useEffect(() => {
+        if (data && !isPlaceholderData && page > pages) setPage(pages);
+    }, [data, isPlaceholderData, page, pages]);
     const allOnPage = rows.length > 0 && rows.every(r => selected.has(r.id));
     const noun = svc === "sonarr" ? "episodes" : "movies";
 

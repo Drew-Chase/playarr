@@ -13,6 +13,12 @@ export default function Login() {
     const [guestAvailable, setGuestAvailable] = useState(false);
     const [guestLoading, setGuestLoading] = useState(false);
     const intervalRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
+    const timeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+    useEffect(() => () => {
+        clearInterval(intervalRef.current);
+        clearTimeout(timeoutRef.current);
+    }, []);
 
     useEffect(() => {
         plexApi.checkGuestAvailable()
@@ -31,6 +37,7 @@ export default function Login() {
                     const claimed = await pollLogin(id);
                     if (claimed) {
                         clearInterval(intervalRef.current);
+                        clearTimeout(timeoutRef.current);
                         setPinCode("");
                         setIsAuthenticating(false);
                     }
@@ -39,13 +46,11 @@ export default function Login() {
                 }
             }, 2000);
 
-            setTimeout(() => {
+            timeoutRef.current = setTimeout(() => {
                 clearInterval(intervalRef.current);
-                if (pinCode || isAuthenticating) {
-                    setPinCode("");
-                    setIsAuthenticating(false);
-                    toast.error("Authentication timed out");
-                }
+                setPinCode("");
+                setIsAuthenticating(false);
+                toast.error("Authentication timed out");
             }, 300000);
         } catch {
             setIsAuthenticating(false);

@@ -136,6 +136,7 @@ export default function IndexersSettingsPage() {
     const reset = useMutation({
         mutationFn: (id: string) => indexerApi.resetFailures(id),
         onSuccess: () => void queryClient.invalidateQueries({queryKey: ["indexers", "status"]}),
+        onError: (e: Error) => toast.error(e.message),
     });
 
     if (isLoading) return <Loading/>;

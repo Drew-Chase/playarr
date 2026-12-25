@@ -1,4 +1,4 @@
-import {useState} from "react";
+import {useEffect, useState} from "react";
 import {Button, Checkbox, Chip, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Pagination, Spinner} from "@heroui/react";
 import {Icon} from "@iconify-icon/react";
 import {useArrBlocklist, useUnblock} from "../../hooks/useArr.ts";
@@ -32,6 +32,10 @@ export function BlocklistList({svc, canManage}: { svc: ArrService; canManage: bo
     const unblock = useUnblock(svc);
     const records = data?.records ?? [];
     const pages = Math.max(1, Math.ceil((data?.totalRecords ?? 0) / PAGE_SIZE));
+    // Removing everything on the last page leaves it past the end
+    useEffect(() => {
+        if (data && !isPlaceholderData && page > pages) setPage(pages);
+    }, [data, isPlaceholderData, page, pages]);
     const allOnPage = records.length > 0 && records.every(r => selected.has(r.id));
     const someOnPage = records.some(r => selected.has(r.id));
 

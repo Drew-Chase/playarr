@@ -579,7 +579,7 @@ function EpisodeDetail({item, castContext}: { item: PlexMediaItem; castContext?:
                     <MetadataInfo item={item}/>
                     <CrewInfo item={item}/>
                     <MediaInfo item={item}/>
-                    <ActionButtons item={item} progress={progress}/>
+                    <ActionButtons key={item.ratingKey} item={item} progress={progress}/>
                 </div>
             </div>
 
@@ -685,7 +685,7 @@ export default function Detail() {
                                 <CollectionTags item={item}/>
                                 <MediaInfo item={item}/>
                                 {(item.type === "movie" || item.type === "show" || item.type === "season") && (
-                                    <ActionButtons item={item} progress={progress} onDeckEpisode={onDeckEpisode} plexTrailer={plexTrailer} tmdbTrailer={tmdbTrailer}/>
+                                    <ActionButtons key={item.ratingKey} item={item} progress={progress} onDeckEpisode={onDeckEpisode} plexTrailer={plexTrailer} tmdbTrailer={tmdbTrailer}/>
                                 )}
                             </div>
                         </div>

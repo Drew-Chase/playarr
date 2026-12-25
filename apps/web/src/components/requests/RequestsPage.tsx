@@ -1,4 +1,4 @@
-import {useState} from "react";
+import {useEffect, useState} from "react";
 import type {ReactNode} from "react";
 import {
     Avatar, Button, Chip, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, NumberInput, Pagination, Select, SelectItem, SelectSection, Tab, Tabs, Textarea,
@@ -94,6 +94,10 @@ function Queue({status}: { status: string }) {
     const [open, setOpen] = useState<{ request: TitleRequest; mode: "edit" | "deny" } | null>(null);
     const {data: movieProfiles} = useRadarrProfiles();
     const {data: showProfiles} = useSonarrProfiles();
+    // Deciding the last request on the last page leaves that page empty
+    useEffect(() => {
+        if (page > 0 && data && !data.items.length) setPage(Math.max(0, Math.ceil(data.total / data.pageSize) - 1));
+    }, [page, data]);
     if (isLoading) return <Loading/>;
     if (isError) return <Problem text="The requests didn't load."/>;
     if (!data?.items.length) return <p className="py-16 text-center text-default-500">{EMPTY[status]}</p>;

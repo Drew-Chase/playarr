@@ -38,10 +38,19 @@ export function useLibraryBrowse(sectionId: string, view: LibraryView, filterabl
 
     const pageQuery = useCallback((page: number) => ({
         queryKey: ["plex", "library", sectionId, "browse", spec, page],
-        queryFn: async (): Promise<BrowsePage> => {
-            if (filterable) return browseApi.page(sectionId, view, page * size, size);
-            const r = await plexApi.getLibraryItems(sectionId, page * size, size, random ? undefined : view.sort);
-            return {items: r.items ?? [], total: r.totalSize ?? r.size ?? 0};
+        queryFn: async ({queryKey}: { queryKey: readonly unknown[] }): Promise<BrowsePage> => {
+            const read = async (): Promise<BrowsePage> => {
+                if (filterable) return browseApi.page(sectionId, view, page * size, size);
+                const r = await plexApi.getLibraryItems(sectionId, page * size, size, random ? undefined : view.sort);
+                return {items: r.items ?? [], total: r.totalSize ?? r.size ?? 0};
+            };
+            const fresh = await read();
+            const shown = random ? qc.getQueryData<BrowsePage>(queryKey) : undefined;
+            if (!shown) return fresh;
+            // Plex shuffled again; keep the order on screen and put new items last
+            const at = new Map(shown.items.map((x, i) => [x.ratingKey, i]));
+            const order = (x: PlexMediaItem) => at.get(x.ratingKey) ?? at.size;
+            return {...fresh, items: [...fresh.items].sort((a, b) => order(a) - order(b))};
         },
         // A shuffled list stays as it is until it is shuffled again
         ...(random ? {staleTime: Infinity} : {}),
@@ -64,12 +73,12 @@ export function useLibraryBrowse(sectionId: string, view: LibraryView, filterabl
         for (let p = Math.floor(from / size); p <= Math.floor(to / size); p++) wanted.push(p);
         const out: PlexMediaItem[] = [];
         for (let i = 0; i < wanted.length; i += 4) {
-            const got = await Promise.all(wanted.slice(i, i + 4).map(p => qc.fetchQuery({...pageQuery(p), staleTime: 60_000})));
+            const got = await Promise.all(wanted.slice(i, i + 4).map(p => qc.fetchQuery({...pageQuery(p), staleTime: random ? Infinity : 60_000})));
             out.push(...got.flatMap(g => g.items));
         }
         const offset = wanted[0] * size;
         return out.slice(from - offset, to - offset + 1);
-    }, [pageQuery, qc, size]);
+    }, [pageQuery, qc, size, random]);
 
     const itemAt = (index: number) => loaded.get(Math.floor(index / size))?.items[index % size]
         ?? qc.getQueryData<BrowsePage>(pageQuery(Math.floor(index / size)).queryKey)?.items[index % size];

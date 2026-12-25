@@ -1,4 +1,5 @@
 import {createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState} from "react";
+import {useQueryClient} from "@tanstack/react-query";
 import {plexApi} from "@playarr/core";
 import {isSignedOut} from "@playarr/core";
 import type {Permission, PlexUser, SetupData} from "@playarr/core";
@@ -35,6 +36,7 @@ export function AuthProvider({children}: { children: ReactNode }) {
     const retry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
     const attempts = useRef(0);
     const loadedUser = useRef(false);
+    const queryClient = useQueryClient();
 
     const refresh = useCallback(async () => {
         clearTimeout(retry.current);
@@ -46,6 +48,9 @@ export function AuthProvider({children}: { children: ReactNode }) {
             setIsLoading(false);
         } catch (err) {
             if (isSignedOut(err)) {
+                // What the last person loaded isn't for the next one
+                if (loadedUser.current) queryClient.clear();
+                loadedUser.current = false;
                 setUser(null);
                 setIsLoading(false);
                 return;
@@ -55,7 +60,7 @@ export function AuthProvider({children}: { children: ReactNode }) {
             const delay = Math.min(15_000, 1_000 * 2 ** attempts.current++);
             retry.current = setTimeout(() => void refresh(), delay);
         }
-    }, []);
+    }, [queryClient]);
 
     useEffect(() => {
         let timer: ReturnType<typeof setTimeout> | undefined;
@@ -107,6 +112,7 @@ export function AuthProvider({children}: { children: ReactNode }) {
         await plexApi.logout();
         loadedUser.current = false;
         setUser(null);
+        queryClient.clear();
     };
 
     const completeSetup = async (data: SetupData) => {
